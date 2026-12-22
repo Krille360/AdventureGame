@@ -1,0 +1,160 @@
+import * as T from 'three'
+import { toon, inkMaterial } from './toon.js'
+import { sin, cos, PI, lerp, max } from '../core/math.js'
+
+// ---------- Grundformer ----------
+export const shapes = {
+  box: new T.BoxGeometry(),
+  ball: new T.IcosahedronGeometry(.5, 0),
+  round: new T.IcosahedronGeometry(.5, 1),
+  orb: new T.SphereGeometry(.5, 14, 10),
+  cone: new T.ConeGeometry(.5, 1, 8),
+  cyl: new T.CylinderGeometry(.5, .5, 1, 12),
+  bell: new T.CylinderGeometry(.33, .5, 1, 10),
+  gem: new T.OctahedronGeometry(.5),
+  ring: new T.TorusGeometry(.5, .025, 5, 40),
+}
+
+/** Avsmalnande lem med rundade ändar, från y=0 ned till y=-h. */
+const limbCache = {}
+export function limb(top, bottom, h, sides = 9) {
+  return limbCache[[top, bottom, h, sides]] ??= (() => {
+    const p = [[0, top * .55], [top * .75, top * .3], [top, -h * .12], [lerp(top, bottom, .55), -h * .55], [bottom, -h * .9], [bottom * .7, -h - bottom * .15], [0, -h - bottom * .35]]
+    return new T.LatheGeometry(p.reverse().map(([r, y]) => new T.Vector2(max(r, .0001), y)), sides)
+  })()
+}
+export const lathe = (pts, sides = 14) => new T.LatheGeometry((pts[0][1] > pts.at(-1)[1] ? [...pts].reverse() : pts).map(([r, y]) => new T.Vector2(max(r, .0001), y)), sides)
+
+/** Hårtofs eller tagg: böjd, avsmalnande och med diamantprofil. Växer längs +y. */
+export function lock(len, width, bend = .3, thick = .5, steps = 5) {
+  const pos = [], idx = []
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps, w = width * (i ? 1 - t ** 1.7 : .75) * .5, y = len * t, z = bend * len * t * t
+    for (let k = 0; k < 6; k++) { const a = k / 6 * PI * 2; pos.push(cos(a) * w, y, z + sin(a) * w * thick) }
+    if (i) for (let k = 0; k < 6; k++) { const a = (i - 1) * 6 + k, b = (i - 1) * 6 + (k + 1) % 6; idx.push(a, a + 6, b, b, a + 6, b + 6) }
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
+  return g
+}
+
+/** Dubbelsidig plan yta av punkter, för vingar, tyg och tält. */
+export function sheet(points, tris) {
+  const g = new T.BufferGeometry(), pos = [], idx = []
+  points.forEach(p => pos.push(...p)); tris.forEach(t => idx.push(...t))
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
+  return g
+}
+
+const m4 = new T.Matrix4(), m3 = new T.Matrix3(), q = new T.Quaternion(), e = new T.Euler(), v = new T.Vector3(), c = new T.Color()
+
+/**
+ * Bygger en figur av delar fästa vid ben och bakar ihop allt till ett enda
+ * skinn. Trettio orcher blir då sextio ritanrop i stället för tusentals.
+ */
+export class Kit {
+  bones = []; index = {}; pos = []; nor = []; col = []; glow = []; si = []; sw = []; tri = []; part = []; n = 0
+
+  bone(name, parent, x, y, z) {
+    const p = parent == null ? null : this.bones[this.index[parent]], w = p ? [p.w[0] + x, p.w[1] + y, p.w[2] + z] : [x, y, z]
+    this.index[name] = this.bones.length
+    this.bones.push({ name, parent: p ? this.index[parent] : -1, l: [x, y, z], w })
+    return this
+  }
+
+  /** Fäst en form vid ett ben. s är storlek (tal eller [x,y,z]), glow gör den självlysande. */
+  add(bone, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], glow = 0) {
+    if (typeof geo === 'string') geo = shapes[geo]
+    const b = this.index[bone], o = this.bones[b].w
+    const scale = typeof s === 'number' ? [s, s, s] : s
+    m4.compose(v.set(p[0] + o[0], p[1] + o[1], p[2] + o[2]), q.setFromEuler(e.set(...r)), new T.Vector3(...scale))
+    this.#push(geo, color, glow, m4, () => [b, 0, 1, 0], scale[0] * scale[1] * scale[2] < 0)
+    return this
+  }
+
+  /** Mjuk slang som följer en kedja av ben, för halsar, svansar och kroppar. */
+  tube(names, radii, color, { sides = 10, flat = 1, squash = 1, shift = 0 } = {}) {
+    const pts = names.map(n => this.bones[this.index[n]].w), rings = [], pos = [], idx = [], bind = []
+    for (let i = 0; i < pts.length; i++) {
+      rings.push([pts[i], radii[i], i, i, 0])
+      if (i < pts.length - 1) rings.push([pts[i].map((a, k) => (a + pts[i + 1][k]) / 2), (radii[i] + radii[i + 1]) / 2, i, i + 1, .5])
+    }
+    const up = new T.Vector3(0, 1, 0), d = new T.Vector3(), x = new T.Vector3(), y = new T.Vector3()
+    rings.forEach(([p, r, a, b, w], i) => {
+      const A = rings[max(0, i - 1)][0], B = rings[Math.min(rings.length - 1, i + 1)][0]
+      d.set(B[0] - A[0], B[1] - A[1], B[2] - A[2]).normalize(); x.crossVectors(up, d).normalize(); y.crossVectors(d, x)
+      for (let k = 0; k < sides; k++) {
+        const t = k / sides * PI * 2, cx = cos(t) * r * flat, sy = (sin(t) * squash + shift) * r
+        pos.push(p[0] + x.x * cx + y.x * sy, p[1] + x.y * cx + y.y * sy, p[2] + x.z * cx + y.z * sy)
+        bind.push([this.index[names[a]], this.index[names[b]], 1 - w, w])
+      }
+      if (i) for (let k = 0; k < sides; k++) { const a = (i - 1) * sides + k, b = (i - 1) * sides + (k + 1) % sides; idx.push(a, b, a + sides, b, b + sides, a + sides) }
+    })
+    const g = new T.BufferGeometry()
+    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals()
+    this.#push(g, color, 0, m4.identity(), i => bind[i])
+    return this
+  }
+
+  /** Hud spänd mellan flera ben, som en vinge. points: [ben, [x,y,z] relativt benet]. */
+  web(points, tris, color) {
+    const P = points.map(([b, p]) => { const w = this.bones[this.index[b]].w; return [w[0] + p[0], w[1] + p[1], w[2] + p[2]] })
+    this.#push(sheet(P, tris), color, 0, m4.identity(), i => [this.index[points[i][0]], 0, 1, 0])
+    return this
+  }
+
+  #push(geo, color, glow, mat, bind, flip = false) {
+    const P = geo.attributes.position, N = geo.attributes.normal, base = this.n, id = this.part.length ? this.part[this.part.length - 1] + 1 : 0
+    m3.getNormalMatrix(mat)
+    // tonen varierar lite över varje del, uppifrån och ned
+    geo.computeBoundingBox(); const lo = geo.boundingBox.min.y, hi = geo.boundingBox.max.y
+    for (let i = 0; i < P.count; i++) {
+      const t = (P.getY(i) - lo) / (hi - lo || 1)
+      v.fromBufferAttribute(P, i).applyMatrix4(mat); this.pos.push(v.x, v.y, v.z)
+      v.fromBufferAttribute(N, i).applyMatrix3(m3).normalize(); this.nor.push(v.x, v.y, v.z)
+      c.set(color).multiplyScalar(glow ? 1 : .93 + .1 * t); this.col.push(c.r, c.g, c.b)
+      this.glow.push(glow); this.part.push(id)
+      const [a, b, x, y] = bind(i); this.si.push(a, b, 0, 0); this.sw.push(x, y, 0, 0)
+    }
+    const I = geo.index, count = I ? I.count : P.count
+    for (let i = 0; i < count; i += 3) {
+      const a = base + (I ? I.getX(i) : i), b = base + (I ? I.getX(i + 1) : i + 1), d = base + (I ? I.getX(i + 2) : i + 2)
+      flip ? this.tri.push(a, d, b) : this.tri.push(a, b, d)
+    }
+    this.n += P.count
+  }
+
+  /** Bakar geometrin. Resultatet delas av alla figurer av samma sort. */
+  bake(radius = 2) {
+    const g = new T.BufferGeometry(), f = (n, a, s) => g.setAttribute(n, new T.Float32BufferAttribute(a, s))
+    f('position', this.pos, 3); f('normal', this.nor, 3); f('color', this.col, 3); f('glow', this.glow, 1)
+    g.setAttribute('skinIndex', new T.Uint16BufferAttribute(this.si, 4)); f('skinWeight', this.sw, 4)
+    g.setIndex(this.tri)
+    // hopvägda normaler så att tuschlinjen inte spricker i hörnen
+    const sum = new Map(), key = i => this.part[i] + '|' + [0, 1, 2].map(k => Math.round(this.pos[i * 3 + k] * 500)).join()
+    for (let i = 0; i < this.n; i++) { const k = key(i), s = sum.get(k) ?? [0, 0, 0]; for (let j = 0; j < 3; j++) s[j] += this.nor[i * 3 + j]; sum.set(k, s) }
+    const ink = []
+    for (let i = 0; i < this.n; i++) { const s = sum.get(key(i)), l = Math.hypot(...s) || 1; ink.push(s[0] / l, s[1] / l, s[2] / l) }
+    f('inkNormal', ink, 3)
+    const model = { geometry: g, bones: this.bones, radius }
+    this.pos = this.nor = this.col = this.si = this.sw = this.tri = null
+    return model
+  }
+}
+
+/** Skapar en levande kopia av en bakad modell. */
+export function spawn(model, { ink = true, material } = {}) {
+  const root = new T.Group(), bones = model.bones.map(b => { const o = new T.Bone(); o.name = b.name; o.position.set(...b.l); return o }), byName = {}
+  model.bones.forEach((b, i) => { byName[b.name] = bones[i]; if (b.parent >= 0) bones[b.parent].add(bones[i]) })
+  const inv = model.bones.map(b => new T.Matrix4().makeTranslation(-b.w[0], -b.w[1], -b.w[2]))
+  const skeleton = new T.Skeleton(bones, inv)
+  const mat = material ?? toon({ vertexColors: true, side: T.DoubleSide }, { glow: true, flash: true })
+  const mesh = new T.SkinnedMesh(model.geometry, mat)
+  mesh.add(...model.bones.map((b, i) => b.parent < 0 ? bones[i] : null).filter(Boolean))
+  mesh.bind(skeleton, new T.Matrix4()); mesh.castShadow = mesh.receiveShadow = true
+  mesh.boundingSphere = new T.Sphere(new T.Vector3(0, model.radius * .5, 0), model.radius * 1.7)
+  root.add(mesh)
+  let line
+  if (ink) { line = new T.SkinnedMesh(model.geometry, inkMaterial); line.bind(skeleton, new T.Matrix4()); line.boundingSphere = mesh.boundingSphere; root.add(line) }
+  return { root, mesh, line, mat, bones: byName, rest: Object.fromEntries(model.bones.map(b => [b.name, b.l])), skeleton }
+}
