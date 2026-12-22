@@ -1,76 +1,128 @@
-/** Följeslagare, bybor och Sora (spelare två). */
+/** Följeslagare, namngivna personer, Sora (spelare två) och arenan. */
 import { G } from '../core/game.js'
-import { s } from '../core/state.js'
+import { s, save } from '../core/state.js'
 import { Fighter } from '../combat/fighter.js'
-import { person } from '../actors/humanoid.js'
-import { Animator } from '../actors/animator.js'
-import { height, stops } from '../world/map.js'
-import { foes } from '../combat/combat.js'
-import { dist, heading, sin, cos, turn, nearest, random, abs, angle, hypot } from '../core/math.js'
+import { add, settle, dress } from '../actors/townsfolk.js'
+import { quadruped } from '../actors/beasts.js'
+import { height, stops, ARENA } from '../world/map.js'
+import { spots } from '../world/town.js'
+import { foes, inFight } from '../combat/combat.js'
+import { dist, heading, sin, cos, nearest, random, abs, angle, hypot, turn, rng, PI, pick } from '../core/math.js'
 
 export const roster = [
   { name: 'Yuna', cls: 'hunter', role: 'Hunter', desc: 'Keeps her distance and never misses twice.', look: { hair: 'tail', hairColor: '#ecd2a4', soft: true, eyes: '#4c8a7a', kit: { coat: '#3f6270', cape: '#34525e', scarf: undefined } } },
   { name: 'Iris', cls: 'mage', role: 'Healer', desc: 'Mends the party and throws a little lightning when bored.', look: { hair: 'long', hairColor: '#b9b3d9', soft: true, eyes: '#8a62b0', kit: { coat: '#cfc3dd', trim: '#8b6fae', hat: false } } },
   { name: 'Bryn', cls: 'knight', role: 'Guardian', desc: 'Draws the enemy’s anger. You take a quarter less damage.', look: { hair: 'short', hairColor: '#b5553c', eyes: '#557a9c', kit: { helm: false, coat: '#3d5a52', cape: undefined, shieldColor: '#3d5a52' } } },
 ]
-
-class NPC {
-  constructor(o) { Object.assign(this, o); this.rig = person(o.look); this.anim = new Animator(this.rig, o.stance ?? 'none'); this.pos = this.rig.root.position; this.pos.set(o.x, height(o.x, o.z), o.z); this.yaw = o.yaw ?? 0; this.home = this.yaw; G.scene.add(this.rig.root) }
-  update(dt) { const d = dist(this.pos, G.player.pos); this.rig.root.visible = d < 65; if (d > 65) return; this.yaw = turn(this.yaw, d < 9 ? heading(this.pos, G.player.pos) : this.home, dt * 4); this.rig.root.rotation.y = this.yaw; if (d < 7 && !this.met) { this.met = true; this.anim.play('raise', { speed: .8 }) } if (d > 16) this.met = false; this.anim.update(dt) }
-}
-
-export const villagers = [], resting = []
-export function gather() {
-  G.npcs.mira = new NPC({ name: 'Mira', x: -3.7, z: 23, yaw: .7, look: { hair: 'long', hairColor: '#b0403d', coat: '#3d6b52', outfit: 'guild', glasses: true, elf: true, soft: true, eyes: '#a9683a' } })
-  G.npcs.leon = new NPC({ name: 'Sir Leon', x: 0, z: -51, stance: 'sword', look: { hair: 'short', hairColor: '#e0bb5c', coat: '#e4dccb', outfit: 'swordsman', weapon: 'sword', cape: '#35507f' } })
-  const V = [['Nell', '#7d3844', '#a95a48', 'guild'], ['Tova', '#d37039', '#3d6c60', 'hunter'], ['Gorm', '#4e3549', '#8a6f49', 'alchemist'], ['Aya', '#e2dcd2', '#55598a', 'mage'], ['Rin', '#4c8f89', '#4a7d76', 'guild']]
-  stops.forEach(([x, z], i) => { const [name, hairColor, coat, outfit] = V[i]; villagers.push(new NPC({ name, x: x + 3.2, z: z + 3.4, yaw: 3.9, look: { hair: ['long', 'tail', 'messy', 'long', 'short'][i], hairColor, coat, outfit, soft: i !== 2, hat: false } })) })
-  roster.forEach((r, i) => resting.push(new NPC({ name: r.name, i, x: 3.9, z: 20.5 + i * 4.1, yaw: -1.5, stance: ['bow', 'staff', 'hammer'][i], look: preview(r) })))
-  syncTeam()
-}
+export const villagers = [], resting = [], keepers = [], stalled = []
 const kit = { hunter: { outfit: 'hunter', weapon: 'bow', sleeve: '#e6dcc8' }, mage: { outfit: 'mage', weapon: 'staff' }, knight: { outfit: 'knight', weapon: 'hammer', shield: 'tower' } }
 const preview = r => { const { kit: k, ...l } = r.look; return { ...l, ...kit[r.cls], ...k } }
 
-export function syncTeam() {
-  for (const f of [...G.fighters]) if (f.mate != null && !s.team.includes(f.mate)) { G.scene.remove(f.rig.root); f.trail.remove(); G.fighters.splice(G.fighters.indexOf(f), 1) }
-  for (const i of s.team) if (!G.fighters.some(f => f.mate === i)) { const r = roster[i], f = new Fighter({ name: r.name, cls: r.cls, look: r.look, ai: true, max: 130 }); f.mate = i; f.place(G.player.pos.x + 1.5, G.player.pos.z + 1.5); G.fighters.push(f) }
-  resting.forEach(n => { n.away = s.team.includes(n.i); if (n.away) n.rig.root.visible = false })
+export function gather() {
+  const g = spots.guild, at = p => ({ x: p.x, z: p.z, yaw: p.yaw }), keep = (shop, name, title, p, look, o = {}) => { const k = add({ name, title, shop, keeper: true, ...at(p), look: { hair: 'messy', hairColor: '#6b4538', outfit: 'plain', at: 1, ...look }, ...o }); keepers.push(k); return k }
+  keep('reception', 'Elsie', 'Receptionist', { ...g.keeper, x: g.keeper.x, z: g.keeper.z, yaw: PI / 2 }, { hair: 'tail', hairColor: '#c98a5a', soft: true, eyes: '#5a8a5a', coat: '#7c2f38', outfit: 'guild', glasses: true }, { job: 'write' })
+  G.npcs.mira = add({ name: 'Mira', title: 'Guildmaster', named: true, ...at(g.mira), look: { hair: 'long', hairColor: '#b0403d', coat: '#3d6b52', outfit: 'guild', glasses: true, elf: true, soft: true, eyes: '#a9683a' } })
+  G.npcs.leon = add({ name: 'Sir Leon', named: true, x: 0, z: -112, stance: 'sword', look: { hair: 'short', hairColor: '#e0bb5c', coat: '#e4dccb', outfit: 'swordsman', weapon: 'sword', cape: '#35507f' } })
+  keep('tomes', 'Professor Quill', 'Magic Tomes', { ...spots.tomes.keeper, x: spots.tomes.keeper.x, z: spots.tomes.keeper.z, yaw: -PI / 2 }, { hairColor: '#b8b4b8', beard: true, coat: '#5b4a86', outfit: 'mage', eyes: '#6d5aa0' }, { job: 'write' })
+  keep('potions', 'Juniper', 'Potions', { x: spots.potions.keeper.x, z: spots.potions.keeper.z, yaw: 0 }, { hair: 'long', hairColor: '#7fae58', soft: true, coat: '#6f8a4a', apron: '#e6dcc8', eyes: '#4d7a5a' }, { job: 'wipe' })
+  keep('weapons', 'Hakon', 'Weapons', { x: spots.weapons.keeper.x, z: spots.weapons.keeper.z, yaw: 0 }, { hair: 'short', hairColor: '#8a4a30', beard: true, coat: '#6b4a42', apron: '#5a3f34' })
+  add({ name: 'Smith’s Apprentice', named: true, x: spots.anvil.x, z: spots.anvil.z, yaw: spots.anvil.yaw, always: true, job: 'smith', onJob: () => { G.audio.play('anvil', spots.anvil.hit); G.fx.spark(spots.anvil.hit, '#ffd27a', { n: 9, speed: 5, size: .04 }) }, stance: 'hammer', look: { hair: 'messy', hairColor: '#3a2d33', outfit: 'plain', coat: '#7a5a42', apron: '#4a3830', weapon: 'hammer', wt: 0 } })
+  keep('armour', 'Madame Plume', 'Armour', { x: spots.armour.keeper.x, z: spots.armour.keeper.z, yaw: PI }, { hair: 'long', hairColor: '#4d3b52', soft: true, coat: '#8f6f9a', outfit: 'guild', eyes: '#8a6a9a' }, { job: 'wipe' })
+  keep('inn', 'Old Tam', 'Innkeeper', { x: spots.inn.keeper.x, z: spots.inn.keeper.z, yaw: PI }, { hair: 'short', hairColor: '#d8d2c8', beard: true, coat: '#a8643c', apron: '#efe6d2' }, { job: 'wipe' })
+  keep('stable', 'Fenna', 'Horses', spots.stable, { hair: 'tail', hairColor: '#e0bb5c', soft: true, coat: '#6b7a4a', outfit: 'hunter' })
+  keep('trainer', 'Captain Hild', 'Master-at-arms', spots.trainer, { hair: 'short', hairColor: '#a8a4aa', soft: true, coat: '#7c2f38', outfit: 'swordsman', weapon: 'sword', wt: 2, cape: '#3a3547', eyes: '#4f6a86' }, { stance: 'sword' })
+  keep('arena', 'Magnus', 'Arena Master', spots.arenaKeeper, { hair: 'messy', hairColor: '#2a2434', beard: true, coat: '#c99a45', outfit: 'guild' })
+  const V = [['Nell', '#7d3844', '#a95a48', 'guild'], ['Tova', '#d37039', '#3d6c60', 'hunter'], ['Gorm', '#4e3549', '#8a6f49', 'alchemist'], ['Aya', '#e2dcd2', '#55598a', 'mage'], ['Rin', '#4c8f89', '#4a7d76', 'guild'], ['Skipper Jo', '#8a8790', '#35507f', 'plain'], ['Fern', '#7fa356', '#5b7a4a', 'hunter'], ['Amberlyn', '#d9a441', '#8a4f47', 'guild']], R = rng(77)
+  stops.forEach(([x, z], i) => { const [name, hairColor, coat, outfit] = V[i]; villagers.push(add({ name, named: true, x: x + 3.6, z: z + 3.4, yaw: 3.9, look: { hair: ['long', 'tail', 'messy', 'long', 'short', 'messy', 'tail', 'long'][i], hairColor, coat, outfit, soft: ![2, 5].includes(i), beard: i === 5, hat: false } })); for (let k = 0; k < 3; k++) add({ name: 'Villager', x: x + R.range(-9, 9), z: z + R.range(-9, 9), yaw: R() * 6, look: dress(R), job: R.pick(['wipe', 'write', null]) }) })
+  roster.forEach((r, i) => resting.push(add({ name: r.name, named: true, i, ...at(g.rest[i]), stance: ['bow', 'staff', 'hammer'][i], look: preview(r) })))
+  // publik, bänksittare och gäster
+  spots.crowd.forEach((p, i) => add({ name: 'Spectator', x: p.x, z: p.z, yaw: p.yaw, up: p.up, sit: true, always: true, job: i % 2 ? 'cheer' : 'clapping', look: dress(R) })); spots.benches.forEach((p, i) => i % 2 && add({ name: 'Townsperson', x: p.x, z: p.z, yaw: p.yaw + PI, sit: true, always: true, job: 'sitchair', look: dress(R) }))
+  spots.inn.seats.forEach((p, i) => add({ name: 'Guest', x: p.x, z: p.z, yaw: p.yaw, sit: true, always: true, job: i % 2 ? 'sitchair' : 'toast', look: dress(R) })); add({ name: 'Bard', named: true, ...at(spots.inn.bard), always: true, job: 'lute', onJob: () => G.audio.strum?.(spots.inn.bard), look: { ...dress(R), hair: 'long', hairColor: '#b0703d', coat: '#7a3f6a', soft: true } })
+  spots.stalls.forEach((p, i) => add({ name: ['Fruit Seller', 'Potter', 'Fishmonger', 'Draper', 'Greengrocer'][i], x: p.x, z: p.z, yaw: p.yaw, keeperish: true, job: 'wipe', look: dress(R, { apron: '#e6dcc8' }) }))
+  spots.stalls4.forEach((p, i) => { const h = quadruped('Horse', horseCoats[i].coat); h.root.position.set(p.x, height(p.x, p.z), p.z); h.root.rotation.y = p.yaw; G.scene.add(h.root); stalled.push({ rig: h, i, t: random() * 5 }) })
+  settle(); syncTeam()
 }
+export const horseCoats = [{ id: 'bay', name: 'Biscuit', coat: '#8a5234', price: 450, desc: 'Steady. Afraid of nothing except ducks.' }, { id: 'grey', name: 'Thunder', coat: '#9a9aa4', price: 900, desc: 'Fast, and knows it.' }, { id: 'black', name: 'Midnight', coat: '#3a3540', price: 1600, desc: 'Looks excellent on a hill.' }, { id: 'white', name: 'Duchess', coat: '#e6dfd0', price: 2400, desc: 'Will not walk through mud. Do not ask her.' }]
 
-const step = 0.4
+export function syncTeam() {
+  for (const f of [...G.fighters]) if (f.mate != null && !s.team.includes(f.mate)) drop(f)
+  for (const i of s.team) if (!G.fighters.some(f => f.mate === i)) { const r = roster[i], n = resting[i], f = new Fighter({ name: r.name, cls: r.cls, look: r.look, ai: true, max: 130 }); f.mate = i; const near = dist(n.pos, G.player.pos) < 30; near ? f.place(n.pos.x, n.pos.z) : f.place(G.player.pos.x + 1.5, G.player.pos.z + 1.5); G.fighters.push(f) }
+  resting.forEach(n => { n.away = s.team.includes(n.i) })
+}
+function drop(f) { f.dismount(); G.scene.remove(f.rig.root); f.trail.remove(); const i = G.fighters.indexOf(f); if (i >= 0) G.fighters.splice(i, 1) }
+/** Följeslagaren går hem. grudge = måste blidkas innan den följer med igen. */
+export function sendHome(f, grudge) { s.team = s.team.filter(i => i !== f.mate); if (grudge) (s.grudge ??= {})[f.mate] = true; drop(f); syncTeam(); save() }
+
+const step = .4, tap = (f, k) => { f.press(k); f.release(k) }
 function think(f, dt) {
-  const P = G.player, slot = s.team.indexOf(f.mate), foe = f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, P.pos) < 26 ? f.foe : (f.foe = nearest(foes().filter(a => a.state === 'fight' && dist(a.pos, P.pos) < 22 || a === P.aim.target && P.calm < 3), f.pos)), d = dist(f.pos, P.pos)
-  if (d > 34) { f.place(P.pos.x - sin(P.yaw) * 2, P.pos.z - cos(P.yaw) * 2) }
-  let tx = P.pos.x - sin(P.yaw + (slot ? .7 : -.7)) * 2.6, tz = P.pos.z - cos(P.yaw + (slot ? .7 : -.7)) * 2.6, stop = .9
+  const P = G.player, slot = s.team.indexOf(f.mate), enemy = f.rogue; let foe
+  if (enemy) { foe = enemy.alive ? enemy : null; if (!foe || dist(f.pos, foe.pos) > 60) f.done = true }
+  else foe = f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, P.pos) < 28 && !(f.foe.friendly?.(f)) ? f.foe : (f.foe = nearest(foes(f).filter(a => a.kind !== 'fighter' && (a.state === 'fight' && dist(a.pos, P.pos) < 24 || a === P.aim.target && P.calm < 3) && a.role !== 'guard'), f.pos))
+  const d = dist(f.pos, P.pos); let tx = P.pos.x - sin(P.yaw + (slot ? .7 : -.7)) * 2.8, tz = P.pos.z - cos(P.yaw + (slot ? .7 : -.7)) * 2.8, stop = .9
+  // ingen teleportering: de springer ikapp, rider när du rider, och går hem om de tappar bort dig
+  f.hurry = !foe && d > 7; if (f.mate != null && !enemy) { if (P.mount && d > 5 && !f.mount && !foe && f.alive) mountUp(f, horseCoats[0].coat); else if (f.mount && (!P.mount && d < 7 || foe)) f.dismount(); f.lost = d > 130 ? (f.lost ?? 0) + dt : 0; if (f.lost > 30) { G.hud.tell(`${f.name} lost track of you and went back to the Guild.`); sendHome(f); return null } }
   if (foe) {
-    const y = heading(f.pos, foe.pos), l = dist(f.pos, foe.pos) - foe.r; f.aim.yaw = y; f.aim.target = foe; f.aim.point.copy(foe.pos)
-    if (f.clsId === 'knight') { tx = foe.pos.x; tz = foe.pos.z; stop = foe.r + 1.5 } else { const keep = foe.dragon ? 15 : 9; if (l < keep * .55) { tx = f.pos.x - sin(y) * 4; tz = f.pos.z - cos(y) * 4 } else if (l < keep * 1.5) { tx = f.pos.x + cos(y) * (slot ? 1 : -1) * 2; tz = f.pos.z - sin(y) * (slot ? 1 : -1) * 2; stop = random() < .5 ? 3 : .5 } else { tx = foe.pos.x; tz = foe.pos.z } }
-    // undvik drakens varningar: håll dig ur nosens riktning
-    if (foe.dragon && abs(angle(heading(foe.pos, f.pos) - foe.yaw)) < .5 && f.clsId !== 'knight') { tx = f.pos.x + cos(y) * 6; tz = f.pos.z - sin(y) * 6; stop = .1 }
+    const y = heading(f.pos, foe.pos), l = dist(f.pos, foe.pos) - foe.r, melee = f.clsId === 'knight' || f.clsId === 'swordsman'; f.aim.yaw = y; f.aim.target = foe; f.aim.point.copy(foe.pos); f.wish = null
+    if (melee) { tx = foe.pos.x; tz = foe.pos.z; stop = foe.r + 1.5 } else { const keep = foe.dragon ? 17 : 9; if (l < keep * .55) { tx = f.pos.x - sin(y) * 4; tz = f.pos.z - cos(y) * 4 } else if (l < keep * 1.5) { tx = f.pos.x + cos(y) * (slot ? 1 : -1) * 2; tz = f.pos.z - sin(y) * (slot ? 1 : -1) * 2; stop = random() < .5 ? 3 : .5 } else { tx = foe.pos.x; tz = foe.pos.z } }
+    if (foe.dragon && abs(angle(heading(foe.pos, f.pos) - foe.yaw)) < .5 && !melee) { tx = f.pos.x + cos(y) * 6; tz = f.pos.z - sin(y) * 6; stop = .1 }
     f.brain = (f.brain ?? 0) - dt
     if (f.brain <= 0) {
-      f.brain = step; const cd = k => (f.cd[k] ?? 0) <= 0 && f.res >= (f.cls.skills[k].cost ?? 0)
-      if (f.clsId === 'hunter' && l < 28) { if (f.held.draw != null) f.release('lmb'); else if (cd('c') && foe.max > 500) tap(f, 'c'); else if (cd('rmb') && random() < .3) tap(f, 'rmb'); else { f.press('lmb'); f.brain = .8 } }
-      if (f.clsId === 'mage' && l < 22) { const hurt = G.fighters.filter(q => q.alive && q.heal && q.life < q.max * .72).sort((a, b) => a.life / a.max - b.life / b.max)[0]; if (hurt && (f.mend ?? 0) < G.time) { f.mend = G.time + 5.5; f.act('raise', { lock: .6, speed: 1.4, at: { .42: () => { hurt.heal(hurt.max * .2); G.audio.play('heal', hurt.pos); G.fx.rune(hurt.pos, 1.6, '#a6d98f', 1); for (let i = 0; i < 6; i++) G.fx.icon({ x: hurt.pos.x, y: hurt.pos.y + 1, z: hurt.pos.z }, 'cross', '#a6d98f', { size: .4, spread: .7, life: .9 }) } } }) } else if (cd('rmb') && random() < .4) tap(f, 'rmb'); else tap(f, 'lmb'); f.brain = .7 }
-      if (f.clsId === 'knight') { const group = foes().filter(a => dist(a.pos, f.pos) < 14).length; if (cd('c') && (group > 2 || foe.boss)) tap(f, 'c'); else if (l < 3) { if (cd('x') && group > 2) tap(f, 'x'); else tap(f, 'lmb') } else if (cd('z') && l < 9 && l > 4) tap(f, 'z'); if (foe.atk?.f === f && random() < .6) f.held.rmb = 0; else delete f.held.rmb }
+      f.brain = step; const cd = k => f.slots[k] && (f.cd[k] ?? 0) <= 0 && f.res >= (f.slots[k].cost ?? 0), wind = foe.action && foe.action.t < .25 || foe.atk && foe.atk.t > (foe.atk.hit ?? 1) - .3
+      if (wind && l < 4 && random() < .4 && !f.busy) { f.wish = { x: cos(y) * (random() < .5 ? 1 : -1), z: -sin(y) }; f.clsId === 'swordsman' && random() < .5 ? tap(f, 'rmb') : tap(f, 'shift') }
+      else if (f.clsId === 'hunter' && l < 28) { if (f.held.draw != null) f.release('lmb'); else if (cd('c') && foe.max > 500) tap(f, 'c'); else if (cd('rmb') && random() < .3) tap(f, 'rmb'); else if (cd('q') && random() < .1) tap(f, 'q'); else { f.press('lmb'); f.brain = .8 } }
+      else if (f.clsId === 'mage' && l < 22) { const hurt = !enemy && G.fighters.filter(q => q.alive && q.heal && !q.rogue && q.life < q.max * .72 && dist(q.pos, f.pos) < 24).sort((a, b) => a.life / a.max - b.life / b.max)[0]; if (hurt && (f.mend ?? 0) < G.time) { f.mend = G.time + 5.5; f.act('raise', { lock: .6, speed: 1.4, at: { .42: () => { hurt.heal(hurt.max * .2); G.audio.play('heal', hurt.pos); G.fx.rune(hurt.pos, 1.6, '#a6d98f', 1); for (let i = 0; i < 6; i++) G.fx.icon({ x: hurt.pos.x, y: hurt.pos.y + 1, z: hurt.pos.z }, 'cross', '#a6d98f', { size: .4, spread: .7, life: .9 }) } } }) } else if (cd('z') && l < 5) tap(f, 'z'); else if (cd('x') && enemy && random() < .3) tap(f, 'x'); else if (cd('rmb') && random() < .4) tap(f, 'rmb'); else tap(f, 'lmb'); f.brain = .7 }
+      else if (f.clsId === 'alchemist' && l < 22) { if (random() < .3) tap(f, 'rmb'); else if (f.life < f.max * .5 && cd('z')) tap(f, 'z'); else if (cd('q') && random() < .2) tap(f, 'q'); else tap(f, 'lmb'); f.brain = .75 }
+      else if (f.clsId === 'swordsman') { if (l < 3) { const k = random(); if (k < .2 && cd('x')) tap(f, 'x'); else if (k < .3 && cd('q')) tap(f, 'q'); else tap(f, 'lmb') } else if (cd('z') && l < 10) tap(f, 'z') }
+      else if (f.clsId === 'knight') { const group = foes(f).filter(a => dist(a.pos, f.pos) < 14).length; if (cd('c') && (group > 2 || foe.boss)) tap(f, 'c'); else if (l < 3) { if (cd('x') && (group > 2 || enemy && random() < .3)) tap(f, 'x'); else tap(f, 'lmb') } else if (cd('z') && l < 9 && l > 4) tap(f, 'z'); if (wind && random() < .6) f.held.rmb = 0; else delete f.held.rmb }
     }
-  } else { f.aim.target = null; delete f.held.rmb; if (f.held.draw != null) { delete f.held.draw; delete f.held.lmb; f.anim.stop() } }
+  } else { f.aim.target = null; delete f.held.rmb; if (f.held.draw != null) { delete f.held.draw; delete f.held.lmb; f.anim.stop() } if (f.anger > 0) f.anger = Math.max(0, f.anger - dt * .01) }
   const dx = tx - f.pos.x, dz = tz - f.pos.z, l = hypot(dx, dz); return l > stop ? { x: dx / l * Math.min(1, l / 2.5), z: dz / l * Math.min(1, l / 2.5) } : null
 }
-const tap = (f, k) => { f.press(k); f.release(k) }
 
-// ---------- Sora: piltangenter, K hugg, L special, O stort anfall, I undvik ----------
+// ---------- Hästar ----------
+export function mountUp(f, coat) { if (f.mount || !f.alive || f.busy || f.air) return; f.mount = quadruped('Horse', coat); G.scene.add(f.mount.root); f.guard = 0; f.held = {}; G.audio.play('neigh', f.pos); G.fx.puff(f.pos, '#cbb99c', { n: 12, size: .45, speed: 2 }) }
+
+// ---------- Sora: piltangenter, K hugg, L och O förmågor, U stort anfall, I undvik ----------
 export function toggleBuddy(cls) {
-  if (G.buddy) { G.scene.remove(G.buddy.rig.root); G.buddy.trail.remove(); G.fighters.splice(G.fighters.indexOf(G.buddy), 1); G.buddy = null; return }
-  const b = G.buddy = new Fighter({ name: 'Sora', cls, look: { hair: 'messy', hairColor: '#8fb9c8', eyes: '#a9683a', kit: cls === 'knight' ? {} : { coat: '#8a3f38', cape: cls === 'mage' || cls === 'alchemist' ? undefined : '#6d3430', scarf: '#d9a441' } } }); b.place(G.player.pos.x + 1.5, G.player.pos.z); G.fighters.push(b)
+  if (G.buddy) { drop(G.buddy); G.buddy = null; return }
+  const b = G.buddy = new Fighter({ name: 'Sora', cls, look: { hair: 'messy', hairColor: '#8fb9c8', eyes: '#a9683a', kit: cls === 'knight' ? {} : { coat: '#8a3f38', cape: cls === 'mage' || cls === 'alchemist' ? undefined : '#6d3430', scarf: '#d9a441' } } }); b.camYaw = G.input.yaw; b.place(G.player.pos.x + 1.5, G.player.pos.z); G.fighters.push(b)
 }
-function buddyMove(b) {
-  const K = G.input.keys, x = K.has('ArrowRight') - K.has('ArrowLeft'), z = K.has('ArrowDown') - K.has('ArrowUp'), y = G.input.yaw, l = hypot(x, z) || 1, foe = nearest(foes().filter(a => dist(a.pos, b.pos) < 20 && a.state !== 'sleep'), b.pos); b.aim.target = foe; b.aim.yaw = foe ? heading(b.pos, foe.pos) : b.yaw; b.aim.point.set(b.pos.x + sin(b.aim.yaw) * 10, 0, b.pos.z + cos(b.aim.yaw) * 10); b.aim.point.y = height(b.aim.point.x, b.aim.point.z) + 1
-  if (dist(b.pos, G.player.pos) > 30) b.place(G.player.pos.x + 1, G.player.pos.z + 1); b.wish = x || z ? { x: (x * cos(y) + z * sin(y)) / l, z: (z * cos(y) - x * sin(y)) / l } : null; return b.wish
+function buddyMove(b, dt) {
+  const K = G.input.keys, x = K.has('ArrowRight') - K.has('ArrowLeft'), z = K.has('ArrowDown') - K.has('ArrowUp'), y = G.split ? b.camYaw : (b.camYaw = G.input.yaw), l = hypot(x, z) || 1
+  if (G.split && x) b.camYaw = turn(b.camYaw, b.camYaw - x, dt * 1.6)
+  let foe = nearest(foes(b).filter(a => dist(a.pos, b.pos) < 22 && a.state !== 'sleep'), b.pos); const kai = G.player; if (!foe && s.pvp && dist(kai.pos, b.pos) < 16 && abs(angle(heading(b.pos, kai.pos) - b.yaw)) < .6 && !inFight(b)) foe = kai
+  b.aim.target = foe; b.aim.yaw = foe ? heading(b.pos, foe.pos) : b.yaw; b.aim.point.set(b.pos.x + sin(b.aim.yaw) * 10, 0, b.pos.z + cos(b.aim.yaw) * 10); b.aim.point.y = height(b.aim.point.x, b.aim.point.z) + 1
+  b.wish = x || z ? { x: (x * cos(y) + z * sin(y)) / l, z: (z * cos(y) - x * sin(y)) / l } : null; return b.wish
+}
+
+// ---------- Arenan ----------
+export const champions = [
+  { name: 'Pip the Persistent', cls: 'swordsman', lv: 2, prize: 80, line: '“This is my ninth try. I have a good feeling!”', look: { hair: 'messy', hairColor: '#c98a5a' } },
+  { name: 'Odette the Kettle', cls: 'knight', lv: 6, prize: 220, line: '“I cook in this helmet.”', look: { hair: 'short', hairColor: '#8a8790' } },
+  { name: 'Silent Wren', cls: 'hunter', lv: 10, prize: 520, line: '“…”', look: { hair: 'tail', hairColor: '#4d3b52', soft: true, kit: { coat: '#4a3d52', cape: '#2f2a3d', scarf: undefined } } },
+  { name: 'Doctor Verdigris', cls: 'alchemist', lv: 15, prize: 1100, line: '“Please sign this waiver. And this one.”', look: { hair: 'long', hairColor: '#7fae58', kit: { coat: '#3f6a5a', scarf: undefined } } },
+  { name: 'Seraphine', cls: 'mage', lv: 21, prize: 2300, line: '“I shall try to leave the hat intact.”', look: { hair: 'long', hairColor: '#e6dfd0', soft: true, eyes: '#c0453f', kit: { coat: '#7c2f38', trim: '#d9a441' } } },
+  { name: 'The Undefeated', cls: 'swordsman', lv: 29, prize: 6000, line: '“Rank zero. At last, someone interesting.”', look: { hair: 'long', hairColor: '#2a2434', eyes: '#d9a441', kit: { coat: '#2f2a3d', cape: '#2f2a3d', scarf: undefined, wt: 4, at: 4 } } },
+]
+export function duel(i) {
+  const c = champions[i], f = new Fighter({ name: c.name, cls: c.cls, look: c.look, ai: true, max: 100 }); Object.defineProperty(f, 'max', { get: () => Math.round((170 + c.lv * 62) * f.cls.hp) }); Object.defineProperty(f, 'power', { get: () => .7 + c.lv * .11 }); f.life = f.max; f.boss = true; f.rank = ['F', 'D', 'C', 'B', 'A', 'S'][i]; f.duel = i; f.rogue = G.player
+  f.place(ARENA.x, ARENA.z + 9); f.immune = 2.5; f.yaw = PI; G.player.place(ARENA.x, ARENA.z - 6); G.input.yaw = PI; G.input.pitch = .16; G.player.heal(G.player.max); G.fighters.push(f); G.duel = f; G.hud.shout(c.name, c.line); G.audio.play('horn', f.pos, .8); G.audio.crowd?.(1)
+}
+function judge() {
+  const f = G.duel; if (!f) return; const p = G.player, out = dist(p.pos, ARENA) > ARENA.r + 5
+  if (!f.alive) { G.duel = null; const c = champions[f.duel], first = s.arena <= f.duel; if (first) s.arena = f.duel + 1; const gold = first ? c.prize : Math.round(c.prize * .3); s.gold += gold; G.earn(Math.round(c.prize * (first ? .8 : .3))); G.audio.play('quest'); G.audio.crowd?.(2); G.hud.shout('Magnus', `“${pick(['What a fight!', 'The crowd goes wild!', 'Somebody fetch a broom!'])}”`); G.hud.tell(`${c.name} is beaten. ${gold} gold${first ? ' and a place on the wall of champions' : ''}.`); f.leave = 3.5; save() }
+  else if (!p.alive || out) { G.duel = null; f.leave = .1; p.mercy = !p.alive; G.hud.tell(out ? 'You left the ring. The duel is over.' : `${f.name} wins. No shame, and no fee.`) }
 }
 
 export function updateParty(dt) {
-  for (const n of [G.npcs.mira, G.npcs.leon, ...villagers, ...resting]) if (!n.away) n.update(dt)
-  if (s.team.includes(2) && G.fighters.some(f => f.mate === 2 && f.alive)) G.player.buffs.bryn = .3
-  for (const f of [...G.fighters]) { if (f === G.player) continue; if (f.minion) f.update(dt, f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, f.owner.pos) < 20 ? f.foe : (f.foe = nearest(foes().filter(a => dist(a.pos, f.owner.pos) < 15 && a.state !== 'sleep'), f.pos))); else if (f === G.buddy) f.update(dt, buddyMove(f)); else f.update(dt, f.alive ? think(f, dt) : null) }
+  judge(); for (const n of [...G.folk]) n.update(dt)
+  for (const h of stalled) { const d = G.near(h.rig.root.position); h.rig.root.visible = d < 80; if (d < 60) h.rig.animate(dt, { graze: sin(G.time * .3 + h.i * 2) > .2 ? 1 : 0 }) }
+  if (s.team.includes(2) && G.fighters.some(f => f.mate === 2 && f.alive && !f.rogue)) G.player.buffs.bryn = .3
+  for (const f of [...G.fighters]) {
+    if (f === G.player) continue
+    if (f.leave != null && (f.leave -= dt) < 0) { drop(f); continue }
+    if (f.minion) { f.update(dt, f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, f.owner.pos) < 22 ? f.foe : (f.foe = nearest(foes(f.owner).filter(a => dist(a.pos, f.owner.pos) < 16 && a.state !== 'sleep'), f.pos))); continue }
+    if (f === G.buddy) { f.update(dt, buddyMove(f, dt)); continue }
+    f.update(dt, f.alive ? think(f, dt) : null); if (f.mate != null && f.rogue && (f.done || f.gone)) { G.hud.tell(`${f.name} storms off to the Guild. An apology might help.`); sendHome(f, true) }
+  }
 }

@@ -4,7 +4,7 @@ import { G } from '../core/game.js'
 import { s } from '../core/state.js'
 import { Creature } from './creature.js'
 import { Animator, clips } from './animator.js'
-import { brute, golem } from './humanoid.js'
+import { brute, golem, person } from './humanoid.js'
 import { slime, quadruped } from './beasts.js'
 import { Trail } from '../gfx/fx.js'
 import { toon, flat } from '../gfx/toon.js'
@@ -18,8 +18,8 @@ import { sin, cos, PI, TAU, dist, heading, angle, abs, turn, range, random, pick
  * har egna rörelser.
  */
 export const types = {
-  slime: { name: 'Crowned Slime', rank: 'F', make: () => { const r = slime(pick(['#5b9ec4', '#6bb0a0', '#8f86c9'])); r.root.scale.setScalar(.88); return r }, max: 62, r: .8, speed: 3, sight: 13, xp: 12, gold: 6, voice: 'slime', blood: '#6fb2d6', yields: [['jelly', 1, 2]], weight: .8,
-    attacks: [{ id: 'leap', range: 4.6, reach: 1.7, half: 4, dmg: 13, dur: 1.15, hit: .82, cd: 1.6, kb: 5, lunge: 1 }] },
+  slime: { name: 'Crowned Slime', rank: 'F', make: () => { const r = slime(pick(['#5b9ec4', '#6bb0a0', '#8f86c9'])); r.root.scale.setScalar(.88); return r }, max: 62, r: .8, speed: 2.7, sight: 12, xp: 12, gold: 6, voice: 'slime', blood: '#6fb2d6', yields: [['jelly', 1, 2]], weight: .8,
+    attacks: [{ id: 'leap', range: 4.6, reach: 1.7, half: 4, dmg: 10, dur: 1.15, hit: .82, cd: 1.6, kb: 5, lunge: 1 }] },
   wolf: { name: 'Rime Wolf', rank: 'E', make: () => quadruped('Wolf'), max: 155, r: .75, speed: 7.6, sight: 18, xp: 30, gold: 9, voice: 'wolf', yields: [['wolf', 1, 1], ['hide', 1, 1]], circle: 5.5,
     attacks: [{ id: 'pounce', range: 6.2, reach: 1.5, half: 1.2, dmg: 20, dur: .95, hit: .56, cd: 2.1, kb: 5, lunge: 1 }, { id: 'snap', range: 2.1, reach: 1.7, half: .9, dmg: 14, dur: .62, hit: .3, cd: 1.1, kb: 2 }] },
   goblin: { name: 'Goblin', rank: 'D', make: () => brute('goblin'), stance: 'axe', max: 155, r: .6, speed: 5.6, sight: 16, xp: 34, gold: 13, voice: 'goblin', blood: '#5f7a35', yields: [['goblin', 1, 1]], circle: 4, blade: [.1, .7],
@@ -32,9 +32,15 @@ export const types = {
     attacks: [{ clip: 'chop', range: 3.2, reach: 2.9, half: .65, dmg: 34, cd: 2, kb: 6, lunge: 1.1, shock: 1.4 }, { clip: 'sweep', range: 2.9, reach: 2.8, half: 1.35, dmg: 28, cd: 2, kb: 7, lunge: .5 }] },
   orcspear: { name: 'Orc Spearthrower', rank: 'C', make: () => brute('orcspear'), stance: 'spear', max: 300, r: .85, speed: 4.4, sight: 23, xp: 66, gold: 22, voice: 'orc', blood: '#74302f', yields: [['orc', 1, 1]], weight: 1.5, keep: 12, blade: [1.2, 1.8], stride: 1.15,
     attacks: [{ clip: 'hurl', range: 22, min: 5, dmg: 29, cd: 3.1, ranged: 'spear' }, { clip: 'stab', speed: .8, range: 3.6, reach: 3.5, half: .5, dmg: 25, cd: 1.8, kb: 5, lunge: .6 }] },
-  chief: { name: 'Goblin Chief', rank: 'B', boss: true, make: () => brute('chief'), stance: 'axe', max: 2600, r: 1.1, speed: 5.4, sight: 20, xp: 420, gold: 180, voice: 'goblin', size: 1.6, blood: '#5f7a35', yields: [['goblin', 2, 3], ['hide', 2, 2]], weight: 2.6, blade: [.5, 1.15], stride: 1.3, leader: true,
+  bandit: { name: 'Redscarf Bandit', rank: 'D', make: () => person({ hair: pick(['messy', 'short', 'tail']), hairColor: pick(['#2a2434', '#6b4538', '#8a4a30']), outfit: 'swordsman', weapon: 'sword', wt: 0, at: 0, coat: pick(['#5b4a3d', '#4d5548', '#5a4450']), scarf: '#c0453f', eyes: '#7a5a3a' }), stance: 'sword', max: 175, r: .5, speed: 6.4, sight: 18, xp: 52, gold: 34, voice: 'human', yields: null, circle: 4.4, blade: [.25, 1.28],
+    attacks: [{ clip: 'slash1', speed: .55, range: 2.6, reach: 2.4, half: 1.1, dmg: 18, cd: 1.1, kb: 3, lunge: .8, chain: 'slash2' }, { clip: 'slash2', speed: .6, range: 2.6, reach: 2.4, half: 1.1, dmg: 18, cd: 1.3, kb: 3, lunge: .6 }, { clip: 'lunge', speed: .42, range: 6, min: 3, reach: 2.6, half: .5, dmg: 25, cd: 4, kb: 6, lunge: 3.4 }] },
+  banditarcher: { name: 'Redscarf Archer', rank: 'D', make: () => person({ hair: 'tail', hairColor: pick(['#2a2434', '#8a4a30']), outfit: 'hunter', weapon: 'bow', wt: 0, at: 0, coat: '#5b4a3d', scarf: '#c0453f', soft: true }), stance: 'bow', max: 130, r: .5, speed: 6, sight: 26, xp: 50, gold: 32, voice: 'human', yields: null, keep: 13,
+    attacks: [{ clip: 'shootbow', range: 26, dmg: 20, cd: 1.9, ranged: 'arrow' }, { clip: 'bash', speed: .8, range: 2, reach: 1.9, half: .9, dmg: 10, cd: 2, kb: 7 }] },
+  banditking: { name: 'Bandit Queen', rank: 'B', boss: true, make: () => { const r = person({ hair: 'long', hairColor: '#b0403d', outfit: 'swordsman', weapon: 'sword', wt: 4, at: 3, coat: '#7c2f38', cape: '#2f2a3d', scarf: '#c0453f', soft: true, eyes: '#d9a441' }); r.root.scale.setScalar(1.18); return r }, stance: 'sword', max: 3600, r: .6, speed: 7.6, sight: 22, xp: 640, gold: 420, voice: 'human', yields: null, weight: 2.2, blade: [.25, 1.35], leader: true,
+    attacks: [{ clip: 'slash1', speed: .8, range: 2.9, reach: 2.8, half: 1.2, dmg: 27, cd: .6, kb: 3, lunge: 1.2, chain: 'slash2' }, { clip: 'slash2', speed: .8, range: 2.9, reach: 2.8, half: 1.2, dmg: 27, cd: .8, kb: 3, lunge: 1, chain: 'slash3' }, { clip: 'slash3', speed: .8, range: 3, reach: 3, half: .8, dmg: 40, cd: 1.6, kb: 8, lunge: 1, shock: 2 }, { clip: 'lunge', speed: .5, range: 11, min: 4, reach: 2.8, half: .6, dmg: 42, cd: 3.4, kb: 8, lunge: 7.5 }, { clip: 'spin', speed: .85, range: 3.4, reach: 3.4, half: 4, dmg: 24, cd: 7, kb: 5, whirl: true, warn: 'fill' }] },
+  chief: { name: 'Goblin Chief', rank: 'B', boss: true, make: () => brute('chief'), stance: 'axe', max: 3800, r: 1.1, speed: 5.4, sight: 20, xp: 420, gold: 180, voice: 'goblin', size: 1.6, blood: '#5f7a35', yields: [['goblin', 2, 3], ['hide', 2, 2]], weight: 2.6, blade: [.5, 1.15], stride: 1.3, leader: true,
     attacks: [{ clip: 'sweep', speed: 1.25, range: 3.6, reach: 3.6, half: 1.4, dmg: 32, cd: 1.1, kb: 7, lunge: 1, chain: 'chop' }, { clip: 'chop', speed: 1.25, range: 3.6, reach: 3.6, half: .7, dmg: 39, cd: 1.3, kb: 7, lunge: 1.3, shock: 2 }, { clip: 'leapslam', range: 13, min: 5, reach: 4, half: 4, dmg: 48, cd: 5, kb: 10, leap: true, warn: 'fill', shock: 5, jumpable: true }] },
-  general: { name: 'Orc General', rank: 'A', boss: true, make: () => brute('general'), stance: 'axe', max: 7200, r: 1.5, speed: 5, sight: 24, xp: 1300, gold: 600, voice: 'orc', size: 1.75, blood: '#74302f', yields: [['orc', 3, 5], ['hide', 2, 3], ['warhorn', 1, 1]], weight: 4, armor: .12, blade: [.9, 1.8], stride: 1.7, leader: true,
+  general: { name: 'Orc General', rank: 'A', boss: true, make: () => brute('general'), stance: 'axe', max: 11500, r: 1.5, speed: 5, sight: 24, xp: 1300, gold: 600, voice: 'orc', size: 1.75, blood: '#74302f', yields: [['orc', 3, 5], ['hide', 2, 3], ['warhorn', 1, 1]], weight: 4, armor: .12, blade: [.9, 1.8], stride: 1.7, leader: true,
     attacks: [{ clip: 'sweep', speed: .92, range: 5.2, reach: 5.6, half: 1.5, dmg: 53, cd: .9, kb: 11, lunge: 1.6, chain: 'chop' }, { clip: 'chop', speed: .85, range: 5.4, reach: 5.6, half: .6, dmg: 69, cd: 1.7, kb: 10, lunge: 1.8, shock: 3.4 }, { clip: 'leapslam', speed: .92, range: 20, min: 7, reach: 6.5, half: 4, dmg: 80, cd: 7, kb: 14, leap: true, warn: 'fill', shock: 8, jumpable: true }, { clip: 'spin', speed: .8, range: 4.5, reach: 5.2, half: 4, dmg: 39, cd: 6, kb: 9, whirl: true, warn: 'fill' }] },
 }
 clips.slam.hit ??= .36
@@ -52,7 +58,7 @@ export class Enemy extends Creature {
   alert(src, quiet) {
     if (this.dead || this.state === 'fight' || this.state === 'flee' || this.state === 'return' && !quiet && !this.camp) return
     if (src?.pos && isSafe(src.pos)) return; this.state = 'fight'; this.lost = 0; this.wait = range(.2, .9); if (this.anim?.name === 'sit') this.anim.stop()
-    if (!quiet) { G.audio.voice(this.voice, 'alert', this.pos, this.size ?? 1); popup({ x: this.pos.x, y: this.pos.y + this.height + .5, z: this.pos.z }, '!', 'alarm'); for (const a of G.enemies) if (a !== this && !a.dead && a.alert && !a.dragon && dist(a.pos, this.pos) < (a.camp && a.camp === this.camp ? 60 : a.type === this.type ? 13 : 0)) { if (a.camp) setTimeout(() => a.alert(src, true), 200 + dist(a.pos, this.pos) * 45); else a.alert(src, true) } if (this.camp?.leader && !this.camp.leader.dead) this.camp.leader.rally(true) }
+    if (!quiet) { G.audio.voice(this.voice, 'alert', this.pos, this.size ?? 1); if (this.anim && !this.boss && random() < .5) this.anim.play(this.anim.stance === 'axe' ? 'roar' : 'nod', { speed: 1.5 }); popup({ x: this.pos.x, y: this.pos.y + this.height + .5, z: this.pos.z }, '!', 'alarm'); for (const a of G.enemies) if (a !== this && !a.dead && a.alert && !a.dragon && dist(a.pos, this.pos) < (a.camp && a.camp === this.camp ? 60 : a.type === this.type ? 13 : 0)) { if (a.camp) setTimeout(() => a.alert(src, true), 200 + dist(a.pos, this.pos) * 45); else a.alert(src, true) } if (this.camp?.leader && !this.camp.leader.dead) this.camp.leader.rally(true) }
   }
   target() {
     if (this.tauntBy?.alive) return this.tauntBy
@@ -61,7 +67,7 @@ export class Enemy extends Creature {
   }
 
   update(dt) {
-    const P = G.player.pos, far = dist(this.pos, P)
+    const P = G.player.pos, far = G.near(this.pos)
     if (this.dead) { this.deadTick(dt, far); return }
     if (far > (this.camp ? 100 : 74)) { if (this.active) { this.show(false); if (this.state !== 'idle') { this.state = 'idle'; this.hp = this.max; this.pos.set(this.home.x, height(this.home.x, this.home.z), this.home.z) } } return }
     if (!this.active) this.show(true)
@@ -93,7 +99,8 @@ export class Enemy extends Creature {
 
   idle(dt) {
     this.t -= dt; const post = this.post
-    if (post === 'fire') { this.yaw = heading(this.pos, this.camp); if (this.anim.name !== 'sit' && dist(this.pos, this.home) < 1) this.anim.play('sit'); if (random() < dt * .04) this.anim.express(2, .8); if (dist(this.pos, this.home) < 1) return [0, 0, this.yaw] }
+    if (post === 'fire') { this.yaw = heading(this.pos, this.camp); if (this.anim.name !== 'sit' && dist(this.pos, this.home) < 1) this.anim.play('sit'); if (random() < dt * .05) this.anim.express(2, .8); if (dist(this.pos, this.home) < 1) return [0, 0, this.yaw] }
+    if (this.type === 'wolf' && !this.goal && random() < dt * .05) { this.howlT = 2.2; G.audio.voice('wolf', 'alert', this.pos) } if (post === 'camp' && this.anim && !this.anim.clip && !this.goal && random() < dt * .16) { const q = pick(['laugh', 'cheer', 'look', 'stretch', 'talk1']); this.anim.play(q); this.revel = q === 'cheer' ? 3 : 0; if (q === 'laugh') G.audio.voice(this.voice, 'attack', this.pos, 1.2) } if (this.revel > 0 && (this.revel -= dt) <= 0) this.anim.stop()
     if (post === 'guard') { const d = dist(this.pos, this.home); if (d < .8) return [0, 0, this.facing + sin(G.time * .5 + this.home.x) * .6] }
     if (this.t <= 0) { this.t = range(2.5, 6); const a = random() * TAU, r = range(1, post ? 5 : 8); this.goal = random() < .35 ? null : V(this.home.x + sin(a) * r, 0, this.home.z + cos(a) * r) }
     const g = post === 'fire' || post === 'guard' ? this.home : this.goal; if (!g || dist(g, this.pos) < .7) return [0, 0, this.yaw]
@@ -142,10 +149,10 @@ export class Enemy extends Creature {
     for (const f of [...G.fighters]) { const d = dist(f.pos, this.pos); if (!f.alive || d > a.reach + f.r || abs(angle(heading(this.pos, f.pos) - this.yaw)) > a.half && d > .9 || f.pos.y - this.pos.y > (a.jumpable ? 1 : 2.4)) continue; f.hurt(a.dmg * k * range(.9, 1.1), { src: this, kb: a.kb, stun: a.dmg > 40 ? .45 : 0 }) }
   }
   fire(a, f) {
-    const y = this.yaw, o = V(this.pos.x + sin(y) * .8, this.pos.y + this.height * .75, this.pos.z + cos(y) * .8), d = dist(o, f.pos), t = clamp(d / (a.ranged === 'spear' ? 24 : 15), .3, 1.3), to = V(f.pos.x + (f.vx ?? 0) * t * .7, f.pos.y + .9, f.pos.z + (f.vz ?? 0) * t * .7), g = a.ranged === 'spear' ? 9 : 17, src = this; G.audio.play('swing', this.pos)
-    const m = a.ranged === 'rock' ? new T.Mesh(new T.DodecahedronGeometry(.5), toon({ color: '#77707f' })) : a.ranged === 'flask' ? new T.Mesh(new T.SphereGeometry(.16, 8, 6), flat('#b7d14f')) : spear()
-    const land = p => { const q = V(p.x, height(p.x, p.z), p.z); if (a.ranged === 'rock') { G.audio.play('stone', q, 1.3); G.fx.shock(q, 2.6); G.fx.chunk(q, '#77707f', { n: 10, size: .2 }) } else if (a.ranged === 'flask') { G.audio.play('glass', q); G.fx.puff(V(q.x, q.y + .5, q.z), ['#b7d14f', '#7f9a3a'], { n: 14, size: .5, speed: 3 }) } if (a.ranged !== 'spear') for (const h of [...G.fighters]) if (dist(h.pos, q) < 2.4 && h.pos.y - q.y < 1.6) h.hurt(a.dmg, { from: q, src, kb: 5, elem: a.ranged === 'flask' ? 'poison' : null }) }
-    shoot({ team: 'e', pos: o, vel: lob(o, to, t, g), g, r: .25, life: 4, mesh: m, spin: a.ranged === 'spear' ? 0 : 9, stick: a.ranged === 'spear', onHit(h, p) { if (a.ranged === 'spear') h.hurt(a.dmg, { src, from: p.pos.clone().sub(p.vel), kb: 5 }); else land(p.pos) }, onGround(p) { a.ranged === 'spear' ? G.audio.play('thunk', p.pos, .6) : land(p.pos) } })
+    const y = this.yaw, o = V(this.pos.x + sin(y) * .8, this.pos.y + this.height * .75, this.pos.z + cos(y) * .8), d = dist(o, f.pos), t = clamp(d / (a.ranged === 'spear' ? 24 : a.ranged === 'arrow' ? 36 : 15), .15, 1.3), to = V(f.pos.x + (f.vx ?? 0) * t * .7, f.pos.y + .9, f.pos.z + (f.vz ?? 0) * t * .7), dart = a.ranged === 'spear' || a.ranged === 'arrow', g = dart ? 9 : 17, src = this; G.audio.play('swing', this.pos)
+    const m = a.ranged === 'rock' ? new T.Mesh(new T.DodecahedronGeometry(.5), toon({ color: '#77707f' })) : a.ranged === 'flask' ? new T.Mesh(new T.SphereGeometry(.16, 8, 6), flat('#b7d14f')) : a.ranged === 'arrow' ? shaft() : spear(); if (a.ranged === 'arrow') G.audio.play('arrow', this.pos)
+    const land = p => { const q = V(p.x, height(p.x, p.z), p.z); if (a.ranged === 'rock') { G.audio.play('stone', q, 1.3); G.fx.shock(q, 2.6); G.fx.chunk(q, '#77707f', { n: 10, size: .2 }) } else if (a.ranged === 'flask') { G.audio.play('glass', q); G.fx.puff(V(q.x, q.y + .5, q.z), ['#b7d14f', '#7f9a3a'], { n: 14, size: .5, speed: 3 }) } if (!dart) for (const h of [...G.fighters]) if (dist(h.pos, q) < 2.4 && h.pos.y - q.y < 1.6) h.hurt(a.dmg, { from: q, src, kb: 5, elem: a.ranged === 'flask' ? 'poison' : null }) }
+    shoot({ team: 'e', pos: o, vel: lob(o, to, t, g), g, r: .25, life: 4, mesh: m, spin: dart ? 0 : 9, stick: dart, onHit(h, p) { if (dart) h.hurt(a.dmg, { src, from: p.pos.clone().sub(p.vel), kb: 5 }); else land(p.pos) }, onGround(p) { dart ? G.audio.play('thunk', p.pos, .6) : land(p.pos) } })
   }
 
   /** Generaler styr sina trupper. */
@@ -153,11 +160,11 @@ export class Enemy extends Creature {
   rally(first) {
     if (this.dead || first && this.rallied) return; this.rallied = true; this.rallyT = 21; this.state = 'fight'; this.lost = 0; if (this.anim.name === 'sit') this.anim.stop(); this.atk = null; this.anim.play('roar', { speed: .75 }); this.wait = 1.5
     G.audio.play('horn', this.pos, 1.5); G.audio.voice(this.voice, 'alert', this.pos, this.size); G.fx.shock(this.pos, 14, '#e2694c', .8); G.shake = max(G.shake, .25)
-    G.hud.shout(this.name, first ? pick(['“INTRUDERS! To arms!”', '“Meat has walked into the camp!”']) : pick(['“ALL OF YOU! CHARGE!”', '“Surround them, you slugs!”', '“No one eats until they are dead!”']))
+    G.hud.shout(this.name, first ? this.type === 'banditking' ? '“A guest! Relieve them of everything.”' : pick(['“INTRUDERS! To arms!”', '“Meat has walked into the camp!”']) : this.type === 'banditking' ? pick(['“Redscarves! Earn your share!”', '“Cut their purse strings first!”']) : pick(['“ALL OF YOU! CHARGE!”', '“Surround them, you slugs!”', '“No one eats until they are dead!”']))
     for (const a of G.enemies) if (a.camp === this.camp && a !== this && !a.dead && a.state !== 'flee') { a.alert(this.focus ?? G.player, true); if (!first) { a.apply('rage', 8); a.hp = min(a.max, a.hp + a.max * .15) } }
   }
   onDie() {
-    this.atk = null; this.fly = null; this.trail?.update(.5, false); if (this.anim) { this.anim.play('die'); this.anim.express(1, 99) } this.squash = .2; this.corpseT = this.boss ? 90 : 50; this.respawn = this.camp ? 1e9 : 95
+    this.atk = null; this.fly = null; this.trail?.update(.5, false); if (this.anim) { this.anim.play(random() < .5 ? 'die' : 'die2'); this.anim.express(1, 99) } this.squash = .2; this.corpseT = this.boss ? 90 : 50; this.respawn = this.camp ? 1e9 : 95
     if (this.leader && this.camp) { this.camp.fallen = G.time; s.camps[this.camp.id] = (s.camps[this.camp.id] ?? 0) + 1; for (const a of G.enemies) if (a.camp === this.camp && !a.dead) { a.interrupt(); a.state = 'flee'; a.t = range(3, 7); a.hp = min(a.hp, a.max * .55); a.anim?.express(3, 5) } G.hud.tell('Their leader has fallen. The rest are panicking!') }
   }
   deadTick(dt, far) {
@@ -168,27 +175,29 @@ export class Enemy extends Creature {
 
   draw(dt, speed) {
     const A = this.atk
-    if (this.anim) { if (this.st.stun > 0 && this.anim.name !== 'stun' && this.anim.name !== 'hurt') this.anim.play('stun'); if (!(this.st.stun > 0) && this.anim.name === 'stun') this.anim.stop(); this.anim.update(dt, { speed: speed / (this.rig.scale > 1.4 ? this.rig.scale * .75 : 1), stride: this.def.stride ?? 1, air: this.air > .6 && !A, still: !!A }); if (this.trail) this.trail.update(dt, this.anim.trailing, this.rig.bones.wpn, ...this.def.blade); return }
+    if (this.anim && this.st.stun <= 0 && this.state === 'fight' && this.anim.name && ['sit', 'cheer', 'laugh', 'look', 'stretch', 'talk1'].includes(this.anim.name)) this.anim.stop()
+    if (this.anim) { if (this.st.stun > 0 && this.anim.name !== 'stun' && this.anim.name !== 'hurt') this.anim.play('stun'); if (!(this.st.stun > 0) && this.anim.name === 'stun') this.anim.stop(); this.anim.update(dt, { idle: this.state === 'idle' && !this.post, speed: speed / (this.rig.scale > 1.4 ? this.rig.scale * .75 : 1), stride: this.def.stride ?? 1, air: this.air > .6 && !A, still: !!A }); if (this.trail) this.trail.update(dt, this.anim.trailing, this.rig.bones.wpn, ...this.def.blade); return }
     if (this.type === 'slime') { const p = A ? A.t / A.hit : 0; this.rig.animate(dt, { speed, squash: A ? p < .55 ? 1 - p * .75 : A.t < A.hit ? 1.55 : .5 : 1 }) }
-    else { const p = A ? A.t / A.hit : 0, q = A?.a.id === 'pounce'; this.rig.animate(dt, { speed: A ? 0 : speed, crouch: A && p < .5 ? (q ? 1 : .35) : 0, bite: A ? p > .3 && A.t < A.hit + .06 ? 1 : 0 : this.state === 'fight' ? .18 : 0, up: this.fly ? 1 : 0, hurt: this.st.stun > 0 ? 1 : 0 }) }
+    else { const p = A ? A.t / A.hit : 0, q = A?.a.id === 'pounce'; this.rig.animate(dt, { speed: A ? 0 : speed, crouch: A && p < .5 ? (q ? 1 : .35) : 0, bite: A ? p > .3 && A.t < A.hit + .06 ? 1 : 0 : this.state === 'fight' ? .18 : 0, up: this.fly ? 1 : 0, hurt: this.st.stun > 0 ? 1 : 0, howl: (this.howlT = (this.howlT ?? 0) - dt) > 0 ? 1 : 0 }) }
   }
 }
+function shaft() { const g = new T.Group(); g.add(new T.Mesh(new T.CylinderGeometry(.022, .022, .9, 5).rotateX(PI / 2), toon({ color: '#6d4634' })), new T.Mesh(new T.ConeGeometry(.06, .2, 5).rotateX(PI / 2).translate(0, 0, .5), flat('#d9dde0')), new T.Mesh(new T.BoxGeometry(.13, .012, .18).translate(0, 0, -.38), flat('#c0453f'))); return g }
 function spear() { const g = new T.Group(); g.add(new T.Mesh(new T.CylinderGeometry(.03, .03, 1.9, 5).rotateX(PI / 2), toon({ color: '#6d4634' })), new T.Mesh(new T.OctahedronGeometry(.12).scale(.7, .4, 2.4).translate(0, 0, 1.05), toon({ color: '#8e939c' }))); return g }
 
 /** Ställer ut monster i världen. Allt som hamnar för nära en stad flyttas utåt. */
 export function populate() {
   const R = rng(4242)
   const put = (type, x, z, extra) => { const q = sanctuary(x, z); if (q.d < 9) { x += q.nx * (9 - q.d); z += q.nz * (9 - q.d) } if (peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 10)) return null; if (!extra && camps.some(c => hypot(c.x - x, c.z - z) < c.r + 10)) return null; const e = new Enemy(type, x, z, extra); G.enemies.push(e); return e }
-  for (const [x, z] of [[-42, 8], [-46, 3], [-50, 13], [-58, 14], [-62, 0], [-66, 8], [38, 13], [43, 18], [46, 10], [50, 20], [36, 52], [-38, 52], [63, 28], [-72, 58], [40, -8], [-40, 24]]) put('slime', x, z)
-  for (const [x, z] of [[58, -52], [47, -43], [75, -28], [66, -66], [-60, -12], [88, 30], [170, -110], [-150, -60]]) put('golem', x, z)
-  for (const [x, z] of [[46, 42], [-45, 42], [86, -76], [30, 90], [-99, 160], [95, -150], [-60, 110], [160, 0]]) for (let j = 0; j < 4; j++) put('wolf', x + R.range(-6, 6), z + R.range(-6, 6))
-  for (const [x, z] of [[-48, 74], [92, 78], [-110, -108], [215, 20], [-172, -62], [70, 200]]) for (let j = 0; j < 4; j++) put(j === 3 ? 'goblinthrower' : 'goblin', x + R.range(-5, 5), z + R.range(-5, 5))
-  for (const [x, z] of [[76, -8], [-108, 90], [-232, 30], [212, -100], [-50, -170]]) for (let j = 0; j < 3; j++) put(j === 2 ? 'orcspear' : 'orc', x + R.range(-4, 4), z + R.range(-4, 4))
+  // slemmisar nära stadens portar, farligare saker längre bort
+  for (const [x, z] of [[-122, 24], [-126, -4], [-118, 40], [-136, 6], [124, 26], [120, -6], [134, 40], [-24, 126], [22, 128], [-40, 134], [38, 138], [8, 146], [-140, 60], [142, 58], [-160, 20], [156, 20]]) put('slime', x, z)
+  const spread = (type, n, lo, hi, size, mix) => { for (let i = 0, k = 0; i < n * 30 && k < n; i++) { const a = R() * TAU, r = R.range(lo, hi), x = sin(a) * r, z = cos(a) * r; if (height(x, z) < -1.6 || height(x, z) > 24 || sanctuary(x, z).d < 22 || camps.some(c => hypot(c.x - x, c.z - z) < c.r + 26) || peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 30)) continue; k++; for (let j = 0; j < size; j++) put(mix && j >= size - 1 ? mix : type, x + R.range(-6, 6), z + R.range(-6, 6)) } }
+  spread('slime', 9, 130, 240, 3); spread('wolf', 15, 150, 520, 4); spread('goblin', 10, 180, 520, 4, 'goblinthrower'); spread('golem', 10, 200, 520, 1); spread('orc', 11, 230, 530, 3, 'orcspear'); spread('bandit', 7, 200, 520, 3, 'banditarcher')
+  for (const [x, z] of [[122, -118], [140, -96], [106, -112]]) put('golem', x, z)
   for (const c of camps) fill(c, R)
 }
 function fill(c, R) {
   const orc = c.kind === 'orc', base = { camp: c }, add = (type, a, r, extra) => { const x = c.x + sin(a) * r, z = c.z + cos(a) * r, e = new Enemy(type, x, z, { ...base, ...extra }); e.yaw = a + PI; G.enemies.push(e); return e }
-  let left = c.count; const melee = orc ? 'orc' : 'goblin', far = orc ? 'orcspear' : 'goblinthrower'
+  let left = c.count; const melee = { orc: 'orc', goblin: 'goblin', bandit: 'bandit' }[c.kind], far = { orc: 'orcspear', goblin: 'goblinthrower', bandit: 'banditarcher' }[c.kind]
   const boss = add(c.boss, c.gate + PI, 4.6, { post: 'guard', facing: c.gate, name: c.bossName }); boss.yaw = c.gate; c.leader = boss
   for (const s2 of [-1, 1]) for (const q of [0, 1]) { add(q ? far : melee, c.gate + s2 * (.14 + q * .1), c.r + (q ? -2 : 2), { post: 'guard', facing: c.gate }); left-- }
   const ring = orc ? 8 : 4; for (let i = 0; i < ring; i++) { add(melee, c.gate + (i + .5) / ring * TAU, orc ? 3.9 : 2.8, { post: 'fire' }); left-- }
@@ -197,5 +206,5 @@ function fill(c, R) {
 export function updateEnemies(dt) {
   tokens.clear(); for (const e of G.enemies) if (e.atk && !e.boss && e.atk.f && !e.atk.a?.ranged) tokens.set(e.atk.f, (tokens.get(e.atk.f) ?? 0) + 1)
   for (const e of G.enemies) e.update(dt)
-  for (const c of camps) if (c.fallen && G.time - c.fallen > 420 && dist(c, G.player.pos) > 110) { c.fallen = 0; for (const e of G.enemies) if (e.camp === c && e.dead) e.revive() }
+  for (const c of camps) if (c.fallen && G.time - c.fallen > 420 && dist(c, G.player.pos) > 130) { c.fallen = 0; for (const e of G.enemies) if (e.camp === c && e.dead) e.revive() }
 }

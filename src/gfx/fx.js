@@ -105,13 +105,13 @@ export class FX {
     if (blood) this.chunk(p, blood, { n: heavy ? 7 : 4, speed: 3.4, size: .07, life: .6 })
   }
 
-  ground(mode, pos, r, color, { life = 1, alpha = 1, yaw = 0, spread = .6, length = 0, width = 0, map, spin = 0, segs, rings, fn } = {}) {
+  ground(mode, pos, r, color, { life = 1, alpha = 1, yaw = 0, spread = .6, length = 0, width = 0, map, spin = 0, segs, rings, fn, flatY } = {}) {
     const P = [], K = [], I = [], line = mode === 'line'; segs ??= line ? 4 : clamp(Math.ceil(r * 5), 24, 56); rings ??= line ? Math.ceil(length) : clamp(Math.ceil(r * .9), 3, 9)
     for (let i = 0; i <= rings; i++) for (let j = 0; j <= segs; j++) {
       let x, z
       if (line) { const a = (j / segs - .5) * width, b = i / rings * length; x = pos.x + sin(yaw) * b + cos(yaw) * a; z = pos.z + cos(yaw) * b - sin(yaw) * a; K.push(j / segs, i / rings) }
       else { const a = (j / segs - .5) * TAU, l = i / rings; x = pos.x + sin(a + yaw) * l * r; z = pos.z + cos(a + yaw) * l * r; K.push(l, a) }
-      P.push(x, height(x, z) + .09, z)
+      P.push(x, flatY ?? height(x, z) + .09, z)
       if (i && j) { const a = (i - 1) * (segs + 1) + j - 1, b = a + segs + 1; I.push(a, b, a + 1, a + 1, b, b + 1) }
     }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); g.setAttribute('k', new T.Float32BufferAttribute(K, 2)); g.setIndex(I)

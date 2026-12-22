@@ -2,6 +2,7 @@
 import * as T from 'three'
 import { Kit, limb, lock, lathe, sheet, spawn } from '../gfx/kit.js'
 import { ramp, paint } from '../gfx/toon.js'
+import { LOOK } from '../core/gear.js'
 import { sin, cos, PI, TAU } from '../core/math.js'
 
 const INK = '#2a2434', GOLD = '#c99a45', STEEL = '#aab4c0', LEATHER = '#6d4634', SKIN = '#f2c7a0'
@@ -103,22 +104,22 @@ const plate = (c, k, s, big) => { // lager av axelplåtar
 
 /** Vapen byggs längs +y från handens grepp. */
 const weapons = {
-  sword(k, b) {
-    k.bone('wpn', b, 0, -.04, .02).add('wpn', 'cyl', INK, [0, 0, 0], [.05, .3, .05]).add('wpn', 'gem', GOLD, [0, -.18, 0], .09).add('wpn', 'box', GOLD, [0, .16, 0], [.34, .05, .08]).add('wpn', 'gem', '#6fb7d8', [0, .17, .03], .1)
-    k.add('wpn', sheet([[-.05, .18, 0], [0, .18, .018], [.05, .18, 0], [0, .18, -.018], [-.055, 1.02, 0], [0, 1.0, .016], [.055, 1.02, 0], [0, 1.0, -.016], [0, 1.26, 0]], [[0, 1, 4], [1, 5, 4], [1, 2, 5], [2, 6, 5], [2, 3, 6], [3, 7, 6], [3, 0, 7], [0, 4, 7], [4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8]]), '#dfe6ea')
+  sword(k, b, L, t) {
+    k.bone('wpn', b, 0, -.04, .02).add('wpn', 'cyl', INK, [0, 0, 0], [.05, .3, .05]).add('wpn', 'gem', GOLD, [0, -.18, 0], .09).add('wpn', 'box', GOLD, [0, .16, 0], [.34, .05, .08]).add('wpn', 'gem', L.gem, [0, .17, .03], .11, [0, 0, 0], t > 2 ? 1 : 0); if (t > 3) k.add('wpn', 'box', L.gem, [0, .62, .012], [.025, .8, .03], [0, 0, 0], 1); if (t > 2) for (const s of [-1, 1]) k.add('wpn', lock(.2, .08, .4), L.trim, [s * .15, .16, 0], 1, [0, 0, -s * 1.1])
+    k.add('wpn', sheet([[-.05, .18, 0], [0, .18, .018], [.05, .18, 0], [0, .18, -.018], [-.055, 1.02, 0], [0, 1.0, .016], [.055, 1.02, 0], [0, 1.0, -.016], [0, 1.26, 0]], [[0, 1, 4], [1, 5, 4], [1, 2, 5], [2, 6, 5], [2, 3, 6], [3, 7, 6], [3, 0, 7], [0, 4, 7], [4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8]]), L.metal, [0, 0, 0], [1 + t * .07, 1 + t * .03, 1 + t * .05])
   },
-  hammer(k, b) {
+  hammer(k, b, L, t) {
     k.bone('wpn', b, 0, -.04, .02).add('wpn', 'cyl', LEATHER, [0, .35, 0], [.065, 1.35, .065]).add('wpn', 'gem', GOLD, [0, -.36, 0], .13)
-    k.add('wpn', 'box', '#6f7785', [0, 1.08, 0], [.34, .36, .62]).add('wpn', 'box', GOLD, [0, 1.08, .24], [.37, .39, .07]).add('wpn', 'box', GOLD, [0, 1.08, -.24], [.37, .39, .07]).add('wpn', 'gem', '#e0a04a', [.17, 1.08, 0], .16).add('wpn', 'gem', '#e0a04a', [-.17, 1.08, 0], .16).add('wpn', 'cone', '#8b93a0', [0, 1.36, 0], [.16, .26, .16])
+    k.add('wpn', 'box', t ? L.metal : '#6f7785', [0, 1.08, 0], [.34 + t * .015, .36 + t * .015, .62 + t * .03]).add('wpn', 'box', GOLD, [0, 1.08, .24], [.37, .39, .07]).add('wpn', 'box', GOLD, [0, 1.08, -.24], [.37, .39, .07]).add('wpn', 'gem', L.gem, [.18, 1.08, 0], .18, [0, 0, 0], t > 2 ? 1 : 0).add('wpn', 'gem', L.gem, [-.18, 1.08, 0], .18, [0, 0, 0], t > 2 ? 1 : 0).add('wpn', 'cone', '#8b93a0', [0, 1.36, 0], [.16, .26, .16])
   },
-  staff(k, b) {
+  staff(k, b, L, t) {
     k.bone('wpn', b, 0, -.04, .02).add('wpn', 'cyl', '#5d4034', [0, .15, 0], [.05, 1.9, .05]); for (let i = 0; i < 3; i++) k.add('wpn', lock(.34, .08, -.5), '#5d4034', [sin(i * 2.1) * .04, 1.05, cos(i * 2.1) * .04], 1, [cos(i * 2.1) * .5, 0, -sin(i * 2.1) * .5])
-    k.add('wpn', 'gem', '#8fd0ea', [0, 1.3, 0], [.2, .32, .2], [0, 0, 0], 1).add('wpn', 'cyl', GOLD, [0, 1.02, 0], [.09, .08, .09])
+    k.add('wpn', 'gem', t ? L.gem : '#8fd0ea', [0, 1.3, 0], [.2 + t * .012, .32 + t * .02, .2 + t * .012], [0, 0, 0], 1); if (t > 2) k.add('wpn', new T.TorusGeometry(.24, .02, 5, 20), L.trim, [0, 1.3, 0], 1); if (t > 4) k.add('wpn', new T.TorusGeometry(.24, .02, 5, 20), L.trim, [0, 1.3, 0], 1, [0, PI / 2, 0]); k.add('wpn', 'cyl', GOLD, [0, 1.02, 0], [.09, .08, .09])
   },
-  bow(k, b) {
+  bow(k, b, L, t) {
     k.bone('wpn', b, 0, -.04, 0).bone('string', 'wpn', 0, 0, -.02)
     const pts = []; for (let i = 0; i <= 10; i++) { const t = i / 5 - 1; pts.push(new T.Vector3(0, t * .72, .2 - t * t * .34 + (Math.abs(t) > .8 ? (Math.abs(t) - .8) * .5 : 0))) }
-    k.add('wpn', new T.TubeGeometry(new T.CatmullRomCurve3(pts), 14, .024, 6), '#7a4c33').add('wpn', 'cyl', INK, [0, 0, .2], [.06, .2, .06]).add('wpn', 'gem', GOLD, [0, .5, .14], [.05, .12, .05]).add('wpn', 'gem', GOLD, [0, -.5, .14], [.05, .12, .05])
+    k.add('wpn', new T.TubeGeometry(new T.CatmullRomCurve3(pts), 14, .024 + t * .002, 6), t > 3 ? L.metal : '#7a4c33').add('wpn', 'cyl', INK, [0, 0, .2], [.06, .2, .06]).add('wpn', 'gem', t ? L.gem : GOLD, [0, .5, .14], [.06, .15, .06], [0, 0, 0], t > 2 ? 1 : 0).add('wpn', 'gem', t ? L.gem : GOLD, [0, -.5, .14], [.06, .15, .06], [0, 0, 0], t > 2 ? 1 : 0); if (t > 2) for (const s of [-1, 1]) k.add('wpn', lock(.24, .07, .5), L.trim, [0, s * .66, -.06], 1, [s > 0 ? -.4 : PI + .4, 0, 0])
   },
   flask(k, b) {
     k.bone('wpn', b, 0, -.1, .04).add('wpn', lathe([[0, -.09], [.09, -.06], [.1, .02], [.04, .1], [.035, .18]], 10), '#9fd36a', [0, 0, 0], 1, [0, 0, 0], .6).add('wpn', 'cyl', LEATHER, [0, .19, 0], [.06, .05, .06])
@@ -144,7 +145,7 @@ const looks = {}
 export function person(o) {
   const key = JSON.stringify(o)
   const model = looks[key] ??= (() => {
-    const k = new Kit(), { coat = '#2d4468', trim = GOLD, trousers = '#3a3547', under = '#e6dcc8', outfit } = o, heavy = outfit === 'knight', S = heavy ? { ...hero, shoulder: .33, hipW: .14 } : hero
+    const at = o.at ?? 1, k = new Kit(), { coat = '#2d4468', trim = at === 1 ? GOLD : LOOK[at].trim, trousers = '#3a3547', under = '#e6dcc8', outfit } = o, heavy = outfit === 'knight', S = heavy ? { ...hero, shoulder: .33, hipW: .14 } : hero
     skeleton(k, S)
     // bål: midja, bröst, krage
     k.add('hips', lathe([[0, -.12], [.15, -.1], [.185, 0], [.16, .16], [.145, .24]], 12), heavy ? STEEL : trousers, [0, 0, 0], [heavy ? 1.35 : 1.1, 1, heavy ? 1.1 : .86])
@@ -165,9 +166,10 @@ export function person(o) {
     }
     // kläder per yrke
     const skirt = (len, w, c, open) => { for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + .35; if (open && Math.abs(a - PI * 2) < .5) continue; k.add('hips', lock(len, .24, .1, .22, 3), c, [sin(a) * .15, .1, cos(a) * .115], [1.05, 1, w], [PI - cos(a) * .17, 0, sin(a) * .17]) } }
-    if (outfit === 'swordsman') { plate('#7f8a9c', k, -1, .95); skirt(.52, .8, coat, true); k.add('chest', 'box', LEATHER, [.02, .13, .165], [.06, .5, .03], [0, 0, .68]).add('chest', 'gem', '#7cc0dc', [0, .27, .19], [.09, .12, .05]).add('hips', 'box', LEATHER, [.2, .05, .03], [.07, .16, .15]) }
+    const plateC = at ? LOOK[at].metal : '#8a7f78'; if (outfit !== 'knight' && outfit !== 'guild' && outfit !== 'plain' && at > 2) { plate(plateC, k, 1, .82 + at * .03); if (outfit !== 'swordsman') plate(plateC, k, -1, .82 + at * .03) } if (at > 3 && outfit !== 'knight' && outfit !== 'plain') for (const n of 'RL') k.add('shin' + n, 'gem', plateC, [0, .01, .08], [.15, .2, .09])
+    if (outfit === 'swordsman') { if (at) plate(at > 1 ? plateC : '#7f8a9c', k, -1, .95 + at * .02); skirt(.52, .8, coat, true); k.add('chest', 'box', LEATHER, [.02, .13, .165], [.06, .5, .03], [0, 0, .68]).add('chest', 'gem', '#7cc0dc', [0, .27, .19], [.09, .12, .05]).add('hips', 'box', LEATHER, [.2, .05, .03], [.07, .16, .15]) }
     if (outfit === 'knight') {
-      plate(STEEL, k, -1, 1.45); plate(STEEL, k, 1, 1.45); k.add('chest', 'gem', trim, [0, .16, .235], [.2, .3, .07]).add('chest', 'cyl', '#8a94a3', [0, .37, 0], [.38, .16, .34]).add('chest', 'box', trim, [0, .02, .2], [.42, .035, .05])
+      const kp = at < 1 ? '#8f8078' : at > 3 ? LOOK[at].metal : STEEL; plate(kp, k, -1, 1.45 + at * .03); plate(kp, k, 1, 1.45 + at * .03); k.add('chest', 'gem', trim, [0, .16, .235], [.2, .3, .07]).add('chest', 'cyl', '#8a94a3', [0, .37, 0], [.38, .16, .34]).add('chest', 'box', trim, [0, .02, .2], [.42, .035, .05])
       for (let i = 0; i < 7; i++) { const a = i / 7 * TAU + .45; k.add('hips', 'box', i % 2 ? STEEL : '#8a94a3', [sin(a) * .23, -.06, cos(a) * .19], [.2, .3, .035], [-cos(a) * .22, a, 0]) }
       k.add('hips', lock(.62, .3, .05, .12, 3), coat, [0, .1, .19], 1, [PI - .08, 0, 0])
     }
@@ -185,6 +187,9 @@ export function person(o) {
       for (let i = -2; i <= 2; i++) { const c = ['#9fd36a', '#e07a45', '#86c5df', '#c98bd1', '#e3c35a'][i + 2]; k.add('hips', lathe([[0, -.06], [.045, -.045], [.048, .01], [.018, .05], [.018, .09]], 8), c, [i * .075, .09, .175 - i * i * .012], 1, [0, 0, 0], .5) }
       k.add('hips', 'round', LEATHER, [.25, -.04, -.02], [.17, .24, .26]).add('hips', 'box', '#82573f', [.29, .03, -.02], [.12, .12, .28])
     }
+    if (outfit === 'plain') { skirt(.44, .95, coat); k.add('chest', 'box', under, [0, .3, .14], [.13, .2, .06]).add('hips', 'round', LEATHER, [-.22, -.02, .02], [.14, .18, .18]) }
+    if (o.apron) k.add('hips', lock(.66, .42, .03, .1, 3), o.apron, [0, .14, .17], 1, [PI - .05, 0, 0]).add('chest', 'box', o.apron, [0, .12, .165], [.26, .36, .03])
+    if (o.beard) for (let i = -2; i <= 2; i++) k.add('head', lock(.24 - Math.abs(i) * .04, .13, .1), o.hairColor, [i * .07, .08, .22 - Math.abs(i) * .03], 1, [PI - .25, 0, i * .14])
     if (outfit === 'guild') { skirt(.62, 1, coat); k.add('chest', 'box', under, [0, .2, .15], [.17, .34, .05]).add('chest', 'gem', '#b8434a', [0, .36, .16], [.2, .1, .06]) }
     if (o.scarf) {
       k.add('chest', lathe([[.1, .36], [.19, .4], [.2, .47], [.12, .52]], 12), o.scarf, [0, 0, .015], [1, 1, .95]).bone('scarf0', 'chest', .1, .44, -.13)
@@ -204,8 +209,8 @@ export function person(o) {
     if (outfit === 'mage' && o.hat !== false) { k.add('head', lathe([[.05, .02], [.52, -.03], [.54, 0], [.3, .06], [.2, .2], [.12, .42]], 16), coat, [0, hy + .2, -.03], 1, [-.16, 0, 0]).add('head', lock(.42, .28, -.7, 1), coat, [0, hy + .58, -.1], 1, [-.35, 0, .3]).add('head', 'cyl', trim, [0, hy + .3, -.05], [.55, .07, .55], [-.16, 0, 0]) }
     if (outfit === 'alchemist') for (const s of [-1, 1]) k.add('head', 'cyl', '#8a6a3c', [s * .115, hy + .2, .27], [.19, .08, .19], [PI / 2 - .5, 0, 0]).add('head', 'cyl', '#e3a23f', [s * .115, hy + .218, .305], [.14, .03, .14], [PI / 2 - .5, 0, 0], .8)
     if (o.glasses) for (const s of [-1, 1]) k.add('head', new T.TorusGeometry(.075, .009, 5, 16), GOLD, [s * .1, hy - .02, .285], 1, [0, s * .25, 0])
-    if (o.weapon) weapons[o.weapon](k, o.weapon === 'bow' ? 'handL' : 'handR')
-    if (o.shield) {
+    if (o.weapon) weapons[o.weapon](k, o.weapon === 'bow' ? 'handL' : 'handR', LOOK[o.wt ?? 1], o.wt ?? 1)
+    if (o.shield && o.shield !== 'none') {
       k.bone('shield', 'foreL', .06, -.24, .02)
       const w = o.shield === 'tower' ? 1 : .62, h = o.shield === 'tower' ? 1 : .55, c = o.shieldColor ?? coat
       const sh = (e, z) => sheet([[-.36 * w - e, .62 * h + e, z - .1], [0, .74 * h + e, z], [.36 * w + e, .62 * h + e, z - .1], [.38 * w + e, -.3 * h, z - .1], [0, -.82 * h - e, z - .02], [-.38 * w - e, -.3 * h, z - .1], [0, -.1, z + .06]], [[0, 6, 1], [1, 6, 2], [2, 6, 3], [3, 6, 4], [4, 6, 5], [5, 6, 0]])
@@ -253,7 +258,7 @@ export function brute(kind) {
     else { k.add('head', 'orb', INK, [0, hy + .22, -.08], [.26, .2, .34]); for (let i = 0; i < 4; i++) k.add('head', lock(.3, .12, -.4), INK, [0, hy + .26 - i * .05, .02 - i * .1], 1, [-.5 - i * .3, 0, 0]); k.add('chest', 'box', LEATHER, [0, .15, .02], [.12, .95, .86], [0, 0, .75]) }
     if (boss || chief) { const w = t * .5, p = [], tr = []; for (let i = 0; i <= 6; i++) { const s = i / 6 * 2 - 1; p.push([s * w, 0, -.12], [s * w * 1.3, -.62 * t - (i % 2) * .1, -.2 - (i % 2) * .05]); if (i) { const b = i * 2; tr.push([b - 2, b - 1, b], [b, b - 1, b + 1]) } } k.add('cape', sheet(p, tr), cloth).add('cape2', sheet(p.map(([x, y, z]) => [x * 1.25, y, z]), tr), cloth) }
     const w = { orc: 'axe', orcspear: 'spear', general: 'greataxe', goblin: 'dagger', goblinthrower: 'flask', chief: 'axe' }[kind]
-    weapons[w](k, 'handR')
+    weapons[w](k, 'handR', LOOK[1], 1)
     return k.bake(3)
   })()
   const rig = spawn(model), gob = kind.startsWith('goblin') || kind === 'chief'

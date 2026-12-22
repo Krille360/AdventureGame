@@ -15,7 +15,7 @@ class Animal extends Creature {
   constructor(name, x, z) { const d = kinds[name]; super(quadruped(name), x, z, { ...d, name, species: name, kind: 'animal', corpse: 70 }); this.t = range(0, 4); this.mode = 'graze' }
   hurtBy(src) { if (this.brave) { this.mode = 'charge'; this.foe = src } else { this.mode = 'flee'; this.t = 6 } for (const a of G.animals) if (a !== this && !a.dead && !a.brave && dist(a.pos, this.pos) < 14) { a.mode = 'flee'; a.t = 4 } }
   update(dt) {
-    const P = G.player.pos, far = dist(P, this.pos)
+    const P = G.player.pos, far = G.near(this.pos)
     if (this.dead) { if (this.corpseT > 0) { if (this.corpseTick(dt)) { this.physics(dt); this.rig.animate(dt, { dead: true }) } } else if (this.deadT > 140 && far > 50 || (this.deadT += dt, false)) { this.dead = this.carved = false; this.hp = this.max; this.mode = 'graze'; this.pos.set(this.home.x, height(this.home.x, this.home.z), this.home.z); this.show(false) } return }
     if (far > 68) { this.show(false); return } if (!this.active) this.show(true)
     const k = this.status(dt); if (this.dead) return; this.t -= dt; let v = 0, y = this.yaw, graze = 0, crouch = 0, bite = 0
@@ -30,7 +30,7 @@ class Animal extends Creature {
 }
 export function stockWildlife() {
   const R = rng(909), put = (n, x, z) => { if (!blocked(x, z, 1)) G.animals.push(new Animal(n, x, z)) }
-  for (const [n, x, z] of [['Fox', 24, 40], ['Hare', -14, 46], ['Deer', 32, 34], ['Deer', -36, 34], ['Boar', 38, 60], ['Hare', 25, 52], ['Deer', -30, 62]]) put(n, x, z)
-  for (let j = 0; j < 78; j++) { const a = R() * TAU, d = R.range(38, 255), x = sin(a) * d, z = cos(a) * d; if (camps.some(c => hypot(c.x - x, c.z - z) < c.r + 8) || peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 16) || sanctuary(x, z).d < 0) continue; const n = R.pick(['Deer', 'Deer', 'Fox', 'Hare', 'Hare', 'Boar']); put(n, x, z); if (n === 'Deer') put('Deer', x + 3, z + 2) }
+  for (const [n, x, z] of [['Fox', 20, 122], ['Hare', -14, 120], ['Deer', 44, 126], ['Deer', -48, 126], ['Boar', 58, 134], ['Hare', 28, 134], ['Deer', -120, 60]]) put(n, x, z)
+  for (let j = 0; j < 230; j++) { const a = R() * TAU, d = 120 + Math.sqrt(R()) * 415, x = sin(a) * d, z = cos(a) * d; if (height(x, z) < -1.8 || height(x, z) > 40 || camps.some(c => hypot(c.x - x, c.z - z) < c.r + 8) || peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 16) || sanctuary(x, z).d < 0) continue; const n = R.pick(['Deer', 'Deer', 'Fox', 'Hare', 'Hare', 'Boar']); put(n, x, z); if (n === 'Deer') { put('Deer', x + 3, z + 2); if (R() < .5) put('Deer', x - 2, z + 4) } }
 }
 export const updateWildlife = dt => { for (const a of G.animals) a.update(dt) }

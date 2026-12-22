@@ -1,31 +1,57 @@
 /** Träffar, projektiler och zoner. */
 import * as T from 'three'
 import { G } from '../core/game.js'
-import { power } from '../core/state.js'
+import { s, power, practise, mastery } from '../core/state.js'
 import { height, blocked } from '../world/map.js'
 import { hypot, abs, angle, heading, dist, random, range, clamp, max } from '../core/math.js'
 
 export const V = (x, y, z) => new T.Vector3(x, y, z)
 export const mid = a => V(a.pos.x, a.pos.y + (a.height ?? 2) * .5, a.pos.z)
-/** Allt som går att slå på. */
-export const prey = () => [...G.enemies, ...G.animals].filter(a => !a.dead && a.active)
-export const foes = () => G.enemies.filter(a => !a.dead && a.active)
+const human = f => f && (f === G.player || f === G.buddy)
+/** Pågår en strid med monster nära kämpen? */
+export const inFight = (f, r = 17) => G.enemies.some(a => !a.dead && a.active && (a.state === 'fight' || a.state === 'wake') && dist(a.pos, f.pos) < r + a.r)
+/**
+ * Får f träffa vännen a? Med PvP på räknas slaget om man siktar på vännen,
+ * eller om inga monster är i närheten. Annars skulle varje svep i en strid
+ * träffa de egna.
+ */
+function fair(f, a, busy) {
+  if (a === f || a.owner === f) return false
+  if (!a.friendly?.(f)) return true
+  if (!human(f) || !s.pvp) return false
+  return f.aim.target === a || !busy()
+}
+const others = f => [...G.folk, ...G.fighters.filter(a => !a.minion || a.owner !== f)]
+/** Allt som f kan slå på. */
+export function prey(f) {
+  if (f?.rogue) return G.fighters.filter(a => a !== f && a.alive && !a.rogue)
+  const L = [...G.enemies, ...G.animals].filter(a => !a.dead && a.active); if (f) { let b; const busy = () => b ??= inFight(f); for (const a of others(f)) if (!a.dead && a.active && fair(f, a, busy)) L.push(a) } return L
+}
+/** Fientliga mål: monster, och folk som redan är ute efter f. */
+export function foes(f) {
+  if (f?.rogue) return prey(f)
+  const L = G.enemies.filter(a => !a.dead && a.active); if (f) for (const a of others(f)) if (!a.dead && a.active && a !== f && !a.friendly?.(f)) L.push(a); return L
+}
 
 const projectiles = [], zones = []
 
 export function amount(f, base) {
-  let n = base * (f.power ?? power()) * (f.buffs?.might ? 1.3 : 1) * (f.buffs?.wolf ? 1.15 : 1) * (f.buffs?.dragon ? 1.25 : 1), crit = random() < .08 + (f.critNext ? 1 : 0) + (f.buffs?.crit ? .25 : 0)
+  let n = base * (f.m ?? 1) * (f.power ?? power()) * (f.buffs?.might ? 1.3 : 1) * (f.buffs?.wolf ? 1.15 : 1) * (f.buffs?.dragon ? 1.25 : 1), crit = random() < .08 + (f.critNext ? 1 : 0) + (f.buffs?.crit ? .25 : 0)
   return { n: Math.round(n * range(.93, 1.07) * (crit ? 1.8 : 1)), crit }
 }
 export function strike(f, a, base, o = {}) {
   const { n, crit } = amount(f, base); const dealt = a.take(n, { src: f, crit, dir: V(a.pos.x - f.pos.x, 0, a.pos.z - f.pos.z).normalize(), ...o })
-  if (dealt !== false) { f.critNext = false; f.onDealt?.(a, n, o) }
+  if (dealt !== false) {
+    f.critNext = false; f.onDealt?.(a, n, o)
+    // övning ger färdighet: varje träff räknas, men dockor lär en bara grunderna
+    if (f === G.player && f.using && !o.dot && f.practised !== f.casts) { f.practised = f.casts; const l = practise(f.using, a.dummy ? 1 : a.boss ? 3 : 1, a.dummy ? 4 : 10); if (l) { G.audio.play('level', null, .6); G.hud.tell(`${f.usingName}: practice level ${l}`); f.m = 1 + mastery(f.using).l * .07 } else if (a.dummy && mastery(f.using).l >= 4) G.hud.hint('dummy', 'The dummy has taught you all it knows about that. Try something that hits back.') }
+  }
   return dealt
 }
 /** Båge framför kämpen. half är halva öppningsvinkeln. */
 export function arc(f, reach, half, base, o = {}) {
   let n = 0
-  for (const a of prey()) {
+  for (const a of prey(f)) {
     const d = dist(a.pos, f.pos); if (d > reach + a.r || a.pos.y - f.pos.y > 2.6 || a.pos.y + a.height < f.pos.y - 1) continue
     if (d > a.r + .5 && abs(angle(heading(f.pos, a.pos) - f.yaw)) > half) continue
     if (strike(f, a, base, o) !== false) n++
@@ -35,7 +61,7 @@ export function arc(f, reach, half, base, o = {}) {
 }
 export function area(f, pos, r, base, o = {}) {
   let n = 0
-  for (const a of prey()) { const d = hypot(a.pos.x - pos.x, a.pos.z - pos.z); if (d < r + a.r && abs(a.pos.y - pos.y) < (o.tall ?? 5) + a.height) { strike(f, a, base * (o.falloff ? 1 - .4 * d / (r + a.r) : 1), { dir: V(a.pos.x - pos.x, 0, a.pos.z - pos.z).normalize(), ...o }); n++ } }
+  for (const a of prey(f)) { const d = hypot(a.pos.x - pos.x, a.pos.z - pos.z); if (d < r + a.r && abs(a.pos.y - pos.y) < (o.tall ?? 5) + a.height) { strike(f, a, base * (o.falloff ? 1 - .4 * d / (r + a.r) : 1), { dir: V(a.pos.x - pos.x, 0, a.pos.z - pos.z).normalize(), ...o }); n++ } }
   return n
 }
 
@@ -49,13 +75,13 @@ export function updateCombat(dt) {
     const p = projectiles[i]; p.t += dt; let gone = p.t > p.life
     if (p.homing && !p.homing.dead) { const l = p.vel.length(); v.copy(mid(p.homing)).sub(p.pos).setLength(l); p.vel.lerp(v, clamp(dt * (p.steer ?? 5))).setLength(l) }
     p.vel.y -= (p.g ?? 0) * dt
-    const n = Math.min(12, Math.ceil(p.vel.length() * dt / .45)) || 1
+    const n = Math.min(12, Math.ceil(p.vel.length() * dt / .45)) || 1, targets = p.team === 'f' ? prey(p.src) : p.victims ?? G.fighters
     for (let k = 0; k < n && !gone; k++) {
       p.pos.addScaledVector(p.vel, dt / n)
       const ground = height(p.pos.x, p.pos.z)
       if (p.pos.y < ground + .05 || p.t > .06 && !p.ghost && p.pos.y < ground + 3.5 && blocked(p.pos.x, p.pos.z)) { p.pos.y = max(p.pos.y, ground + .05); p.onGround?.(p); gone = true; break }
-      for (const a of p.team === 'f' ? prey() : G.fighters) {
-        if (p.hit.has(a) || a.alive === false || hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > a.r + p.r || p.pos.y < a.pos.y - p.r || p.pos.y > a.pos.y + a.height + p.r) continue
+      for (const a of targets) {
+        if (p.hit.has(a) || a.alive === false || a === p.src || hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > a.r + p.r || p.pos.y < a.pos.y - p.r || p.pos.y > a.pos.y + a.height + p.r) continue
         p.hit.add(a); if (p.onHit(a, p) === 'pass') continue
         if (!p.pierce) { gone = true; break }
       }

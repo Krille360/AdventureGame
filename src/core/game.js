@@ -12,6 +12,7 @@ export const G = {
   fighters: [],     // spelare, följeslagare och frammanade varelser
   enemies: [],
   animals: [],
+  folk: [],         // stadsbor, vakter och namngivna personer
   npcs: {},
   input: null, hud: null, fx: null, audio: null, music: null,
 }

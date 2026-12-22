@@ -1,8 +1,8 @@
-# AdventureGame: Eldoria 3.0
+# AdventureGame: Eldoria 4.0
 
-A hand-inked 3D adventure RPG in the browser. Five classes, a guild with a cracked crystal, orc warcamps, and four dragons you should not wake.
+A hand-inked 3D adventure RPG in the browser. You arrive in the capital with a bad weapon and one skill. Everything else is bought, learned or practised.
 
-![An orc warcamp and its general](docs/warcamp.jpg)
+![Lightholm, the capital](docs/lightholm.jpg)
 
 ## Run it
 
@@ -17,7 +17,27 @@ npm run preview  # try the build
 
 `dist/` is a plain static site and runs from any host or subfolder.
 
-## Classes
+## Lightholm
+
+Every service has a building you walk into.
+
+| Place | What it does |
+| --- | --- |
+| Adventure Guild | Quest board on the wall, Mira at the reception desk (class, rank, party) |
+| Tome shop | New spells and techniques |
+| Potion shop | Healing, resource recovery, strength, speed, antidotes, Phoenix Tears |
+| Weaponsmith, armourer | Seven tiers of each for every class. The last tier needs dragon scales |
+| Inn, stable | Rest and food, horses |
+| Training yard, arena | Safe practice on dummies, duels against six champions |
+
+![The quest board inside the Adventure Guild](docs/guild.jpg)
+
+## Growing stronger
+
+- **Level** opens the next tier of gear and skills.
+- **Gear** matters most for the Swordsman, Heavy Knight and Hunter.
+- **Tomes** matter most for the Mage and Alchemist. A mage starts with Fireball.
+- **Practice** raises each skill the more you land it. Advanced skills require practice as well as gold.
 
 | Class | Resource | How it plays |
 | --- | --- | --- |
@@ -27,48 +47,58 @@ npm run preview  # try the build
 | Mage | Mana | Fire, frost and lightning. Frozen enemies shatter when burned |
 | Alchemist | Reagents | Leaves pools that react: fire on acid explodes, frost on acid crystallises. Brews in the field |
 
-Switch class at any time with Mira at the Guild.
+## Law and PvP
+
+Townsfolk can be hurt, and so can companions and the second player. Do it inside the walls and the guards come for you. You can outrun them, pay the bounty, or wake up in the gaol. Companions you attack remember it. `N` turns friendly fire on or off.
+
+Nobody is teleported to the party. Companions run or ride to catch up, and two local players get a split screen when they part ways.
 
 ## Controls
 
 | Key | Action |
 | --- | --- |
-| WASD, Space, Shift | Move, jump (twice), dodge |
+| WASD, Space, Shift | Move, jump, dodge |
 | Left mouse or F, right mouse or R | Attack, second skill |
-| Z, X, C, Q | Skills, ultimate |
-| E | Talk, carve, cook, open |
-| H, V, T | Drink elixir, eat, make camp |
-| I, B, J, G, P, M | Class, bag, quests, guild, party, map |
-| L, Esc | Free mouse mode, menu |
+| Z, X, C, Q | Learned skills, ultimate |
+| E | Talk, read, enter, carve, cook, open |
+| 1 to 4, H, V, T | Quick slots, healing potion, eat, make camp |
+| Y, N | Horse, friendly fire |
+| I, B, J, P, M | Skills, bag, journal, party, map |
+| Esc | Close the open menu, or open the main menu |
+| Backspace | Back one step in a menu |
+| L | Free mouse mode |
 
 Two players on one keyboard: open Party (P). Sora uses the arrow keys, K, L, O, U and I. Touch controls appear on phones and tablets.
 
 ## Code
 
+![An orc warcamp and its general](docs/warcamp.jpg)
+
 ```
 src/
-  core/      game state, saving, input, maths
-  world/     map data, terrain, sky, towns, camps, vegetation
+  core/      game state, saving, gear, input, maths
+  world/     map data, terrain, sky, city, camps, vegetation, small life
   gfx/       cel shading, model builder, effects, ink post-processing
-  actors/    models, animation, monster and dragon AI, wildlife
-  combat/    hits, projectiles, fighters, the five classes
-  systems/   quests, party, carving, cooking, alchemy
-  audio/     synthesised sound effects and generative music
+  actors/    models, animation, monster and dragon AI, townsfolk, wildlife
+  combat/    hits, projectiles, fighters, classes, skill library
+  systems/   quests, party, law, horses, potions, cooking
+  audio/     synthesised sound effects, ambience and generative music
   ui/        HUD, menus, map
 ```
 
-- **New skill:** `src/combat/classes.js`. Each class is one object.
+- **New skill:** `src/combat/classes.js`. Place it in the learning order in `src/combat/book.js`.
+- **New gear:** `src/core/gear.js`.
 - **New monster:** add an entry to `types` in `src/actors/enemies.js`.
 - **New camp:** add a line to `camps` in `src/world/map.js`. Terrain, palisade, tents and troops follow from it.
 - **New animation:** a few key poses in `src/actors/animator.js`.
 
 All models, sounds and music are generated in code. The only image files are the five pictures in `src/assets`.
 
-`npm run lint` checks the code. `npm run build && npm test` plays every skill against every monster in Chrome.
+`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, and checks the guards, the arena, split screen, and that no road runs under water.
 
 ## Not included
 
-Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 3.0 has local co-op only.
+Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 4.0 has local co-op only.
 
 ## Licences
 
