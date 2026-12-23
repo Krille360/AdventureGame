@@ -276,7 +276,7 @@ function clothe(k, W, F, o, c) {
     if (['mini', 'plaid', 'skater', 'leather', 'layers'].includes(bot) && f) shorts(two, .012)
     if (bot === 'mini') { W.skirt(coat, M, { top: wy + .005, pleat: .013, flare: .34, f: 'pleat' }); W.wrap(two, wy - .016, wy + .02, { out: .023, rows: 3, f: null }) }
     if (bot === 'plaid') { W.skirt(coat, M, { top: wy + .005, pleat: .013, flare: .34, f: 'plaid' }); W.wrap(coat, wy - .016, wy + .02, { out: .023, rows: 3, f: null }) }
-    if (bot === 'skater') { W.skirt(coat, M + .02, { top: wy + .005, flare: .5, f: 'silk' }); W.skirt(under, M + .035, { top: wy - .01, flare: .46, out: .004, f: 'lace' }); belt(wy, two, .036) }
+    if (bot === 'skater') { W.skirt(coat, M + .02, { top: wy + .005, flare: .5, f: 'silk' }); W.skirt(under, M + .035, { top: wy - .012, flare: .41, out: -.004, f: 'lace' }); belt(wy, two, .036) }
     if (bot === 'leather') { W.skirt(coat, M - .02, { top: wy + .005, flare: .04, arc: [-1.02, TAU - 1.14], f: 'leather' }); for (let i = 0; i < 4; i++) W.strap(trim, [[wy - .05 - i * .04, 1.0], [wy - .07 - i * .04, 1.3]], .006, { out: .03, steps: 3 }); belt(wy, hide, .034) }
     if (bot === 'layers') { for (let i = 0; i < 3; i++) W.skirt(i % 2 ? under : coat, M * (.55 + i * .3), { top: wy, flare: .42 - i * .03, out: .02 - i * .006, trim: i % 2 ? undefined : trim, f: i % 2 ? 'lace' : 'drape' }); belt(wy, two, .036) }
     if (bot === 'long') { shorts(two, .03); W.skirt(coat, lL - .12, { arc: show ? [-.12, TAU - .62] : undefined, trim, flare: .13, f: 'hem' }); belt(waist, two, .036) }

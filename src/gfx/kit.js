@@ -146,7 +146,7 @@ export class Kit {
   bake(radius = 2) {
     const g = new T.BufferGeometry(), f = (n, a, s) => g.setAttribute(n, new T.Float32BufferAttribute(a, s))
     // packade tal: hälften så mycket minne per figur, utan att det syns
-    const pack = (n, a, s) => { const q = new Int16Array(a.length); for (let i = 0; i < q.length; i++) q[i] = Math.round(a[i] * 32767); g.setAttribute(n, new T.BufferAttribute(q, s, true)) }, half = (n, a, s) => { const q = new Uint16Array(a.length); for (let i = 0; i < q.length; i++) q[i] = T.DataUtils.toHalfFloat(a[i]); g.setAttribute(n, new T.Float16BufferAttribute(q, s)) }
+    const pack = (n, a, s) => { const q = new Int16Array(a.length); for (let i = 0; i < q.length; i++) q[i] = Math.round(a[i] * 32767); g.setAttribute(n, new T.BufferAttribute(q, s, true)) }, half = (n, a, s) => g.setAttribute(n, new T.Float16BufferAttribute(a, s))
     f('position', this.pos, 3); pack('normal', this.nor, 3); half('color', this.col, 3); half('glow', this.glow, 1); f('fab', this.fab, 3)
     g.setAttribute('skinIndex', new (this.bones.length < 256 ? T.Uint8BufferAttribute : T.Uint16BufferAttribute)(this.si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(Uint16Array.from(this.sw, v => Math.round(v * 65535)), 4, true))
     g.setIndex(this.tri)
