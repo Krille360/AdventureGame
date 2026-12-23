@@ -1,62 +1,16 @@
 /** Lightholm med gille, butiker och borg, samt byar och fiendeläger. */
 import * as T from 'three'
 import { G } from '../core/game.js'
-import { shapes, sheet } from '../gfx/kit.js'
+import { shapes } from '../gfx/kit.js'
 import { toon } from '../gfx/toon.js'
 import { height, block, stops, camps, peaks, road, street, streets, halls, CITY, PLAZA, YARD, ARENA, STABLE, GAOL } from './map.js'
-import { paths } from '../ui/icons.js'
-import { rng, sin, cos, PI, TAU, abs, hypot } from '../core/math.js'
-
-const R = rng(76546), batches = {}, o = new T.Object3D(), col = new T.Color(), Q = PI / 2
-export const mills = [], fires = [], banners = [], doors = [], lamps = [], chimneys = [], cityTrees = [], spots = {}, swings = []
-const gold = '#d9a441', ink = '#2f2a3d', wood = '#6b4538', wood2 = '#7d5845', cream = '#efdfc0', red = '#a93a3f', blue = '#35507f', stone = '#d3c8b8', stone2 = '#b9ac9a', glow = '#ffd27a'
-
-// ---------- Lokala koordinater ----------
-let M = new T.Matrix4(), turnY = 0
-/** Allt som ritas i fn hamnar i ett eget koordinatsystem med golvet på marken. */
-function frame(x, z, ry, fn, y = height(x, z)) { const old = M, ot = turnY; M = new T.Matrix4().makeRotationY(ry).setPosition(x, y, z); turnY = ry; fn(); M = old; turnY = ot }
-const world = (x, z, y = 0) => new T.Vector3(x, y, z).applyMatrix4(M)
-/** Lägger en form i en gemensam bunt som ritas i ett svep. lit = lyser när det är mörkt. */
-function part(k, c, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0, lit = false) {
-  o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.scale.set(w, h, d); o.updateMatrix(); const m = M.clone().multiply(o.matrix), e = m.elements
-  const key = `${k}|${lit ? 1 : 0}|${Math.floor(e[12] / 100)},${Math.floor(e[14] / 100)}`; (batches[key] ??= []).push([m, c])
-}
-const box = (...a) => part('box', ...a)
-function solid(x, z, a, b, h = 4) { const p = world(x, z), odd = abs(Math.round(turnY / Q)) % 2; return block(p.x, p.z, odd ? b : a, odd ? a : b, h) }
-const shade = (c, k) => col.set(c).offsetHSL(0, 0, k).getStyle()
-
-const cloth = toon({ side: T.DoubleSide }, { wind: .05 })
-function banner(x, y, z, c, scale = 1) {
-  part('cyl', wood, x, y + 2 * scale, z, .12, 4 * scale, .12); part('gem', gold, x, y + 4.15 * scale, z, .3, .5, .3)
-  const m = new T.Mesh(sheet([[0, 0, 0], [1.2, -.05, 0], [1.15, -1.35, 0], [.6, -1.05, 0], [.04, -1.4, 0]], [[0, 4, 3], [0, 3, 1], [1, 3, 2]]), cloth.clone()); m.material.onBeforeCompile = cloth.onBeforeCompile; m.material.customProgramCacheKey = cloth.customProgramCacheKey
-  m.material.color.set(c); m.position.copy(world(x + .05, z, y + 3.95 * scale)); m.rotation.y = turnY; m.scale.setScalar(scale); m.castShadow = true; G.scene.add(m); banners.push(m)
-}
-
-// ---------- Skyltar ----------
-/** Målad träskylt med riktig text. */
-function sign(text, sub, x, y, z, w, h, ry = 0) {
-  const c = document.createElement('canvas'), W = c.width = 1024, H = c.height = Math.round(1024 * h / w), g = c.getContext('2d'); plank(g, W, H)
-  g.textAlign = 'center'; g.textBaseline = 'middle'; let s = H * (sub ? .46 : .6); g.font = `${s}px "RocknRoll One", sans-serif`; while (g.measureText(text).width > W * .88) { s *= .95; g.font = `${s}px "RocknRoll One", sans-serif` }
-  g.lineJoin = 'round'; g.lineWidth = s * .16; g.strokeStyle = '#2a1c1c'; g.strokeText(text, W / 2, H * (sub ? .4 : .52)); g.fillStyle = '#f3dfa8'; g.fillText(text, W / 2, H * (sub ? .4 : .52))
-  if (sub) { g.font = `800 ${H * .2}px "M PLUS Rounded 1c", sans-serif`; g.lineWidth = H * .045; g.strokeText(sub, W / 2, H * .78); g.fillStyle = '#efe6d2'; g.fillText(sub, W / 2, H * .78) }
-  picture(c, x, y, z, w, h, ry); return c
-}
-function plank(g, W, H) { g.fillStyle = '#7a4f39'; g.fillRect(0, 0, W, H); const r = rng(W + H); for (let i = 0; i < 70; i++) { g.fillStyle = r() > .5 ? '#6a4330' : '#8a5b43'; g.globalAlpha = .5; g.fillRect(r() * W, r() * H, 60 + r() * 300, 2 + r() * 5) } g.globalAlpha = 1; g.strokeStyle = '#3a2520'; g.lineWidth = H * .07; g.strokeRect(0, 0, W, H); g.strokeStyle = '#c99a45'; g.lineWidth = H * .022; g.strokeRect(H * .075, H * .075, W - H * .15, H - H * .15) }
-function picture(canvas, x, y, z, w, h, ry = 0, both = false) { const t = new T.CanvasTexture(canvas); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; const m = new T.Mesh(new T.PlaneGeometry(w, h), toon({ map: t, side: both ? T.DoubleSide : T.FrontSide })); m.position.copy(world(x, z, y)); m.rotation.y = turnY + ry; m.receiveShadow = true; G.scene.add(m); return { mesh: m, tex: t } }
-/** Hängskylt med symbol, läsbar tvärs över gatan. */
-function hangSign(icon, x, y, z, c) {
-  const k = document.createElement('canvas'); k.width = k.height = 256; const g = k.getContext('2d'); g.fillStyle = c; g.beginPath(); g.arc(128, 128, 122, 0, TAU); g.fill(); g.lineWidth = 12; g.strokeStyle = '#2a1c1c'; g.stroke(); g.lineWidth = 5; g.strokeStyle = '#d9a441'; g.beginPath(); g.arc(128, 128, 108, 0, TAU); g.stroke(); g.translate(44, 44); g.scale(5.25, 5.25); g.lineWidth = 2.4; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = '#f7ecd0'; g.stroke(new Path2D(paths[icon]))
-  box(ink, x, y + .85, z + .7, .08, .08, 1.7); const { mesh } = picture(k, x, y, z + .85, 1.35, 1.35, Q, true); mesh.material.alphaTest = .5; mesh.geometry = new T.CircleGeometry(.68, 28); swings.push(mesh)
-}
+import { R, Q, gold, ink, wood, wood2, cream, red, blue, stone, stone2, mills, fires, doors, lamps, chimneys, cityTrees, spots, frame, world, part, box, solid, shade, banner, sign, picture, hangSign, tower, lamp, barrel, crate, flowers, house, fire, tent, fence, turnY, finish } from './build.js'
+import { still } from './stream.js'
+import { buildAbroad, hamlet, raiseSpires } from './abroad.js'
+export { mills, fires, doors, lamps, chimneys, cityTrees, spots, swings } from './build.js'
+import { sin, cos, PI, TAU, abs, hypot } from '../core/math.js'
 
 // ---------- Byggklossar ----------
-function tower(x, z, w, h, roof = blue, flag = true) {
-  part('cyl', stone, x, h / 2, z, w, h, w); for (const l of [.5, h * .64, h - .2]) part('cyl', stone2, x, l, z, w * 1.08, .45, w * 1.08)
-  for (let i = 0; i < 8; i++) { const a = i * PI / 4; box('#ffcf7a', x + sin(a) * w * .49, h * .78, z + cos(a) * w * .49, .55, 1.6, .3, 0, a, 0, true) }
-  for (let i = 0; i < 9; i++) { const a = R() * TAU, t = R(); box('#c0b4a3', x + sin(a) * w * .492, 1.5 + t * (h - 3), z + cos(a) * w * .492, .9, .42, .12, 0, a) }
-  if (roof) { part('cone', roof, x, h + w * .81, z, w * 1.36, w * 1.7, w * 1.36); part('cyl', gold, x, h + .05, z, w * 1.2, .22, w * 1.2) } else for (let i = 0; i < 8; i++) { const a = i * PI / 4; box(stone, x + sin(a) * w * .48, h + .5, z + cos(a) * w * .48, w * .24, 1.1, .5, 0, a) }
-  if (flag) banner(x, h + (roof ? w * 1.6 : .4), z, red, roof ? 1 : 1.2); solid(x, z, w * .47, w * .47, h)
-}
 function castle() {
   frame(0, -62, 0, () => {
     for (const i of [-1, 1]) {
@@ -87,31 +41,6 @@ function cityWall() {
   const gate = (x, z, ry) => frame(x, z, ry, () => { for (const s of [-1, 1]) { tower(s * 9, 0, 5.6, 12.5, blue); box(red, s * 4.6, 6.2, 1.7, 1.4, 3.4, .1); box(gold, s * 4.6, 6.2, 1.78, .5, .5, .08, 0, 0, .785); lamp(s * 6.2, 3.4); lamp(s * 6.2, -3.4) } box(stone, 0, 9.4, 0, 13, 3.4, 3.2); for (let i = -3; i <= 3; i++) box('#dccfb9', i * 1.9, 11.7, 0, 1, 1.2, 3.3); for (let i = -4; i <= 4; i++) box('#4c4652', i * 1.2, 7.4, 0, .16, 1.4, .16); sign('Lightholm', null, 0, 9.5, 1.68, 7.6, 1.6); sign('Farewell', null, 0, 9.5, -1.68, 6, 1.3, PI) }, CITY.h)
   gate(0, z1, 0); gate(x0, 10, -Q); gate(x1, 10, Q)
 }
-function lamp(x, z, y = 0) { box(ink, x, y + 1.55, z, .16, 3.1, .16); box(ink, x, y + .22, z, .46, .44, .46); box(ink, x, y + 3.12, z, .62, .1, .62); box(glow, x, y + 3.55, z, .44, .7, .44, 0, 0, 0, true); part('cone', ink, x, y + 4.15, z, .95, .5, .95); lamps.push({ pos: world(x, z, y + 3.4), street: true }); solid(x, z, .18, .18, 3) }
-const barrel = (x, z, s = 1) => { part('cyl', '#7a5140', x, .55 * s, z, .8 * s, 1.1 * s, .8 * s); part('cyl', ink, x, .3 * s, z, .84 * s, .07, .84 * s); part('cyl', ink, x, .85 * s, z, .84 * s, .07, .84 * s); solid(x, z, .36 * s, .36 * s, 1) }
-const crate = (x, z, s = 1, y = 0) => { box('#8d6748', x, y + .45 * s, z, .9 * s, .9 * s, .9 * s, 0, R() * .4); box(wood, x, y + .45 * s, z, .94 * s, .1, .94 * s); if (!y) solid(x, z, .42 * s, .42 * s, 1) }
-const flowers = (x, y, z, w) => { box(wood, x, y, z, w, .3, .4); for (let k = 0; k < w * 3; k++) part('ball', R.pick(['#d9737c', '#e8b44c', '#b7a0d0', '#efe6d2']), x - w / 2 + (k + .5) / 3, y + .28, z + (R() - .5) * .2, .3, .28, .3) }
-
-/** Bostadshus. Dörren vetter mot +z. */
-function house(w, d, h, roof, wall, seed) {
-  const gable = seed % 2 === 0, up = h * .52, jut = seed % 3 === 0 ? .35 : 0
-  box('#9b9088', 0, .25, 0, w + .3, .9, d + .3); box(wall, 0, up / 2 + .2, 0, w, up, d); box(wall, 0, up + (h - up) / 2, jut / 2, w + jut, h - up, d + jut); solid(0, 0, w / 2 + jut / 2, d / 2 + jut / 2, h + 2)
-  for (const y of [up, h]) box(wood, 0, y, jut / 2, w + jut + .16, .22, d + jut + .16)
-  for (const a of [-1, 1]) for (const b of [-1, 1]) box(wood, a * w * .49, up / 2, b * d * .49, .26, up, .26)
-  for (const a of [-1, 0, 1]) box(wood, a * w * .49, up + (h - up) / 2, d / 2 + jut + .02, .2, h - up, .12); if (seed % 4 === 1) for (const a of [-1, 1]) box(wood, a * w * .25, up + (h - up) / 2, d / 2 + jut + .02, .14, (h - up) * 1.15, .1, 0, 0, a * .7)
-  const win = (x, y, z, ry) => { const s = sin(ry), c = cos(ry), P = (k, dx, dy, dz, ...r) => part('box', k, x + c * dx + s * dz, y + dy, z - s * dx + c * dz, ...r); P(wood, 0, 0, 0, 1.3, 1.35, .14, 0, ry); P('#f0c274', 0, 0, .06, 1.02, 1.08, .1, 0, ry, 0, true); P(wood, 0, 0, .12, .08, 1.1, .06, 0, ry); P(wood, 0, 0, .12, 1.04, .08, .06, 0, ry); if (seed % 3 !== 1) { P(shade(roof, -.05), -.92, 0, .05, .5, 1.25, .08, 0, ry); P(shade(roof, -.05), .92, 0, .05, .5, 1.25, .08, 0, ry) } }
-  win(-w * .3, 1.75, d / 2 + .04, 0); win(w * .3, 1.75, d / 2 + .04, 0); win(-w * .27, up + 1.3, d / 2 + jut + .06, 0); win(w * .27, up + 1.3, d / 2 + jut + .06, 0); for (const s of [-1, 1]) win(s * (w / 2 + .04), up + 1.3, 0, s * Q)
-  if (seed % 2) flowers(w * .27, up + .45, d / 2 + jut + .3, 1.3)
-  box(wood, 0, 1.4, d / 2 + .06, 1.7, 2.8, .2); box(R.pick(['#8a5842', '#5e7a6a', '#7d4a4a', '#5b6a88']), 0, 1.32, d / 2 + .16, 1.3, 2.5, .1); part('ball', gold, .45, 1.3, d / 2 + .26, .12, .12, .12); box(stone2, 0, .12, d / 2 + .7, 1.9, .24, 1)
-  // tak
-  const span = (gable ? w : d) + jut + 1.1, len = (gable ? d : w) + jut + 1, rise = span * .36, slope = Math.atan2(rise, span / 2), side = hypot(rise, span / 2) + .3
-  const O = (k, c, a, y, b, lw, th, ld, r, ...x) => gable ? part(k, c, a, y, b + jut / 2, lw, th, ld, 0, 0, -r, ...x) : part(k, c, b, y, a + jut / 2, ld, th, lw, r, 0, 0, ...x)
-  for (const s of [-1, 1]) { O('box', shade(roof, -.03), s * span / 4, h + rise / 2, 0, side, .3, len, s * slope); for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) { const t = (r + .5) / 4; O('box', shade(roof, (R() - .5) * .09), s * span / 2 * t, h + rise * (1 - t) + .24, (k - 1.5) * len / 4, side / 4 + .1, .13, len / 4 - .07, s * (slope + .05)) } }
-  O('box', shade(roof, -.09), 0, h + rise + .2, 0, .5, .3, len + .1, 0); for (let j = 0; j < 7; j++) O('box', wall, 0, h + (j + .5) * rise / 7, 0, (span - 1) * (1 - (j + .6) / 7), rise / 7 + .02, len - 1.1, 0)
-  if (seed % 5 < 3) { box('#8e837c', w * .28, h + rise * .8, -d * .2, .9, rise + 1.2, .9); box('#5b4a48', w * .28, h + rise * 1.35 + .5, -d * .2, 1.15, .28, 1.15); chimneys.push(world(w * .28, -d * .2, h + rise * 1.35 + 1)) }
-  if (seed % 6 === 2) barrel(-w / 2 - .6, d / 2 - .5); if (seed % 7 === 3) crate(w / 2 + .7, d / 2 - .8)
-}
-
 /** Byggnad man kan gå in i: golv, väggar, tak och en dörr som öppnar sig. */
 function hall(H) {
   const { w, d, h, roof, wall } = H, t = .4, gap = 1.5, fw = (w / 2 - gap) / 2
@@ -130,7 +59,7 @@ function hall(H) {
   box(shade(roof, -.1), 0, h + rise + .22, 0, w + 1.9, .34, .6); for (let j = 0; j < 9; j++) box(wall, 0, h + (j + .5) * rise / 9, 0, w - .1, rise / 9 + .02, (d + .6) * (1 - (j + .6) / 9))
   box('#8e837c', w * .32, h + rise * .8, -d * .24, 1.3, rise + 1.6, 1.3); box('#5b4a48', w * .32, h + rise * 1.4 + .7, -d * .24, 1.6, .3, 1.6); chimneys.push(world(w * .32, -d * .24, h + rise * 1.4 + 1.4))
   // dörrblad
-  for (const s of [-1, 1]) { const g = new T.Group(), m = new T.Mesh(shapes.box, toon({ color: '#8a5842' })), k = new T.Mesh(shapes.box, toon({ color: '#3a2d33' })); m.scale.set(gap - .06, 3.1, .12); m.position.set(-s * gap / 2, 1.6, 0); m.castShadow = true; k.scale.set(gap - .2, .14, .16); k.position.set(-s * gap / 2, 2.4, 0); const k2 = k.clone(); k2.position.y = .8; g.add(m, k, k2); g.position.copy(world(s * gap, d / 2, 0)); g.rotation.y = turnY; G.scene.add(g); doors.push({ g, base: turnY, s, pos: world(0, d / 2) }) }
+  for (const s of [-1, 1]) { const g = new T.Group(), m = new T.Mesh(shapes.box, toon({ color: '#8a5842' })), k = new T.Mesh(shapes.box, toon({ color: '#3a2d33' })); m.scale.set(gap - .06, 3.1, .12); m.position.set(-s * gap / 2, 1.6, 0); m.castShadow = true; k.scale.set(gap - .2, .14, .16); k.position.set(-s * gap / 2, 2.4, 0); const k2 = k.clone(); k2.position.y = .8; g.add(m, k, k2); g.position.copy(world(s * gap, d / 2, 0)); g.rotation.y = turnY; G.scene.add(still(g, g.position.x, g.position.z, 260)); doors.push({ g, base: turnY, s, pos: world(0, d / 2) }) }
   // ingången
   box(stone2, 0, .1, d / 2 + 1.1, 4, .2, 1.8); for (const s of [-1, 1]) { lamp(s * 2.8, d / 2 + 1.3); flowers(s * (gap + fw), .95, d / 2 + .5, 2) }
   sign(H.name, H.sub, 0, H.id === 'guild' ? 4.85 : 4.05, d / 2 + .34, H.id === 'guild' ? 10 : 7, H.id === 'guild' ? 1.9 : 1.35); box(wood, 0, H.id === 'guild' ? 4.85 : 4.05, d / 2 + .22, H.id === 'guild' ? 10.3 : 7.3, H.id === 'guild' ? 2.2 : 1.6, .14)
@@ -199,7 +128,6 @@ function plaza() {
   }, CITY.h)
 }
 function stall(x, z, ry, c, goods) { frame(x, z, ry, () => { box(wood2, 0, .5, 0, 2.8, 1, 1.2); for (const i of [-1, 1]) for (const j of [-1, 1]) part('cyl', wood, i * 1.4, 1.25, j * .8, .1, 2.5, .1); for (let k = -3; k <= 3; k++) box(k % 2 ? cream : c, k * .46, 2.62, .1, .46, .1, 2.3, .2); for (let k = 0; k < 12; k++) part(goods[0], R.pick(goods.slice(1)), (R() - .5) * 2.4, 1.14, (R() - .5) * .8, .3, .28, .3); solid(0, 0, 1.4, .7, 2) }, CITY.h); (spots.stalls ??= []).push(new T.Vector3(x - sin(ry) * 1.4, CITY.h, z - cos(ry) * 1.4)); spots.stalls.at(-1).yaw = ry }
-function fence(x1, z1, x2, z2) { const l = hypot(x2 - x1, z2 - z1), n = Math.round(l / 2); for (let i = 0; i <= n; i++) { const t = i / n; part('cyl', wood, x1 + (x2 - x1) * t, .65, z1 + (z2 - z1) * t, .18, 1.3, .18) } const a = Math.atan2(z1 - z2, x2 - x1); for (const y of [.5, 1.05]) box(wood2, (x1 + x2) / 2, y, (z1 + z2) / 2, l, .12, .1, 0, a); solid((x1 + x2) / 2, (z1 + z2) / 2, abs(x2 - x1) / 2 + .1, abs(z2 - z1) / 2 + .1, 1.2) }
 function grounds() {
   const { a, b } = YARD; frame(YARD.x, YARD.z, 0, () => {
     fence(-a, b, a, b); fence(-a, -b, -4, -b); fence(4, -b, a, -b); fence(-a, -b, -a, b); fence(a, -b, a, b); sign('Training Yard', 'Practice makes perfect', 0, 3.4, -b + .02, 5.6, 1.3, PI); for (const s of [-1, 1]) part('cyl', wood, s * 3, 2, -b, .24, 4, .24); box(wood, 0, 3.4, -b + .08, 5.900, 1.5, .1)
@@ -223,24 +151,14 @@ function district() {
 }
 function mill(x, z) {
   const y = height(x, z); frame(x, z, 0, () => { part('bell', cream, 0, 5, 0, 6, 10, 6); part('cone', red, 0, 11.5, 0, 6.4, 4, 6.4); box(wood, 0, 1.3, 2.9, 1.5, 2.6, .5); solid(0, 0, 2.7, 2.7, 12); for (let i = 0; i < 4; i++) crate(3.6 + (i % 2), -1 + i * .7) })
-  const g = new T.Group(); g.position.set(x, y + 8, z + 3.2); G.scene.add(g); mills.push(g); const w = toon({ color: wood }), c = toon({ color: cream })
+  const g = new T.Group(); g.position.set(x, y + 8, z + 3.2); G.scene.add(still(g, x, z, 560)); mills.push(g); const w = toon({ color: wood }), c = toon({ color: cream })
   for (let i = 0; i < 4; i++) { const arm = new T.Group(); arm.rotation.z = Q * i; g.add(arm); const add = (mat, x, y, z, sx, sy, sz) => { const m = new T.Mesh(shapes.box, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; arm.add(m) }; add(w, 0, 3, 0, .2, 6, .22); add(c, .68, 3.7, 0, 1.1, 4.4, .08); for (let k = 0; k < 4; k++) add(w, .6, 2 + k * 1.1, .04, 1.3, .08, .1) }
 }
-function fire(x, z, size = 1) {
-  const y = height(x, z); frame(x, z, 0, () => { for (let i = 0; i < 8; i++) part('ball', '#6e6570', sin(i * .785) * size, .16, cos(i * .785) * size, .6 * size, .5 * size, .6 * size); for (let i = 0; i < 4; i++) part('cyl', wood, 0, .35 * size, 0, .2 * size, 1.6 * size, .2 * size, 1.15, i * .8) })
-  const f = { pos: new T.Vector3(x, y, z), size, village: size <= 1 }; fires.push(f); return f
-}
-function village(x, z, i) {
-  const roofs = [red, blue, '#5e7f4d', '#96603a', '#7a5276', '#3d6c70', '#5e7f4d', '#a87a3c']; let k = i * 7
+function village(x, z, i, lone) {
+  const roofs = lone ? ['#3f5f96', '#5b7fae', '#4a6a8f', '#3f5f96', '#7a8aa0', '#4a6a8f', '#5b7fae', '#3f5f96'] : [red, blue, '#5e7f4d', '#96603a', '#7a5276', '#3d6c70', '#5e7f4d', '#a87a3c']; let k = i * 7
   for (const [dx, dz, ry] of [[-14, -9, Q], [14, -8, -Q], [-13, 9, Q], [14, 10, -Q], [0, -18, 0], [-1, 19, PI]]) { k++; const X = x + dx, Z = z + dz; if (road(X, Z) < 7) continue; frame(X, Z, ry, () => house(6.6 + (k % 3) * .6, 6.4, 5.4 + (k % 4) * .4, roofs[(i + (k % 3 === 0 ? 2 : 0)) % 8], k % 2 ? cream : '#e2cfa8', k), Math.min(height(X, Z), height(X + 2, Z), height(X, Z + 2), height(X - 2, Z))) }
   for (const [a, b] of [[-7, 6], [7, -6]]) if (road(x + a, z + b) > 3) frame(x + a, z + b, 0, () => { crate(0, 0); barrel(1.200, .4); crate(.2, .1, .6, .9) })
   frame(x + 5, z + 5.5, 0, () => { lamp(0, 0) }); frame(x - 5, z - 5.5, 0, () => { lamp(0, 0) }); fire(x, z, .95)
-}
-function tent(x, z, ry, c, s = 1) {
-  const skin = R.pick(['#9a7b58', '#8c6a4c', '#a58a66']); frame(x, z, ry, () => {
-    for (const i of [-1, 1]) { box(skin, i * 1.02 * s, 1.25 * s, 0, .12 * s, 3.2 * s, 4 * s, 0, 0, i * .68); for (const j of [-2, 2]) part('cyl', wood, i * .06 * s, 1.7 * s, j * s, .12 * s, 3.6 * s, .12 * s, 0, 0, i * .68); box(c, i * .72 * s, 1.75 * s, 0, .14 * s, .5 * s, 4.04 * s, 0, 0, i * .68) }
-    part('cyl', wood, 0, 2.52 * s, 0, .14 * s, 4.6 * s, .14 * s, Q); box('#3a2d33', 0, .9 * s, -1.7 * s, 1.6 * s, 1.8 * s, .1); part('cone', cream, 0, 3 * s, 2.25 * s, .22 * s, .7 * s, .22 * s)
-  }); block(x, z, 1.7 * s, 1.7 * s, 2.4 * s)
 }
 function camp(c) {
   const orc = c.kind === 'orc', flag = { orc: '#8c2f35', goblin: '#7f8f3a', bandit: '#c0453f' }[c.kind], n = orc ? 34 : 24; c.pos = new T.Vector3(c.x, height(c.x, c.z), c.z)
@@ -264,7 +182,7 @@ export function buildTowns() {
   castle(); cityWall(); plaza(); for (const h of halls) frame(h.x, h.z, h.ry, () => hall(h), CITY.h)
   grounds(); const fruit = ['ball', '#c04a3f', '#d9a441', '#7fa356'], fish = ['orb', '#8fa6b5', '#6d8a9c', '#c9a07a'], cloths = ['box', red, blue, '#4d7a5a', '#b7a0d0'], pots = ['bell', '#a8643c', '#8a6a3c', '#5b6a88']
   stall(-12.500, 3, Q, red, fruit); stall(-11.500, 17, Q * 1, '#c08a3a', pots); stall(12.5, 3, -Q, blue, fish); stall(12.5, 15, -Q, '#4d7a5a', cloths); stall(8, 25.500, PI, '#7a5276', fruit); const n = district()
-  mill(150, 118); mill(-150, 40); mill(-70, 168); stops.forEach(([x, z], i) => village(x, z, i)); camps.forEach(camp)
+  mill(150, 118); mill(-150, 40); mill(-70, 168); stops.forEach((p, i) => p.realm === 'elf' || p.realm === 'beast' ? hamlet(p[0], p[1], p.realm) : village(p[0], p[1], i, p.realm === 'human')); camps.forEach(camp); buildAbroad(ruin)
   for (let i = 0, k = 0; i < 400 && k < 16; i++) { const a = R() * TAU, r = R.range(170, 520), x = sin(a) * r, z = cos(a) * r, d = road(x, z), h = height(x, z); if (d > 12 && d < 40 && h > -1 && h < 20 && !camps.some(c => hypot(c.x - x, c.z - z) < c.r + 16) && !stops.some(([p, q]) => hypot(p - x, q - z) < 36)) { ruin(x, z, i); k++ } }
   // ruiner runt Ash Mountains krön, kristaller på de andra topparna
   peaks.forEach((p, n) => {
@@ -273,11 +191,8 @@ export function buildTowns() {
     frame(p.x, p.z, 0, () => { for (let i = 0; i < 34; i++) { const a = R() * TAU, r = 6.500 + R() * 2.4; part('cyl', R() > .4 ? '#ddd2bd' : '#6b5650', sin(a) * r, .2, cos(a) * r, .32, 2.4 + R() * 1.8, .32, Q + (R() - .5) * .4, a + Q + (R() - .5)) } for (let i = 0; i < 26; i++) part('ball', i % 4 ? gold : '#8fd0ea', (R() - .5) * 7, .1, (R() - .5) * 7, .5, .22, .5) })
   })
   frame(122, -104, 0, () => { for (let i = 0; i < 11; i++) { const a = i * .571; part('gem', '#6fb7bd', sin(a) * 10, 1, cos(a) * 10, 1.3, 4 + (i % 3) * 1.4, 1.3, .2, a, 0, true) } })
-  for (let i = 0; i < 90; i++) { const a = R() * TAU, r = 760 + R() * 200, h = 70 + R() * 120, w = 80 + R() * 120; M = new T.Matrix4(); part('cone', R.pick(['#6f8ba3', '#7b97a6', '#8597ad']), r * sin(a), h * .5 - 8, r * cos(a), w, h, w) }
+for (let i = 0; i < 190; i++) { const a = R() * TAU, r = 2060 + R() * 260, h = 70 + R() * 140, w = 80 + R() * 130; frame(r * sin(a), r * cos(a), 0, () => part('cone', R.pick(['#6f8ba3', '#7b97a6', '#8597ad']), 0, h * .5 - 8, 0, w, h, w), 0) }
 
-  const mats = [toon(), toon({}, { lit: true })]
-  for (const [key, list] of Object.entries(batches)) {
-    const [k, lit] = key.split('|'), mesh = new T.InstancedMesh(shapes[k], mats[+lit], list.length); list.forEach(([m, c], i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, col.set(c)) }); mesh.castShadow = !+lit; mesh.receiveShadow = true; mesh.computeBoundingSphere(); G.scene.add(mesh)
-  }
+  raiseSpires(); finish()
   return n
 }

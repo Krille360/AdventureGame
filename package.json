@@ -1,6 +1,6 @@
 {
   "name": "adventuregame",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "private": true,
   "type": "module",
   "description": "Eldoria – a hand-inked 3D adventure RPG",
@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node scripts/smoke.mjs",
-    "lint": "eslint src scripts"
+    "lint": "eslint src scripts",
+    "chart": "node scripts/chart.mjs"
   },
   "dependencies": {
     "@fontsource/m-plus-rounded-1c": "^5.3.1",

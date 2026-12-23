@@ -11,6 +11,8 @@ import { classes } from './classes.js'
 import { V, popup } from './combat.js'
 import { clamp, damp, sin, cos, atan2, hypot, max, turn, angle, abs, heading, range } from '../core/math.js'
 
+/** Spelarens fart till fots, i meter per sekund. */
+export const WALK = 5.2, SPRINT = 8.9
 export class Fighter {
   constructor({ name, cls, look = {}, ai = false, max: base = 100 }) {
     Object.assign(this, { name, look, ai, base, kind: 'fighter', st: {}, m: 1, casts: 0, weight: 1, anger: 0, r: .4, height: 2.2, yaw: 0, air: 0, vy: 0, jumps: 0, alive: true, cd: {}, buffs: {}, res: 0, push: V(0, 0, 0), immune: 0, stun: 0, slow: 0, burn: 0, sick: 0, combo: 0, comboT: 0, aim: { yaw: 0, point: V(0, 0, 0), target: null }, speed: 0, held: {}, shield: 0, hidden: 0, calm: 99, stepT: 0, pos: V(0, 0, 0) })
@@ -48,10 +50,10 @@ export class Fighter {
 
   press(key) {
     if (!this.alive || this.stun > 0) return
-    if (this.mount) { if (key === 'shift') return; this.dismount() }
+    if (this.mount) { if (key === 'dodge') return; this.dismount() }
     const k = this.slots[key]; if (!k) { if (this === G.player) { G.audio.play('deny'); G.hud.hint('empty' + key, this.clsId === 'mage' || this.clsId === 'alchemist' ? 'Nothing learned for that key yet. The Inkwell Arcanum in Lightholm sells magic tomes.' : 'Nothing learned for that key yet. Captain Hild teaches techniques at the Training Yard.') } return }
     this.held[key] = 0
-    if (key !== 'shift' && this.busy && !k.instant) { this.buffer = { key, t: .28 }; return }
+    if (key !== 'dodge' && this.busy && !k.instant) { this.buffer = { key, t: .28 }; return }
     if (this.cd[key] > 0) { if (this === G.player && key !== 'lmb') { G.audio.play('deny'); popup(this.pos, 'Not ready', 'dim') } return }
     if (k.cost && this.res < k.cost) { if (this === G.player) { G.audio.play('deny'); popup(this.pos, 'Need ' + this.cls.res.name, 'dim') } return }
     this.using = k.id; this.usingName = k.name; this.casts++; this.m = this.ai ? 1 + level() * .012 : 1 + mastery(k.id).l * .07
@@ -126,7 +128,7 @@ export class Fighter {
     const a = this.action; let walk = 1, m = want ? Math.min(1, hypot(want.x, want.z)) : 0
     if (a) { a.t += dt; while (a.events.length && a.t >= a.events[0][0]) { a.events.shift()[1](this); if (this.action !== a) break } if (this.action === a) { if (a.t < a.lock) walk = a.walk; if (a.t >= a.dur) this.action = null } }
     if (this.stun > 0) walk = 0; if (this.guard) walk *= c.guardWalk ?? .4; if (this.held.draw) walk *= .5; const wade = this.pos.y < WATER - .25 && !this.air; if (wade) walk *= .72
-    const top = (this.mount ? 15.5 / c.speed : this.hurry ? 10.5 : 7.6) * c.speed * (this.buffs.haste2 ? 1.25 : 1) * (this.slow > 0 ? .5 : 1) * (this.sick > 0 ? .75 : 1) * (this.buffs.swift ? 1.15 : 1) * (this === G.player && s.boots ? 1.12 : 1) * walk, vx = m ? want.x * top : 0, vz = m ? want.z * top : 0
+    const top = (this.mount ? (this.ai ? 15.5 : this.sprint ? 18 : 11.5) / c.speed : this.ai ? this.hurry ? 10.5 : 7.6 : this === G.player ? this.sprint ? SPRINT : WALK : 7) * c.speed * (this.buffs.haste2 ? 1.25 : 1) * (this.slow > 0 ? .5 : 1) * (this.sick > 0 ? .75 : 1) * (this.buffs.swift ? 1.15 : 1) * (this === G.player && s.boots ? 1.12 : 1) * walk, vx = m ? want.x * top : 0, vz = m ? want.z * top : 0
     this.vx = damp(this.vx ?? 0, vx, 13, dt); this.vz = damp(this.vz ?? 0, vz, 13, dt)
     let mx = this.vx + this.push.x, mz = this.vz + this.push.z; this.push.multiplyScalar(Math.exp(-7 * dt))
     if (this.dash) { mx = this.dash.x; mz = this.dash.z; if ((this.dash.t -= dt) <= 0) { this.dash = null; this.vx *= .4 } }

@@ -2,9 +2,9 @@
 import { G } from '../core/game.js'
 import { s, save } from '../core/state.js'
 import { Fighter } from '../combat/fighter.js'
-import { add, settle, dress } from '../actors/townsfolk.js'
+import { add, later, crowd, settle, settleAbroad, dress, kinOf } from '../actors/townsfolk.js'
 import { quadruped } from '../actors/beasts.js'
-import { height, stops, ARENA } from '../world/map.js'
+import { height, stops, realms, ARENA } from '../world/map.js'
 import { spots } from '../world/town.js'
 import { foes, inFight } from '../combat/combat.js'
 import { dist, heading, sin, cos, nearest, random, abs, angle, hypot, turn, rng, PI, pick } from '../core/math.js'
@@ -33,7 +33,15 @@ export function gather() {
   keep('trainer', 'Captain Hild', 'Master-at-arms', spots.trainer, { hair: 'short', hairColor: '#a8a4aa', soft: true, coat: '#7c2f38', outfit: 'swordsman', weapon: 'sword', wt: 2, cape: '#3a3547', eyes: '#4f6a86' }, { stance: 'sword' })
   keep('arena', 'Magnus', 'Arena Master', spots.arenaKeeper, { hair: 'messy', hairColor: '#2a2434', beard: true, coat: '#c99a45', outfit: 'guild' })
   const V = [['Nell', '#7d3844', '#a95a48', 'guild'], ['Tova', '#d37039', '#3d6c60', 'hunter'], ['Gorm', '#4e3549', '#8a6f49', 'alchemist'], ['Aya', '#e2dcd2', '#55598a', 'mage'], ['Rin', '#4c8f89', '#4a7d76', 'guild'], ['Skipper Jo', '#8a8790', '#35507f', 'plain'], ['Fern', '#7fa356', '#5b7a4a', 'hunter'], ['Amberlyn', '#d9a441', '#8a4f47', 'guild']], R = rng(77)
-  stops.forEach(([x, z], i) => { const [name, hairColor, coat, outfit] = V[i]; villagers.push(add({ name, named: true, x: x + 3.6, z: z + 3.4, yaw: 3.9, look: { hair: ['long', 'tail', 'messy', 'long', 'short', 'messy', 'tail', 'long'][i], hairColor, coat, outfit, soft: ![2, 5].includes(i), beard: i === 5, hat: false } })); for (let k = 0; k < 3; k++) add({ name: 'Villager', x: x + R.range(-9, 9), z: z + R.range(-9, 9), yaw: R() * 6, look: dress(R), job: R.pick(['wipe', 'write', null]) }) })
+  // de åtta gamla byarna har sina namngivna, de nya får en byäldste var
+  const plainLook = Array.from({ length: 14 }, () => dress(R)), more = ['Osric', 'Hedda', 'Bram', 'Tilde', 'Ulf', 'Maren', 'Joss', 'Edda', 'Corwin', 'Sunniva', 'Pell', 'Greta', 'Anselm', 'Birgit', 'Tobias', 'Wenna', 'Falk', 'Ingrid', 'Olaf', 'Dagny'], abroadNames = { elf: ['Faelan', 'Ilmarin', 'Caelith', 'Nimue', 'Thalion'], beast: ['Old Brakk', 'Sesha', 'Grumm', 'Tikka'], human: ['Widow Crane', 'Barnaby Reef'] }
+  stops.forEach((p, i) => {
+    const [x, z] = p, id = p.realm, kin = kinOf[id]
+    if (i < 8) { const [name, hairColor, coat, outfit] = V[i]; later({ name, named: true, x: x + 3.6, z: z + 3.4, yaw: 3.9, look: { hair: ['long', 'tail', 'messy', 'long', 'short', 'messy', 'tail', 'long'][i], hairColor, coat, outfit, soft: ![2, 5].includes(i), beard: i === 5, hat: false } }, [villagers]) }
+    else later({ name: (id === 'empire' ? more : abroadNames[id]).shift() ?? 'Elder', title: `Elder of ${p.name}`, elder: id, realm: id, named: true, x: x + 3.6, z: z + 3.4, yaw: 3.9, look: kin(R, { outfit: 'guild' }) }, [villagers])
+    for (let k = 0; k < 4; k++) later({ name: 'Villager', realm: id, x: x + R.range(-9, 9), z: z + R.range(-9, 9), yaw: R() * 6, look: id === 'empire' ? R.pick(plainLook) : kin(R), job: R.pick(['wipe', 'write', null]) })
+  })
+  abroad(R)
   roster.forEach((r, i) => resting.push(add({ name: r.name, named: true, i, ...at(g.rest[i]), stance: ['bow', 'staff', 'hammer'][i], look: preview(r) })))
   // publik, bänksittare och gäster
   spots.crowd.forEach((p, i) => add({ name: 'Spectator', x: p.x, z: p.z, yaw: p.yaw, up: p.up, sit: true, always: true, job: i % 2 ? 'cheer' : 'clapping', look: dress(R) })); spots.benches.forEach((p, i) => i % 2 && add({ name: 'Townsperson', x: p.x, z: p.z, yaw: p.yaw + PI, sit: true, always: true, job: 'sitchair', look: dress(R) }))
@@ -41,6 +49,26 @@ export function gather() {
   spots.stalls.forEach((p, i) => add({ name: ['Fruit Seller', 'Potter', 'Fishmonger', 'Draper', 'Greengrocer'][i], x: p.x, z: p.z, yaw: p.yaw, keeperish: true, job: 'wipe', look: dress(R, { apron: '#e6dcc8' }) }))
   spots.stalls4.forEach((p, i) => { const h = quadruped('Horse', horseCoats[i].coat); h.root.position.set(p.x, height(p.x, p.z), p.z); h.root.rotation.y = p.yaw; G.scene.add(h.root); stalled.push({ rig: h, i, t: random() * 5 }) })
   settle(); syncTeam()
+}
+/** Härskare, köpmän och mästare i de andra länderna. */
+function abroad(R) {
+  const E = kinOf.elf, B = kinOf.beast, H = dress, who = {
+    elf: { ruler: ['Queen Aelith', 'Queen of Elowyn', E(R, { hair: 'long', hairColor: '#dfe6ea', coat: '#e6e2f0', cape: '#2f8f84', outfit: 'mage', hat: false, trim: '#d9a441', eyes: '#7a5ac0', soft: true, build: [1, 1.2] })],
+      master: ['Master Erendil', 'Teaches elven arts', E(R, { hair: 'tail', hairColor: '#c9b6e0', coat: '#2f6f78', outfit: 'hunter', weapon: 'bow', wt: 4, at: 3, soft: false }), 'bow'],
+      tomes: ['Lirael', E(R, { outfit: 'mage', hat: false, coat: '#5b4a9a' })], weapons: ['Saelis', E(R, { coat: '#2f6f78' })], potions: ['Moss', E(R, { coat: '#4d8a5a', apron: '#e6e2d8' })], armour: ['Ysmera', E(R, { coat: '#7a5a8a' })] },
+    beast: { ruler: ['Chieftain Rhaka', 'Chieftain of Rukhara', B(R, { beast: 'lion', full: true, mane: '#7a3320', coat: '#7a2f24', cape: '#5b3a2a', outfit: 'swordsman', at: 4, trim: '#e6dcc4', build: [1.3, 1.26] })],
+      master: ['Stormpaw', 'Teaches the clan ways', B(R, { beast: 'wolf', full: true, fur: '#dfe3e8', coat: '#3f4a6a', outfit: 'swordsman', weapon: 'sword', wt: 3, at: 3, build: [1.12, 1.12] }), 'sword'],
+      tomes: ['Grandmother Owlear', B(R, { beast: 'hare', full: true, fur: '#cfc6ba', coat: '#3f6f7a' })], weapons: ['Gnash', B(R, { beast: 'bear', full: true, coat: '#6b4a42', apron: '#5a3f34' })], potions: ['Vix', B(R, { beast: 'fox', full: false, coat: '#8a5a7a' })], armour: ['Tuck', B(R, { beast: 'cat', full: true, coat: '#5f7a4c' })] },
+    human: { ruler: ['King Osbert the Small', 'King of Lastlight', H(R, { hair: 'messy', hairColor: '#d8d2c8', beard: true, coat: '#3a62a8', cape: '#7c2f38', outfit: 'guild', trim: '#d9a441', build: [.92, .84] })],
+      tomes: ['Pernilla', H(R, { coat: '#5b4a86', glasses: true })], weapons: ['One-Eyed Sten', H(R, { beard: true, coat: '#5a4a42', apron: '#4a3830' })], potions: ['Briny Maud', H(R, { hairColor: '#8a8790', soft: true, coat: '#4a8a7a' })], armour: ['Nils', H(R, { coat: '#5b6577' })] },
+  }
+  for (const id in who) {
+    const S = spots.abroad[id], W = who[id], P = p => ({ x: p.x, z: p.z, yaw: p.yaw })
+    later({ name: W.ruler[0], title: W.ruler[1], ruler: id, realm: id, named: true, ...P(S.ruler), look: W.ruler[2] }, [villagers], t => { G.npcs[id] = t })
+    if (W.master) later({ name: W.master[0], title: W.master[1], shop: 'master', keeper: true, realm: id, ...P(S.master), look: W.master[2], stance: W.master[3] }, [keepers])
+    for (const shop of ['tomes', 'weapons', 'potions', 'armour']) later({ name: W[shop][0], title: { tomes: 'Magic Tomes', weapons: 'Weapons', potions: 'Potions', armour: 'Armour' }[shop], shop, keeper: true, realm: id, ...P(S.keep[shop]), look: W[shop][1], job: 'wipe' }, [keepers])
+  }
+  settleAbroad(realms)
 }
 export const horseCoats = [{ id: 'bay', name: 'Biscuit', coat: '#8a5234', price: 450, desc: 'Steady. Afraid of nothing except ducks.' }, { id: 'grey', name: 'Thunder', coat: '#9a9aa4', price: 900, desc: 'Fast, and knows it.' }, { id: 'black', name: 'Midnight', coat: '#3a3540', price: 1600, desc: 'Looks excellent on a hill.' }, { id: 'white', name: 'Duchess', coat: '#e6dfd0', price: 2400, desc: 'Will not walk through mud. Do not ask her.' }]
 
@@ -60,7 +88,7 @@ function think(f, dt) {
   else foe = f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, P.pos) < 28 && !(f.foe.friendly?.(f)) ? f.foe : (f.foe = nearest(foes(f).filter(a => a.kind !== 'fighter' && (a.state === 'fight' && dist(a.pos, P.pos) < 24 || a === P.aim.target && P.calm < 3) && a.role !== 'guard'), f.pos))
   const d = dist(f.pos, P.pos); let tx = P.pos.x - sin(P.yaw + (slot ? .7 : -.7)) * 2.8, tz = P.pos.z - cos(P.yaw + (slot ? .7 : -.7)) * 2.8, stop = .9
   // ingen teleportering: de springer ikapp, rider när du rider, och går hem om de tappar bort dig
-  f.hurry = !foe && d > 7; if (f.mate != null && !enemy) { if (P.mount && d > 5 && !f.mount && !foe && f.alive) mountUp(f, horseCoats[0].coat); else if (f.mount && (!P.mount && d < 7 || foe)) f.dismount(); f.lost = d > 130 ? (f.lost ?? 0) + dt : 0; if (f.lost > 30) { G.hud.tell(`${f.name} lost track of you and went back to the Guild.`); sendHome(f); return null } }
+  f.hurry = !foe && d > 7; if (f.mate != null && !enemy) { if (P.mount && d > 5 && !f.mount && !foe && f.alive) mountUp(f, horseCoats[0].coat); else if (f.mount && (!P.mount && d < 7 || foe)) f.dismount(); f.lost = d > 150 ? (f.lost ?? 0) + dt : 0; if (f.lost > 30) { G.hud.tell(`${f.name} lost track of you and went back to the Guild.`); sendHome(f); return null } }
   if (foe) {
     const y = heading(f.pos, foe.pos), l = dist(f.pos, foe.pos) - foe.r, melee = f.clsId === 'knight' || f.clsId === 'swordsman'; f.aim.yaw = y; f.aim.target = foe; f.aim.point.copy(foe.pos); f.wish = null
     if (melee) { tx = foe.pos.x; tz = foe.pos.z; stop = foe.r + 1.5 } else { const keep = foe.dragon ? 17 : 9; if (l < keep * .55) { tx = f.pos.x - sin(y) * 4; tz = f.pos.z - cos(y) * 4 } else if (l < keep * 1.5) { tx = f.pos.x + cos(y) * (slot ? 1 : -1) * 2; tz = f.pos.z - sin(y) * (slot ? 1 : -1) * 2; stop = random() < .5 ? 3 : .5 } else { tx = foe.pos.x; tz = foe.pos.z } }
@@ -68,7 +96,7 @@ function think(f, dt) {
     f.brain = (f.brain ?? 0) - dt
     if (f.brain <= 0) {
       f.brain = step; const cd = k => f.slots[k] && (f.cd[k] ?? 0) <= 0 && f.res >= (f.slots[k].cost ?? 0), wind = foe.action && foe.action.t < .25 || foe.atk && foe.atk.t > (foe.atk.hit ?? 1) - .3
-      if (wind && l < 4 && random() < .4 && !f.busy) { f.wish = { x: cos(y) * (random() < .5 ? 1 : -1), z: -sin(y) }; f.clsId === 'swordsman' && random() < .5 ? tap(f, 'rmb') : tap(f, 'shift') }
+      if (wind && l < 4 && random() < .4 && !f.busy) { f.wish = { x: cos(y) * (random() < .5 ? 1 : -1), z: -sin(y) }; f.clsId === 'swordsman' && random() < .5 ? tap(f, 'rmb') : tap(f, 'dodge') }
       else if (f.clsId === 'hunter' && l < 28) { if (f.held.draw != null) f.release('lmb'); else if (cd('c') && foe.max > 500) tap(f, 'c'); else if (cd('rmb') && random() < .3) tap(f, 'rmb'); else if (cd('q') && random() < .1) tap(f, 'q'); else { f.press('lmb'); f.brain = .8 } }
       else if (f.clsId === 'mage' && l < 22) { const hurt = !enemy && G.fighters.filter(q => q.alive && q.heal && !q.rogue && q.life < q.max * .72 && dist(q.pos, f.pos) < 24).sort((a, b) => a.life / a.max - b.life / b.max)[0]; if (hurt && (f.mend ?? 0) < G.time) { f.mend = G.time + 5.5; f.act('raise', { lock: .6, speed: 1.4, at: { .42: () => { hurt.heal(hurt.max * .2); G.audio.play('heal', hurt.pos); G.fx.rune(hurt.pos, 1.6, '#a6d98f', 1); for (let i = 0; i < 6; i++) G.fx.icon({ x: hurt.pos.x, y: hurt.pos.y + 1, z: hurt.pos.z }, 'cross', '#a6d98f', { size: .4, spread: .7, life: .9 }) } } }) } else if (cd('z') && l < 5) tap(f, 'z'); else if (cd('x') && enemy && random() < .3) tap(f, 'x'); else if (cd('rmb') && random() < .4) tap(f, 'rmb'); else tap(f, 'lmb'); f.brain = .7 }
       else if (f.clsId === 'alchemist' && l < 22) { if (random() < .3) tap(f, 'rmb'); else if (f.life < f.max * .5 && cd('z')) tap(f, 'z'); else if (cd('q') && random() < .2) tap(f, 'q'); else tap(f, 'lmb'); f.brain = .75 }
@@ -115,7 +143,7 @@ function judge() {
 }
 
 export function updateParty(dt) {
-  judge(); for (const n of [...G.folk]) n.update(dt)
+  judge(); crowd.update(dt); for (const n of [...G.folk]) n.update(dt)
   for (const h of stalled) { const d = G.near(h.rig.root.position); h.rig.root.visible = d < 80; if (d < 60) h.rig.animate(dt, { graze: sin(G.time * .3 + h.i * 2) > .2 ? 1 : 0 }) }
   if (s.team.includes(2) && G.fighters.some(f => f.mate === 2 && f.alive && !f.rogue)) G.player.buffs.bryn = .3
   for (const f of [...G.fighters]) {

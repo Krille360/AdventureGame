@@ -63,7 +63,7 @@ export function eat(id) {
   } } }); return true
 }
 /** Snabbknapp: den lagade mat som passar bäst just nu. */
-export function eatBest() { const L = Object.keys(s.bag).filter(k => items[k].heal && !items[k].raw).sort((a, b) => items[a].heal - items[b].heal); const id = L.filter(k => k !== 'dragon_c').pop(); if (!id) return G.hud.tell(Object.keys(s.bag).some(k => items[k].raw) ? 'Only raw meat. Cook it at a fire, or make camp with T.' : 'Nothing to eat. Hunt something and carve it.'); eat(id) }
+export function eatBest() { const L = Object.keys(s.bag).filter(k => items[k].heal && !items[k].raw).sort((a, b) => items[a].heal - items[b].heal); const id = L.filter(k => k !== 'dragon_c').pop(); if (!id) return G.hud.tell(Object.keys(s.bag).some(k => items[k].raw) ? 'Only raw meat. Cook it at a fire, or make camp with 6.' : 'Nothing to eat. Hunt something and carve it.'); eat(id) }
 export function drink(id) {
   const p = G.player, it = items[id]; if (!it?.use) return; if (!have(id)) return G.hud.tell(`You have no ${it.name}. Juniper sells it at The Bubbling Cauldron.`); if (id.startsWith('potion') && p.life >= p.max) return G.hud.tell('You are already at full health.'); if (p.busy || !p.alive) return
   p.act('eat', { face: null, walk: .7, lock: .5, speed: 1.6, at: { .5: () => { if (!have(id)) return; give(id, -1); it.use(p); G.audio.play('bubble'); G.fx.puff({ x: p.pos.x, y: p.pos.y + 1, z: p.pos.z }, it.color, { n: 12, size: .22, rise: 2 }); save() } } })

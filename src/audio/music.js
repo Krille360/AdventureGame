@@ -13,6 +13,10 @@ const songs = {
   guild: { bpm: 104, scale: [62, 64, 65, 67, 69, 71, 72, 74, 76, 77], chords: [[38, 57, 62, 65], [43, 55, 59, 62], [36, 55, 60, 64], [45, 57, 60, 64], [38, 57, 62, 65], [41, 57, 60, 65], [43, 55, 59, 62], [38, 57, 62, 66]] },
   peak: { bpm: 48, scale: [56, 58, 61, 63, 65, 68, 70, 73], chords: [[37, 53, 56, 61], [34, 53, 58, 61], [42, 54, 58, 61], [39, 54, 58, 63]] },
   dragon: { bpm: 112, scale: [56, 58, 59, 61, 63, 64, 68], chords: [[37, 52, 56, 61], [33, 52, 57, 61], [35, 51, 54, 59], [32, 51, 56, 60]] },
+  // de andra länderna: alvernas svävande harpa, djurfolkets trummor och havets vaggvisa
+  elf: { bpm: 63, scale: [62, 64, 66, 68, 69, 71, 73, 74, 76, 78], chords: [[38, 57, 62, 66, 73], [40, 59, 64, 68, 71], [35, 57, 62, 66, 71], [42, 57, 61, 66, 69], [43, 59, 62, 66, 73], [38, 57, 61, 64, 69], [40, 56, 59, 64, 71], [45, 57, 61, 64, 69]] },
+  beast: { bpm: 94, scale: [57, 60, 62, 64, 67, 69, 72, 74, 76, 79], chords: [[45, 57, 60, 64, 69], [43, 55, 59, 62, 67], [45, 57, 60, 64, 69], [41, 57, 60, 65, 69], [38, 57, 62, 65, 69], [43, 55, 59, 62, 67], [40, 55, 59, 64, 67], [45, 57, 60, 64, 69]] },
+  coast: { bpm: 52, scale: [64, 66, 67, 69, 71, 73, 74, 76, 78, 79], chords: [[40, 55, 59, 64, 67], [38, 57, 62, 66, 69], [43, 55, 59, 62, 67], [45, 57, 61, 64, 69], [40, 55, 59, 64, 71], [36, 55, 60, 64, 67], [38, 57, 62, 66, 69], [40, 55, 59, 64, 67]] },
   battle: { bpm: 96, scale: [57, 60, 62, 64, 67, 69, 72], chords: [[45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62], [40, 56, 59, 64]] },
 }
 export class Music {
@@ -32,7 +36,8 @@ export class Music {
     if (this.mode === 'dragon') { this.#dragon(t, beat, bar, ch, S); return }
     if (this.mode === 'battle') { this.#battle(t, beat, ch, S); return }
     if (beat === 0) { this.#pad(ch.slice(1), t, 60 / S.bpm * 4.4); this.#pluck(ch[0], t, .2, 2.6); this.#cello(ch[0] + (this.mode === 'peak' ? 0 : 12), t, 60 / S.bpm * 3.6, .05) }
-    if (this.mode === 'town' && beat === 4 && bar % 2) this.#bell(ch[4] + 12, t, .035)
+    if (this.mode === 'beast') { if ([0, 3, 4, 6].includes(beat)) this.#drum(t, beat ? .1 : .19, beat === 4 ? 105 : beat ? 150 : 78); if (beat % 2) this.#hat(t, .018) }
+    if (['town', 'elf'].includes(this.mode) && beat === 4 && (bar % 2 || this.mode === 'elf')) this.#bell(ch[4] + 12, t, .035)
     if (beat === 4) this.#pluck(ch[0] + 12, t, .09, 2)
     // brutna ackord på harpan, med pauser
     const pat = [1, 2, 3, 4, 3, 2, 4, 3], note = k => ch[k] ?? ch[k - 3] + 12; if (beat !== 0 && random() < (this.mode === 'night' ? .42 : .7)) this.#pluck(note(pat[(beat + bar) % 8]) + (random() < .16 ? 12 : 0), t + late, range(.07, .12), 1.8)

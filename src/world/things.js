@@ -16,6 +16,6 @@ export function buildThings() {
 export function openChest(b) { if (b.open) return; b.open = .01; s.loot.push(b.i); s.gold += 45; G.earn(40); G.audio.play('coin', b.pos); G.fx.spark({ x: b.pos.x, y: b.pos.y + .8, z: b.pos.z }, '#f0d27a', { n: 22, speed: 6 }); G.hud.loot({ name: 'gold' }, 45); if (b.i % 4 === 1) { s.pots++; G.hud.loot({ name: 'Elixir' }, 1) } G.hud.tell(`Chest ${s.loot.length} of ${chests.length}`); save() }
 export function updateThings(dt) {
   const P = G.player.pos; for (const m of mills) m.rotation.z += dt * .5
-  for (const b of boxes) { const d = dist(b.pos, P); b.rig.root.visible = d < 90; if (b.open) { b.open = Math.min(1, b.open + dt * 3); b.rig.bones.lid.rotation.x = -b.open * 1.9 } }
+  for (const b of boxes) { const d = dist(b.pos, P); b.rig.root.visible = d < 90; if (d < 90 && b.open) { b.open = Math.min(1, b.open + dt * 3); b.rig.bones.lid.rotation.x = -b.open * 1.9 } }
   for (const w of stones) { const d = dist(w.pos, P); w.rig.root.visible = d < 110; if (d > 110) continue; const f = s.found.includes(w.i); w.rig.bones.gem.position.y = 2 + sin(G.time * 1.6 + w.i) * .12 * (f ? 1 : 0) - (f ? 0 : .5); w.rig.bones.gem.rotation.y += dt * (f ? 1.2 : 0); w.rig.mat.userData.u.tint.value.setScalar(f ? 1 : .62); if (d < 5 && !f) { s.found.push(w.i); G.audio.play('quest'); G.fx.pillar(w.pos, 1.2, 8, '#8fd0ea', .9); G.hud.tell(`Waystone discovered: ${w.name}`); save() } }
 }

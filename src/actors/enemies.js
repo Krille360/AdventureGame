@@ -8,7 +8,9 @@ import { brute, golem, person } from './humanoid.js'
 import { slime, quadruped } from './beasts.js'
 import { Trail } from '../gfx/fx.js'
 import { toon, flat } from '../gfx/toon.js'
-import { height, camps, sanctuary, isSafe, peaks } from '../world/map.js'
+import { height, camps, sanctuary, isSafe, peaks, ranges, realmAt, shore, biome } from '../world/map.js'
+import { Dens } from '../world/dens.js'
+import { discard } from '../gfx/kit.js'
 import { V, shoot, lob, popup } from '../combat/combat.js'
 import { sin, cos, PI, TAU, dist, heading, angle, abs, turn, range, random, pick, max, min, clamp, hypot, rng } from '../core/math.js'
 
@@ -50,7 +52,8 @@ const tokens = new Map()
 
 export class Enemy extends Creature {
   constructor(type, x, z, extra = {}) {
-    const d = types[type]; super(d.make(), x, z, { ...d, type, ...extra }); this.def = d; this.state = 'idle'; this.t = range(0, 3); this.cds = {}; this.wait = 0; this.side = random() < .5 ? 1 : -1
+    // längre från huvudstaden är allt äldre, segare och bättre betalt
+    const d = types[type], k = extra.tier ?? 0, titles = d.boss || !k ? '' : k === 1 ? 'Seasoned ' : 'Elder '; super(d.make(), x, z, { ...d, type, max: Math.round(d.max * (1 + k * .5)), xp: Math.round(d.xp * (1 + k * .65)), gold: Math.round(d.gold * (1 + k * .6)), name: titles + d.name, ...extra }); this.def = d; this.force = 1 + k * .28; this.state = 'idle'; this.t = range(0, 3); this.cds = {}; this.wait = 0; this.side = random() < .5 ? 1 : -1
     if (d.stance) this.anim = new Animator(this.rig, d.stance); if (d.blade) this.trail = new Trail(d.boss ? '#f3b59a' : '#e8dccb', 12)
   }
   interrupt() { if (this.atk && !(this.boss)) { this.atk = null; this.anim?.stop(); this.wait = .5 } }
@@ -145,14 +148,14 @@ export class Enemy extends Creature {
     return [vx, vz, fx]
   }
   reach(a) {
-    const k = this.st.rage > 0 ? 1.2 : 1
+    const k = (this.st.rage > 0 ? 1.2 : 1) * this.force
     for (const f of [...G.fighters]) { const d = dist(f.pos, this.pos); if (!f.alive || d > a.reach + f.r || abs(angle(heading(this.pos, f.pos) - this.yaw)) > a.half && d > .9 || f.pos.y - this.pos.y > (a.jumpable ? 1 : 2.4)) continue; f.hurt(a.dmg * k * range(.9, 1.1), { src: this, kb: a.kb, stun: a.dmg > 40 ? .45 : 0 }) }
   }
   fire(a, f) {
     const y = this.yaw, o = V(this.pos.x + sin(y) * .8, this.pos.y + this.height * .75, this.pos.z + cos(y) * .8), d = dist(o, f.pos), t = clamp(d / (a.ranged === 'spear' ? 24 : a.ranged === 'arrow' ? 36 : 15), .15, 1.3), to = V(f.pos.x + (f.vx ?? 0) * t * .7, f.pos.y + .9, f.pos.z + (f.vz ?? 0) * t * .7), dart = a.ranged === 'spear' || a.ranged === 'arrow', g = dart ? 9 : 17, src = this; G.audio.play('swing', this.pos)
     const m = a.ranged === 'rock' ? new T.Mesh(new T.DodecahedronGeometry(.5), toon({ color: '#77707f' })) : a.ranged === 'flask' ? new T.Mesh(new T.SphereGeometry(.16, 8, 6), flat('#b7d14f')) : a.ranged === 'arrow' ? shaft() : spear(); if (a.ranged === 'arrow') G.audio.play('arrow', this.pos)
-    const land = p => { const q = V(p.x, height(p.x, p.z), p.z); if (a.ranged === 'rock') { G.audio.play('stone', q, 1.3); G.fx.shock(q, 2.6); G.fx.chunk(q, '#77707f', { n: 10, size: .2 }) } else if (a.ranged === 'flask') { G.audio.play('glass', q); G.fx.puff(V(q.x, q.y + .5, q.z), ['#b7d14f', '#7f9a3a'], { n: 14, size: .5, speed: 3 }) } if (!dart) for (const h of [...G.fighters]) if (dist(h.pos, q) < 2.4 && h.pos.y - q.y < 1.6) h.hurt(a.dmg, { from: q, src, kb: 5, elem: a.ranged === 'flask' ? 'poison' : null }) }
-    shoot({ team: 'e', pos: o, vel: lob(o, to, t, g), g, r: .25, life: 4, mesh: m, spin: dart ? 0 : 9, stick: dart, onHit(h, p) { if (dart) h.hurt(a.dmg, { src, from: p.pos.clone().sub(p.vel), kb: 5 }); else land(p.pos) }, onGround(p) { dart ? G.audio.play('thunk', p.pos, .6) : land(p.pos) } })
+    const land = p => { const q = V(p.x, height(p.x, p.z), p.z); if (a.ranged === 'rock') { G.audio.play('stone', q, 1.3); G.fx.shock(q, 2.6); G.fx.chunk(q, '#77707f', { n: 10, size: .2 }) } else if (a.ranged === 'flask') { G.audio.play('glass', q); G.fx.puff(V(q.x, q.y + .5, q.z), ['#b7d14f', '#7f9a3a'], { n: 14, size: .5, speed: 3 }) } if (!dart) for (const h of [...G.fighters]) if (dist(h.pos, q) < 2.4 && h.pos.y - q.y < 1.6) h.hurt(a.dmg * src.force, { from: q, src, kb: 5, elem: a.ranged === 'flask' ? 'poison' : null }) }
+    shoot({ team: 'e', pos: o, vel: lob(o, to, t, g), g, r: .25, life: 4, mesh: m, spin: dart ? 0 : 9, stick: dart, onHit(h, p) { if (dart) h.hurt(a.dmg * src.force, { src, from: p.pos.clone().sub(p.vel), kb: 5 }); else land(p.pos) }, onGround(p) { dart ? G.audio.play('thunk', p.pos, .6) : land(p.pos) } })
   }
 
   /** Generaler styr sina trupper. */
@@ -184,27 +187,36 @@ export class Enemy extends Creature {
 function shaft() { const g = new T.Group(); g.add(new T.Mesh(new T.CylinderGeometry(.022, .022, .9, 5).rotateX(PI / 2), toon({ color: '#6d4634' })), new T.Mesh(new T.ConeGeometry(.06, .2, 5).rotateX(PI / 2).translate(0, 0, .5), flat('#d9dde0')), new T.Mesh(new T.BoxGeometry(.13, .012, .18).translate(0, 0, -.38), flat('#c0453f'))); return g }
 function spear() { const g = new T.Group(); g.add(new T.Mesh(new T.CylinderGeometry(.03, .03, 1.9, 5).rotateX(PI / 2), toon({ color: '#6d4634' })), new T.Mesh(new T.OctahedronGeometry(.12).scale(.7, .4, 2.4).translate(0, 0, 1.05), toon({ color: '#8e939c' }))); return g }
 
-/** Ställer ut monster i världen. Allt som hamnar för nära en stad flyttas utåt. */
+/** Anteckningar om alla monster i världen. Kroppen kommer först när någon är nära. */
+export const lairs = new Dens({ near: 135, far: 185, per: 2,
+  make(r) { const e = new Enemy(r.type, r.x, r.z, r.extra); if (r.extra?.camp) { e.yaw = r.yaw; if (r.boss) r.extra.camp.leader = e } G.enemies.push(e); return e },
+  drop(r) { const e = r.e; if (e.state === 'fight' && !e.dead) return false; if (e.dead) { if (r.extra?.camp) r.gone = true; else r.until = G.time + max(0, e.respawn) } e.trail?.remove(); if (e.hare) discard(e.hare); discard(e.rig); const i = G.enemies.indexOf(e); if (i >= 0) G.enemies.splice(i, 1) },
+})
+/** Hur farlig trakten är: 0 kring huvudstaden, 2 längst bort. */
+export const tierAt = (x, z) => { const r = hypot(x, z); return r < 620 ? 0 : r < 1150 ? 1 : 2 }
+/** Allt som hamnar för nära en stad flyttas utåt. */
 export function populate() {
   const R = rng(4242)
-  const put = (type, x, z, extra) => { const q = sanctuary(x, z); if (q.d < 9) { x += q.nx * (9 - q.d); z += q.nz * (9 - q.d) } if (peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 10)) return null; if (!extra && camps.some(c => hypot(c.x - x, c.z - z) < c.r + 10)) return null; const e = new Enemy(type, x, z, extra); G.enemies.push(e); return e }
+  const put = (type, x, z) => { const q = sanctuary(x, z); if (q.d < 9) { x += q.nx * (9 - q.d); z += q.nz * (9 - q.d) } if (peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 10) || camps.some(c => hypot(c.x - x, c.z - z) < c.r + 10)) return; lairs.add({ type, x, z, extra: { tier: tierAt(x, z) } }) }
   // slemmisar nära stadens portar, farligare saker längre bort
   for (const [x, z] of [[-122, 24], [-126, -4], [-118, 40], [-136, 6], [124, 26], [120, -6], [134, 40], [-24, 126], [22, 128], [-40, 134], [38, 138], [8, 146], [-140, 60], [142, 58], [-160, 20], [156, 20]]) put('slime', x, z)
-  const spread = (type, n, lo, hi, size, mix) => { for (let i = 0, k = 0; i < n * 30 && k < n; i++) { const a = R() * TAU, r = R.range(lo, hi), x = sin(a) * r, z = cos(a) * r; if (height(x, z) < -1.6 || height(x, z) > 24 || sanctuary(x, z).d < 22 || camps.some(c => hypot(c.x - x, c.z - z) < c.r + 26) || peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 30)) continue; k++; for (let j = 0; j < size; j++) put(mix && j >= size - 1 ? mix : type, x + R.range(-6, 6), z + R.range(-6, 6)) } }
+  const spread = (type, n, lo, hi, size, mix, ok) => { for (let i = 0, k = 0; i < n * 30 && k < n; i++) { const a = R() * TAU, r = Math.sqrt(R.range(lo * lo, hi * hi)), x = sin(a) * r, z = cos(a) * r, h = height(x, z); if (shore(x, z) < 20 || h < -1.6 || h > 24 || sanctuary(x, z).d < 22 || camps.some(c => hypot(c.x - x, c.z - z) < c.r + 26) || [...peaks, ...ranges].some(p => hypot(p.x - x, p.z - z) < p.flat + 30) || ok && !ok(realmAt(x, z), biome(x, z))) continue; k++; for (let j = 0; j < size; j++) put(mix && j >= size - 1 ? mix : type, x + R.range(-6, 6), z + R.range(-6, 6)) } }
   spread('slime', 9, 130, 240, 3); spread('wolf', 15, 150, 520, 4); spread('goblin', 10, 180, 520, 4, 'goblinthrower'); spread('golem', 10, 200, 520, 1); spread('orc', 11, 230, 530, 3, 'orcspear'); spread('bandit', 7, 200, 520, 3, 'banditarcher')
+  // resten av kontinenten, med olika faror i olika länder
+  spread('slime', 45, 560, 1760, 3, null, r => r !== 'beast'); spread('wolf', 95, 560, 1760, 4, null, (r, b) => r !== 'beast' && b !== 'savanna'); spread('goblin', 70, 560, 1760, 4, 'goblinthrower', r => r !== 'human'); spread('golem', 75, 560, 1760, 1); spread('orc', 80, 560, 1760, 3, 'orcspear', r => r !== 'human'); spread('bandit', 70, 560, 1760, 3, 'banditarcher', r => r !== 'elf')
   for (const [x, z] of [[122, -118], [140, -96], [106, -112]]) put('golem', x, z)
   for (const c of camps) fill(c, R)
 }
 function fill(c, R) {
-  const orc = c.kind === 'orc', base = { camp: c }, add = (type, a, r, extra) => { const x = c.x + sin(a) * r, z = c.z + cos(a) * r, e = new Enemy(type, x, z, { ...base, ...extra }); e.yaw = a + PI; G.enemies.push(e); return e }
+  const orc = c.kind === 'orc', tier = tierAt(c.x, c.z), add = (type, a, r, extra, boss) => lairs.add({ type, x: c.x + sin(a) * r, z: c.z + cos(a) * r, yaw: a + PI, boss, near: 175, far: 235, extra: { camp: c, tier, ...extra } })
   let left = c.count; const melee = { orc: 'orc', goblin: 'goblin', bandit: 'bandit' }[c.kind], far = { orc: 'orcspear', goblin: 'goblinthrower', bandit: 'banditarcher' }[c.kind]
-  const boss = add(c.boss, c.gate + PI, 4.6, { post: 'guard', facing: c.gate, name: c.bossName }); boss.yaw = c.gate; c.leader = boss
+  add(c.boss, c.gate + PI, 4.6, { post: 'guard', facing: c.gate, name: c.bossName }, true).yaw = c.gate
   for (const s2 of [-1, 1]) for (const q of [0, 1]) { add(q ? far : melee, c.gate + s2 * (.14 + q * .1), c.r + (q ? -2 : 2), { post: 'guard', facing: c.gate }); left-- }
   const ring = orc ? 8 : 4; for (let i = 0; i < ring; i++) { add(melee, c.gate + (i + .5) / ring * TAU, orc ? 3.9 : 2.8, { post: 'fire' }); left-- }
   for (let i = 0; i < left; i++) add(i % 4 === 3 ? far : melee, c.gate + R.range(.5, TAU - .5), R.range(6.5, c.r - 6), { post: 'camp' })
 }
 export function updateEnemies(dt) {
-  tokens.clear(); for (const e of G.enemies) if (e.atk && !e.boss && e.atk.f && !e.atk.a?.ranged) tokens.set(e.atk.f, (tokens.get(e.atk.f) ?? 0) + 1)
-  for (const e of G.enemies) e.update(dt)
-  for (const c of camps) if (c.fallen && G.time - c.fallen > 420 && dist(c, G.player.pos) > 130) { c.fallen = 0; for (const e of G.enemies) if (e.camp === c && e.dead) e.revive() }
+  lairs.update(dt); tokens.clear(); for (const e of G.enemies) if (e.atk && !e.boss && e.atk.f && !e.atk.a?.ranged) tokens.set(e.atk.f, (tokens.get(e.atk.f) ?? 0) + 1)
+  for (const e of [...G.enemies]) e.update(dt)
+  for (const c of camps) if (c.fallen && G.time - c.fallen > 420 && dist(c, G.player.pos) > 130) { c.fallen = 0; for (const r of lairs.list) if (r.extra?.camp === c) { r.gone = false; if (r.e?.dead) r.e.revive() } }
 }

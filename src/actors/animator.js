@@ -142,7 +142,7 @@ export class Animator {
     }
     for (const n in rig.bones) {
       const b = rig.bones[n]
-      if (n.startsWith('scarf') || n.startsWith('cape')) continue
+      if (n.startsWith('scarf') || n.startsWith('cape') || n.startsWith('tail')) continue
       const to = T[n] ?? ZERO, o = cur[n] ??= [...to], r = n === 'wpn' || n.startsWith('arm') ? rate * 1.2 : rate
       for (let j = 0; j < 3; j++) o[j] = damp(o[j], to[j], r, dt)
       b.rotation.set(o[0], o[1], o[2])
@@ -162,6 +162,7 @@ export class Animator {
     const B = this.rig.bones, t = G.time, drag = .1 + m * .35 + run * .5 + (spin ? .8 : 0)
     if (B.cape) { this.lean = damp(this.lean, drag, 6, dt); B.cape.rotation.set(this.lean + sin(t * 3.1) * .04, 0, sin(t * 1.7) * .03); B.cape2.rotation.set(this.lean * .5 + sin(t * 5 - 1) * (.05 + run * .1), 0, sin(t * 2.3) * .04) }
     for (let i = 0; B['scarf' + i]; i++) B['scarf' + i].rotation.set(i ? sin(t * 6 - i * .9) * (.13 + run * .12) + .04 : .5 + drag * 1.15, 0, sin(t * 4.1 - i * .7) * .12 + (i ? 0 : -.15))
+    if (B.tail0) { const p = this.phase0(), wag = this.mood === 2 && this.moodT > 0 ? 9 : 2.1; for (let i = 0; B['tail' + i]; i++) B['tail' + i].rotation.set((i ? .16 : -.45 + run * .6 + m * .15) + sin(t * 1.6 + p - i * .8) * .1, sin(t * wag + p - i * .7) * (.16 + m * .12), 0) }
   }
 }
 const max0 = v => v > 0 ? v : 0

@@ -1,90 +1,106 @@
 /** Mark, hav och himmel. */
 import * as T from 'three'
 import { G } from '../core/game.js'
-import { height, road, camps, stops, peaks, street, inCity, RADIUS, SIZE, YARD, ARENA, WATER } from './map.js'
+import { height, road, peaks, street, inCity, shape, biome, shore, RADIUS, SIZE, YARD, ARENA, WATER } from './map.js'
+import { stream, flow, sweep, KEY } from './stream.js'
 import { toon, uniforms } from '../gfx/toon.js'
-import { hypot, noise, abs, clamp, smooth, sin, cos, TAU } from '../core/math.js'
+import { hypot, noise, abs, clamp, smooth, sin, cos, min, TAU } from '../core/math.js'
 
 const pal = Object.fromEntries(Object.entries({
   sand: '#e9d2a0', road: '#cda673', road2: '#b98f62', snow: '#e9eef2', rock: '#85838f', rock2: '#6d6a7c', ash: '#75677f', ash2: '#5a4e69',
   autumn: '#cf9a4c', autumn2: '#b97f3c', deep: '#5d9152', deep2: '#4a7c4b', mint: '#a3bf74', mint2: '#87ab68', grass: '#8fb95a', grass2: '#74a24d', mud: '#8d6f55', stone: '#c2b6a2', stone2: '#aea18e', yard: '#c9a877', yard2: '#b8956a',
+  drift: '#e3ebee', drift2: '#cddbe2', wheat: '#d9bf66', wheat2: '#c7a84f', elven: '#7fb694', elven2: '#5f9d84', plain: '#d2b062', plain2: '#bf964c', heath: '#9cab72', heath2: '#8a8f72', moon: '#d6dad6', moon2: '#bcc9c8', clay: '#c08a5a', clay2: '#a8734a', flag: '#a9adb3', flag2: '#949aa3',
 }).map(([k, v]) => [k, new T.Color(v)]))
 const out = new T.Color()
 
 /** Markens färg i en punkt, även gräset hämtar sin ton härifrån. `paved` blir 1 på stenlagd mark. */
 export let paved = 0
+const tones = { autumn: ['autumn', 'autumn2'], deep: ['deep', 'deep2'], mint: ['mint', 'mint2'], meadow: ['grass', 'grass2'], snow: ['drift', 'drift2'], wheat: ['wheat', 'wheat2'], elven: ['elven', 'elven2'], savanna: ['plain', 'plain2'], coast: ['heath', 'heath2'] }
+/** Torgens och gatornas mönster i de andra huvudstäderna. */
+export function seatPaving(c, x, z) { const dx = x - c.x, dz = z - c.z, d = hypot(dx, dz); if (d < c.core) return true; if (d > c.r + 4) return false; const w = c.id === 'elf' ? 2.6 : 3; if (min(abs(dx), abs(dz)) < w) return true; return c.id !== 'human' && abs(d - c.r * .62) < 2 }
 export function groundColor(x, z, h = height(x, z)) {
   paved = 0
-  const r = hypot(x, z), n = noise(x * .11, z * .11), n2 = noise(x * .6 + 9, z * .6), wob = (n2 - .5) * 1.8, mix = (a, b) => out.copy(pal[n + (n2 - .5) * .3 > .52 ? a : b])
-  if (r > RADIUS - 9 + wob * 2) return out.copy(pal.sand)
+  const n = noise(x * .11, z * .11), n2 = noise(x * .6 + 9, z * .6), wob = (n2 - .5) * 1.8, mix = (a, b) => out.copy(pal[n + (n2 - .5) * .3 > .52 ? a : b])
+  const out2 = abs(x) > 1000 || abs(z) > 1000 || hypot(x, z) > 1500
+  if (out2 && shore(x, z) < 11 + wob * 2) return out.copy(pal.sand)
   if (inCity(x, z, 4)) {
     if (hypot(x - ARENA.x, z - ARENA.z) < ARENA.r || abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b) return out.copy(pal[n2 > .6 ? 'yard2' : 'yard'])
     const d = street(x, z) + wob * .25; if (d < 0 || z < -92 && abs(x) < 40) { paved = 1; return out.copy(pal[n2 + n * .5 > .85 ? 'stone2' : 'stone']) } if (d < 1.4) return out.copy(pal.road2); return mix('grass', 'grass2')
   }
+  const F = shape(x, z).flats
+  for (const f of F) if (f.seat && seatPaving(f.seat, x + wob * .3, z + wob * .3)) { const k = f.seat.id; if (k !== 'beast') paved = 1; return out.copy(pal[{ elf: ['moon', 'moon2'], beast: ['clay', 'clay2'], human: ['flag', 'flag2'] }[k][n2 + n * .5 > .85 ? 1 : 0]]) }
   const d = road(x, z) + wob * .5
   if (d < 3) return out.copy(pal[d > 2.3 || n2 > .7 ? 'road2' : 'road'])
-  for (const c of camps) if (hypot(x - c.x, z - c.z) < c.r - 2 + wob * 2) return out.copy(pal.mud).multiplyScalar(n2 > .55 ? 1.08 : .95)
-  for (const [a, b] of stops) if (hypot(x - a, z - b) < 9 + wob * 2) return out.copy(pal.road2)
+  for (const f of F) { const l = hypot(x - f.x, z - f.z); if (f.camp && l < f.camp.r - 2 + wob * 2) return out.copy(pal.mud).multiplyScalar(n2 > .55 ? 1.08 : .95); if (f.stop && l < 9 + wob * 2) return out.copy(pal.road2) }
   if (h > 46 + wob * 3) return out.copy(pal.snow).multiplyScalar(n2 > .6 ? .94 : 1)
   if (hypot(x - peaks[3].x, z - peaks[3].z) < 66 + wob * 4) return mix('ash', 'ash2')
   if (h > 27 + wob * 3) return mix('rock', 'rock2')
   if (h < WATER + .7 + wob * .3) return out.copy(pal.sand).multiplyScalar(h < WATER ? .72 : .95)
-  const bx = x + (noise(x * .02, z * .02) - .5) * 130 + wob * 3, bz = z + (noise(x * .02 + 40, z * .02) - .5) * 130 + wob * 3
-  if (r > 220 && bx > 110 && bz > 130) return mix('autumn', 'autumn2')
-  if (r > 200 && bx < -100) return mix('deep', 'deep2')
-  if (bx > 90 && bz < -50) return mix('mint', 'mint2')
-  return mix('grass', 'grass2')
+  return mix(...tones[biome(x + wob * 3, z + wob * 3)])
 }
 
 /** Bakad markbild och höjdkarta, delas med kartan och vattnet. */
-export const baked = { n: 1400, px: null, hn: 591, heights: null, tex: null }
+export const baked = { n: 1200, px: null, hn: 1201, heights: null, tex: null }
+/** Närmaste rutornas detaljerade markbilder, används av minikartan. */
+export let detail = null
 
 export async function buildGround(say) {
   const N = baked.n, S = SIZE, px = baked.px = new Uint8Array(N * N * 4), hn = baked.hn, H = baked.heights = new Float32Array(hn * hn)
-  for (let j = 0; j < hn; j++) for (let i = 0; i < hn; i++) H[j * hn + i] = height(i / (hn - 1) * S - S / 2, j / (hn - 1) * S - S / 2)
+  for (let j = 0; j < hn; j++) { if (j % 300 === 0) await say(`Raising the mountains… ${Math.round(j / hn * 100)} %`); for (let i = 0; i < hn; i++) H[j * hn + i] = height(i / (hn - 1) * S - S / 2, j / (hn - 1) * S - S / 2) }
   const hAt = (i, j) => H[Math.min(hn - 1, Math.round((j + .5) / N * (hn - 1))) * hn + Math.min(hn - 1, Math.round((i + .5) / N * (hn - 1)))]
   for (let j = 0; j < N; j++) {
-    if (j % 200 === 0) await say(`Inking the mountains… ${Math.round(j / N * 100)} %`)
+    if (j % 100 === 0) await say(`Inking four countries… ${Math.round(j / N * 100)} %`)
     for (let i = 0; i < N; i++) {
-      const x = (i + .5) / N * S - S / 2, z = (j + .5) / N * S - S / 2, k = (j * N + i) * 4
-      if (hypot(x, z) > RADIUS + 14) { px[k] = 60; px[k + 1] = 110; px[k + 2] = 120; continue }
-      const c = groundColor(x, z, hAt(i, j)), p = paved; c.convertLinearToSRGB()
+      const x = (i + .5) / N * S - S / 2, z = (j + .5) / N * S - S / 2, k = (j * N + i) * 4, h = hAt(i, j)
+      if (h < -14) { px[k] = 60; px[k + 1] = 110; px[k + 2] = 120; continue }
+      const c = groundColor(x, z, h), p = paved; c.convertLinearToSRGB()
       px[k] = clamp(c.r) * 255; px[k + 1] = clamp(c.g) * 255; px[k + 2] = clamp(c.b) * 255; px[k + 3] = p * 255
     }
   }
-  const map = new T.DataTexture(px, N, N); map.colorSpace = T.SRGBColorSpace; map.magFilter = T.LinearFilter; map.minFilter = T.LinearMipmapLinearFilter; map.generateMipmaps = true; map.anisotropy = 4; map.needsUpdate = true
+  const picture = (data, n) => { const t = new T.DataTexture(data, n, n); t.colorSpace = T.SRGBColorSpace; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t }
   const hf = new Uint16Array(hn * hn); for (let i = 0; i < hf.length; i++) hf[i] = T.DataUtils.toHalfFloat(H[i]); baked.tex = new T.DataTexture(hf, hn, hn, T.RedFormat, T.HalfFloatType); baked.tex.magFilter = baked.tex.minFilter = T.LinearFilter; baked.tex.needsUpdate = true
 
-  const mat = toon({ map }, { ground: true }), base = mat.onBeforeCompile
-  mat.onBeforeCompile = sh => {
-    base(sh)
-    // penseldrag: kanterna bryts upp och ytan får breda, matta stråk. Gatsten ritas i shadern.
-    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+  /** wide = hur många meter bilden täcker, så att penseldragen blir lika stora i alla rutor. */
+  const paper = (map, wide) => {
+    const mat = toon({ map }, { ground: true }), base = mat.onBeforeCompile
+    mat.onBeforeCompile = sh => {
+      base(sh); sh.uniforms.uW = { value: 1.5 / wide }
+      // penseldrag: kanterna bryts upp och ytan får breda, matta stråk. Gatsten ritas i shadern.
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform float uW;').replace('#include <map_fragment>', `
       vec2 bw=vec2(pn(vW.xz*1.7),pn(vW.zx*1.7+31.))-.5;
-      vec4 tx=texture2D(map,vMapUv+bw*1.5/${S}.); diffuseColor.rgb*=tx.rgb;
+      vec4 tx=texture2D(map,vMapUv+bw*uW); diffuseColor.rgb*=tx.rgb;
       float st=pn(vec2(vW.x*.55+vW.z*.35,vW.z*1.9-vW.x*.8));
       diffuseColor.rgb*=.965+.07*step(.56,st)-.05*step(.78,pn(vW.xz*.42+4.));
       if(tx.a>.5){ vec2 q=vW.xz*1.25+bw*.25; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q), f=fract(q)-.5; float far=smoothstep(14.,46.,length(vViewPosition)); float e=max(abs(f.x),abs(f.y)); float r=ph(id); diffuseColor.rgb*=mix(.88+.2*r,1.,far); diffuseColor.rgb*=mix(1.-.34*smoothstep(.41,.46,e+.05*pn(vW.xz*8.)),.95,far); }`)
+    }
+    mat.customProgramCacheKey = () => 'ground'; return mat
   }
-  mat.customProgramCacheKey = () => 'ground'
+  const wide = paper(picture(px, N), S)
 
-  // Terrängen i rutor: grov på håll, fin nära. Fina rutor byggs när man närmar sig.
-  const C = 10, L = S / C
-  const tile = (ci, cj, seg) => {
-    const n = seg + 1, x0 = ci * L - S / 2, z0 = cj * L - S / 2, st = L / seg, P = new Float32Array((n * n + n * 4) * 3), Nn = new Float32Array(P.length), U = new Float32Array((n * n + n * 4) * 2), I = [], hh = new Float32Array((n + 2) * (n + 2))
-    for (let j = -1; j <= n; j++) for (let i = -1; i <= n; i++) hh[(j + 1) * (n + 2) + i + 1] = height(x0 + i * st, z0 + j * st)
-    const at = (i, j) => hh[(j + 1) * (n + 2) + i + 1], put = (k, i, j, drop) => { const x = x0 + i * st, z = z0 + j * st, a = at(i - 1, j) - at(i + 1, j), b = at(i, j - 1) - at(i, j + 1), l = hypot(a, 2 * st, b); P.set([x, at(i, j) - drop, z], k * 3); Nn.set([a / l, 2 * st / l, b / l], k * 3); U.set([x / S + .5, z / S + .5], k * 2) }
+  // Terrängen i rutor: grov på håll, fin nära, och en egen skarp markbild för de fina.
+  const L = 130
+  const tile = function* (ci, cj, seg, mat) {
+    const n = seg + 1, x0 = ci * L, z0 = cj * L, st = L / seg, P = new Float32Array((n * n + n * 4) * 3), Nn = new Float32Array(P.length), U = new Float32Array((n * n + n * 4) * 2), I = [], hh = new Float32Array((n + 2) * (n + 2))
+    for (let j = -1; j <= n; j++) { for (let i = -1; i <= n; i++) hh[(j + 1) * (n + 2) + i + 1] = height(x0 + i * st, z0 + j * st); if (j % 12 === 0) yield }
+    const at = (i, j) => hh[(j + 1) * (n + 2) + i + 1], put = (k, i, j, drop) => { const x = x0 + i * st, z = z0 + j * st, a = at(i - 1, j) - at(i + 1, j), b = at(i, j - 1) - at(i, j + 1), l = hypot(a, 2 * st, b); P[k * 3] = x; P[k * 3 + 1] = at(i, j) - drop; P[k * 3 + 2] = z; Nn[k * 3] = a / l; Nn[k * 3 + 1] = 2 * st / l; Nn[k * 3 + 2] = b / l; U[k * 2] = x / S + .5; U[k * 2 + 1] = z / S + .5 }
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { put(j * n + i, i, j, 0); if (i && j) { const a = (j - 1) * n + i - 1, b = a + 1, c = a + n, d = c + 1; I.push(a, c, b, b, c, d) } }
-    let k = n * n; for (const [f, g] of [[i => [i, 0], 0], [i => [i, n - 1], 1], [i => [0, i], 1], [i => [n - 1, i], 0]]) { for (let i = 0; i < n; i++) { const [a, b] = f(i); put(k + i, a, b, 3); if (i) { const [c, d] = f(i - 1), u = d * n + c, v = b * n + a, w = k + i - 1, y = k + i; g ? I.push(u, w, v, v, w, y) : I.push(u, v, w, v, y, w) } } k += n }
+    yield; let k = n * n; for (const [f, g] of [[i => [i, 0], 0], [i => [i, n - 1], 1], [i => [0, i], 1], [i => [n - 1, i], 0]]) { for (let i = 0; i < n; i++) { const [a, b] = f(i); put(k + i, a, b, 3); if (i) { const [c, d] = f(i - 1), u = d * n + c, v = b * n + a, w = k + i - 1, y = k + i; g ? I.push(u, w, v, v, w, y) : I.push(u, v, w, v, y, w) } } k += n }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(P, 3)); g.setAttribute('normal', new T.BufferAttribute(Nn, 3)); g.setAttribute('uv', new T.BufferAttribute(U, 2)); g.setIndex(I); const m = new T.Mesh(g, mat); m.receiveShadow = true; return m
   }
-  const tiles = []; for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) { const cx = (i + .5) * L - S / 2, cz = (j + .5) * L - S / 2; if (hypot(cx, cz) > RADIUS + L * .75) continue; const low = tile(i, j, 22); G.scene.add(low); tiles.push({ i, j, cx, cz, low }) }
-  G.terrain = points => {
-    let budget = G.time < .3 ? 99 : 1
-    for (const t of tiles) { const d = Math.min(...points.map(p => Math.max(abs(t.cx - p.x), abs(t.cz - p.z)))), want = d < L * 1.15; if (want && !t.hi && budget-- > 0) { t.hi = tile(t.i, t.j, 78); G.scene.add(t.hi) } if (t.hi) { t.hi.visible = want; t.low.visible = !want; if (d > L * 3) { G.scene.remove(t.hi); t.hi.geometry.dispose(); t.hi = null } } }
-  }
+  const D = 156, step = L / (D - 4)
+  const low = stream({ size: L, near: 800, far: 960, *build(i, j) { if (hypot((i + .5) * L, (j + .5) * L) > RADIUS + L) return null; const m = yield* tile(i, j, 22, wide); G.scene.add(m); return m }, drop(m) { if (m) { G.scene.remove(m); m.geometry.dispose() } } })
+  const fine = detail = stream({ size: L, near: 205, far: 300,
+    *build(i, j) {
+      const x0 = i * L - 2 * step, z0 = j * L - 2 * step, data = new Uint8Array(D * D * 4)
+      for (let b = 0; b < D; b++) { for (let a = 0; a < D; a++) { const k = (b * D + a) * 4, c = groundColor(x0 + (a + .5) * step, z0 + (b + .5) * step), p = paved; c.convertLinearToSRGB(); data[k] = clamp(c.r) * 255; data[k + 1] = clamp(c.g) * 255; data[k + 2] = clamp(c.b) * 255; data[k + 3] = p * 255 } if (b % 4 === 0) yield }
+      const t = picture(data, D), w = D * step; t.repeat.set(S / w, S / w); t.offset.set((-S / 2 - x0) / w, (-S / 2 - z0) / w); const mat = paper(t, w), m = yield* tile(i, j, 78, mat); G.scene.add(m); return { m, t, mat, data, n: D, x: x0, z: z0, w, key: KEY(i, j) }
+    },
+    drop(c) { const l = low.live.get(c.key); if (l?.v) l.v.visible = true; G.scene.remove(c.m); c.m.geometry.dispose(); c.t.dispose(); c.mat.dispose() },
+  })
+  let k = 0
+  G.terrain = (points, ms) => { const done = flow(points, ms ?? (G.time < .3 ? Infinity : 3)); if (++k % 6 === 1 || ms) { sweep(points); for (const [q, c] of low.live) if (c.v) c.v.visible = !fine.live.has(q) } return done }
 
-  const sea = new T.Mesh(new T.CircleGeometry(1300, 90).rotateX(-Math.PI / 2), new T.ShaderMaterial({
+  const sea = new T.Mesh(new T.CircleGeometry(3000, 90).rotateX(-Math.PI / 2), new T.ShaderMaterial({
     uniforms: { time: uniforms.time, fogColor: { value: G.scene.fog.color }, hmap: { value: baked.tex }, sky: { value: new T.Color('#9fc9d6') }, light: { value: 1 }, sunDir: { value: new T.Vector3(0, 1, 0) } },
     vertexShader: 'varying vec3 w; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }',
     fragmentShader: `varying vec3 w; uniform float time,light; uniform vec3 fogColor,sky,sunDir; uniform sampler2D hmap;

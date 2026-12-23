@@ -6,7 +6,7 @@ import { drink, eatBest, makeCamp, quick } from '../systems/larder.js'
 import { ride } from '../systems/ride.js'
 import { clamp, hypot } from './math.js'
 
-const $ = q => document.querySelector(q), SK = { KeyF: 'lmb', KeyR: 'rmb', KeyZ: 'z', KeyX: 'x', KeyC: 'c', KeyQ: 'q', ShiftLeft: 'shift', ShiftRight: 'shift' }, SORA = { KeyK: 'lmb', KeyL: 'z', KeyO: 'x', KeyU: 'q', KeyI: 'shift' }
+const $ = q => document.querySelector(q), SK = { KeyF: 'dodge', KeyZ: 'z', KeyX: 'x', KeyC: 'c', KeyR: 'r', KeyG: 'g', KeyV: 'v', KeyT: 't', KeyQ: 'q' }, SORA = { KeyK: 'lmb', KeyL: 'z', KeyO: 'x', KeyU: 'q', KeyI: 'dodge' }
 export class Input {
   keys = new Set(); yaw = 0; pitch = .2; zoom = 6.4; joy = [0, 0]; free = false; soft = false; touch = false; edge = 0; want = false
   constructor() {
@@ -55,8 +55,10 @@ export class Input {
     const P = { KeyM: UI.map, KeyB: UI.bag, KeyJ: UI.journal, KeyP: UI.party, KeyI: UI.character }; if (UI.isOpen()) { if (!UI.locked && (P[c] || c === 'KeyE')) UI.close(); return }
     if (G.buddy && SORA[c]) return G.buddy.press(SORA[c]); this.keys.add(c); if (e.ctrlKey || e.metaKey) return
     if (P[c]) return P[c](); if (SK[c]) return G.player.press(SK[c])
-    if (c === 'Space') G.player.jump(); if (c === 'KeyE') G.hud.action?.(); if (c === 'KeyH') drink(s.bag.potion2 && G.player.life < G.player.max * .45 ? 'potion2' : 'potion'); if (/^Digit[1-4]$/.test(c)) quick(+c[5] - 1); if (c === 'KeyY') ride(); if (c === 'KeyN') { s.pvp = !s.pvp; save(); G.audio.play('ui'); G.hud.tell(s.pvp ? 'Friendly fire is on. Blows land on whoever you aim at.' : 'Friendly fire is off.') } if (c === 'KeyV') eatBest(); if (c === 'KeyT') makeCamp(); if (c === 'KeyL') { if (this.free) { this.free = false; this.grab() } else { this.letGo = true; document.exitPointerLock?.(); this.goFree() } }
+    if (c === 'Space') G.player.jump(); if (c === 'KeyE') G.hud.action?.(); if (c === 'KeyH') drink(s.bag.potion2 && G.player.life < G.player.max * .45 ? 'potion2' : 'potion'); if (/^Digit[1-4]$/.test(c)) quick(+c[5] - 1); if (c === 'KeyY') ride(); if (c === 'KeyN') { s.pvp = !s.pvp; save(); G.audio.play('ui'); G.hud.tell(s.pvp ? 'Friendly fire is on. Blows land on whoever you aim at.' : 'Friendly fire is off.') } if (c === 'Digit5') eatBest(); if (c === 'Digit6') makeCamp(); if (c === 'KeyL') { if (this.free) { this.free = false; this.grab() } else { this.letGo = true; document.exitPointerLock?.(); this.goFree() } }
   }
+  /** Shift springer. På pekskärm springer man när spaken trycks längst ut. */
+  get sprint() { return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || hypot(this.joy[0], this.joy[1]) > .93 }
   /** Rörelseriktning i världen. */
   move(dt) { if (this.free) this.yaw -= this.edge * dt * 2.6; const K = this.keys, a = G.buddy ? 0 : 1, x = K.has('KeyD') - K.has('KeyA') + a * (K.has('ArrowRight') - K.has('ArrowLeft')) + this.joy[0], z = K.has('KeyS') - K.has('KeyW') + a * (K.has('ArrowDown') - K.has('ArrowUp')) + this.joy[1], l = hypot(x, z); if (l < .08) return null; const k = Math.min(1, l) / l, c = Math.cos(this.yaw), q = Math.sin(this.yaw); return { x: (x * c + z * q) * k, z: (z * c - x * q) * k } }
 }

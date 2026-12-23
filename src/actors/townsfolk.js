@@ -5,26 +5,41 @@ import { Creature } from './creature.js'
 import { Animator, clips } from './animator.js'
 import { Trail } from '../gfx/fx.js'
 import { person } from './humanoid.js'
-import { height, inCity, CITY } from '../world/map.js'
+import { height, cityAt, seats, CITY } from '../world/map.js'
+import { spots } from '../world/town.js'
+import { Dens } from '../world/dens.js'
+import { discard } from '../gfx/kit.js'
 import { V } from '../combat/combat.js'
 import { sin, cos, PI, dist, heading, angle, abs, turn, range, random, pick, max, min, rng, hypot, nearest } from '../core/math.js'
 
 // ---------- Gatunätet som folk går längs ----------
 const N = { a: [0, 98], b: [0, 58], p1: [0, 27], p2: [-15, 10], p3: [15, 10], p4: [0, -7], d: [-57, 58], e: [57, 58], f: [-57, 10], g: [57, 10], h: [-57, -42], i: [57, -42], j: [0, -42], k: [0, -88], l: [-91, 10], m: [91, 10], n: [-78, 58], o: [78, 58], q: [-78, -42], r: [78, -42] }
-const links = {}; for (const e of 'a-b b-p1 p1-p2 p1-p3 p2-p4 p3-p4 p4-j j-k b-d b-e d-f e-g f-h g-i h-j i-j p2-f p3-g f-l g-m d-n e-o h-q i-r'.split(' ')) { const [x, y] = e.split('-'); (links[x] ??= []).push(y); (links[y] ??= []).push(x) }
+const weave = (N, list) => { const links = {}; for (const e of list) { const [x, y] = e.split('-'); (links[x] ??= []).push(y); (links[y] ??= []).push(x) } return { N, links } }
+const nets = { empire: weave(N, 'a-b b-p1 p1-p2 p1-p3 p2-p4 p3-p4 p4-j j-k b-d b-e d-f e-g f-h g-i h-j i-j p2-f p3-g f-l g-m d-n e-o h-q i-r'.split(' ')) }
+/** De runda städerna: torget, fyra gator och ringen däremellan. */
+for (const c of seats) { const N2 = {}, L = [], ring = c.r * .62; for (let i = 0; i < 8; i++) { const a = i * PI / 4; N2['r' + i] = [c.x + sin(a) * ring, c.z + cos(a) * ring]; L.push(`r${i}-r${(i + 1) % 8}`); if (i % 2 === 0) { const q = c.core * .86; N2['c' + i] = [c.x + sin(a) * q, c.z + cos(a) * q]; L.push(`r${i}-c${i}`, `c${i}-c${(i + 2) % 8}`); if (i !== 4) { N2['o' + i] = [c.x + sin(a) * (c.r - 5), c.z + cos(a) * (c.r - 5)]; L.push(`r${i}-o${i}`) } } } nets[c.id] = weave(N2, L) }
 
 const chat = ['Lovely day for not being eaten.', 'They say the crystal cracked. In my day crystals had manners.', 'Have you tried the soup? Do not try the soup.', 'My cousin went to Moon Mountain. He came back a morning person. Horrible.', 'You smell of slime. Professionally, I hope.', 'The bakery is out of buns. This is how kingdoms fall.', 'I would join the Guild, but I have a cat.', 'Thirty orcs, east of the south road. Thirty! And one toothbrush.', 'Hild made me hit a dummy for an hour. The dummy won.', 'Careful with the wizards. They tip poorly.', 'Is that your real hair?', 'I once saw a dragon yawn. Lost my eyebrows.', 'Frost on acid, dear. Everyone knows that.', 'If you see a goblin in a colander, that is mine. The colander.', 'The guards here do not joke. I tried.', 'A horse from Fenna will cost you. Walking costs you more.', 'Ember Mountain is glowing again. Good for laundry.', 'My knees say rain. My knees are liars.', 'The King’s portrait has three crowns now. Had.', 'Buy a better sword before you buy a better hat.']
 const alarm = ['Help! Guards!', 'Murder! Well, nearly!', 'Not the face!', 'GUARDS!', 'What is wrong with you?!']
+const speech = {
+  elf: ['The trees say you walk loudly.', 'I am three hundred and twelve. I still cannot parallel park a swan.', 'Humans. So brief. So sweaty.', 'Do not lean on the World Tree. She remembers.', 'Mind the mushrooms. They glow when they judge you.', 'The Queen has been thinking about a reply since spring.', 'We do not have a word for hurry. We have eleven for sigh.', 'Your ears are adorable. Do they grow?', 'I planted that forest. Yes, that one.', 'Our bread keeps for a year. Nobody has wanted to check.'],
+  beast: ['You smell of roads. Good roads.', 'My cousin is a bear. An actual bear. We do not talk about it.', 'Fight, eat, sleep, drum. That is a full day.', 'Do not touch the tail.', 'Orcs took my brother. We took him back. And their tent.', 'Smooth-skin! Where is the rest of your fur?', 'I am not growling. That is my thinking noise.', 'The Chieftain laughs with all her teeth. Count them.', 'Who threw the ball? WHO THREW THE BALL?', 'Meat first. Then names.'],
+  human: ['That is the end of the world, over there. Mind the step.', 'We have one lighthouse, one king and four umbrellas.', 'The wind took my hat. It lives in the sea now.', 'The Empire forgets we exist. It is very peaceful.', 'If you see a light out at sea, wave. It is only polite.', 'Soup is fish. Bread is also fish.', 'The King fixes his own roof. Badly.', 'You came all this way? On purpose?'],
+}
+const wardTalk = { elf: ['The moon watches. So do I.', 'Walk softly, traveller.', 'No fires under the canopy.'], beast: ['Claws in, friend.', 'You look strong. Try nothing.', 'I can hear your heart. Relax.'], human: ['Keep to the left when it storms.', 'Quiet post. I like it.', 'Lantern lit. All is well.'] }
 const guardTalk = ['Move along, citizen.', 'Weapons sheathed inside the walls.', 'Nothing to report. Suspicious.', 'I took a fireball to the knee.', 'Stay off the lawn.']
 
 export class Townsman extends Creature {
   constructor(o) {
     super(person(o.look), o.x, o.z, { max: o.role === 'guard' ? 1 : 160, r: .42, voice: 'human', kind: 'folk', blood: '#8c3a3a', yaw: o.yaw ?? 0, ...o })
+    this.realm = o.realm ?? 'empire'; this.net = nets[this.realm]; this.links = this.net.links; if (o.name === undefined) this.name = 'Townsperson'
     this.home2 = this.yaw; this.anim = new Animator(this.rig, o.stance ?? 'none'); if (o.role === 'guard') { this.trail = new Trail('#dfe6ea', 10); this.hp = this.max = 900; this.weight = 2.2 }
-    this.t = range(0, 5); this.state = 'calm'; this.side = range(-2.2, 2.2); this.talkT = range(5, 40); if (o.walk) { this.at = o.walk; this.next = pick(links[o.walk]) } if (o.up) this.pos.y += o.up
+    this.t = range(0, 5); this.state = 'calm'; this.side = range(-2.2, 2.2); this.talkT = range(5, 40); if (o.walk) { this.at = o.walk; this.next = pick(this.links[o.walk]) } if (o.up) this.pos.y += o.up
   }
   /** Vakter är fiender till den som är efterlyst. */
-  friendly(f) { return !(this.role === 'guard' && G.law.wanted.has(f)) }
+  friendly(f) { return !(this.role === 'guard' && this.hunts(f)) }
+  /** Vakter bryr sig bara om brott i sitt eget land. */
+  hunts(f) { return G.law.wanted.has(f) && G.law.where === this.realm }
   say(t, life = 3.4) { this.line = t; this.lineT = life }
   hurtBy(src, n, o) { if (o.dot && !src) return; G.onAssault?.(src, this, n); this.threat = src; if (this.role === 'guard') return; this.state = 'flee'; this.t = 9; if (random() < .6) this.say(pick(alarm)); if (this.anim) this.anim.play('hurt') }
   interrupt() { this.atk = null }
@@ -33,7 +48,7 @@ export class Townsman extends Creature {
   }
   update(dt) {
     const d = G.near(this.pos)
-    if (this.dead) { this.back -= dt; this.deadT += dt; this.rig.mat.userData.u.flash.value = max(0, this.rig.mat.userData.u.flash.value - dt * 8); if (d < 80) this.anim.update(dt); if (this.back < 0 && (d > 12 || this.named || this.keeper)) { this.dead = false; this.hp = this.max; this.state = 'calm'; this.anim.stop(); this.anim.moodT = 0; this.pos.set(this.home.x, height(this.home.x, this.home.z) + (this.up ?? 0), this.home.z); if (this.walk) { this.at = this.walk; this.next = pick(links[this.walk]) } if (this.keeper) this.say('Ow. We have a returns policy, you know.') } return }
+    if (this.dead) { this.back -= dt; this.deadT += dt; this.rig.mat.userData.u.flash.value = max(0, this.rig.mat.userData.u.flash.value - dt * 8); if (d < 80) this.anim.update(dt); if (this.back < 0 && (d > 12 || this.named || this.keeper)) { this.dead = false; this.hp = this.max; this.state = 'calm'; this.anim.stop(); this.anim.moodT = 0; this.pos.set(this.home.x, height(this.home.x, this.home.z) + (this.up ?? 0), this.home.z); if (this.walk) { this.at = this.walk; this.next = pick(this.links[this.walk]) } if (this.keeper) this.say('Ow. We have a returns policy, you know.') } return }
     if (this.away) { this.show(false); return } if (d > 88 && !(this.role === 'guard' && this.foe)) { this.show(false); if (this.walk && random() < dt * .1) this.stride(3, dt); return } if (!this.active) this.show(true)
     const k = this.status(dt); if (this.dead) return; this.lineT = (this.lineT ?? 0) - dt; if (this.lineT < 0) this.line = null
     if (this.hp < this.max && G.time - (this.lastHit ?? -99) > 12) this.hp = min(this.max, this.hp + this.max * .1 * dt)
@@ -47,7 +62,7 @@ export class Townsman extends Creature {
     else this.post(dt, near, P, n => { y = n })
     this.yaw = turn(this.yaw, y, dt * 6); if (v || this.push.lengthSq() > .01) { this.physics(dt, sin(this.yaw) * v * k, cos(this.yaw) * v * k); if (this.up) this.pos.y += this.up }
     this.rig.root.rotation.y = this.yaw; this.anim.update(dt, { speed: v * k, idle: !v }); if (this.trail) this.trail.update(dt, this.anim.trailing, this.rig.bones.wpn, 1.2, 1.8)
-    if (!this.line && this.state === 'calm' && near < 5.5 && (this.talkT -= dt) < 0) { this.talkT = range(16, 45); if (random() < .5 && !this.sit) this.say(pick(this.role === 'guard' ? guardTalk : this.lines ?? chat)) }
+    if (!this.line && this.state === 'calm' && near < 5.5 && (this.talkT -= dt) < 0) { this.talkT = range(16, 45); if (random() < .5 && !this.sit) this.say(pick(this.role === 'guard' ? wardTalk[this.realm] ?? guardTalk : this.lines ?? speech[this.realm] ?? chat)) }
   }
   /** Står på sin plats: hantverk, samtal, applåder. */
   post(dt, near, P, face) {
@@ -55,12 +70,12 @@ export class Townsman extends Creature {
     if (near < 5 && !this.sit && !this.always) { if (busy) this.anim.stop(); face(heading(this.pos, P)); if (!this.met) { this.met = true; this.anim.play(pick(['wave', 'nod'])) } else if (!this.anim.clip && random() < dt * .22) this.anim.play(pick(['talk1', 'talk2', 'nod'])) } else { face(this.home2); if (near > 14) this.met = false }
     if (this.onJob && busy && this.anim.t % this.anim.clip.dur > this.anim.clip.hit && this.beat !== Math.floor(this.anim.loops ?? 0)) { this.beat = Math.floor(this.anim.loops ?? 0); this.onJob() }
   }
-  stride(v, dt) { const g = N[this.next], a = Math.atan2(g[0] - this.pos.x, g[1] - this.pos.z), tx = g[0] + cos(a) * this.side, tz = g[1] - sin(a) * this.side, d = hypot(tx - this.pos.x, tz - this.pos.z); if (d < 1.4 + v * dt) { const L = links[this.next].filter(n => n !== this.at); this.at = this.next; this.next = L.length ? pick(L) : this.at === 'a' ? 'b' : links[this.at][0]; if (random() < .3) this.pause = range(2, 7) } return [v, Math.atan2(tx - this.pos.x, tz - this.pos.z)] }
+  stride(v, dt) { const { N, links } = this.net, g = N[this.next], a = Math.atan2(g[0] - this.pos.x, g[1] - this.pos.z), tx = g[0] + cos(a) * this.side, tz = g[1] - sin(a) * this.side, d = hypot(tx - this.pos.x, tz - this.pos.z); if (d < 1.4 + v * dt) { const L = links[this.next].filter(n => n !== this.at); this.at = this.next; this.next = L.length ? pick(L) : links[this.at][0]; if (random() < .3) this.pause = range(2, 7) } return [v, Math.atan2(tx - this.pos.x, tz - this.pos.z)] }
   stroll(dt, near, P) {
     if ((this.pause = (this.pause ?? 0) - dt) > 0) { if (!this.anim.clip && random() < dt * .4) this.anim.play(pick(['look', 'stretch', 'talk1', 'nod'])); return [0, near < 4 ? heading(this.pos, P) : this.yaw] }
     if (near < 1.3) return [0, heading(this.pos, P)]
     // två som möts stannar ibland och pratar
-    if (random() < dt * .25) { const o = G.folk.find(q => q !== this && q.walk && !q.dead && q.role !== 'guard' && !(q.pause > 0) && dist(q.pos, this.pos) < 2.6); if (o) { const t = range(4, 9); this.pause = o.pause = t; this.yaw = heading(this.pos, o.pos); o.yaw = this.yaw + PI; this.anim.play('talk1'); o.anim.play('nod'); if (near < 12) this.say(pick(chat)); return [0, this.yaw] } }
+    if (random() < dt * .25) { const o = G.folk.find(q => q !== this && q.walk && !q.dead && q.role !== 'guard' && !(q.pause > 0) && dist(q.pos, this.pos) < 2.6); if (o) { const t = range(4, 9); this.pause = o.pause = t; this.yaw = heading(this.pos, o.pos); o.yaw = this.yaw + PI; this.anim.play('talk1'); o.anim.play('nod'); if (near < 12) this.say(pick(speech[this.realm] ?? chat)); return [0, this.yaw] } }
     return this.stride(this.pace ?? 1.7, dt)
   }
 
@@ -68,7 +83,7 @@ export class Townsman extends Creature {
   duty(dt) {
     this.max = 520 + level() * 95; if (!this.tuned) { this.tuned = true; this.hp = this.max } this.wait = (this.wait ?? 0) - dt
     if (this.atk) return this.swing(dt)
-    if ((this.scan = (this.scan ?? 0) - dt) < 0) { this.scan = .3; const W = [...G.law.wanted.keys()].filter(f => f.alive && !(f.hidden > 0) && dist(f.pos, this.pos) < 62 && inCity(f.pos.x, f.pos.z, 26)), M = G.enemies.filter(e => !e.dead && e.active && !e.dragon && e.state === 'fight' && dist(e.pos, this.pos) < 24); this.foe = nearest([...W, ...M], this.pos); if (this.foe && !this.shouted && W.includes(this.foe)) { this.shouted = true; if (random() < .5) this.say(pick(['Halt, in the name of the King!', 'Drop the weapon!', 'You are under arrest!', 'Stop right there!'])) } if (!this.foe) this.shouted = false }
+    if ((this.scan = (this.scan ?? 0) - dt) < 0) { this.scan = .3; const W = [...G.law.wanted.keys()].filter(f => f.alive && !(f.hidden > 0) && dist(f.pos, this.pos) < 62 && this.hunts(f) && (cityAt(f.pos.x, f.pos.z, 26) === this.realm || dist(f.pos, this.home) < 45)), M = G.enemies.filter(e => !e.dead && e.active && !e.dragon && e.state === 'fight' && dist(e.pos, this.pos) < 24); this.foe = nearest([...W, ...M], this.pos); if (this.foe && !this.shouted && W.includes(this.foe)) { this.shouted = true; if (random() < .5) this.say(pick(['Halt, in the name of the King!', 'Drop the weapon!', 'You are under arrest!', 'Stop right there!'])) } if (!this.foe) this.shouted = false }
     const f = this.foe; if (f && !f.dead) {
       const d = dist(f.pos, this.pos) - f.r, y = heading(this.pos, f.pos); if (d < 2.9 && this.wait < 0) { this.atk = { t: 0, clip: pick(['stab', 'sweep', 'stab']) }; const c = clips[this.atk.clip]; this.atk.sp = .85; this.atk.hit = c.hit / .85; this.atk.dur = c.dur / .85; this.anim.play(this.atk.clip, { speed: .85 }); this.anim.express(2, 1); G.audio.voice('human', 'attack', this.pos); return [0, y] }
       const crowd = G.folk.some(o => o !== this && o.role === 'guard' && !o.dead && dist(o.pos, this.pos) < 1.3); return [d > 2.3 ? 8.1 : 0, y + (crowd ? sin(this.home.x) * .7 : 0)]
@@ -84,10 +99,28 @@ export class Townsman extends Creature {
 }
 
 // ---------- Vilka som bor här ----------
+const tones = ['#f2c7a0', '#f2c7a0', '#e3b088', '#c98f64', '#9a6844', '#f6d5b8']
 const hairs = ['messy', 'long', 'tail', 'short'], hc = ['#2a2434', '#6b4538', '#b0703d', '#e0bb5c', '#8a8790', '#b0403d', '#4d3b52'], coats = ['#7a5a3d', '#4d6b52', '#5b6a88', '#8a4f47', '#6b5a7a', '#a8794a', '#3f6270', '#8f8560'], eyes = ['#4f86b8', '#7a5a3a', '#5a8a5a', '#8a6a9a']
-export function dress(R, o = {}) { return { hair: R.pick(hairs), hairColor: R.pick(hc), coat: R.pick(coats), trousers: R.pick(['#3a3547', '#5b4a3d', '#4a5560']), eyes: R.pick(eyes), soft: R() < .5, outfit: R.pick(['plain', 'plain', 'plain', 'guild']), at: 1, trim: R.pick(['#8a6a3c', '#c99a45', '#6b4538']), ...o } }
+export function dress(R, o = {}) { return { skin: R.pick(tones), hair: R.pick(hairs), hairColor: R.pick(hc), coat: R.pick(coats), trousers: R.pick(['#3a3547', '#5b4a3d', '#4a5560']), eyes: R.pick(eyes), soft: R() < .5, outfit: R.pick(['plain', 'plain', 'plain', 'guild']), at: 1, trim: R.pick(['#8a6a3c', '#c99a45', '#6b4538']), ...o } }
 export const guardLook = i => ({ outfit: 'knight', helm: true, weapon: 'spear', wt: 1, at: 1, coat: '#7c2f38', plume: '#35507f', hair: 'short', shield: i % 3 === 0 ? 'round' : undefined, shieldColor: '#7c2f38', cape: '#7c2f38' })
 export function add(o) { const t = new Townsman(o); G.folk.push(t); return t }
+/** Folk långt bort får kropp först när någon närmar sig. lists = tillfälliga listor de ska stå i så länge de finns. */
+export const crowd = new Dens({ near: 118, far: 165, make(r) { const t = add(r.o); for (const L of r.lists ?? []) L.push(t); r.born?.(t); return t }, drop(r) { const t = r.e; if (t.foe && !t.dead) return false; if (t.dead) r.until = G.time + max(0, t.back); t.trail?.remove(); if (t.hare) discard(t.hare); discard(t.rig); for (const L of [G.folk, ...r.lists ?? []]) { const i = L.indexOf(t); if (i >= 0) L.splice(i, 1) } } })
+export const later = (o, lists, born) => crowd.add({ x: o.x, z: o.z, o, lists, born })
+
+// ---------- Folkslagen ----------
+const elfHair = ['#efe6c8', '#dfe6ea', '#c9b6e0', '#a8d8c0', '#e0bb5c', '#6a4a3a'], elfCoats = ['#3f8a80', '#5b6fae', '#7a5a9a', '#d8dcd4', '#4d8a5a', '#8fae9a']
+export const elf = (R, o = {}) => ({ elf: true, skin: R.pick(['#f6d8bd', '#f3d0b4', '#e6bd98', '#d9d2e0']), hair: R.pick(['long', 'long', 'tail', 'messy']), hairColor: R.pick(elfHair), coat: R.pick(elfCoats), trousers: R.pick(['#4a5560', '#5a5470', '#e6e2d8']), eyes: R.pick(['#2f8f84', '#7a5ac0', '#5aa0d0', '#c9a33a']), soft: R() < .7, outfit: R.pick(['plain', 'guild', 'guild']), trim: '#d9c37a', at: 1, build: [.95, 1.1], ...o })
+const kin = { cat: ['#8a8790', '#d89a55', '#3a3540', '#efe4d2'], wolf: ['#8f939c', '#6d6f7a', '#b9a58a'], fox: ['#c8662f', '#d07a3a', '#e6dfd6'], hare: ['#b99a78', '#e6ddcf', '#8a6f58'], bear: ['#6b4a34', '#4a3830', '#a87a4f'], lion: ['#d3a45a', '#c9924a'] }
+const bulk = { bear: [1.24, 1.16], lion: [1.14, 1.12], wolf: [1.05, 1.06], hare: [.9, .92], cat: [.95, .97], fox: [.95, .98] }
+export const beast = (R, o = {}) => { const b = o.beast ?? R.pick(Object.keys(kin)), full = ['bear', 'lion', 'wolf'].includes(b) ? R() < .85 : R() < .4, fur = R.pick(kin[b]); return { beast: b, fur, full, skin: R.pick(['#e3b088', '#c98f64', '#f2c7a0', '#a8754f']), hair: R.pick(['messy', 'messy', 'short', 'tail']), hairColor: full ? fur : R.pick([fur, '#3a2d33', '#6b4538']), coat: R.pick(['#a8553a', '#7a5a3d', '#5f7a4c', '#b08a4a', '#5b4a42']), trousers: R.pick(['#5b4a3d', '#6d4634', '#4a4038']), eyes: R.pick(['#d9a441', '#7fa84f', '#c0703a', '#5aa0b0']), soft: R() < .4, bare: true, outfit: R.pick(['plain', 'hunter', 'plain']), trim: '#e6dcc4', at: 1, build: bulk[b], stripe: b === 'cat' && R() < .5 ? '#4a3a34' : undefined, ...o } }
+export const kinOf = { elf, beast, human: dress, empire: dress }
+export const wardLook = (id, i) => ({
+  elf: { elf: true, skin: '#f3d0b4', hair: 'long', hairColor: ['#efe6c8', '#dfe6ea', '#c9b6e0'][i % 3], outfit: 'swordsman', weapon: 'spear', wt: 1, at: 3, coat: '#2f6f78', cape: '#1f5560', trim: '#e6dfb0', eyes: '#5aa0d0', shield: i % 3 === 0 ? 'round' : undefined, shieldColor: '#d8dcd4', build: [.98, 1.12] },
+  beast: { ...beast(rng(31 + i * 17), { beast: ['wolf', 'bear', 'lion', 'wolf'][i % 4], full: true }), outfit: 'swordsman', weapon: 'spear', wt: 1, at: 2, coat: '#7a3a2a', trim: '#e6dcc4', cape: '#5b4a3a' },
+  human: { outfit: 'knight', helm: true, weapon: 'spear', wt: 1, at: 1, coat: '#3a62a8', plume: '#efe6d2', hair: 'short', cape: '#2f4a80', shield: i % 2 ? 'round' : undefined, shieldColor: '#3a62a8' },
+  empire: guardLook(i),
+})[id]
 
 export function settle() {
   const R = rng(1771), walkers = Object.keys(N)
@@ -95,4 +128,17 @@ export function settle() {
   const posts = [[-5, CITY.z1 - 3, 0], [5, CITY.z1 - 3, 0], [CITY.x0 + 3, 5.5, -PI / 2], [CITY.x0 + 3, 14.5, -PI / 2], [CITY.x1 - 3, 5.5, PI / 2], [CITY.x1 - 3, 14.5, PI / 2], [-4, -106, 0], [4, -106, 0], [-3.6, -93, 0], [3.6, -93, 0], [30, -53, 0]]
   posts.forEach(([x, z, yaw], i) => add({ name: 'City Guard', role: 'guard', x, z, yaw, stance: 'spear', look: guardLook(i) }))
   ;['b', 'p2', 'p3', 'j', 'f', 'g', 'e', 'd'].forEach((at, i) => { const [x, z] = N[at]; add({ name: 'City Guard', role: 'guard', x: x + 1, z, walk: at, stance: 'spear', look: guardLook(i + 1) }) })
+}
+
+/** Fyller de andra städerna och gränsportarna med folk. */
+export function settleAbroad(realms) {
+  for (const c of seats) {
+    const R = rng(c.x * 3 + 7), S = spots.abroad[c.id], net = nets[c.id], at = Object.keys(net.N), n = { elf: 20, beast: 20, human: 11 }[c.id], G0 = realms[c.id].guard
+    // ett begränsat antal utseenden per folk, så att modellerna kan delas
+    const looks = Array.from({ length: 12 }, () => kinOf[c.id](R)), jobs = { elf: ['Weaver', 'Star Reader', 'Gardener', 'Harpist', 'Scribe', 'Glassblower'], beast: ['Hunter', 'Tanner', 'Drummer', 'Wrestler', 'Shaman', 'Forager'], human: ['Fisher', 'Netmaker', 'Lamplighter', 'Shipwright', 'Fishwife'] }[c.id]
+    for (let i = 0; i < n; i++) { const w = at[(i * 5) % at.length], [x, z] = net.N[w]; later({ name: R.pick(jobs), realm: c.id, x: x + R.range(-1.5, 1.5), z: z + R.range(-1.5, 1.5), walk: w, look: looks[i % 12], pace: R.range(1.3, 2.1) }) }
+    S.idle.forEach((p, i) => later({ name: R.pick(jobs), realm: c.id, x: p.x, z: p.z, yaw: p.yaw, look: looks[(i + 5) % 12], job: { elf: ['lute', 'write', 'clapping', 'lute'], beast: ['cheer', 'clapping', 'cheer', 'toast', 'wipe', 'cheer'], human: ['wipe', 'toast', 'write', 'clapping'] }[c.id][i % 4] ?? 'cheer', always: i % 2 === 0 }))
+    S.guards.forEach((p, i) => later({ name: G0, role: 'guard', realm: c.id, x: p.x, z: p.z, yaw: p.yaw, stance: 'spear', look: wardLook(c.id, i % 6) })); for (let i = 0; i < 5; i++) { const w = 'r' + (i * 2) % 8, [x, z] = net.N[w]; later({ name: G0, role: 'guard', realm: c.id, x, z, walk: w, stance: 'spear', look: wardLook(c.id, i) }) }
+  }
+  spots.gates.forEach(g => g.posts.forEach((p, i) => { const id = i % 2 ? g.to : g.from; later({ name: realms[id].guard, role: 'guard', realm: id, x: p.x, z: p.z, yaw: p.yaw, stance: 'spear', look: wardLook(id, i) }) }))
 }

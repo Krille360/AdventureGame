@@ -158,3 +158,6 @@ export function spawn(model, { ink = true, material } = {}) {
   if (ink) { line = new T.SkinnedMesh(model.geometry, inkMaterial); line.bind(skeleton, new T.Matrix4()); line.boundingSphere = mesh.boundingSphere; root.add(line) }
   return { root, mesh, line, mat, bones: byName, rest: Object.fromEntries(model.bones.map(b => [b.name, b.l])), skeleton }
 }
+
+/** Släpper det som hör till en enda figur. Den bakade modellen delas och ligger kvar. */
+export function discard(rig) { rig.root.removeFromParent(); rig.root.traverse(o => { o.skeleton?.dispose(); if (o.isMesh && o.material !== inkMaterial) { o.material.map?.dispose(); o.material.dispose() } }) }

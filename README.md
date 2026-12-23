@@ -1,6 +1,6 @@
-# AdventureGame: Eldoria 4.0
+# AdventureGame: Eldoria 5.0
 
-A hand-inked 3D adventure RPG in the browser. You arrive in the capital with a bad weapon and one skill. Everything else is bought, learned or practised.
+A hand-inked 3D adventure RPG in the browser. You arrive in the capital with a bad weapon and one skill. Everything else is bought, learned or practised. Beyond the walls lies a continent of four countries.
 
 ![Lightholm, the capital](docs/lightholm.jpg)
 
@@ -16,6 +16,25 @@ npm run preview  # try the build
 ```
 
 `dist/` is a plain static site and runs from any host or subfolder.
+
+## The world
+
+About 9.5 km² of land, ten times the size of 4.0. Thick lines on the map (`M`) are national borders.
+
+| Country | Share | Capital | People |
+| --- | --- | --- | --- |
+| The Eldorian Empire | 75 % | Lightholm | Humans |
+| Elowyn | 11.5 % | Sylvanor, around the World Tree | Elves |
+| Rukhara | 7.5 % | Thornfang | Beastfolk |
+| Lastlight | 5.5 % | Lastlight Keep, at the edge of the world | Humans |
+
+Every country has its own landscape, music, guards, shops, ruler and law. A bounty counts only where the crime happened. Monsters get tougher the farther you are from Lightholm.
+
+![Sylvanor, capital of the elves](docs/sylvanor.jpg)
+
+![Thornfang, capital of the beastfolk](docs/thornfang.jpg)
+
+![The world map with its borders](docs/map.jpg)
 
 ## Lightholm
 
@@ -38,6 +57,7 @@ Every service has a building you walk into.
 - **Gear** matters most for the Swordsman, Heavy Knight and Hunter.
 - **Tomes** matter most for the Mage and Alchemist. A mage starts with Fireball.
 - **Practice** raises each skill the more you land it. Advanced skills require practice as well as gold.
+- **Foreign masters** teach one art per class: Master Erendil in Sylvanor (Mage, Hunter, Alchemist) and Stormpaw in Thornfang (Swordsman, Heavy Knight).
 
 | Class | Resource | How it plays |
 | --- | --- | --- |
@@ -49,7 +69,7 @@ Every service has a building you walk into.
 
 ## Law and PvP
 
-Townsfolk can be hurt, and so can companions and the second player. Do it inside the walls and the guards come for you. You can outrun them, pay the bounty, or wake up in the gaol. Companions you attack remember it. `N` turns friendly fire on or off.
+Townsfolk can be hurt, and so can companions and the second player. Do it inside the walls and the guards come for you. Leave the city and they lose you after a while, but the debt remains. Under 250 gold they leave you alone when you return. From 250 gold they recognise you. Pay a guard to clear it, or wake up in the gaol. Companions you attack remember it. `N` turns friendly fire on or off.
 
 Nobody is teleported to the party. Companions run or ride to catch up, and two local players get a split screen when they part ways.
 
@@ -57,11 +77,15 @@ Nobody is teleported to the party. Companions run or ride to catch up, and two l
 
 | Key | Action |
 | --- | --- |
-| WASD, Space, Shift | Move, jump, dodge |
-| Left mouse or F, right mouse or R | Attack, second skill |
-| Z, X, C, Q | Learned skills, ultimate |
+| WASD, Space | Walk, jump |
+| Shift | Sprint, or gallop on a horse |
+| F | Dodge |
+| Left mouse, right mouse | Attack, second skill |
+| Z, X, C, R, G, V, T | Learned skills. T also takes a second ultimate |
+| Q | Ultimate |
 | E | Talk, read, enter, carve, cook, open |
-| 1 to 4, H, V, T | Quick slots, healing potion, eat, make camp |
+| 1 to 4, H | Quick slots, healing potion |
+| 5, 6 | Eat, make camp |
 | Y, N | Horse, friendly fire |
 | I, B, J, P, M | Skills, bag, journal, party, map |
 | Esc | Close the open menu, or open the main menu |
@@ -77,7 +101,7 @@ Two players on one keyboard: open Party (P). Sora uses the arrow keys, K, L, O, 
 ```
 src/
   core/      game state, saving, gear, input, maths
-  world/     map data, terrain, sky, city, camps, vegetation, small life
+  world/     countries, terrain, sky, cities, camps, vegetation, streaming
   gfx/       cel shading, model builder, effects, ink post-processing
   actors/    models, animation, monster and dragon AI, townsfolk, wildlife
   combat/    hits, projectiles, fighters, classes, skill library
@@ -89,16 +113,17 @@ src/
 - **New skill:** `src/combat/classes.js`. Place it in the learning order in `src/combat/book.js`.
 - **New gear:** `src/core/gear.js`.
 - **New monster:** add an entry to `types` in `src/actors/enemies.js`.
-- **New camp:** add a line to `camps` in `src/world/map.js`. Terrain, palisade, tents and troops follow from it.
+- **New country shape, town or road:** change `src/world/realms.js` and `scripts/chart.mjs`, then run `npm run chart`. It rewrites `src/world/lands.js`.
+- **New camp near Lightholm:** add a line to `camps` in `src/world/map.js`. Terrain, palisade, tents and troops follow from it.
 - **New animation:** a few key poses in `src/actors/animator.js`.
 
 All models, sounds and music are generated in code. The only image files are the five pictures in `src/assets`.
 
-`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, and checks the guards, the arena, split screen, and that no road runs under water.
+`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, visits every country, and checks the guards, sprinting, the arena, split screen, and that no road runs under water.
 
 ## Not included
 
-Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 4.0 has local co-op only.
+Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 5.0 has local co-op only.
 
 ## Licences
 

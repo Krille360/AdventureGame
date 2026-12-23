@@ -17,10 +17,11 @@ import { Dummies } from './actors/dummy.js'
 import { Mood } from './world/mood.js'
 import { Fighter } from './combat/fighter.js'
 import { updateCombat, clearCombat, prey, mid } from './combat/combat.js'
-import { populate, updateEnemies } from './actors/enemies.js'
+import { populate, updateEnemies, lairs } from './actors/enemies.js'
 import { awaken } from './actors/dragon.js'
-import { stockWildlife, updateWildlife } from './actors/wildlife.js'
+import { stockWildlife, updateWildlife, herds } from './actors/wildlife.js'
 import { gather, updateParty, villagers, resting, keepers, duel, toggleBuddy, syncTeam } from './systems/party.js'
+import { crowd } from './actors/townsfolk.js'
 import { law } from './systems/law.js'
 import { redraw } from './systems/quests.js'
 import { Ambience } from './audio/ambience.js'
@@ -28,8 +29,9 @@ import { butcher, updateFires, nearFire, give } from './systems/larder.js'
 import { Audio, catalogue } from './audio/audio.js'
 import { Music } from './audio/music.js'
 import { HUD } from './ui/hud.js'
+import { paper } from './ui/atlas.js'
 import * as UI from './ui/panels.js'
-import { sin, cos, damp, hypot, dist, max, min, random, abs, angle, heading } from './core/math.js'
+import { sin, cos, damp, hypot, dist, max, min, random, abs, angle, heading, nearest } from './core/math.js'
 
 const $ = q => document.querySelector(q), next = () => new Promise(r => setTimeout(r, 16)), say = t => { $('#loading').textContent = t; return next() }
 G.quality = { grass: true, shadows: true, ink: true, scale: 1.5 }
@@ -39,12 +41,12 @@ async function boot() {
   try { G.renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }) } catch { $('#loading').textContent = 'Eldoria needs WebGL 2. Open it in a browser with hardware acceleration turned on.'; return }
   const r = G.renderer; r.shadowMap.enabled = true; r.shadowMap.type = T.PCFShadowMap; G.scene = new T.Scene(); G.scene.fog = new T.FogExp2('#c3dcdf', .0034); G.camera = new T.PerspectiveCamera(56, 1, .12, 1600); G.cam2 = new T.PerspectiveCamera(56, 1, .12, 1600); G.post = createPost(); addEventListener('resize', resize)
   await say('Inking the mountains…'); await Promise.race([Promise.all([document.fonts.load('40px "RocknRoll One"'), document.fonts.load('800 30px "M PLUS Rounded 1c"')]), new Promise(f => setTimeout(f, 2500))]).catch(() => {}); await buildGround(say); const sky = buildSky()
-  await say('Raising the castle…'); buildTowns(); await say('Planting trees…'); const grass = buildFlora(); buildThings(); G.fx = new FX(); G.audio = new Audio(); G.audio.volume = s.volume; G.audio.music = s.music; G.music = new Music(G.audio); ambience = new Ambience(G.audio)
+  await say('Raising the castle…'); buildTowns(); await say('Planting trees…'); buildFlora(); buildThings(); G.fx = new FX(); G.audio = new Audio(); G.audio.volume = s.volume; G.audio.music = s.music; G.music = new Music(G.audio); ambience = new Ambience(G.audio)
   await say('Dressing the hero…'); const p = G.player = new Fighter({ name: 'Kai', cls: s.cls ?? 'swordsman' }); G.fighters.push(p); p.life = s.life > 0 ? min(s.life, p.max) : p.max; s.x != null && isFinite(s.x) ? p.place(s.x, s.z) : p.place(0, 88); p.yaw = Math.PI; G.hud = new HUD(); G.input = new Input(); G.input.yaw = s.yaw ?? 0
-  await say('Waking the monsters…'); gather(); dummies = new Dummies(); populate(); awaken(); stockWildlife(); moodFx = new Mood(); redraw()
+  await say('Waking the monsters…'); gather(); dummies = new Dummies(); populate(); awaken(); stockWildlife(); moodFx = new Mood(); redraw(); paper()
 
   G.applyQuality = () => { const q = s.quality; Object.assign(G.quality, { high: { grass: true, shadows: true, ink: true, scale: 1.5 }, medium: { grass: true, shadows: true, ink: true, scale: 1 }, low: { grass: false, shadows: false, ink: false, scale: .75 } }[q]); G.sun.castShadow = G.quality.shadows; G.post.u.ink.value = G.quality.ink ? 1 : 0; resize() }
-  G.applyQuality(); for (let i = 0; i < 2; i++) { step(1 / 60, sky, grass) } camera(1); draw(); await next()
+  G.applyQuality(); for (let i = 0; i < 2; i++) { step(1 / 60, sky) } camera(1); draw(); await next()
   $('#loading').hidden = true; const st = $('#start'); st.hidden = false
   const go = () => { G.audio.start(); G.running = true; $('#title').classList.add('go'); $('#hud').hidden = false; setTimeout(() => $('#title')?.remove(), 800); s.cls ? (G.input.resume(), G.input.lockBtn.hidden = false, G.input.grab()) : UI.chooseClass(true) }
   const b = document.createElement('button'); b.textContent = s.cls ? 'Continue' : 'Start'; b.onclick = go; st.append(b); const n = document.createElement('p'); n.className = 'soft'; n.textContent = 'Best with mouse, keyboard and sound. Progress is saved in this browser.'; st.append(n)
@@ -53,8 +55,8 @@ async function boot() {
   const loop = now => { requestAnimationFrame(loop); const raw = min(.05, (now - last) / 1000); last = now; if (G.manual) return
     // hackar det i flera sekunder sänks kvaliteten ett steg
     if (G.running && !G.paused && !document.hidden) { slow = raw > .031 ? slow + raw : max(0, slow - raw * 2); if (slow > 5 && s.quality !== 'low') { slow = -8; s.quality = s.quality === 'high' ? 'medium' : 'low'; G.applyQuality(); G.hud.tell(`Graphics lowered to ${s.quality} to keep things smooth. Change it in the menu.`) } }
-    G.music.update(mood()); if (G.running && !G.paused) { step(raw, sky, grass); if ((saveT -= raw) < 0) { saveT = 6; persist() } } camera(raw); draw() }
-  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky, grass); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, catalogue }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
+    G.music.update(mood()); if (G.running && !G.paused) { step(raw, sky); if ((saveT -= raw) < 0) { saveT = 6; persist() } } camera(raw); draw() }
+  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, catalogue }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
   requestAnimationFrame(loop)
 }
 let ambience, dummies, moodFx
@@ -65,14 +67,14 @@ G.paved = p => inCity(p.x, p.z) && street(p.x, p.z) < 0
 G.refit = () => { G.player.slots = slotsFor(G.player); G.hud.refreshSkills(); save() }
 const persist = () => { if (G.player.alive) save({ x: G.player.pos.x, z: G.player.pos.z, yaw: G.input.yaw, life: G.player.life }) }
 function resize() { const w = innerWidth, h = innerHeight, q = G.quality.scale, d = min(devicePixelRatio || 1, q) * (q < 1 ? q : 1), k = min(d, Math.sqrt(2.6e6 / (w * h))); G.camera.aspect = w / h * (G.split ? .5 : 1); G.camera.updateProjectionMatrix(); G.cam2.aspect = w / h / 2; G.cam2.updateProjectionMatrix(); G.renderer.setPixelRatio(k); G.renderer.setSize(w, h, false); G.post.resize(Math.round(w * k), Math.round(h * k)) }
-const mood = () => G.boss?.dragon ? 'dragon' : G.boss || law.wanted.size ? 'battle' : ['guild', 'inn'].includes(hallAt(G.player.pos.x, G.player.pos.z)?.id) ? 'guild' : peaks.some(p => dist(p, G.player.pos) < p.flat + 45) ? 'peak' : isSafe(G.player.pos) ? 'town' : G.day > .66 && G.day < .92 ? 'night' : 'wild'
+const mood = () => G.boss?.dragon ? 'dragon' : G.boss || law.wanted.size ? 'battle' : ['guild', 'inn'].includes(hallAt(G.player.pos.x, G.player.pos.z)?.id) ? 'guild' : peaks.some(p => dist(p, G.player.pos) < p.flat + 45) ? 'peak' : law.here !== 'empire' ? { elf: 'elf', beast: 'beast', human: 'coast' }[law.here] : isSafe(G.player.pos) ? 'town' : G.day > .66 && G.day < .92 ? 'night' : 'wild'
 
-function step(raw, sky, grass) {
+function step(raw, sky) {
   // korta frysningar gör tunga träffar kännbara
   G.slowmo = max(0, G.slowmo - raw); const dt = raw * (G.slowmo > 0 ? .18 : 1); G.time += dt; uniforms.time.value = G.time; const p = G.player; uniforms.push.value.copy(p.pos); const pts = G.buddy ? [p.pos, G.buddy.pos] : [p.pos]
   // går Kai och Sora isär delas skärmen, ingen dras med mot sin vilja
   const apart = G.buddy ? dist(p.pos, G.buddy.pos) : 0, was = !!G.split; G.split = !!G.buddy && apart > (was ? 13 : 17); if (G.split !== was) resize()
-  aim(p); p.wish = p.alive ? G.input.move(raw) : null; p.update(dt, p.wish); updateParty(dt); law.update(dt); dummies.update(dt); updateEnemies(dt); updateWildlife(dt); updateCombat(dt); updateFires(dt); updateThings(dt); G.fx.update(dt); sky(dt); G.terrain(pts); grass(pts); moodFx.update(dt); ambience.update(raw); ajar(dt); prompt(); G.hud.update(raw)
+  const I = G.input; aim(p); p.wish = p.alive ? G.input.move(raw) : null; p.sprint = I.sprint && !!p.wish && !p.guard && p.held.draw == null; p.update(dt, p.wish); updateParty(dt); law.update(dt); dummies.update(dt); updateEnemies(dt); updateWildlife(dt); updateCombat(dt); updateFires(dt); updateThings(dt); G.fx.update(dt); sky(dt); G.terrain(pts); moodFx.update(dt); ambience.update(raw); ajar(dt); prompt(); G.hud.update(raw)
   G.shake = max(0, G.shake - raw * 1.7); G.post.u.speed.value = G.fx.speed = max(0, (G.fx.speed ?? 0) - raw * 2.6)
 }
 
@@ -98,7 +100,7 @@ function follow(dt, c, R, p, yaw, pitch, want, solo) {
   for (let d = .5; d < want; d += .28) { const x = look.x + dir.x * d, y = look.y + dir.y * d, z = look.z + dir.z * d; if (hall && y > CITY.h + hall.h - .5 || y < height(x, z) + .3 || blocksNear(x, z).some(b => max(b.a, b.b) > .9 && abs(x - b.x) < b.a + .2 && abs(z - b.z) < b.b + .2 && y < height(b.x, b.z) + b.h)) { len = max(.7, d - .35); break } }
   R.d = len < R.d ? damp(R.d, len, 22, dt) : damp(R.d, len, 4, dt); eye.copy(look).addScaledVector(dir, R.d); eye.y = max(eye.y, height(eye.x, eye.z) + .4); c.position.copy(eye); const k = G.shake * G.shake * .9 + G.shake * .12; c.lookAt(look); c.position.x += (random() - .5) * k; c.position.y += (random() - .5) * k; c.rotation.z += (random() - .5) * k * .03
   // andning och steg ger kameran lite liv
-  c.position.y += sin(G.time * 1.1) * .012 + (p.speed > 6 && !p.air ? abs(sin(p.anim.phase)) * .03 : 0); const fov = (G.split ? 64 : 56) + (G.fx?.speed ?? 0) * 9 + (p.mount && p.speed > 11 ? 6 : 0); if (abs(c.fov - fov) > .05) { c.fov = damp(c.fov, fov, 9, dt); c.updateProjectionMatrix() } c.updateMatrixWorld(); return R.d
+  c.position.y += sin(G.time * 1.1) * .012 + (p.speed > 6 && !p.air ? abs(sin(p.anim.phase)) * .03 : 0); const fov = (G.split ? 64 : 56) + (G.fx?.speed ?? 0) * 9 + (p.mount && p.speed > 13 ? 8 : p === G.player && p.sprint && p.speed > 7 ? 4 : 0); if (abs(c.fov - fov) > .05) { c.fov = damp(c.fov, fov, 9, dt); c.updateProjectionMatrix() } c.updateMatrixWorld(); return R.d
 }
 function camera(dt) {
   const p = G.player, I = G.input, want = I.zoom + (G.boss?.dragon ? 6 : G.boss ? 2 : 0) + (p.mount ? 1.6 : 0) - (p.held.draw != null ? 2.2 : 0), solo = !G.buddy || G.split
@@ -117,7 +119,7 @@ function prompt() {
   if (p.alive) {
     const up = n => !n.dead && n.state !== 'flee', B = G.questBoard
     if (up(G.npcs.mira)) offer(G.npcs.mira.pos, 3.4, 'Talk to Mira', UI.story); if (up(G.npcs.leon)) offer(G.npcs.leon.pos, 4, 'Talk to Sir Leon', UI.knight); offer(B.pos, 3.2, 'Read the quest board', UI.questBoard); for (const v of villagers) if (up(v)) offer(v.pos, 3.5, `Talk to ${v.name}`, () => UI.talk(v)); for (const r of resting) if (!r.away && up(r)) offer(r.pos, 2.4, `Talk to ${r.name}`, UI.party)
-    for (const k of keepers) if (up(k)) offer(k.pos, 3.9, `${k.name}, ${k.title}`, () => UI.shop(k.shop)); if (s.bounty && !law.wanted.has(p)) for (const g of G.folk) if (g.role === 'guard' && g.active && up(g)) offer(g.pos, 3, 'Pay your fine', UI.guard); if (law.wanted.has(p) && p.calm > 1.5) for (const g of G.folk) if (g.role === 'guard' && g.active && up(g)) offer(g.pos, 5, 'Surrender', UI.guard)
+    for (const k of keepers) if (up(k)) offer(k.pos, 3.9, `${k.name}, ${k.title}`, () => UI.shop(k.shop, k)); if (law.owed() && !law.wanted.has(p)) for (const g of G.folk) if (g.role === 'guard' && g.realm === law.here && g.active && up(g)) offer(g.pos, 3, 'Pay your fine', UI.guard); if (law.wanted.has(p) && p.calm > 1.5) for (const g of G.folk) if (g.role === 'guard' && g.active && up(g)) offer(g.pos, 5, 'Surrender', UI.guard)
     for (const q of p.mount ? [] : spots.stalls4 ?? []) if (dist(q, p.pos) < 2.4) offer(q, 2.4, 'Pat the horse', () => { p.act('bolt2', { lock: .4 }); G.audio.play('snort', q); G.fx.icon({ x: q.x, y: q.y + 2.6, z: q.z }, 'heart', '#d9737c', { size: .6, life: 1 }) })
     for (const b of boxes) if (!b.open) offer(b.pos, 3, 'Open chest', () => openChest(b)); for (const w of stones) if (s.found.includes(w.i)) offer(w.pos, 3, 'Travel by waystone', UI.map)
     for (const a of [...G.enemies, ...G.animals]) { if (a.lootable) offer(a.dragon ? { x: p.pos.x + max(0, dist(a.pos, p.pos) - 6), z: p.pos.z } : a.pos, 2.6 + a.r, `Carve ${a.name}`, () => butcher(a)) }
@@ -138,8 +140,10 @@ G.onKill = (a, src, o) => {
 G.respawn = () => {
   const p = G.player; if (G.manual && G.stay) return
   if (p.mercy) { p.mercy = false; p.life = p.max; p.immune = 2; G.hud.risen(); return }
-  if (p.arrested) { p.arrested = false; const fine = Math.min(s.gold, s.bounty); s.gold -= fine; s.bounty = 0; law.wanted.clear(); clearCombat(); p.life = Math.round(p.max * .6); p.burn = p.sick = p.slow = 0; G.jail(p); G.input.yaw = 0; G.hud.risen(); G.hud.tell(`You wake up in the City Gaol. They kept ${fine} gold and your dignity.`); save(); return }
-  const lost = Math.round(s.gold * .08); s.gold -= lost; clearCombat(); p.life = p.max; p.sick = p.burn = p.slow = 0; const bed = spots.guild.inside; p.place(bed.x, bed.z); G.input.yaw = Math.PI / 2; G.hud.risen(); G.hud.tell(`Mira drags you home to the Guild.${lost ? ` Carrying fee: ${lost} gold.` : ''}`); for (const e of G.enemies) if (e.state === 'fight' && !e.dragon) e.state = 'return'; save() }
+  if (p.arrested) { p.arrested = false; const fine = Math.min(s.gold, law.owed(law.where)); s.gold -= fine; delete s.debts[law.where]; law.wanted.clear(); clearCombat(); p.life = Math.round(p.max * .6); p.burn = p.sick = p.slow = 0; G.jail(p); G.input.yaw = 0; G.hud.risen(); G.arrive(); G.hud.tell(law.where === 'empire' ? `You wake up in the City Gaol. They kept ${fine} gold and your dignity.` : `You wake up outside the gates of ${worldMap.seatOf(law.where).name}. They kept ${fine} gold.`); save(); return }
+  const lost = Math.round(s.gold * .08); s.gold -= lost; clearCombat(); p.life = p.max; p.sick = p.burn = p.slow = 0; const home = hypot(p.pos.x, p.pos.z) < 620, stone = !home && nearest(s.found.map(i => ({ x: worldMap.shrines[i][1] + 3, z: worldMap.shrines[i][2] + 2.5, name: worldMap.shrines[i][0] })), p.pos), bed = home ? spots.guild.inside : stone; p.place(bed.x, bed.z); G.arrive(); G.input.yaw = Math.PI / 2; G.hud.risen(); G.hud.tell(`${home ? 'Mira drags you home to the Guild.' : `A passing merchant drops you off at ${stone.name}.`}${lost ? ` Carrying fee: ${lost} gold.` : ''}`); for (const e of G.enemies) if (e.state === 'fight' && !e.dragon) e.state = 'return'; save() }
+/** Efter en resa byggs allt kring spelaren klart direkt, i stället för att växa fram. */
+G.arrive = () => { G.terrain([G.player.pos], Infinity); for (const d of [crowd, lairs, herds]) d.update(0, true) }
 // bara de som står bredvid följer med genom stenen
-G.travel = (x, z) => { const mates = G.fighters.filter(f => f !== G.player && f.mate != null && !f.rogue).map(f => [f, dist(f.pos, G.player.pos) < 14]); G.player.dismount(); G.player.place(x, z); G.input.yaw = 0; G.fx.pillar(G.player.pos, 1, 6, '#8fd0ea', .6); G.audio.play('blink'); for (const [f, near] of mates) if (near) f.place(x + random() * 2 - 1, z + 1.5) }
+G.travel = (x, z) => { const mates = G.fighters.filter(f => f !== G.player && f.mate != null && !f.rogue).map(f => [f, dist(f.pos, G.player.pos) < 14]); G.player.dismount(); G.hud.nap(); G.player.place(x, z); G.arrive(); G.input.yaw = 0; G.fx.pillar(G.player.pos, 1, 6, '#8fd0ea', .6); G.audio.play('blink'); for (const [f, near] of mates) if (near) f.place(x + random() * 2 - 1, z + 1.5) }
 boot()

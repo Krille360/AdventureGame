@@ -2,7 +2,9 @@
 import { G } from '../core/game.js'
 import { Creature } from './creature.js'
 import { quadruped } from './beasts.js'
-import { height, camps, peaks, blocked, sanctuary } from '../world/map.js'
+import { height, camps, peaks, blocked, sanctuary, shore, realmAt } from '../world/map.js'
+import { Dens } from '../world/dens.js'
+import { discard } from '../gfx/kit.js'
 import { sin, cos, TAU, dist, heading, turn, range, random, hypot, rng, abs, angle } from '../core/math.js'
 
 const kinds = {
@@ -19,7 +21,8 @@ class Animal extends Creature {
     if (this.dead) { if (this.corpseT > 0) { if (this.corpseTick(dt)) { this.physics(dt); this.rig.animate(dt, { dead: true }) } } else if (this.deadT > 140 && far > 50 || (this.deadT += dt, false)) { this.dead = this.carved = false; this.hp = this.max; this.mode = 'graze'; this.pos.set(this.home.x, height(this.home.x, this.home.z), this.home.z); this.show(false) } return }
     if (far > 68) { this.show(false); return } if (!this.active) this.show(true)
     const k = this.status(dt); if (this.dead) return; this.t -= dt; let v = 0, y = this.yaw, graze = 0, crouch = 0, bite = 0
-    const loud = G.player.speed > 4 ? 1 : .45; if (this.shy && far < this.shy * loud && this.mode !== 'flee' && !(G.player.hidden > 0)) { this.mode = 'flee'; this.t = 2.5; if (random() < .5) G.audio.voice(this.voice, 'alert', this.pos) }
+    // den som går i stället för att springa kommer närmare
+    const loud = G.player.speed > 6.5 || G.player.mount ? 1 : .5; if (this.shy && far < this.shy * loud && this.mode !== 'flee' && !(G.player.hidden > 0)) { this.mode = 'flee'; this.t = 2.5; if (random() < .5) G.audio.voice(this.voice, 'alert', this.pos) }
     if (k) {
       if (this.mode === 'flee') { v = kinds[this.name].speed; y = heading(P, this.pos) + sin(G.time * 1.7 + this.home.x) * .5; if (this.t < 0) { this.mode = 'walk'; this.goal = null } }
       else if (this.mode === 'charge') { const f = this.foe?.alive ? this.foe : G.player, d = dist(f.pos, this.pos); y = heading(this.pos, f.pos); this.cd = (this.cd ?? 0) - dt; if (this.rush > 0) { this.rush -= dt; v = 11; y = this.yaw; bite = .6; if (!this.done && d < 1.6) { this.done = true; f.hurt(this.dmg, { src: this, kb: 9 }); this.rush = .1 } } else if (this.cd <= 0 && d < 7) { crouch = 1; v = 0; if ((this.wind = (this.wind ?? 0) + dt) > .6 && abs(angle(y - this.yaw)) < .3) { this.wind = 0; this.cd = 2; this.rush = .7; this.done = false; G.audio.voice('boar', 'attack', this.pos) } } else v = d > 4 ? 5 : 0; if (d > 28 || !f.alive || dist(this.pos, this.home) > 45) this.mode = 'graze' }
@@ -28,9 +31,10 @@ class Animal extends Creature {
     this.yaw = turn(this.yaw, y, dt * 7); this.physics(dt, sin(this.yaw) * v * k, cos(this.yaw) * v * k); this.rig.root.rotation.y = this.yaw; this.rig.animate(dt, { speed: v * k, graze, crouch, bite, hurt: this.st.stun > 0 ? 1 : 0 })
   }
 }
+export const herds = new Dens({ near: 95, far: 130, make(r) { if (blocked(r.x, r.z, 1)) { r.gone = true; return null } const a = new Animal(r.name, r.x, r.z); G.animals.push(a); return a }, drop(r) { if (r.e.dead) r.until = G.time + 140; discard(r.e.rig); const i = G.animals.indexOf(r.e); if (i >= 0) G.animals.splice(i, 1) } })
 export function stockWildlife() {
-  const R = rng(909), put = (n, x, z) => { if (!blocked(x, z, 1)) G.animals.push(new Animal(n, x, z)) }
+  const R = rng(909), put = (name, x, z) => herds.add({ name, x, z })
   for (const [n, x, z] of [['Fox', 20, 122], ['Hare', -14, 120], ['Deer', 44, 126], ['Deer', -48, 126], ['Boar', 58, 134], ['Hare', 28, 134], ['Deer', -120, 60]]) put(n, x, z)
-  for (let j = 0; j < 230; j++) { const a = R() * TAU, d = 120 + Math.sqrt(R()) * 415, x = sin(a) * d, z = cos(a) * d; if (height(x, z) < -1.8 || height(x, z) > 40 || camps.some(c => hypot(c.x - x, c.z - z) < c.r + 8) || peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 16) || sanctuary(x, z).d < 0) continue; const n = R.pick(['Deer', 'Deer', 'Fox', 'Hare', 'Hare', 'Boar']); put(n, x, z); if (n === 'Deer') { put('Deer', x + 3, z + 2); if (R() < .5) put('Deer', x - 2, z + 4) } }
+  for (let j = 0; j < 2100; j++) { const a = R() * TAU, d = j < 230 ? 120 + Math.sqrt(R()) * 415 : Math.sqrt(R.range(530 ** 2, 1780 ** 2)), x = sin(a) * d, z = cos(a) * d, h = height(x, z); if (shore(x, z) < 15 || h < -1.8 || h > 40 || camps.some(c => hypot(c.x - x, c.z - z) < c.r + 8) || peaks.some(p => hypot(p.x - x, p.z - z) < p.flat + 16) || sanctuary(x, z).d < 0) continue; const n = R.pick(realmAt(x, z) === 'beast' ? ['Boar', 'Boar', 'Hare', 'Deer'] : ['Deer', 'Deer', 'Fox', 'Hare', 'Hare', 'Boar']); put(n, x, z); if (n === 'Deer') { put('Deer', x + 3, z + 2); if (R() < .5) put('Deer', x - 2, z + 4) } }
 }
-export const updateWildlife = dt => { for (const a of G.animals) a.update(dt) }
+export const updateWildlife = dt => { herds.update(dt); for (const a of G.animals) a.update(dt) }

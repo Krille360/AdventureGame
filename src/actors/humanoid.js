@@ -138,6 +138,24 @@ const weapons = {
 }
 weapons.lance = weapons.spear
 
+/** Öron, nos, tassar och svans. full = hela ansiktet är pälsklätt, annars bara öron och svans. */
+function beastly(k, o, hy) {
+  const { beast, fur = '#8a6a4c', full } = o, pale = o.pale ?? '#eadfc8', T4 = [0, 1, 2, 3]
+  for (const s of [-1, 1]) {
+    if (beast === 'hare') k.add('head', lock(.62, .17, -.25, .45), fur, [s * .13, hy + .2, -.02], 1, [-.1, 0, -s * .16]).add('head', lock(.5, .09, -.25, .4), '#e8b0a8', [s * .13, hy + .24, .025], 1, [-.1, 0, -s * .16])
+    else if (beast === 'bear' || beast === 'lion') k.add('head', 'orb', fur, [s * .23, hy + .24, -.02], [.21, .21, .12]).add('head', 'orb', pale, [s * .23, hy + .235, .035], [.12, .12, .06])
+    else { const h = beast === 'fox' ? .4 : .32; k.add('head', 'cone', fur, [s * .19, hy + .36, -.02], [.23, h, .13], [-.08, 0, -s * .24]).add('head', 'cone', beast === 'fox' ? pale : '#e0a8a0', [s * .19, hy + .34, .035], [.12, h * .66, .06], [-.08, 0, -s * .24]); if (beast === 'fox') k.add('head', 'cone', '#3a2d33', [s * .22, hy + .47, -.03], [.1, .15, .07], [-.08, 0, -s * .24]) }
+    // pälsklädda underarmar och klor
+    const n = s < 0 ? 'R' : 'L'; k.add('fore' + n, limb(.083, .07, .3), fur, [0, -.03, 0], 1.12).add('hand' + n, 'orb', fur, [0, -.04, .01], [.15, .17, .16]); for (const i of [-1, 0, 1]) k.add('hand' + n, 'cone', '#efe6d2', [i * .035, -.13, .04], [.024, .07, .024], [PI, 0, 0])
+  }
+  if (full) { const L = beast === 'hare' ? .15 : beast === 'cat' ? .17 : .24; k.add('head', 'orb', pale, [0, hy - .115, .21], [.25, .18, L]).add('head', 'orb', '#2a2434', [0, hy - .065, .2 + L * .48], [.09, .06, .07]); for (const s of [-1, 1]) k.add('head', lock(.2, .12, .2), pale, [s * .24, hy - .12, .06], 1, [PI - .5, 0, s * .9]) }
+  if (beast === 'lion') for (let i = 0; i < 15; i++) { const a = i / 15 * TAU; k.add('head', lock(.36, .19, -.2), o.mane ?? '#9a4f2a', [sin(a) * .22, hy + cos(a) * .22, -.02], 1, [-.35, 0, -a]) }
+  const base = beast === 'bear' || beast === 'hare' ? .06 : .05; k.bone('tail0', 'hips', 0, base, -.17); if (beast === 'bear' || beast === 'hare') { k.add('tail0', 'orb', beast === 'hare' ? '#f3ece0' : fur, [0, 0, -.05], beast === 'hare' ? .2 : .16); return }
+  for (const i of T4.slice(1)) k.bone('tail' + i, 'tail' + (i - 1), 0, 0, -.2)
+  const w = beast === 'fox' ? [.09, .2, .26, .2] : beast === 'wolf' ? [.09, .16, .19, .13] : [.075, .07, .065, .06]; for (const i of T4) k.add('tail' + i, 'orb', i === 3 && beast === 'fox' ? pale : i === 3 && beast === 'lion' ? o.mane ?? '#9a4f2a' : i % 2 && o.stripe ? o.stripe : fur, [0, 0, -.1], [w[i], w[i], i === 3 && beast === 'lion' ? .2 : .3])
+  if (beast === 'lion') k.add('tail3', 'orb', o.mane ?? '#9a4f2a', [0, 0, -.18], [.15, .15, .2])
+}
+
 const looks = {}
 /**
  * @param {object} o hair, hairColor, coat, trim, trousers, eyes, outfit, weapon, scarf, cape, soft
@@ -145,19 +163,19 @@ const looks = {}
 export function person(o) {
   const key = JSON.stringify(o)
   const model = looks[key] ??= (() => {
-    const at = o.at ?? 1, k = new Kit(), { coat = '#2d4468', trim = at === 1 ? GOLD : LOOK[at].trim, trousers = '#3a3547', under = '#e6dcc8', outfit } = o, heavy = outfit === 'knight', S = heavy ? { ...hero, shoulder: .33, hipW: .14 } : hero
+    const at = o.at ?? 1, k = new Kit(), skin = o.beast && o.full ? o.fur : o.skin ?? SKIN, { coat = '#2d4468', trim = at === 1 ? GOLD : LOOK[at].trim, trousers = '#3a3547', under = '#e6dcc8', outfit } = o, heavy = outfit === 'knight', S = heavy ? { ...hero, shoulder: .33, hipW: .14 } : hero
     skeleton(k, S)
     // bål: midja, bröst, krage
     k.add('hips', lathe([[0, -.12], [.15, -.1], [.185, 0], [.16, .16], [.145, .24]], 12), heavy ? STEEL : trousers, [0, 0, 0], [heavy ? 1.35 : 1.1, 1, heavy ? 1.1 : .86])
     k.add('chest', lathe([[.142, -.16], [.17, 0], [.215, .2], [.205, .3], [.11, .4], [.062, .44], [.06, .52]], 14), coat, [0, 0, 0], [heavy ? 1.42 : 1.12, 1, heavy ? 1.15 : .82])
-    k.add('chest', 'cyl', SKIN, [0, .46, .01], [.13, .14, .13])
+    k.add('chest', 'cyl', skin, [0, .46, .01], [.13, .14, .13])
     k.add('hips', 'cyl', LEATHER, [0, .13, 0], [heavy ? .48 : .37, .075, heavy ? .4 : .29]).add('hips', 'box', trim, [0, .13, heavy ? .2 : .145], [.09, .085, .03])
     for (const [s, n] of [[-1, 'R'], [1, 'L']]) {
       const sleeve = heavy ? STEEL : o.sleeve ?? coat
       k.add('arm' + n, limb(.088, .07, .37), sleeve, [0, 0, 0], heavy ? 1.35 : 1)
-      k.add('fore' + n, limb(.07, .05, .33), heavy ? STEEL : o.bare ? SKIN : sleeve, [0, 0, 0], heavy ? 1.35 : 1)
+      k.add('fore' + n, limb(.07, .05, .33), heavy ? STEEL : o.bare ? skin : sleeve, [0, 0, 0], heavy ? 1.35 : 1)
       k.add('fore' + n, 'cyl', o.bracer ?? LEATHER, [0, -.2, 0], [.155, .2, .155]).add('fore' + n, 'cyl', trim, [0, -.1, 0], [.165, .03, .165])
-      k.add('hand' + n, 'orb', heavy ? INK : o.glove ?? SKIN, [0, -.04, .01], heavy ? [.17, .18, .17] : [.115, .15, .13]).add('hand' + n, 'orb', heavy ? INK : o.glove ?? SKIN, [-s * .05, -.02, .05], [.05, .1, .06])
+      k.add('hand' + n, 'orb', heavy ? INK : o.glove ?? skin, [0, -.04, .01], heavy ? [.17, .18, .17] : [.115, .15, .13]).add('hand' + n, 'orb', heavy ? INK : o.glove ?? skin, [-s * .05, -.02, .05], [.05, .1, .06])
       k.add('leg' + n, limb(.112, .082, .45), heavy ? STEEL : trousers, [0, 0, 0], heavy ? 1.2 : 1)
       k.add('shin' + n, limb(.084, .06, .38), heavy ? STEEL : trousers, [0, 0, 0], heavy ? 1.2 : 1)
       k.add('shin' + n, limb(.098, .078, .27), heavy ? '#8a94a3' : o.boots ?? LEATHER, [0, -.12, 0]).add('shin' + n, 'cyl', trim, [0, -.13, 0], [.215, .04, .215])
@@ -202,8 +220,9 @@ export function person(o) {
     }
     // huvud
     const hy = .235
-    k.add('head', headGeo, SKIN, [0, hy, 0], [.545, .575, .55])
-    for (const s of [-1, 1]) o.elf ? k.add('head', lock(.34, .1, .1, .5), SKIN, [s * .25, hy, -.01], 1, [-.2, 0, -s * 1.25]) : k.add('head', 'orb', SKIN, [s * .262, hy - .02, .0], [.06, .13, .1])
+    k.add('head', headGeo, skin, [0, hy, 0], [.545, .575, .55])
+    if (o.beast) beastly(k, o, hy)
+    else for (const s of [-1, 1]) o.elf ? k.add('head', lock(.34, .1, .1, .5), skin, [s * .25, hy, -.01], 1, [-.2, 0, -s * 1.25]) : k.add('head', 'orb', skin, [s * .262, hy - .02, .0], [.06, .13, .1])
     if (o.helm) { k.add('head', headGeo, STEEL, [0, hy + .035, -.03], [.66, .66, .68]); k.add('head', 'box', INK, [0, hy + .02, .31], [.4, .055, .05]).add('head', 'box', trim, [0, hy + .1, .32], [.055, .42, .05]).add('head', 'cyl', '#8a94a3', [0, hy - .2, .02], [.5, .1, .5]); for (let i = 0; i < 6; i++) k.add('head', lock(.34 + i * .06, .13, -.55), o.plume ?? '#a93a3f', [0, hy + .33 - i * .03, .12 - i * .075], 1, [-.45 - i * .16, 0, 0]) }
     else hairdo(k, o.hair ?? 'messy', o.hairColor ?? INK, hy)
     if (outfit === 'mage' && o.hat !== false) { k.add('head', lathe([[.05, .02], [.52, -.03], [.54, 0], [.3, .06], [.2, .2], [.12, .42]], 16), coat, [0, hy + .2, -.03], 1, [-.16, 0, 0]).add('head', lock(.42, .28, -.7, 1), coat, [0, hy + .58, -.1], 1, [-.35, 0, .3]).add('head', 'cyl', trim, [0, hy + .3, -.05], [.55, .07, .55], [-.16, 0, 0]) }
@@ -218,7 +237,7 @@ export function person(o) {
     }
     return k.bake(2.4)
   })()
-  const rig = spawn(model); rig.headAt = new T.Vector3(0, .235, 0); rig.kind = 'human'; rig.height = 2.25
+  const rig = spawn(model); rig.headAt = new T.Vector3(0, .235, 0); rig.kind = 'human'; rig.height = 2.25; if (o.build) { rig.root.scale.set(o.build[0], o.build[1], o.build[0]); rig.height *= o.build[1] }
   if (o.weapon === 'bow') { // bågsträngen följer dragarhanden
     const g = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, .72, -.13, 0, 0, -.13, 0, -.72, -.13], 3))
     rig.cord = new T.Line(g, new T.LineBasicMaterial({ color: '#efe6d2' })); rig.cord.frustumCulled = false; rig.bones.wpn.add(rig.cord)
