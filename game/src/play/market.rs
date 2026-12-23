@@ -672,7 +672,7 @@ impl Play {
                 p.go(Page::Bets(l[i], l[i + 1]));
             }).off(busy),
         ];
-        let rank = l.into_iter().enumerate().map(|(i, (name, elo, lv, w, d, cls, r))| {
+        let rank = l.into_iter().enumerate().map(|(i, (name, elo, w, d, lv, cls, r))| {
             row(format!("{}. {name}", i + 1), format!("{}, level {lv} · {w} wins, {d} losses", class(cls).name), format!("{}{}", elo.round(), if r.is_some() { " · Challenge" } else { " · You" }), move |p| {
                 if let Some(r) = r {
                     p.close();

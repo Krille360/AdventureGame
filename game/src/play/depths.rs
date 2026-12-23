@@ -69,7 +69,7 @@ fn taunt(b: &str) -> &'static str {
         "weeper" => "“Have you seen my husband? You have his eyes. Give them back.”",
         "lich" => "“Sign here. And here. And with your soul, here.”",
         "gorehorn" => "“MOO,” it says, and nobody laughs.",
-        "asterion" => "“Six hundred years, and still they send me children with swords.”",
+        "asterion" => "“Six hundred years, and still they send me beginners with swords.”",
         "obsidian" => "The floor is getting warmer. The floor has a face.",
         "malgrath" => "“I have not slept since your gods were young. Do not bore me.”",
         "heart" => "“You came all the way down here. For me. How sweet. How very, very brief.”",
@@ -97,7 +97,7 @@ pub struct Deep {
     pub spawn: Vec3,
     pub down: Vec3,
     pub seal: Vec3,
-    hall: [f32; 4],
+    pub hall: [f32; 4],
     pub grid: Vec<Vec<u8>>,
     pub seen: Vec<Vec<bool>>,
     pub boss: u32,
@@ -148,7 +148,7 @@ struct Raw {
     chests: Vec<Vec<f32>>,
     mobs: Vec<(String, f32, f32)>,
     at: [Vec3; 4],
-    hall: [f32; 4],
+    pub hall: [f32; 4],
     grid: String,
 }
 /// Reads one floor. The others are passed over.

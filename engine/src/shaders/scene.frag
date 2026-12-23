@@ -64,7 +64,9 @@ void main(){
   float ndl=dot(n,uSun); if(vMat==6.) ndl=ndl*.5+.35;
   float sh=smoothstep(-.02,.10,ndl)*lit(n);
   float up=n.y*.5+.5;
-  vec3 amb=mix(uShade*.92,mix(uShade,uSkyTop,.25)+.06,up);
+  // on snow and other pale things the shade is greyer, or it looks painted blue
+  vec3 dusk=mix(uShade,vec3(dot(uShade,vec3(.3,.5,.2))),.55*smoothstep(.62,.88,min(c.r,min(c.g,c.b))));
+  vec3 amb=mix(dusk*.92,mix(dusk,uSkyTop,.25)+.06,up);
   vec3 light=mix(amb,uSunCol,sh);
   for(int i=0;i<8;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=smoothstep(uLamp[i].w,0.,l); light+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
   vec3 o=c*light;

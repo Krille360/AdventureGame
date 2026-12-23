@@ -417,7 +417,7 @@ impl App {
             return;
         }
         self.free = false;
-        if p.open == Page::Stats {
+        if matches!(p.open, Page::Stats | Page::Legend(_)) {
             self.stage.want("figure", &me, p.men[0].cls.id, p.men[0].tiers[0], Shot2::Figure);
         }
         if let Some(f) = p.host_folk() {
@@ -753,6 +753,40 @@ pub fn demo(script: &str) {
                 a.frame(0.01, &input);
                 a.frame(0.001, &input);
                 crate::lab::shot(w[3], a.size.0, a.size.1);
+                continue;
+            }
+            "hall" => {
+                // into the hall of the guardian
+                let p = a.play.as_mut().unwrap();
+                let h = p.deep.as_ref().unwrap().hall;
+                p.place(0, (h[0] + h[1]) / 2.0, h[2] + 11.0 + n(1));
+                (p.men[0].yaw, p.view.yaw, p.view.pitch) = (PI, PI, -0.15);
+                p.arrive();
+                continue;
+            }
+            "line" => {
+                // all kinds side by side, standing still
+                let p = a.play.as_mut().unwrap();
+                p.foes.clear();
+                let m = w.len() - 2;
+                for (i, k) in w[2..].iter().enumerate() {
+                    let q = p.men[0].front(n(1), (i as f32 - (m as f32 - 1.0) / 2.0) * n(1) * 0.42);
+                    let j = p.spawn(Box::leak(k.to_string().into_boxed_str()), q.x, q.z, 0);
+                    let f = &mut p.foes[j].c;
+                    (f.active, f.yaw, f.st.stun) = (true, p.men[0].yaw + PI, 9.0);
+                }
+            }
+            "wyrm" => {
+                // before a dragon, and in a fight with it if asked
+                let p = a.play.as_mut().unwrap();
+                let (k, far) = (n(1) as usize, n(2));
+                let at = p.drake_of(k).unwrap().1.c.pos;
+                p.place(0, at.x, at.z + far);
+                (p.men[0].yaw, p.view.yaw, p.view.pitch) = (PI, PI, -0.02);
+                p.arrive();
+                if w.len() > 3 {
+                    p.provoke(k);
+                }
                 continue;
             }
             "clear" => {
