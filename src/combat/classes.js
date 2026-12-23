@@ -79,7 +79,7 @@ const knight = {
   name: 'Heavy Knight', tagline: 'The wall that hits back', role: 'Tank', difficulty: 1, hp: 1.75, speed: .8, stance: 'hammer', blade: [.75, 1.35], trail: '#f0c987', armor: .28, sturdy: true, guardWalk: .5,
   res: { name: 'Resolve', color: '#d9a441', max: 100, start: 20, regen: 1.5 },
   about: 'Raise the tower shield and let them come. Every blow you block or endure becomes Resolve for your hammer.',
-  look: o => ({ outfit: 'knight', helm: true, weapon: 'hammer', shield: 'tower', coat: '#35507f', cape: '#7c2f38', shieldColor: '#35507f', ...o.kit, ...(o.kit ? { scarf: undefined } : {}) }),
+  look: o => ({ outfit: 'knight', helm: true, weapon: 'hammer', shield: 'tower', coat: '#35507f', cape: '#7c2f38', shieldColor: '#35507f', ...o.kit }),
   dealt: (f, a, n, o) => { if (!o.skill) f.gain(6) }, hit: (f, n) => f.gain(10 + n / f.max * 60), blocked: (f, n) => f.gain(8 + n / f.max * 90),
   tick(f, dt) { const want = f.held.rmb != null && !f.busy && f.alive ? 1 : 0; f.guard = want ? Math.min(1, (f.guard ?? 0) + dt * 8) : max(0, (f.guard ?? 0) - dt * 9) },
   skills: {

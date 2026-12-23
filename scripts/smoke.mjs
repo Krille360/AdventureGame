@@ -33,6 +33,16 @@ const report = await page.evaluate(async () => {
   for (const n of ['menu', 'bag', 'journal', 'map', 'party', 'questBoard', 'character', 'kitchen', 'story', 'knight', 'guard', 'stats']) { UI[n](); if (!UI.isOpen()) bad.push(n); UI.close() }
   for (const n of ['reception', 'tomes', 'potions', 'weapons', 'armour', 'inn', 'stable', 'trainer', 'arena']) { UI.shop(n); if (!UI.isOpen()) bad.push(n); UI.close() }
   UI.menu(); UI.bag(); UI.back(); if (document.querySelector('#sheet h2').textContent !== 'Paused') bad.push('back button'); UI.close(); UI.stats(); for (const t of ['character', 'bag', 'journal', 'party', 'map', 'stats']) { document.querySelector(`[data-tab=${t}]`).click(); if (UI.tab !== t) bad.push(`tab ${t}`) } const pts = document.querySelectorAll('.ab b')[0].textContent; document.querySelector('[data-a=str]').click(); if (+document.querySelectorAll('.ab b')[0].textContent !== +pts + 1) bad.push('ability points'); UI.close(); lines.push('menus and shops: ok')
+  // inget vapen, ingen sköld och ingen mantel får gå in i kroppen, i någon rörelse
+  const { person, brute, dressed, classes, Animator, clips, tangled } = window.eldoria.figures; let poses = 0
+  for (const c in classes) for (const tier of [1, 6]) for (const o of [{}, { speed: 5.6 }, { speed: 9.6 }, { guard: 1 }, ...Object.keys(clips)]) {
+    const clip = typeof o === 'string' ? o : null, rig = person(dressed({ kit: { cape: '#7c2f38', scarf: '#e0a030', helm: true } }, c, { w: tier, a: tier })), a = new Animator(rig, classes[c].stance), worst = {}; if (!rig.bones.scarfF) bad.push(`${c} has no scarf`)
+    for (let i = 0; i < 30; i++) a.update(1 / 60, clip ? {} : o); if (clip) a.play(clip); for (let i = 0; i < (clip ? Math.min(120, clips[clip].dur * 60) : 60); i++) { a.update(1 / 60, clip ? {} : o); const t = tangled(rig); poses++; for (const k of ['weapon', 'shield', 'cape']) if (t[k] > (worst[k] ?? .06)) { worst[k] = t[k]; worst.at = t.at } }
+    if (worst.at) bad.push(`${c} ${clip ?? JSON.stringify(o)}: ${worst.at} ${Math.max(worst.weapon ?? 0, worst.shield ?? 0, worst.cape ?? 0).toFixed(2)}`)
+  }
+  for (const [kind, stance] of [['orc', 'axe'], ['orcspear', 'spear'], ['general', 'axe'], ['goblin', 'axe'], ['chief', 'axe']]) for (const o of [{}, { speed: 6 }, 'chop', 'sweep', 'stab', 'hurl', 'leapslam', 'laugh']) {
+    const rig = brute(kind), a = new Animator(rig, stance), clip = typeof o === 'string' ? o : null; let worst = .08, at; for (let i = 0; i < 30; i++) a.update(1 / 60, clip ? {} : o); if (clip) a.play(clip); for (let i = 0; i < 90; i++) { a.update(1 / 60, clip ? {} : o); const t = tangled(rig); poses++; if (t.weapon > worst) { worst = t.weapon; at = t.at } } if (at) bad.push(`${kind} ${clip ?? JSON.stringify(o)}: ${at} ${worst.toFixed(2)}`)
+  } lines.push(`clothes and weapons clear of the body in ${poses} poses: ok`)
   const { sounds, voices } = catalogue
   // all musik och alla ljud, med ljudet igång på riktigt
   const A = G.audio, M = G.music; A.start(); await A.ctx.resume(); if (A.ctx.state !== 'running') bad.push('audio did not start')

@@ -26,6 +26,11 @@ import { gather, updateParty, villagers, resting, keepers, duel, toggleBuddy, sy
 import { crowd } from './actors/townsfolk.js'
 import { refresh } from './actors/nav.js'
 import * as nav from './actors/nav.js'
+import { person, brute } from './actors/humanoid.js'
+import { Animator, clips } from './actors/animator.js'
+import { tangled } from './actors/tangle.js'
+import { dressed } from './ui/portrait.js'
+import { classes } from './combat/classes.js'
 import { law } from './systems/law.js'
 import { redraw } from './systems/quests.js'
 import { Ambience } from './audio/ambience.js'
@@ -64,7 +69,7 @@ async function boot() {
     // hackar det i flera sekunder sänks kvaliteten ett steg
     if (G.running && !G.paused && !document.hidden) { slow = raw > .031 ? slow + raw : max(0, slow - raw * 2); if (slow > 5 && s.quality !== 'low') { slow = -8; s.quality = s.quality === 'high' ? 'medium' : 'low'; G.applyQuality(); G.hud.tell(`Graphics lowered to ${s.quality} to keep things smooth. Change it in the menu.`) } }
     G.music.update(mood()); if (G.running && !G.paused) { step(raw, sky); if ((saveT -= raw) < 0) { saveT = 6; persist() } } camera(raw); draw() }
-  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
+  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue, figures: { person, brute, dressed, classes, Animator, clips, tangled } }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
   requestAnimationFrame(loop)
 }
 let ambience, dummies, moodFx

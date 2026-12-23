@@ -4,6 +4,7 @@
  * träff och tung efterrörelse, som i tecknad film.
  */
 import { G } from '../core/game.js'
+import { holdClear, hangClear, shieldClear } from './tangle.js'
 import { sin, cos, clamp, smooth, damp, abs, PI, lerp } from '../core/math.js'
 
 const snap = t => 1 - (1 - t) ** 4      // fart direkt, sedan bromsa in
@@ -64,7 +65,7 @@ export const clips = {
   salute: { dur: 1.3, keys: [[0, {}], [.18, { armL: [-1.9, 0, .75], foreL: [-2.1, 0, -.2], chest: [-.06, 0, 0] }, snap], [1, { armL: [-1.9, 0, .75], foreL: [-2.1, 0, -.2], chest: [-.06, 0, 0] }], [1.3, {}]] },
   look: { dur: 2.8, keys: [[0, {}], [.5, { head: [-.05, .75, 0], chest: [0, .2, 0] }], [1.2, { head: [.05, .8, 0], chest: [0, .2, 0] }], [1.8, { head: [-.05, -.7, 0], chest: [0, -.2, 0] }], [2.4, { head: [.05, -.7, 0], chest: [0, -.2, 0] }], [2.8, {}]] },
   stretch: { dur: 2.2, keys: [[0, {}], [.6, { armR: [-2.9, 0, -.3], armL: [-2.9, 0, .3], foreR: [-.4, 0, .5], foreL: [-.4, 0, -.5], chest: [-.3, 0, 0], head: [-.35, 0, 0], _y: .05 }], [1.3, { armR: [-3, 0, -.4], armL: [-3, 0, .4], chest: [-.35, 0, .15], head: [-.35, 0, 0], _y: .06 }], [2.2, {}]] },
-  twirl: { dur: 1.1, trail: [.15, .8], keys: [[0, {}], [.2, { armR: [-1.2, 0, -.5], foreR: [-.4, 0, 0], wpn: [1.2, 0, 0] }], [.4, { armR: [-1.2, 0, -.5], foreR: [-.4, 0, 0], wpn: [4.3, 0, 0] }], [.65, { armR: [-1.2, 0, -.5], foreR: [-.4, 0, 0], wpn: [7.48, 0, 0] }], [.85, { armR: [-.6, 0, -.3], wpn: [8.2, 0, 0] }], [.86, { armR: [-.6, 0, -.3], wpn: [1.92, 0, 0] }], [1.1, {}]] },
+  twirl: { dur: 1.1, trail: [.15, .8], keys: [[0, {}], [.2, { armR: [-1.2, 0, -.85], foreR: [-.4, 0, 0], wpn: [1.2, 0, 0] }], [.4, { armR: [-1.2, 0, -.85], foreR: [-.4, 0, 0], wpn: [4.3, 0, 0] }], [.65, { armR: [-1.2, 0, -.85], foreR: [-.4, 0, 0], wpn: [7.48, 0, 0] }], [.85, { armR: [-.6, 0, -.6], wpn: [8.2, 0, 0] }], [.86, { armR: [-.6, 0, -.6], wpn: [1.92, 0, 0] }], [1.1, {}]] },
   inspect: { dur: 2.2, keys: [[0, {}], [.4, { armR: [-1.4, .4, 0], foreR: [-.9, 0, 0], wpn: [1.4, 0, .3], head: [.25, -.25, 0] }], [1.6, { armR: [-1.4, .3, 0], foreR: [-1, 0, 0], wpn: [1.7, 0, .1], head: [.3, -.2, 0] }], [2.2, {}]] },
   cower: { dur: 9, hold: true, keys: [[0, {}], [.3, { chest: [.6, 0, 0], head: [.5, 0, 0], armR: [-2.4, 0, .4], foreR: [-1.9, 0, 0], armL: [-2.4, 0, -.4], foreL: [-1.9, 0, 0], _y: -.4, legL: [-1.4, 0, 0], shinL: [1.9, 0, 0], legR: [-1.1, 0, 0], shinR: [1.9, 0, 0] }, snap]] },
   smith: { dur: 1.1, loop: true, hit: .55, keys: [[0, { chest: [.25, 0, 0], armR: [-1.1, 0, 0], foreR: [-.4, 0, 0], armL: [-.9, 0, -.1], foreL: [-.6, 0, 0], head: [.3, 0, 0] }], [.4, { chest: [-.08, -.25, 0], armR: [-2.5, 0, -.2], foreR: [-.8, 0, 0], armL: [-.9, 0, -.1], foreL: [-.6, 0, 0], head: [.2, 0, 0] }], [.55, { chest: [.4, .15, 0], armR: [-.95, 0, 0], foreR: [-.15, 0, 0], armL: [-.9, 0, -.1], foreL: [-.6, 0, 0], head: [.35, 0, 0] }, snap], [1.1, { chest: [.25, 0, 0], armR: [-1.1, 0, 0], foreR: [-.4, 0, 0], armL: [-.9, 0, -.1], foreL: [-.6, 0, 0], head: [.3, 0, 0] }]] },
@@ -84,9 +85,9 @@ export const clips = {
 /** Hur vapnet vilar i handen. */
 const stances = {
   sword: { armR: [-.2, 0, -.2], foreR: [-.45, 0, 0], wpn: [1.95, 0, .15], armL: [.05, 0, .16], foreL: [-.3, 0, 0] },
-  hammer: { armR: [-.55, 0, -.25], foreR: [-1.85, 0, 0], wpn: [1.75, 0, 0], armL: [-.35, 0, .22], foreL: [-1.05, 0, 0] },
-  staff: { armR: [-.5, 0, -.24], foreR: [-.75, 0, 0], wpn: [1.2, 0, .2], armL: [.05, 0, .16], foreL: [-.3, 0, 0] },
-  bow: { armR: [0, 0, -.16], foreR: [-.3, 0, 0], armL: [-.2, 0, .24], foreL: [-.6, 0, 0], wpn: [1.3, 0, -.3] },
+  hammer: { armR: [-.35, 0, -.42], foreR: [-1.35, 0, 0], wpn: [1.5, 0, .22], armL: [-.2, 0, .3], foreL: [-.85, 0, 0] },
+  staff: { armR: [-.5, 0, -.55], foreR: [-.75, 0, 0], wpn: [1.25, 0, .5], armL: [.05, 0, .16], foreL: [-.3, 0, 0] },
+  bow: { armR: [0, 0, -.16], foreR: [-.3, 0, 0], armL: [-.2, 0, .3], foreL: [-.6, 0, 0], wpn: [1.1, 0, -.35] },
   flask: { armR: [-.35, 0, -.2], foreR: [-1, 0, 0], wpn: [1.3, 0, 0], armL: [.05, 0, .16], foreL: [-.35, 0, 0] },
   axe: { armR: [-.25, 0, -.32], foreR: [-.6, 0, 0], wpn: [1.7, 0, 0], armL: [-.1, 0, .38], foreL: [-.5, 0, 0] },
   spear: { armR: [-.35, 0, -.3], foreR: [-.8, 0, 0], wpn: [1.2, 0, 0], armL: [-.1, 0, .38], foreL: [-.5, 0, 0] },
@@ -114,6 +115,7 @@ export class Animator {
     add('shinR', max0(c) * (.7 + run * .95) * m + .04); add('shinL', max0(-c) * (.7 + run * .95) * m + .04)
     add('armR', -s * (.35 + run * .3) * m); add('armL', s * (.4 + run * .55) * m); add('foreL', -run * .75 * m); add('foreR', -run * .25 * m)
     add('hips', 0, s * .12 * m); add('chest', .03 + m * .06 + run * .2 + br * .018, -s * .2 * m); add('head', -run * .13 - br * .012, s * .1 * m)
+    if (this.stance === 'staff' || this.stance === 'spear') { add('armR', s * .25 * m, 0, -.12 * m); add('wpn', .25 * run, 0, .1 * m) } // långa skaft bärs lugnt en bit från benen
     let y = m ? abs(c) * (.05 + run * .05) - .03 * run : br * .008
     if (air) { T.legR = [-.75, 0, 0]; T.shinR = [1.1, 0, 0]; T.legL = [.25, 0, 0]; T.shinL = [.75, 0, 0]; add('armL', -.4, 0, .9); add('armR', .1, 0, -.6) }
     if (guard) { add('armL', -.95 * guard, 0, -.28 * guard); add('foreL', -.35 * guard); add('chest', .16 * guard, .55 * guard); y -= .1 * guard; add('legL', -.4 * guard); add('shinL', .45 * guard); add('legR', .35 * guard) }
@@ -142,7 +144,7 @@ export class Animator {
     }
     for (const n in rig.bones) {
       const b = rig.bones[n]
-      if (n.startsWith('scarf') || n.startsWith('cape') || n.startsWith('tail')) continue
+      if (n.startsWith('scarf') || n.startsWith('cape') || n.startsWith('tail') || n.startsWith('pad') || n.startsWith('hem') || n === 'shield') continue
       const to = T[n] ?? ZERO, o = cur[n] ??= [...to], r = n === 'wpn' || n.startsWith('arm') ? rate * 1.2 : rate
       for (let j = 0; j < 3; j++) o[j] = damp(o[j], to[j], r, dt)
       b.rotation.set(o[0], o[1], o[2])
@@ -152,16 +154,31 @@ export class Animator {
     const h = rig.bones.hips
     h.position.y = rig.rest.hips[1] + this.y - abs(fall) * (rig.rest.hips[1] - .2); h.rotation.y += spin; h.rotation.x += flip - fall * 1.45
     if (flip) h.position.y += sin(clamp(this.t / .5) * PI) * .1
-    this.cloth(dt, m, run, spin)
+    // axelplåtarna följer med en bit, skölden hålls upprätt
+    const { padR, padL, armR, armL, foreL, shield } = rig.bones; if (padR) padR.rotation.set(armR.rotation.x * .3, armR.rotation.y * .3, armR.rotation.z * .45); if (padL) padL.rotation.set(armL.rotation.x * .3, armL.rotation.y * .3, armL.rotation.z * .45)
+    // rockens framsida faller över knäna när låret lyfts
+    if (rig.bones.hemL) for (const n of 'LR') rig.bones['hem' + n].rotation.x = Math.min(max0(rig.bones['shin' + n].rotation.x), max0(-rig.bones['leg' + n].rotation.x - .15))
+    if (shield) shield.rotation.set(-(armL.rotation.x + foreL.rotation.x) * .85, 0, 0)
+    const close = rig.root.visible && (!G.camera || !rig.root.parent || G.camera.position.distanceToSquared(rig.root.position) < 1000)
+    if (close) { shieldClear(rig, dt); if (string < .05 || this.stance !== 'bow') holdClear(rig, dt) }
+    this.cloth(dt, m, run, spin, close)
     // ansikte
     if (rig.face) { this.moodT -= dt; this.blink -= dt; if (this.blink < -.12) this.blink = 1.5 + Math.random() * 4; rig.face(fall ? 1 : this.moodT > 0 ? this.mood : this.blink < 0 ? 1 : 0) }
   }
   phase0() { return this._p ??= Math.random() * 6 }
 
-  cloth(dt, m, run, spin) {
-    const B = this.rig.bones, t = G.time, drag = .1 + m * .35 + run * .5 + (spin ? .8 : 0)
-    if (B.cape) { this.lean = damp(this.lean, drag, 6, dt); B.cape.rotation.set(this.lean + sin(t * 3.1) * .04, 0, sin(t * 1.7) * .03); B.cape2.rotation.set(this.lean * .5 + sin(t * 5 - 1) * (.05 + run * .1), 0, sin(t * 2.3) * .04) }
-    for (let i = 0; B['scarf' + i]; i++) B['scarf' + i].rotation.set(i ? sin(t * 6 - i * .9) * (.13 + run * .12) + .04 : .5 + drag * 1.15, 0, sin(t * 4.1 - i * .7) * .12 + (i ? 0 : -.15))
+  cloth(dt, m, run, spin, close) {
+    const B = this.rig.bones, t = G.time, wind = this.lean = damp(this.lean, .06 + m * .2 + run * .32 + (spin ? .6 : 0), 6, dt), F = this.folds ??= { cape: [], scarf: [] }
+    if (B.cape3) {
+      B.cape.rotation.set(wind + sin(t * 3.1) * .02, 0, sin(t * 1.7) * .02); B.cape2.rotation.set(wind * .35 + sin(t * 4.6 - 1) * (.03 + run * .1), 0, sin(t * 2.3) * .03); B.cape3.rotation.set(wind * .2 + sin(t * 4.6 - 2.3) * (.05 + run * .16), 0, 0)
+      if (close) { const [w, L] = this.rig.cloak, spot = [-1, 0, 1].flatMap(x => [.5, 1].map(y => [x * w * 1.1, -L * y, 0])); hangClear(this.rig, ['cape', 'cape2', 'cape3'], [spot, spot, spot], F.cape, dt) }
+    } else if (B.cape) { B.cape.rotation.set(wind + sin(t * 3.1) * .04, 0, sin(t * 1.7) * .03); B.cape2.rotation.set(wind * .5 + sin(t * 5 - 1) * (.05 + run * .1), 0, sin(t * 2.3) * .04) }
+    if (B.scarf0) { // den långa änden ligger alltid utanpå manteln
+      const base = B.cape3 ? B.cape.rotation.x + .1 : wind + .08, fall = B.cape3 ? [0, B.cape2.rotation.x * .7, B.cape2.rotation.x * .5, B.cape3.rotation.x * .7, .04] : [0, .03, .04, .04, .04]
+      for (let i = 0; B['scarf' + i]; i++) B['scarf' + i].rotation.set((i ? fall[i] : base + run * .25) + sin(t * 5.2 - i * .9) * (.03 + run * .13) * (i ? 1 : .4), 0, sin(t * 3.7 - i * .7) * (.05 + run * .06) + (i ? 0 : .1))
+      if (close && !B.cape3) hangClear(this.rig, ['scarf0', 'scarf1', 'scarf2'], [[[0, -.19, 0]], [[0, -.19, 0]], [[0, -.19, 0]]], F.scarf, dt)
+      B.scarfF.rotation.set(-max0(.02 + run * .1 + sin(t * 2.6) * .03 - B.chest.rotation.x * .2), 0, sin(t * 2.1) * .04)
+    }
     if (B.tail0) { const p = this.phase0(), wag = this.mood === 2 && this.moodT > 0 ? 9 : 2.1; for (let i = 0; B['tail' + i]; i++) B['tail' + i].rotation.set((i ? .16 : -.45 + run * .6 + m * .15) + sin(t * 1.6 + p - i * .8) * .1, sin(t * wag + p - i * .7) * (.16 + m * .12), 0) }
   }
 }

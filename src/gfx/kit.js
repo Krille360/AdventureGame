@@ -63,13 +63,23 @@ export class Kit {
   }
 
   /** Fäst en form vid ett ben. s är storlek (tal eller [x,y,z]), glow gör den självlysande. */
-  add(bone, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], glow = 0) {
+  add(bone, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], glow = 0, follow) {
     if (typeof geo === 'string') geo = shapes[geo]
     const b = this.index[bone], o = this.bones[b].w
     const scale = typeof s === 'number' ? [s, s, s] : s
     m4.compose(v.set(p[0] + o[0], p[1] + o[1], p[2] + o[2]), q.setFromEuler(e.set(...r)), new T.Vector3(...scale))
-    this.#push(geo, color, glow, m4, () => [b, 0, 1, 0], scale[0] * scale[1] * scale[2] < 0)
+    this.#push(geo, color, glow, m4, follow ? (f => () => f)(this.mix(follow)) : () => [b, 0, 1, 0], scale[0] * scale[1] * scale[2] < 0)
     return this
+  }
+
+  /** Vikter för en punkt som följer flera ben: { hips: .4, legL: .6 }. */
+  mix(f) { const e = Object.entries(f).filter(q => q[1] > .001).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = e.reduce((a, q) => a + q[1], 0), at = i => e[i] ? this.index[e[i][0]] : 0, w = i => e[i] ? e[i][1] / sum : 0; return [at(0), at(1), w(0), w(1), at(2), at(3), w(2), w(3)] }
+
+  /** Tyg: ett rutnät av punkter mätta från ett ben, där varje punkt kan följa flera ben. point(i, j) ger [x, y, z, vikter]. */
+  cloth(bone, rows, cols, point, color, loop = false) {
+    const o = this.bones[this.index[bone]].w, pos = [], idx = [], bind = []
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const [x, y, z, f] = point(i, j); pos.push(o[0] + x, o[1] + y, o[2] + z); bind.push(this.mix(f)); if (i && (j || loop)) { const a = (i - 1) * cols + (j || cols) - 1, b = (i - 1) * cols + j, c = a + cols, d = b + cols; idx.push(a, c, b, b, c, d) } }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); this.#push(g, color, 0, m4.identity(), i => bind[i]); return this
   }
 
   /** Mjuk slang som följer en kedja av ben, för halsar, svansar och kroppar. */
@@ -114,7 +124,7 @@ export class Kit {
       v.fromBufferAttribute(N, i).applyMatrix3(m3).normalize(); this.nor.push(v.x, v.y, v.z)
       c.set(color).multiplyScalar(glow ? 1 : .93 + .1 * t); this.col.push(c.r, c.g, c.b)
       this.glow.push(glow); this.part.push(id)
-      const [a, b, x, y] = bind(i); this.si.push(a, b, 0, 0); this.sw.push(x, y, 0, 0)
+      const [a, b, x, y, e = 0, h = 0, z = 0, w = 0] = bind(i); this.si.push(a, b, e, h); this.sw.push(x, y, z, w)
     }
     const I = geo.index, count = I ? I.count : P.count
     for (let i = 0; i < count; i += 3) {

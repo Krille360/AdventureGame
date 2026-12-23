@@ -1,4 +1,4 @@
-# AdventureGame: Eldoria 6.0
+# AdventureGame: Eldoria 6.1
 
 A hand-inked 3D adventure RPG in the browser. You arrive in the capital with a bad weapon and one skill. Everything else is bought, learned or practised. Beyond the walls lies a continent of four countries.
 
@@ -146,15 +146,15 @@ Open the game with `#debug` at the end of the address to skip the title page. `w
 - **New monster:** add an entry to `types` in `src/actors/enemies.js`.
 - **New country shape, town or road:** change `src/world/realms.js` and `scripts/chart.mjs`, then run `npm run chart`. It rewrites `src/world/lands.js`.
 - **New camp near Lightholm:** add a line to `camps` in `src/world/map.js`. Terrain, palisade, tents and troops follow from it.
-- **New animation:** a few key poses in `src/actors/animator.js`.
+- **New animation:** a few key poses in `src/actors/animator.js`. `src/actors/tangle.js` then keeps weapon, shield and cloth clear of the body.
 
 All models, sounds and music are generated in code. The only image files are the pictures in `src/assets`.
 
-`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, visits every city, walks to every throne, and checks the guards, castle permits, sprinting, the arena, split screen, and that no road runs under water.
+`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, visits every city, walks to every throne, and checks the guards, castle permits, that no weapon, shield or cape cuts into the body in any movement, sprinting, the arena, split screen, and that no road runs under water.
 
 ## Not included
 
-Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 6.0 has local co-op only.
+Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 6.1 has local co-op only.
 
 ## Licences
 
