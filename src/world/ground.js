@@ -1,6 +1,7 @@
 /** Mark, hav och himmel. */
 import * as T from 'three'
 import { G } from '../core/game.js'
+import { buildSea } from '../gfx/water.js'
 import { soil as height, soil, hallAt, below, road, peaks, street, inCity, shape, biome, shore, RADIUS, SIZE, YARD, ARENA, WATER, CITY, MARKET } from './map.js'
 import { lamps, fires } from './build.js'
 import { DUNGEONS } from './depths.js'
@@ -114,25 +115,7 @@ export async function buildGround(say) {
   let k = 0
   G.terrain = (points, ms) => { const done = flow(points, ms ?? (G.time < .3 ? Infinity : 3)); if (++k % 6 === 1 || ms) { sweep(points); for (const [q, c] of low.live) if (c.v) c.v.visible = !fine.live.has(q) } return done }
 
-  const sea = new T.Mesh(new T.CircleGeometry(3000, 90).rotateX(-Math.PI / 2), new T.ShaderMaterial({
-    uniforms: { time: uniforms.time, fogColor: { value: G.scene.fog.color }, hmap: { value: baked.tex }, sky: { value: new T.Color('#9fc9d6') }, light: { value: 1 }, sunDir: { value: new T.Vector3(0, 1, 0) } },
-    vertexShader: 'varying vec3 w; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }',
-    fragmentShader: `varying vec3 w; uniform float time,light; uniform vec3 fogColor,sky,sunDir; uniform sampler2D hmap;
-      float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
-      void main(){ float r=length(w.xz); vec2 uv=w.xz/${S}.+.5; float inside=step(max(abs(uv.x-.5),abs(uv.y-.5)),.499);
-        float depth=mix(9.,${WATER}-texture2D(hmap,uv).r,inside);
-        vec2 q=w.xz+vec2(n(w.xz*.5+time*.3),n(w.zx*.5-time*.25))*1.3; float a=n(q*.35+time*.15), b=n(q*vec2(.22,.7)-time*.22), c2=abs(n(q*.8+time*.25)-.5);
-        vec3 c=mix(vec3(.17,.46,.50),vec3(.07,.33,.44),smoothstep(.1,1.,depth)); c=mix(c,vec3(.035,.2,.33),smoothstep(3.,16.,depth+(r-${RADIUS}.)*.12));
-        vec3 v=normalize(cameraPosition-w); float fr=pow(1.-max(0.,v.y),3.); c=mix(c,sky,fr*.55);
-        c+=vec3(.12,.17,.16)*step(.7,b)*(.35+.65*fr); c+=vec3(.10,.15,.14)*step(c2,.022)*(1.-smoothstep(20.,70.,length(w-cameraPosition)));
-        vec3 hv=normalize(v+sunDir); float sp=step(.985-.02*a,pow(max(0.,hv.y),1.)-abs(a-.5)*.03)*step(.62,n(q*2.4+time)); c+=vec3(.55,.5,.38)*sp;
-        float f1=.10+.09*sin(time*1.1+a*8.), foam=step(depth,f1+.05)+step(abs(depth-.42-.12*sin(time*.8+a*6.)),.028)*step(.4,n(q*1.3))+step(abs(depth-.8-.15*sin(time*.6+a*5.)),.02)*step(.6,n(q));
-        c=mix(c,vec3(.88,.93,.9),clamp(foam,0.,1.)*inside);
-        c*=light; c=mix(c,fogColor,1.-exp(-pow(length(w-cameraPosition)*.0036,2.)));
-        gl_FragColor=vec4(c,mix(.72,1.,smoothstep(.0,.9,depth))); }`, transparent: true,
-  }))
-  sea.position.y = WATER; sea.renderOrder = 1; G.scene.add(sea); G.sea = sea.material.uniforms
+  buildSea(baked.tex, S)
 }
 
 export function buildSky() {

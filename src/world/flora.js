@@ -3,7 +3,7 @@ import * as T from 'three'
 import { G } from '../core/game.js'
 import { toon } from '../gfx/toon.js'
 import { crown, leafTexture, trunk } from '../gfx/leaves.js'
-import { soil as height, road, block, blocked, peaks, shrines, chests, inCity, street, shore, shape, biome, frontier, WATER, YARD, ARENA, CITY, hallAt } from './map.js'
+import { soil as height, road, block, blocked, peaks, shrines, chests, inCity, street, shore, shape, biome, frontier, WATER, YARD, ARENA, CITY, hallAt, MARKET, PARK } from './map.js'
 import { cityTrees } from './town.js'
 import { groundColor, seatPaving } from './ground.js'
 import { stream, KEY } from './stream.js'
@@ -126,7 +126,7 @@ function buildGrass() {
       for (let k = 0; k < 640; k++) {
         if (k % 80 === 79) yield
         const x = (i + r()) * CELL, z = (j + r()) * CELL; if (road(x, z) < 3.4 || shore(x, z) < 12) continue
-        if (inCity(x, z, 3)) { if (r() < .45 || z < CITY.z0 && abs(x) < 64 || hallAt(x, z) || street(x, z) < .9 || hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 3 || abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b) continue }
+        if (inCity(x, z, 3)) { if (r() < .45 || z < CITY.z0 && abs(x) < 64 || hallAt(x, z) || street(x, z) < .9 || hypot(x - MARKET.x, z - MARKET.z) < MARKET.r + .5 || hypot(x - PARK.x, (z - PARK.z) * 1.15) < 7 || hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 3 || abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b) continue }
         const h = height(x, z); if (h > 34 || h < WATER + .55 || hypot(x - peaks[3].x, z - peaks[3].z) < 66) continue
         if (shape(x, z).flats.some(f => { const l = hypot(x - f.x, z - f.z); return f.camp ? l < f.camp.r : f.stop ? l < 10 : seatPaving(f.seat, x, z) || l < f.seat.r && hallAt(x, z) || l < f.seat.r && r() < .5 })) continue
         const t = r(), b = biome(x, z); if (b === 'snow' && t > .3 || blocked(x, z, -.1)) continue

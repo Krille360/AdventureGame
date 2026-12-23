@@ -1,5 +1,6 @@
 /** Slotten: kungens borg i Lightholm och de enklare hallarna i de andra städerna. Allt går att gå runt i. */
 import * as T from 'three'
+import { fountain } from '../gfx/water.js'
 import { G } from '../core/game.js'
 import { shapes } from '../gfx/kit.js'
 import { toon } from '../gfx/toon.js'
@@ -83,7 +84,7 @@ export function royalCastle() {
     box(stone, 0, 4, CITY.back, 124, 8, 2.4); solid(0, CITY.back, 62, 1.2, 9)
     box('#c5b596', 0, 11.6, Z, 15, 4.6, 3.8); for (let i = -3; i <= 3; i++) box('#dccfb9', i * 2.1, 14.5, Z, 1.1, 1.3, 4); for (let i = -5; i <= 5; i++) box('#4c4652', i * 1.24, 9.2, Z, .18, 1.6, .18); box(royal, 0, 11.6, Z + 1.98, 2.6, 3.4, .1); part('gem', gold, 0, 11.8, Z + 2.05, 1.5, 1.9, .2)
     // borggården
-    part('cyl', stone, 0, .3, -170, 8.4, .6, 8.4); part('cyl', '#5fa3b5', 0, .5, -170, 7.6, .3, 7.6); statue(0, -170, '#d9c37a'); post(0, -170, 4, 1); post(0, -170, 4.4, .9)
+    part('cyl', stone, 0, .3, -170, 8.4, .6, 8.4); fountain(world(0, -170), { R: 3.8, level: .66, foam: .4, jets: [[10, 3.75, .7, 1.7, 2.3]] }); for (let i = 0; i < 26; i++) { const a = i / 26 * TAU; box(i % 2 ? stone : '#c5b596', sin(a) * 4, .68, -170 + cos(a) * 4, .99, .26, .42, 0, a) } statue(0, -170, '#d9c37a'); post(0, -170, 4, 1); post(0, -170, 4.4, .9)
     for (const s of [-1, 1]) {
       for (const [x, z, w, d] of [[20, -160, 12, 1], [20, -180, 12, 1], [40, -160, 14, 1], [40, -180, 14, 1], [52, -170, 1, 21]]) hedge(s * x, z, w, d); statue(s * 30, -170); for (let i = 0; i < 6; i++) { part('ball', ['#d9737c', '#efe6d2', '#e7a3ad'][i % 3], s * (17 + i * 1.4), .4, -163.5 - (i % 2), 1, .7, 1); part('ball', ['#e8b44c', '#b7a0d0', '#efe6d2'][i % 3], s * (36 + i * 1.4), .4, -176.5 + (i % 2), 1, .7, 1) }
       for (const z of [-158, -170, -182]) lamp(s * 11, z); lamp(s * 33, -160); lamp(s * 46, -178); cityTrees.push([s * 44, -167], [s * 23, -172], [s * 56, -160]); box('#8d6748', s * 24, .5, -167, 2.4, .12, .7); for (const q of [-1, 1]) box(ink, s * 24 + q, .25, -167, .12, .5, .6)

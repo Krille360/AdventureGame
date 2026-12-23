@@ -2,6 +2,7 @@
 import * as T from 'three'
 import { G } from '../core/game.js'
 import { toon } from '../gfx/toon.js'
+import { fountain } from '../gfx/water.js'
 import { crown, leafTexture } from '../gfx/leaves.js'
 import { lathe } from '../gfx/kit.js'
 import { height, road, roads, seats, realms, realmAt, shore, block, newRuins } from './map.js'
@@ -136,8 +137,8 @@ const boroughs = {
 function borough(c) {
   const B = boroughs[c.style], S = spots.abroad[c.id] = { keep: {}, guards: [], idle: [], shops: B.shops }, elf = B.elf
   frame(c.x, c.z, 0, () => {
-    if (elf) { part('cyl', ivory2, 0, .3, 0, 6.4, .6, 6.4); part('cyl', '#7fd0d8', 0, .5, 0, 5.6, .24, 5.6); part('cyl', ivory, 0, 2, 0, .9, 3.4, .9); part('gem', moon, 0, 4.8, 0, 1.1, 2.2, 1.1, 0, 0, 0, true); post(0, 0, 3, 1.4) }
-    else { part('cyl', B.wall2, 0, .35, 0, 5.4, .7, 5.4); part('cyl', '#5fa3b5', 0, .55, 0, 4.7, .3, 4.7); part('cyl', B.wall, 0, 1.4, 0, 1, 2.4, 1); part('bell', '#8f869a', 0, 3.4, 0, 1, 1.8, .8); part('orb', '#8f869a', 0, 4.6, 0, .7, .8, .7); post(0, 0, 2.6, 1.6) }
+    if (elf) { part('cyl', ivory2, 0, .3, 0, 6.4, .6, 6.4); fountain(world(0, 0), { R: 2.85, level: .64, foam: .4, bowls: [[.75, 2.9, 1.1, .64]], jets: [[7, 2.8, .7, 1.4, 1.9]] }); part('cyl', ivory2, 0, 2.8, 0, 1.6, .18, 1.6); for (let i = 0; i < 20; i++) { const a = i / 20 * TAU; box(ivory, sin(a) * 3.02, .66, cos(a) * 3.02, .97, .24, .36, 0, a) } part('cyl', ivory, 0, 2, 0, .9, 3.4, .9); part('gem', moon, 0, 4.8, 0, 1.1, 2.2, 1.1, 0, 0, 0, true); post(0, 0, 3, 1.4) }
+    else { part('cyl', B.wall2, 0, .35, 0, 5.4, .7, 5.4); fountain(world(0, 0), { R: 2.4, level: .74, foam: .45, bowls: [[1.05, 2.68, 1.4, .74]], jets: [[6, 2.35, .8, 1.5, 1.8]] }); part('cyl', B.wall2, 0, 2.56, 0, 2.2, .2, 2.2); for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; box(i % 2 ? B.wall : B.wall2, sin(a) * 2.55, .76, cos(a) * 2.55, .91, .24, .34, 0, a) } part('cyl', B.wall, 0, 1.4, 0, 1, 2.4, 1); part('bell', '#8f869a', 0, 3.4, 0, 1, 1.8, .8); part('orb', '#8f869a', 0, 4.6, 0, .7, .8, .7); post(0, 0, 2.6, 1.6) }
     around(8, c.core - 1, (x, z) => elf ? lantern(x, z) : lamp(x, z), .39)
     // muren
     if (elf) wallRing(c, 80, (x, z, a, i) => { box(ivory2, x, .8, z, 4.4, 1.6, .8, 0, a); part('cyl', ivory, x, 1.5, z, .7, 3, .7); if (i % 3 === 0) steeple(x, 3, z, 1.2, 2.4, teal2) })

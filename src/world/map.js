@@ -36,12 +36,19 @@ export const inCity = (x, z, m = 0) => x > CITY.x0 - m && x < CITY.x1 + m && z >
 const N = { S: [0, 172], Sc: [180, 180], E: [164, 10], W: [-164, 10], B: [212, 86], D: [-250, -92], F: [218, -130], Wm: [-200, 176], G: [178, -244], N1: [40, -438], N2: [284, -348], H: [362, 108], I: [416, -138], J: [224, 328], K: [2, 374], L: [-212, 380], M: [-362, 258], O: [-420, -34], Q: [-264, -274], P: [150, 474], R: [-250, -404], T: [482, 178] }
 const trails = 'S-K E-B W-D E-F F-B S-Wm S-Sc Sc-B Wm-W F-G G-N2 G-N1 B-H H-I I-N2 H-J J-K K-L L-M Wm-M M-O O-D D-Q Q-N1 K-P P-J Q-R R-N1 H-T'.split(' ').map(s => { const [a, b] = s.split('-'); return [...N[a], ...N[b]] }).concat(newRoads)
 
-/** Drakarnas berg. `flat` är platån på toppen, `slope` hur långt sluttningen når. */
+/**
+ * Drakarnas berg, minst ett i varje land. `flat` är platån på toppen, `slope`
+ * hur långt sluttningen når. Ordningen är drakens nummer i sparfilen.
+ */
 export const peaks = [
-  { x: 284, z: -348, h: 78, flat: 26, slope: 112 },
-  { x: -362, z: 258, h: 70, flat: 26, slope: 108 },
-  { x: 40, z: -438, h: 54, flat: 25, slope: 92 },
-  { x: -268, z: -112, h: 30, flat: 25, slope: 62 },
+  { x: -420, z: -1540, h: 82, flat: 26, slope: 112, name: 'Isryn' }, // Kejsardömets snöiga norr
+  { x: 1300, z: 900, h: 70, flat: 26, slope: 108, name: 'Rauk' }, // Rukhara
+  { x: 760, z: -1180, h: 58, flat: 25, slope: 96, name: 'Lumi' }, // Elowyn
+  { x: -268, z: -112, h: 30, flat: 25, slope: 62, name: 'Vesper' }, // Ash Mountain, nära huvudstaden
+  { x: 40, z: -438, h: 66, flat: 27, slope: 98, name: 'Aurelion' }, // berget bakom kungens slott
+  { x: 1500, z: 480, h: 38, flat: 25, slope: 74, name: 'Thalassa' }, // Lastlight, vid världens ände
+  { x: -560, z: 560, h: 20, flat: 26, slope: 56, name: 'Brack' }, // myren i väster
+  { x: -1300, z: 620, h: 88, flat: 25, slope: 118, name: 'Zephyrine' }, // stormhornet
 ]
 /** De runda städerna: ländernas huvudstäder och de byar som vuxit till städer. r är muren, core är torget. */
 export const seats = [
@@ -76,8 +83,8 @@ export const camps = [
   ...newCamps,
 ]
 export const shrines = [['Lightholm', 11, 25], ['Westwood', -192, 24], ['Sun Coast', 212, 98], ['Crystal Grove', 210, -118], ['Windmeadow', -204, 186], ['King’s Castle', 12, -138], ['Ash Ruins', -206, -72],
-  ['Frostcrest', 218, -286], ['Ember Mountain', -286, 210], ['Orc Pass', -420, -34], ['Sunfield', 224, 328], ['Pine Heath', 2, 374], ['East Camp', 362, 108], ['Moon Mountain', 66, -340], ['Trollwood', -264, -274], ['Saltwharf', 150, 474], ['Fernhollow', -250, -404], ['Amberford', 482, 178],
-  ...seats.map(c => [c.name, c.x + 9, c.z + 9]), ...towns.map(t => { const g = grown(t.name); return [t.name, t.x + (g ? 8 : 0), t.z + (g ? 8 : 0)] }), ...wilds]
+  ['Frostcrest', -486, -1478], ['Ember Mountain', 1376, 852], ['Orc Pass', -420, -34], ['Sunfield', 224, 328], ['Pine Heath', 2, 374], ['East Camp', 362, 108], ['Moon Mountain', 786, -1082], ['Trollwood', -264, -274], ['Saltwharf', 150, 474], ['Fernhollow', -250, -404], ['Amberford', 482, 178],
+  ...seats.map(c => [c.name, c.x + 9, c.z + 9]), ...towns.map(t => { const g = grown(t.name); return [t.name, t.x + (g ? 8 : 0), t.z + (g ? 8 : 0)] }), ...wilds, ['The King’s Shoulder', 66, -340], ['Saltscale Rock', 1436, 540], ['The Black Mire', -482, 606], ['Stormhorn', -1214, 582]]
 export const chests = [[-190,152],[214,70],[228,-142],[0,-255.5],[-254,-150],[72,72],[-124,-28],[-21,49],[14,206],[126,140],[302,-358],[72,-428],[-378,260],[-234,-282],[420,-148],[344,136],[-422,-72],[-160,356],[256,320],[4,456],[168,490],[-262,-420],[492,166],[312,-36],[-432,-210],[-200,488],[506,-60],[-504,120],[330,346],[-90,-508], ...newChests]
 
 /** Vägavstånd ligger förberäknat i ett rutnät, det slås upp tusentals gånger. Längre bort än FAR räknas som långt. */

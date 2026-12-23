@@ -8,6 +8,7 @@ import { Input } from './core/input.js'
 import { uniforms } from './gfx/toon.js'
 import { createPost } from './gfx/post.js'
 import { FX } from './gfx/fx.js'
+import { updateWater } from './gfx/water.js'
 import { buildGround, buildSky } from './world/ground.js'
 import { buildTowns } from './world/town.js'
 import { buildFlora } from './world/flora.js'
@@ -29,7 +30,7 @@ import { Mood } from './world/mood.js'
 import { Fighter } from './combat/fighter.js'
 import { updateCombat, clearCombat, prey, mid } from './combat/combat.js'
 import { populate, updateEnemies, lairs } from './actors/enemies.js'
-import { awaken } from './actors/dragon.js'
+import { awaken, wrath } from './actors/dragon.js'
 import { stockWildlife, updateWildlife, herds } from './actors/wildlife.js'
 import { gather, updateParty, villagers, resting, keepers, duel, toggleBuddy, syncTeam } from './systems/party.js'
 import { crowd } from './actors/townsfolk.js'
@@ -117,7 +118,7 @@ function step(raw, sky) {
   // går Kai och Sora isär delas skärmen, ingen dras med mot sin vilja
   const apart = G.buddy ? dist(p.pos, G.buddy.pos) : 0, was = !!G.split; G.split = !!G.buddy && apart > (was ? 13 : 17); if (G.split !== was) resize()
   refresh(); if (G.hazards.length) G.hazards = G.hazards.filter(h => h.until > G.time)
-  const I = G.input; aim(p); p.wish = p.alive ? G.input.move(raw) : null; p.sprint = I.sprint && !!p.wish && !p.guard && p.held.draw == null; p.update(dt, p.wish); updateParty(dt); law.update(dt); dummies.update(dt); updateEnemies(dt); updateWildlife(dt); solid(); updateCombat(dt); updateFires(dt); updateNeeds(dt); updateWilds(dt); updateTrade(dt); updatePremises(); depths.update(dt); updateThings(dt); G.fx.update(dt); breathe(dt); sky(dt); G.terrain(pts); moodFx.update(dt); ambience.update(raw); ajar(dt); prompt(); G.hud.update(raw)
+  const I = G.input; aim(p); p.wish = p.alive ? G.input.move(raw) : null; p.sprint = I.sprint && !!p.wish && !p.guard && p.held.draw == null; p.update(dt, p.wish); updateParty(dt); law.update(dt); dummies.update(dt); updateEnemies(dt); updateWildlife(dt); solid(); updateCombat(dt); updateFires(dt); updateNeeds(dt); updateWilds(dt); updateTrade(dt); updatePremises(); depths.update(dt); wrath(dt); updateThings(dt); G.fx.update(dt); breathe(dt); sky(dt); updateWater(dt); G.terrain(pts); moodFx.update(dt); ambience.update(raw); ajar(dt); prompt(); G.hud.update(raw)
   G.shake = max(0, G.shake - raw * 1.7); G.post.u.speed.value = G.fx.speed = max(0, (G.fx.speed ?? 0) - raw * 2.6)
 }
 
@@ -194,7 +195,7 @@ G.onKill = (a, src, o) => {
   s.gold += a.gold ?? 0; G.earn(a.xp ?? 0); if (a.gold) G.hud.loot({ name: `gold, ${a.xp} XP` }, a.gold)
   if (a.kind === 'folk') { fame(a.realm ?? 'empire', -8); return } if (a.kind === 'monster') fame(law.here ?? 'empire', a.boss ? 4 : .12)
   if (a.kind === 'animal') { s.totals.animal = (s.totals.animal ?? 0) + 1; return } s.totals[a.type ?? 'dragon'] = (s.totals[a.type ?? 'dragon'] ?? 0) + 1; if (a.type === 'slime') s.kills++; if (a.type === 'golem') s.run++
-  if (a.dragon) { if (a.index === 3) { give('dragon', 2); give('scale', 3); G.hud.shout('Vesper', '“Enough. You fight like someone who returns things. Bring me my child.” She leaves a shed tail behind.') } else G.hud.tell(`${a.name} is slain. The whole island felt it.`) } save()
+  if (a.dragon) { if (a.index === 3) { give('dragon', 2); give('scale', 3); G.hud.shout('Vesper', '“Enough. You fight like someone who returns things. Bring me my child.” She leaves a shed tail behind.') } else { G.hud.tell(`${a.name} is slain. The whole continent felt it.`); if (a.index === 4) { s.pact = null; G.hud.system('The sky is empty', ['<b>Aurelion</b> is dead. The mountain above Lightholm is quiet for the first time in four hundred years.', 'Nobody in the city is quite sure whether to cheer.']) } } } save()
 }
 G.respawn = () => {
   const p = G.player; if (G.manual && G.stay) return

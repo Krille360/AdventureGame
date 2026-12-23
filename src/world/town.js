@@ -3,6 +3,7 @@ import * as T from 'three'
 import { G } from '../core/game.js'
 import { shapes } from '../gfx/kit.js'
 import { toon } from '../gfx/toon.js'
+import { fountain, buildWaters } from '../gfx/water.js'
 import { height, block, seats, stops, camps, peaks, road, street, streets, halls, CITY, PLAZA, YARD, ARENA, STABLE, GAOL, MARKET, CHAPEL, PARK, chests, enclose, deck, caves, DEPTH } from './map.js'
 import { R, Q, gold, ink, wood, wood2, cream, red, blue, stone, stone2, mills, doors, lamps, chimneys, cityTrees, spots, frame, world, part, box, solid, shade, shift, banner, sign, picture, hangSign, tower, lamp, barrel, crate, flowers, house, fire, tent, fence, turnY, finish, chandelier, counter, shelf, bottle, book, table, rug, hearth } from './build.js'
 import { still } from './stream.js'
@@ -134,7 +135,7 @@ function office() {
 // ---------- Torg, marknad, gård, arena, stall ----------
 function plaza() {
   const { x, z, r } = PLAZA; frame(x, z, 0, () => {
-    part('cyl', stone, 0, .35, 0, 9.4, .7, 9.4); part('cyl', '#5fa3b5', 0, .56, 0, 8.5, .32, 8.5, 0, 0, 0, false); part('cyl', stone2, 0, .8, 0, 2, 1.4, 2); part('cyl', stone, 0, 1.6, 0, 4, .3, 4); part('cyl', '#5fa3b5', 0, 1.7, 0, 3.5, .2, 3.5); part('bell', stone, 0, 2.5, 0, 1, 1.8, 1); part('orb', '#8f869a', 0, 3.6, 0, .8, .7, .8); box('#8f869a', 0, 4.6, 0, .2, 2, .2); box('#8f869a', 0, 4, 0, .9, .16, .2); part('gem', '#8fd0ea', 0, 5.900, 0, .5, .9, .5, 0, 0, 0, true); solid(0, 0, 3.6, 3.6, 1.2); solid(0, 0, 4.5, 2.2, 1.2); solid(0, 0, 2.2, 4.5, 1.2); spots.fountain = world(0, 0, 1.8)
+    part('cyl', stone, 0, .35, 0, 9.4, .7, 9.4); for (let i = 0; i < 28; i++) { const a = i / 28 * TAU; box(i % 2 ? stone : stone2, sin(a) * 4.45, .82, cos(a) * 4.45, 1.02, .28, .5, 0, a) } fountain(world(0, 0), { R: 4.24, level: .8, foam: .5, bowls: [[1.98, 1.84, 2.45, .8], [.8, 3.16, 1.15, 1.84]], jets: [[8, 4.15, .95, 2.75, 2.5], [6, .3, 5.1, 1.35, 5.6, 1.86]] }); part('cyl', stone, 0, 3.05, 0, 1.7, .22, 1.7); part('cyl', stone2, 0, .8, 0, 2, 1.4, 2); part('cyl', stone, 0, 1.6, 0, 4, .3, 4);  part('bell', stone, 0, 2.5, 0, 1, 1.8, 1); part('orb', '#8f869a', 0, 3.6, 0, .8, .7, .8); box('#8f869a', 0, 4.6, 0, .2, 2, .2); box('#8f869a', 0, 4, 0, .9, .16, .2); part('gem', '#8fd0ea', 0, 5.900, 0, .5, .9, .5, 0, 0, 0, true); solid(0, 0, 3.6, 3.6, 1.2); solid(0, 0, 4.5, 2.2, 1.2); solid(0, 0, 2.2, 4.5, 1.2); spots.fountain = world(0, 0, 1.8)
     for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + .39; lamp(sin(a) * (r - 1.3), cos(a) * (r - 1.3)) }
     for (let i = 0; i < 4; i++) { const a = i * Q + Q / 2; box('#8d6748', sin(a) * 7.6, .5, cos(a) * 7.6, 2.4, .12, .7, 0, a); for (const s of [-1, 1]) box(ink, sin(a) * 7.6 + cos(a) * s, .25, cos(a) * 7.6 - sin(a) * s, .12, .5, .6, 0, a); (spots.benches ??= []).push(Object.assign(world(sin(a) * 7.6, cos(a) * 7.6), { yaw: a })) }
   }, CITY.h)
@@ -163,14 +164,14 @@ function district() {
 }
 /** Saluhallen i väster, katedralen i öster och parken med dammen. */
 function quarters() {
-  frame(MARKET.x, MARKET.z, 0, () => { part('cyl', stone, 0, .3, 0, 4.4, .6, 4.4); part('cyl', '#5fa3b5', 0, .5, 0, 3.8, .24, 3.8); part('bell', stone2, 0, 1.4, 0, .9, 1.6, .9); part('orb', gold, 0, 2.5, 0, .7, .7, .7); solid(0, 0, 2, 2, 1.2); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + .5; lamp(sin(a) * 10.6, cos(a) * 10.6) } }, CITY.h)
+  frame(MARKET.x, MARKET.z, 0, () => { part('cyl', stone, 0, .3, 0, 4.4, .6, 4.4); fountain(world(0, 0), { R: 1.95, level: .64, foam: .4, jets: [[6, .2, 2.8, 1.5, 3.3]] }); for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; box(i % 2 ? stone : stone2, sin(a) * 2.08, .66, cos(a) * 2.08, .84, .24, .34, 0, a) } part('bell', stone2, 0, 1.4, 0, .9, 1.6, .9); part('orb', gold, 0, 2.5, 0, .7, .7, .7); solid(0, 0, 2, 2, 1.2); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + .5; lamp(sin(a) * 10.6, cos(a) * 10.6) } }, CITY.h)
   const kinds = [['ball', '#c04a3f', '#d9a441', '#7fa356'], ['box', red, blue, '#4d7a5a', '#b7a0d0'], ['orb', '#8fa6b5', '#6d8a9c', '#c9a07a'], ['bell', '#a8643c', '#8a6a3c', '#5b6a88'], ['ball', '#e8b44c', '#d9737c', '#b7a0d0']]; for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; stall(MARKET.x + sin(a) * 7.6, MARKET.z + cos(a) * 7.6, a + PI, [red, blue, '#4d7a5a', '#c08a3a', '#7a5276'][i], kinds[i]) }
   frame(CHAPEL.x, CHAPEL.z, 0, () => {
     const { a, b } = CHAPEL, w = '#e6dccb'; box(w, 0, 5, 0, a * 2 - 2, 10, b * 2); solid(0, 0, a, b, 10); for (const s of [-1, 1]) { box(shade('#4a5f86', s * .02), s * (a / 2 - .3), 12.6, 0, 10.6, .4, b * 2 + 1.4, 0, 0, -s * .62); for (let i = -2; i <= 2; i++) { box(stone2, s * a, 3.4, i * 5.4, 1.4, 6.8, 1.1); part('cone', stone2, s * a, 7.4, i * 5.4, 1.4, 1.6, 1.4); if (i < 2) for (let k = 0; k < 3; k++) box(['#c8504a', '#5b8fc4', '#e8b44c'][(i + k + 2) % 3], s * (a - .96), 4 + k * 1.3, i * 5.4 + 2.7, .16, 1.24, 1.3, 0, 0, 0, true) } } for (let j = 0; j < 8; j++) for (const z of [-b + .3, b - .3]) box(w, 0, 10 + (j + .5) * .72, z, (a * 2 - 2) * (1 - (j + .6) / 8), .74, .5)
     box(w, 0, 9, b + 2, 6.4, 18, 5); solid(0, b + 2, 3.4, 2.6, 18); part('cone', '#4a5f86', 0, 23.4, b + 2, 8.4, 11, 8.4); part('gem', gold, 0, 29.6, b + 2, .7, 1.6, .7); part('ring', gold, 0, 13.6, b + 4.56, 3.4, 3.4, 4); for (let i = 0; i < 8; i++) { const t = i / 8 * TAU; box(['#c8504a', '#5b8fc4', '#e8b44c', '#7fae58'][i % 4], sin(t) * 1, 13.6 + cos(t) * 1, b + 4.52, .7, .9, .1, 0, 0, -t, true) } box(wood, 0, 2, b + 4.5, 2.8, 4, .2); part('cyl', wood, 0, 4, b + 4.5, 2.8, .2, 2.8, Q); for (const s of [-1, 1]) { lamp(s * 2.6, b + 5.6); flowers(s * 5.6, .5, b + .8, 2.4) } sign('First Light Cathedral', null, 0, 6.4, b + 4.62, 5.2, .9)
   }, CITY.h)
   frame(PARK.x, PARK.z, 0, () => {
-    part('cyl', stone2, 0, .12, 0, 13, .3, 11); part('cyl', '#6fb3c0', 0, .22, 0, 12, .2, 10); solid(0, 0, 5, 4.4, .6); for (let i = 0; i < 9; i++) part('cyl', '#7fae58', sin(i * 2.1) * 3.6, .36, cos(i * 2.7) * 3, 1, .05, 1); for (let i = 0; i < 4; i++) part('ball', '#efb9bf', sin(i * 2.1) * 3.6, .5, cos(i * 2.7) * 3, .4, .3, .4)
+    part('cyl', stone2, 0, .12, 0, 13, .3, 11); fountain(world(0, 0), { R: 6, level: .3, ox: 1, oz: 5 / 6, foam: .1, jets: [[5, 0, .3, 1.5, 2.7]] }); solid(0, 0, 5, 4.4, .6); for (let i = 0; i < 9; i++) part('cyl', '#7fae58', sin(i * 2.1) * 3.6, .36, cos(i * 2.7) * 3, 1, .05, 1); for (let i = 0; i < 4; i++) part('ball', '#efb9bf', sin(i * 2.1) * 3.6, .5, cos(i * 2.7) * 3, .4, .3, .4)
     for (const [x, z] of [[-13, -10], [13, -10], [-13, 10], [13, 10], [0, -12], [0, 12], [-14, 0], [14, 0]]) cityTrees.push([PARK.x + x, PARK.z + z]); for (const s of [-1, 1]) { box('#8d6748', s * 8.6, .5, 0, .7, .12, 2.4); for (const q of [-1, 1]) box(ink, s * 8.6, .25, q, .6, .5, .12); lamp(s * 8, 7); lamp(s * 8, -7); flowers(s * 4, .3, 9, 3); flowers(s * 4, .3, -9, 3); (spots.benches ??= []).push(Object.assign(world(s * 8.6, 0), { yaw: s * Q })) } }, CITY.h)
 }
 function mill(x, z) {
@@ -210,15 +211,16 @@ export function buildTowns() {
   for (let i = 0, k = 0; i < 400 && k < 16; i++) { const a = R() * TAU, r = R.range(240, 540), x = sin(a) * r, z = cos(a) * r, d = road(x, z), h = height(x, z); if (d > 12 && d < 40 && h > -1 && h < 20 && !camps.some(c => hypot(c.x - x, c.z - z) < c.r + 16) && !stops.some(([p, q]) => hypot(p - x, q - z) < 36)) { ruin(x, z, i); k++ } }
   // ruiner runt Ash Mountains krön, kristaller på de andra topparna
   peaks.forEach((p, n) => {
+    if (n === 4) for (const q of [-1, 1]) frame(p.x + q * 9, p.z - 13, 0, () => { box('#efe3c8', 0, 2.4, 0, 1.7, 4.8, 1.7); box(gold, 0, 5, 0, 2.2, .5, 2.2); part('gem', gold, 0, 6.2, 0, .9, 1.7, .9, 0, 0, 0, true); banner(1.5, 0, 0, q < 0 ? red : blue, 1.5); solid(0, 0, 1, 1, 5) })
     for (let i = 0; i < 13; i++) { const a = i * TAU / 13 + n, x = p.x + sin(a) * (p.flat + 1.5), z = p.z + cos(a) * (p.flat + 1.5); if (road(x, z) < 4) continue
-      frame(x, z, 0, () => { if (n === 3) { const h = R() * 6 + 3; part('cyl', '#6e6277', 0, h / 2, 0, 1.9, h, 1.9); if (h > 5) box('#574c63', 0, h, 0, 2.7, .7, 2.7); solid(0, 0, .95, .95, h) } else for (let k = 0; k < 3; k++) part('gem', ['#5fa3bd', '#c4593b', '#c9b36a'][n], (R() - .5) * 2.4, 1, (R() - .5) * 2.4, 1.2 + R(), 3 + R() * 6, 1.2 + R(), (R() - .5) * .7, R() * 3, (R() - .5) * .7, true) }) }
+      frame(x, z, 0, () => { if (n === 3) { const h = R() * 6 + 3; part('cyl', '#6e6277', 0, h / 2, 0, 1.9, h, 1.9); if (h > 5) box('#574c63', 0, h, 0, 2.7, .7, 2.7); solid(0, 0, .95, .95, h) } else for (let k = 0; k < 3; k++) part('gem', (['#5fa3bd', '#c4593b', '#c9b36a', '#6e6277', '#ffd76a', '#58b8b0', '#8fa83a', '#8f9ce0'][n]), (R() - .5) * 2.4, 1, (R() - .5) * 2.4, 1.2 + R(), 3 + R() * 6, 1.2 + R(), (R() - .5) * .7, R() * 3, (R() - .5) * .7, true) }) }
     frame(p.x, p.z, 0, () => { for (let i = 0; i < 34; i++) { const a = R() * TAU, r = 6.500 + R() * 2.4; part('cyl', R() > .4 ? '#ddd2bd' : '#6b5650', sin(a) * r, .2, cos(a) * r, .32, 2.4 + R() * 1.8, .32, Q + (R() - .5) * .4, a + Q + (R() - .5)) } for (let i = 0; i < 26; i++) part('ball', i % 4 ? gold : '#8fd0ea', (R() - .5) * 7, .1, (R() - .5) * 7, .5, .22, .5) })
   })
   frame(210, -130, 0, () => { for (let i = 0; i < 11; i++) { const a = i * .571; part('gem', '#6fb7bd', sin(a) * 10, 1, cos(a) * 10, 1.3, 4 + (i % 3) * 1.4, 1.3, .2, a, 0, true) } })
 for (let i = 0; i < 190; i++) { const a = R() * TAU, r = 2060 + R() * 260, h = 70 + R() * 140, w = 80 + R() * 130; frame(r * sin(a), r * cos(a), 0, () => part('cone', R.pick(['#6f8ba3', '#7b97a6', '#8597ad']), 0, h * .5 - 8, 0, w, h, w), 0) }
 
   spots.wells = [{ x: PLAZA.x, z: PLAZA.z, r: 4.6 }, { x: MARKET.x, z: MARKET.z, r: 2.2 }, { x: PARK.x, z: PARK.z, r: 5.4 }, ...[[24, 48], [-46, 44], [-118, -70], [118, 84], [120, -66], [-120, 84]].map(([x, z]) => ({ x, z, r: 1.1 })), ...seats.map(c => c.id === 'beast' ? { x: c.x + 5.5, z: c.z + 14, r: 1 } : { x: c.x, z: c.z, r: 2.8 }), ...stops.map(p => ({ x: p[0] + 7.5, z: p[1] + 1.5, r: 1 }))]
-  for (const w of spots.wells.slice(9)) if (w.r < 1.05) frame(w.x, w.z, 0, () => { part('cyl', stone2, 0, .45, 0, 1.9, .9, 1.9); part('cyl', '#4a8494', 0, .86, 0, 1.5, .08, 1.5); for (const s of [-1, 1]) box(wood, s * .86, 1.35, 0, .14, 2.1, .14); part('cone', '#9c5a3d', 0, 2.75, 0, 2.6, .9, 2.6); solid(0, 0, .9, .9, 1.4) })
-  buildGates(); raiseSpires(); finish()
+  for (const w of spots.wells.slice(9)) if (w.r < 1.05) frame(w.x, w.z, 0, () => { part('cyl', stone2, 0, .45, 0, 1.9, .9, 1.9); fountain(world(0, 0), { R: .75, level: .915, foam: 0 }); for (const s of [-1, 1]) box(wood, s * .86, 1.35, 0, .14, 2.1, .14); part('cone', '#9c5a3d', 0, 2.75, 0, 2.6, .9, 2.6); solid(0, 0, .9, .9, 1.4) })
+  buildGates(); raiseSpires(); finish(); buildWaters()
   return n
 }

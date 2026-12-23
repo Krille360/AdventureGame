@@ -8,7 +8,7 @@ import { person, sexOf } from '../actors/humanoid.js'
 import { Animator } from '../actors/animator.js'
 import { Trail } from '../gfx/fx.js'
 import { discard } from '../gfx/kit.js'
-import { kinOf } from '../actors/townsfolk.js'
+import { kinOf, crowd } from '../actors/townsfolk.js'
 import { firstNames } from './opinions.js'
 import { fallenHero, dropHero } from '../core/account.js'
 import { height } from '../world/map.js'
@@ -32,6 +32,8 @@ export function heir(o) {
 }
 /** Någon dör. role avgör hur snabbt platsen fylls. */
 G.bury = t => { if (!t.o0) return; const k = ident(t.o0), n = (s.graves[k]?.n ?? 0) + 1, wait = t.role === 'guard' ? 1 : t.ruler || t.queen ? 3 : t.keeper || t.named ? 2 : 4; s.graves[k] = { d: s.day + wait, n }; const K = Object.keys(s.graves); if (K.length > 500) delete s.graves[K[0]]; if (t.keeper || t.named) G.hud.tell(`${t.name} is dead. ${t.keeper ? 'The counter will stand empty for a couple of days.' : 'Eldoria is quieter now.'}`); (s.deeds ??= {}).buried = (s.deeds.buried ?? 0) + 1; save() }
+/** En by som härjats medan man var någon annanstans: några av dem som bodde där finns inte längre. */
+G.mourn = (v, n) => { let k = 0; for (const r of crowd.list) { if (k >= n) break; if ((r.x - v.x) ** 2 + (r.z - v.z) ** 2 > 900 || r.e || !r.o || vacant(r.o) || r.o.named) continue; const id = ident(r.o); s.graves[id] = { d: s.day + 5, n: (s.graves[id]?.n ?? 0) + 1 }; k++ } save(); return k }
 /** En efterträdare kliver in i den dödes ställe, i samma objekt. */
 export function succeed(t) {
   const h = heir(t.o0); discard(t.rig); t.rig = person(h.look); t.look = h.look; t.name = h.name; t.was = h.was; t.soul = h.soul; t.mind = null; t.met = false; t.pos = t.rig.root.position; t.pos.set(t.home.x, height(t.home.x, t.home.z) + (t.up ?? 0), t.home.z); G.scene.add(t.rig.root); t.anim = new Animator(t.rig, t.stance ?? 'none'); if (t.role === 'guard') { t.trail?.remove(); t.trail = new Trail('#dfe6ea', 10) }

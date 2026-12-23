@@ -14,6 +14,7 @@ import { trade, tools, brewing, forging, camp, rest, angler, badge } from './mar
 import { wear, skillFor } from '../systems/craft.js'
 import { LADDER, step, progress, promote, allowed, trials, worthy, crownS } from '../systems/guild.js'
 import { giftOf, refine, HUE } from '../systems/gifts.js'
+import { mendPact } from '../actors/dragon.js'
 import { sleep, feedFire } from '../systems/wilds.js'
 import { board as notes, xpOf, accepted, accept, abandon, claim, count, ready, advance, jobs } from '../systems/quests.js'
 import { roster, syncTeam, sendHome, toggleBuddy, champions, duel, horseCoats, partners, spar, challenge, watch, versus, tournament } from '../systems/party.js'
@@ -154,8 +155,9 @@ const quests = j => { const on = s.accepted.includes(j.id); return on ? ready(j)
 const audience = n => {
   const id = n.ruler, first = !s.met.includes(id), j = jobs.find(c => c.npc === n.name && !s.contracts[c.id]); if (outlaw()) return refused(n.name)
   if (first) { s.met.push(id); s.gold += 250; G.earn(300); G.audio.play('quest'); save() }
-  open(`${n.name}, ${n.title}`, `${court[id].map(t => `<p>${t}</p>`).join('')}${first ? '<p class="soft">You are now known at court. A purse of 250 gold is pressed into your hand.</p>' : ''}${j ? `<p>${j.text}</p>` : '<p>“You have done enough for one legend. Rest.”</p>'}`, j ? quests(j) : [])
+  open(`${n.name}, ${n.title}`, `${court[id].map(t => `<p>${t}</p>`).join('')}${first ? '<p class="soft">You are now known at court. A purse of 250 gold is pressed into your hand.</p>' : ''}${id === 'empire' && s.pact === false ? '<p>“My grandfather’s grandfather signed that pact. In his own blood, which was a nuisance to clean up. And YOU broke it. She will take tribute, if it is large enough. The treasury will not pay for your manners. You will.”</p>' : id === 'empire' && s.pact ? '<p>“You have seen the golden one, up behind the castle? She keeps us safe. An old promise. Climb up and greet her if you like. But if you so much as scratch her, I will deny I ever met you.”</p>' : ''}${j ? `<p>${j.text}</p>` : '<p>“You have done enough for one legend. Rest.”</p>'}`, [...j ? quests(j) : [], ...id === 'empire' && s.pact === false ? [[`Pay Aurelion’s tribute · ${money(TRIBUTE)} gold`, () => { if (s.gold < TRIBUTE) return poor(TRIBUTE); s.gold -= TRIBUTE; close(); mendPact() }]] : []])
 }
+const TRIBUTE = 750000
 export const talk = page(n => { if (n.queen) return open('Queen Maribel', `<p>“My husband rules. I keep the list of what he rules, what it costs, and who has not paid. You are ${s.gold > 1000 ? 'doing well' : 'on the short list, dear'}.”</p><p>“Vesper used to be his mother’s dragon, did you know? Be kind to her if you can. Be quick if you cannot.”</p>`); if (n.ruler) return audience(n); if (n.elder) return elder(n); const j = jobs.find(c => c.npc === n.name && !s.contracts[c.id]), on = j && s.accepted.includes(j.id); open(n.name, `<p>“${small[n.name] ?? 'Hello, traveller.'}”</p>${j ? `<p class="soft">${on ? `You carry a note from ${n.name}: ${j.title}, ${count(j)} of ${j.n}.` : `${n.name} has a note up on the Guild’s quest board: ${j.title}.`}</p>` : ''}`, on ? [['Look at the quest', () => quest(j)]] : []) })
 // ---------- Samtal med vem som helst ----------
 let left = 0, talker = null

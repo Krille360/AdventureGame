@@ -95,6 +95,10 @@ export const dragonKinds = {
   fire: { hide: '#8e3a35', dark: '#5b252b', belly: '#dcaf72', web: '#c4613b', horn: '#3a2c30', glow: '#ffb14a' },
   moon: { hide: '#686a88', dark: '#444563', belly: '#e0d8bf', web: '#b3a46c', horn: '#efe6c6', glow: '#ffe9a0' },
   ash: { hide: '#4d4159', dark: '#322a40', belly: '#8f7c93', web: '#79457f', horn: '#cbbfae', glow: '#d478e8' },
+  gold: { hide: '#c9983a', dark: '#8a5f24', belly: '#fff0c4', web: '#e8c25a', horn: '#fff6de', glow: '#ffe27a' },
+  sea: { hide: '#2f7f8a', dark: '#1f525e', belly: '#cfeae0', web: '#58b8b0', horn: '#e6e0c8', glow: '#8ff0e0' },
+  mire: { hide: '#5f6b3a', dark: '#3f4628', belly: '#b8ad72', web: '#7f8a3a', horn: '#8a7a5a', glow: '#c6f05a' },
+  storm: { hide: '#5a6aa8', dark: '#363f70', belly: '#dfe6f4', web: '#8f9ce0', horn: '#f4f6ff', glow: '#b8d4ff' },
 }
 const TAIL = 8
 export function dragon(kind) {

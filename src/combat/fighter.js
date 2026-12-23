@@ -143,7 +143,7 @@ export class Fighter {
     if (this.air > 0) this.air = max(0, this.air + (y0 - ground) * .6) // håll höjden när marken lutar
     this.vy -= 25 * dt; const was = this.air; this.air = max(0, this.air + this.vy * dt); if (!this.air) { if (was > .4) { G.audio.play('land', this.pos); if (!this.busy && !this.mount && this.drop > 3) this.anim.play('land'); this.drop = 0; G.fx.puff(this.pos, '#cbb99c', { n: 5, size: .2 }) } this.vy = 0; this.jumps = 0 }
     this.pos.y = ground + this.air; this.speed = hypot(this.vx, this.vz); this.drop = Math.max(this.drop ?? 0, this.air)
-    if (wade && this.speed > 1 && (this.splash = (this.splash ?? 0) - dt) < 0) { this.splash = .22; G.audio.play('splash', this.pos, .5); G.fx.spark({ x: this.pos.x, y: WATER + .1, z: this.pos.z }, '#cfe8ea', { n: 5, speed: 2.6, size: .05 }); G.fx.ground('ring', { x: this.pos.x, z: this.pos.z }, 1.2, '#dff0f0', { life: .5, flatY: WATER + .04 }) }
+    if (wade && this.speed > 1 && (this.splash = (this.splash ?? 0) - dt) < 0) { this.splash = .22; G.audio.play('splash', this.pos, .5); G.fx.spark({ x: this.pos.x, y: WATER + .1, z: this.pos.z }, '#cfe8ea', { n: 5, speed: 2.6, size: .05 }) }
     if (this.firstPerson && !(a && a.t < a.lock)) this.yaw = turn(this.yaw, this.aim.yaw, dt * 22)
     else if (m > .05 && !(a && a.t < a.lock) && !this.guard && !this.held.draw) this.yaw = turn(this.yaw, atan2(want.x, want.z), dt * 13)
     else if (this.guard || this.held.draw) this.yaw = turn(this.yaw, this.aim.yaw, dt * 14)
