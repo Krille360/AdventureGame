@@ -6,57 +6,105 @@
 import * as T from 'three'
 import { ramp, paint } from '../gfx/toon.js'
 import { ease } from './body.js'
-import { sin, cos, PI, TAU, abs, max, sqrt } from '../core/math.js'
+import { sin, cos, PI, TAU, abs, max, min, lerp } from '../core/math.js'
 
 export const HEAD = { x: .137, y: .172, z: .15, up: .166 }
 /** Miner: 0 öppen, 1 blink, 2 arg, 3 smärta, 4 glad, 5 pratar, 6 orolig, 7 skeptisk. */
 export const MOOD = { calm: 0, shut: 1, angry: 2, pain: 3, glad: 4, talk: 5, worried: 6, doubt: 7 }
 
-/** En punkt på skallen: a runt om (0 fram), y från hakan -1 till hjässan 1. Svaret är i meter från huvudets mitt. */
-export function skull(a, y, kind = 'f', out = 0) {
-  const f = kind === 'f', o = kind === 'orc' || kind === 'hag', s = sin(a), c = cos(a), ring = sqrt(max(0, 1 - Math.abs(y) ** (y < 0 ? f ? 2.9 : 2.6 : 2.15)))
-  const t = max(0, (-.12 - y) / .88), jaw = f ? 1 - .10 * ease(0, .5, t) - .37 * t ** 2.1 : o ? 1 - .2 * t ** 2 : 1 - .32 * t ** 1.8
-  let x = s * ring * jaw, z = c * ring
-  if (c < 0 && y < -.05) z *= 1 - .62 * ease(-.05, -.85, y) // nacken går in ovanför halsen
-  if (c > 0) { z *= 1 - (f ? .1 : .05) * t; z += .05 * ease(.0, -.35, y) * (1 - ease(-.6, -.95, y)) * c ** 3 } z += (f ? .3 : o ? .42 : .36) * t ** 1.6 * (1 - ring * .4)
-  x *= 1 + .035 * Math.exp(-(((y + .36) / .18) ** 2)) * ease(.2, .9, abs(s)) // kindben
-  if (c > .8) { const nose = o ? .1 : f ? .05 : .078, w = o ? .02 : .0105; z += nose * Math.exp(-((x / (w * 11)) ** 2)) * (y > -.47 ? Math.exp(-(((y + .47) / .17) ** 2)) : Math.exp(-(((y + .47) / .05) ** 2))); z -= .02 * Math.exp(-(((y + .2) / .11) ** 2)) * Math.exp(-(((abs(x) - .42) / .22) ** 2)) }
-  const w = o ? 1.06 : 1; return [x * HEAD.x * w + s * out, y * HEAD.y + (y > .5 ? out * (y - .5) * 1.6 : 0), z * HEAD.z * (o ? 1.04 : 1) + c * out]
+/** Mjuk kurva genom [y, värde], stigande y. */
+const line_ = P => y => { const n = P.length; if (y <= P[0][0]) return P[0][1]; if (y >= P[n - 1][0]) return P[n - 1][1]; let i = 1; while (P[i][0] < y) i++; const a = P[max(0, i - 2)], b = P[i - 1], c = P[i], d = P[min(n - 1, i + 1)], h = c[0] - b[0], t = (y - b[0]) / h, m0 = (c[1] - a[1]) / (c[0] - a[0] || 1) * h, m1 = (d[1] - b[1]) / (d[0] - b[0] || 1) * h, t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * b[1] + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * c[1] + (t3 - t2) * m1 }
+const upper = [[.0, .995], [.2, 1], [.4, .955], [.6, .84], [.78, .655], [.9, .45], [.97, .25], [1, 0]]
+/** Ansiktets kontur rakt framifrån: halva bredden på varje höjd, från hakspets till hjässa. */
+const wide = {
+  f: line_([[-1, .115], [-.985, .165], [-.95, .25], [-.88, .375], [-.78, .525], [-.66, .685], [-.52, .825], [-.36, .92], [-.18, .972], ...upper]),
+  m: line_([[-1, .19], [-.985, .245], [-.95, .33], [-.88, .455], [-.78, .605], [-.66, .745], [-.52, .865], [-.36, .935], [-.18, .975], ...upper]),
+  o: line_([[-1, .26], [-.97, .36], [-.9, .5], [-.8, .65], [-.66, .81], [-.52, .92], [-.36, .97], [-.18, .985], ...upper]),
+}
+/** Profilen: hur långt fram pannan, kinderna och hakan når, och hur långt bak nacken går. */
+const fore = line_([[-1, .74], [-.965, .83], [-.9, .885], [-.8, .9], [-.7, .905], [-.6, .915], [-.45, .93], [-.3, .945], [-.1, .955], [.1, .985], [.3, 1], [.5, .955], [.7, .83], [.85, .63], [.95, .39], [1, 0]])
+const rear = line_([[-1, .34], [-.7, .46], [-.5, .6], [-.3, .8], [-.1, .96], [.1, 1], [.4, .985], [.7, .8], [.9, .5], [1, 0]])
+/** Käklinjen: vid hakan ligger den längst ned, vid käkvinkeln högre, och under örat går den över i nacken. */
+const jawline = a => -1 + .46 * ease(.35, 1.45, abs(a))
+const jawAt = y => { const e = min(1, max(0, (y + 1) / .46)); let lo = 0, hi = 1; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; m * m * (3 - 2 * m) < e ? lo = m : hi = m } return .35 + 1.1 * lo }
+const spread = {}; for (const k in wide) spread[k] = line_(Array.from({ length: 41 }, (_, i) => { const y = -1 + i / 20; return [y, wide[k](y) / (y < -.54 ? max(.3, sin(min(PI / 2, jawAt(y)))) : 1)] }))
+const bump = (v, c, s) => Math.exp(-(((v - c) / s) ** 2))
+/** Reglagen i skaparen, alla från -1 till 1. */
+export const PLAIN = { width: 0, jaw: 0, chin: 0, point: 0, cheeks: 0, nose: 0, eyes: 0, gap: 0, eyeY: 0, tilt: 0, mouth: 0, mouthY: 0, brows: 0, ears: 0, head: 0 }
+
+/**
+ * En punkt på skallen: a runt om (0 fram), y från hakspetsen -1 till hjässan 1.
+ * Under käklinjen viker ytan in mot halsen, så att det blir en riktig haka och
+ * käke. P är reglagen. Svaret är i meter från huvudets mitt.
+ */
+export function skull(a, y, kind = 'f', out = 0, P = PLAIN) {
+  a = Math.atan2(sin(a), cos(a)); const f = kind === 'f', o = kind === 'orc' || kind === 'hag', K = o ? 'o' : f ? 'f' : 'm', yj = jawline(a)
+  if (y < yj - .001) { const r = skull(a, yj, kind, out, P), t = ease(0, .34, yj - y), n = [sin(a) * .052, r[1] + (cos(a) > -.1 ? .028 + .03 * max(0, cos(a)) : lerp(.028, -.075, ease(-.1, -.8, cos(a)))) * t, cos(a) * .05 - .012]; return [r[0] + (n[0] - r[0]) * t, n[1], r[2] + (n[2] - r[2]) * t] }
+  const s = sin(a), c = cos(a), low = 1 - ease(-.1, .35, y); let w = spread[K](y) * (1 + low * (.07 * P.width + .13 * P.jaw * bump(y, -.62, .26) + .07 * P.cheeks * bump(y, -.34, .2) - .3 * P.point * bump(y, -.98, .14)))
+  if (c < 0) { const n = -c; w *= 1 - .34 * ease(-.12, -.62, y) * n } // nacken går in ovanför halsen
+  let x = s * w, z = c > 0 ? c * fore(y) : c * rear(y)
+  if (c > 0) {
+    const full = bump(y, -.36, .24) * sin(2 * abs(a)) ** 2; x *= 1 + .022 * full; z *= 1 + .05 * full // kindernas rundning snett fram
+    const X = abs(x)
+    z += (o ? .09 : (f ? .052 : .078) * (1 + .5 * P.nose)) * Math.exp(-((x / (o ? .2 : f ? .1 : .115)) ** 2)) * (y > -.53 ? Math.exp(-(((y + .53) / .2) ** 2)) : Math.exp(-(((y + .53) / .055) ** 2))) // näsan
+    z -= .022 * bump(y, -.22, .12) * bump(X, .42, .22) + .018 * bump(y, -.12, .09) * bump(X, 0, .12) // ögonhålor och näsrot
+    z += (f ? .02 : .014) * bump(y, -.695, .05) * bump(X, 0, .16) - .022 * bump(y, -.79, .045) * bump(X, 0, .2) + (f ? .018 : .03) * bump(y, -.9, .07) * bump(X, 0, .2) // läppar, gropen under och hakan
+  }
+  const drop = y < -.25 ? (y + .25) * HEAD.y * .2 * P.chin : 0, g = o ? 1.05 : 1
+  return [x * HEAD.x * g + s * out, y * HEAD.y + drop + (y > .5 ? out * (y - .5) * 1.6 : 0), z * HEAD.z * (o ? 1.03 : 1) + c * out]
 }
 const geos = {}
 /** Hela huvudet, och hinnan som ansiktet målas på. */
-export function headGeo(kind, fine) {
-  return geos[kind + (fine ? '+' : '')] ??= (() => { const q = fine ? 1.7 : 1.15, n = v => Math.round(v * q)
-    const make = (cols, rows, at, uv) => { const g = new T.BufferGeometry(), P = [], U = [], I = []; for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) { const p = at(i / rows, j / cols); P.push(...p); if (uv) U.push(...uv(p)); if (i && j) { const a = (i - 1) * (cols + 1) + j - 1, b = a + 1, c = a + cols + 1, d = c + 1; I.push(a, c, b, b, c, d) } } g.setAttribute('position', new T.Float32BufferAttribute(P, 3)); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals()
-      // lugna normaler: skuggan ska ligga som i en tecknad bild, inte följa varje buckla
-      const N = g.attributes.normal, v = new T.Vector3(), q = new T.Vector3(); for (let i = 0; i < N.count; i++) { q.set(P[i * 3] / HEAD.x, P[i * 3 + 1] / HEAD.y * .16, P[i * 3 + 2] / HEAD.z).normalize(); v.fromBufferAttribute(N, i).lerp(q, .84).normalize(); N.setXYZ(i, v.x, v.y, v.z) } return g }
-    const yOf = t => cos(t * PI)
-    return { head: make(n(38), n(26), (t, u) => skull((u - .5) * TAU + PI, yOf(t), kind)), face: make(n(26), n(26), (t, u) => skull((u - .5) * 2.7, .5 - 1.44 * t, kind, .0012), ([x, y]) => [x / (HEAD.x * 2.1) + .5, (y + HEAD.y * .2) / (HEAD.x * 2.1) + .5]) }
+export function headGeo(kind, fine, P = PLAIN) {
+  return geos[kind + (fine ? '+' : '') + Object.values(P).join()] ??= (() => { const q = fine ? 1.9 : 1.15, n = v => Math.round(v * q)
+    const make = (cols, rows, at, uv, calm) => { const g = new T.BufferGeometry(), V = [], U = [], I = []; for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) { const p = at(i / rows, j / cols); V.push(...p); if (uv) U.push(...uv(p)); if (i && j) { const a = (i - 1) * (cols + 1) + j - 1, b = a + 1, c = a + cols + 1, d = c + 1; I.push(a, c, b, b, c, d) } } g.setAttribute('position', new T.Float32BufferAttribute(V, 3)); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals()
+      // lugna normaler i ansiktet så att skuggan ligger som i en tecknad bild, men käken får behålla sin kant
+      const N = g.attributes.normal, v = new T.Vector3(), q = new T.Vector3(), W = cols + 1; if (!uv) for (let i = 0; i <= rows; i++) { v.fromBufferAttribute(N, i * W); q.fromBufferAttribute(N, i * W + cols); v.add(q).normalize(); for (const k of [i * W, i * W + cols]) N.setXYZ(k, v.x, v.y, v.z) }
+      for (let i = 0; i < N.count; i++) { q.set(V[i * 3] / HEAD.x, V[i * 3 + 1] / HEAD.y * .3, V[i * 3 + 2] / HEAD.z).normalize(); v.fromBufferAttribute(N, i); v.lerp(q, calm(Math.floor(i / W) / rows) * (v.y < -.55 ? .25 : 1)).normalize(); N.setXYZ(i, v.x, v.y, v.z) } return g }
+    const turn = (t, a) => { const yj = jawline(a), u = .83; return t < u ? cos(t / u * Math.acos(yj)) : yj - .34 * (t - u) / (1 - u) }
+    return { head: make(n(38), n(30), (t, u) => { const a = (u - .5) * TAU + PI; return skull(a, turn(t, Math.atan2(sin(a), cos(a))), kind, 0, P) }, null, t => t > .8 ? .2 : .66), face: make(n(26), n(28), (t, u) => { const a = (u - .5) * 2.74; return skull(a, .56 + (jawline(a) + .012 - .56) * t, kind, .0011, P) }, ([x, y]) => [x / (HEAD.x * 2.1) + .5, (y + HEAD.y * .2) / (HEAD.x * 2.1) + .5], () => .66) }
   })()
 }
+
+/**
+ * Ett öra i ett stycke: ett skålat blad med kant, inneröra och snibb.
+ * long = längden på alv- och orcöron, annars ett människoöra. Svaret är var snibben sitter.
+ */
+export function ear(k, s, skin, hy, { long = 0, kind = 'f', P = PLAIN, tilt = 0, fine = 1 } = {}) {
+  const big = 1 + .3 * P.ears, at = skull(s * 1.5, -.2, kind, 0, P), rows = Math.round(14 * fine) + 3, cols = Math.round(14 * fine), D = new T.Vector3(), W = new T.Vector3(), N = new T.Vector3()
+  if (long) { D.set(s * .8, .36 + tilt, -.48).normalize(); N.set(s * .22, -.05, 1) } else { D.set(s * .16, 1, -.24).normalize(); N.set(s * .86, .0, .5) }
+  N.addScaledVector(D, -N.dot(D)).normalize(); W.crossVectors(N, D).normalize() // W pekar längs bladets bredd
+  const L = (long || .076) * big, B = long ? .031 * big : .027 * big, base = [at[0] * (long ? .87 : 1.01), hy + at[1] + (long ? .004 : -.036 * big), long ? -.004 : .002]
+  const span = long ? t => t < .2 ? .72 + .28 * sin(t / .2 * PI / 2) : (1 - ((t - .2) / .8) ** 1.25) * 1 + .02 : t => max(.1, sin(min(1, t * .93 + .07) * PI) ** .55 * (.72 + .36 * t))
+  const spot = (t, f) => { const b = B * span(t), c = cos(f), n = sin(f), front = n > 0, bend = long ? .035 * big * t * t : -.006 * sin(t * PI), helix = abs(c) ** 5, cup = front ? .0085 * big * (helix * 1.15 * min(1, span(t) * 1.5) - (long ? .55 : .3) * (1 - c * c) * sin(min(1, t * 1.6 + .15) * PI * .75)) + (long ? 0 : .004 * bump(c, -.1, .22) * bump(t, .5, .3)) : -.0065 * big * n * n * (1 - .7 * t) - .001, x = c * b, fold = front ? 1 : 0; void fold; return [base[0] + D.x * L * t + W.x * x + N.x * cup, base[1] + D.y * L * t + W.y * x + N.y * cup + bend, base[2] + D.z * L * t + W.z * x + N.z * cup, { head: 1 }, undefined, [front ? min(1, (long ? .8 : .95) * (1 - helix) * bump(c, long ? 0 : -.05, .62) * (1 - .55 * t) * (long ? 1 : ease(.02, .2, t))) : .1, .3 + (front ? .25 : .2)]] }
+  k.cloth('head', rows, cols, (i, j) => spot(i / (rows - 1), j / cols * TAU), skin, true)
+  if (long) { const p = spot(.13, W.y > 0 ? PI : 0); return [p[0], p[1], p[2]] } const p = spot(.02, PI / 2); return [p[0], p[1] - .002, p[2]]
+}
+/** Ett örhänge med krok i snibben, så att det hänger och inte svävar. */
+export function earring(k, [x, y, z], metal, stone, drop = .022) { k.add('head', new T.TorusGeometry(.0075, .0018, 6, 14), metal, [x, y - .004, z], 1, [0, PI / 2, 0]).add('head', 'cyl', metal, [x, y - .011 - drop * .3, z], [.0026, drop * .6, .0026]).add('head', 'gem', stone, [x, y - .013 - drop, z], [.014, drop * 1.3, .014], [0, 0, 0], .15) }
 
 const shade = (hex, k) => '#' + new T.Color(hex).multiplyScalar(k).getHexString(), mix = (a, b, t) => '#' + new T.Color(a).lerp(new T.Color(b), t).getHexString()
 const INK = '#221a2b', faces = {}
 /** Åtta miner sida vid sida. fine = dubbel upplösning för hjälten och den man pratar med. */
-function faceTexture({ iris = '#4f86b8', brow = INK, skin = '#f2c7a0', kind = 'f', makeup, scar, mark, slit, fine }) {
+function faceTexture({ iris = '#4f86b8', brow = INK, skin = '#f2c7a0', kind = 'f', makeup, scar, mark, slit, fine, open, face: P = PLAIN }) {
   const S = fine ? 1024 : 384
-  return faces[[iris, brow, skin, kind, makeup, scar, mark, slit, S]] ??= (() => {
+  return faces[[iris, brow, skin, kind, makeup, scar, mark, slit, S, P.eyes, P.gap, P.eyeY, P.tilt, P.mouth, P.mouthY, P.brows, open]] ??= (() => {
     const c = document.createElement('canvas'); c.width = S * 4; c.height = S * 2; const g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round'
     const f = kind === 'f', hag = kind === 'hag', low = mix(skin, '#8a3a3a', .46), warm = mix(skin, '#f0605f', .55), lash = mix(brow, INK, .8)
     const line = (w, col, fn) => { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); fn(); g.stroke() }, fill = (col, fn) => { g.fillStyle = col; g.beginPath(); fn(); g.fill() }
     for (let e = 0; e < 8; e++) {
       g.save(); g.beginPath(); g.rect(e % 4 * S, (e >> 2) * S, S, S); g.clip(); g.translate((e % 4 + .5) * S, ((e >> 2) + .5) * S); g.scale(S / 512, S / 512)
       // luggens mjuka skugga över pannan och en varm ton längs käken, som i en färgad serie
-      { const G = g.createLinearGradient(0, -214, 0, -92); G.addColorStop(0, mix(skin, '#9a4a58', .5) + 'b8'); G.addColorStop(.55, mix(skin, '#b0606a', .42) + '66'); G.addColorStop(1, mix(skin, '#b0606a', .4) + '00'); g.fillStyle = G; g.fillRect(-256, -256, 512, 170) }
+      if (!open) { const G = g.createLinearGradient(0, -214, 0, -92); G.addColorStop(0, mix(skin, '#9a4a58', .5) + 'b8'); G.addColorStop(.55, mix(skin, '#b0606a', .42) + '66'); G.addColorStop(1, mix(skin, '#b0606a', .4) + '00'); g.fillStyle = G; g.fillRect(-256, -256, 512, 170) }
       for (const s of [-1, 1]) {
         // rodnad med några snabba streck
         const b = g.createRadialGradient(s * 122, 82, 4, s * 122, 82, 58); b.addColorStop(0, warm + (e === 4 ? 'a0' : f ? '70' : '2e')); b.addColorStop(.6, warm + (e === 4 ? '50' : f ? '30' : '14')); b.addColorStop(1, warm + '00'); g.fillStyle = b; g.save(); g.translate(0, 82); g.scale(1, .62); g.translate(0, -82); g.fillRect(s * 122 - 62, 18, 124, 128); g.restore()
         if (f && !hag) for (let i = 0; i < 3; i++) line(1.7, mix(skin, '#e0504f', .62) + '88', () => { g.moveTo(s * (112 + i * 9) - 2.5, 87); g.lineTo(s * (112 + i * 9) + 3.5, 77) })
-        g.save(); g.scale(s, 1); g.translate(f ? 93 : 90, f ? 12 : 8)
+        g.save(); g.scale(s, 1); g.translate((f ? 92 : 90) + P.gap * 13, (f ? 16 : 10) - P.eyeY * 18); g.rotate(-P.tilt * .16); g.scale((1 + P.eyes * .2) * 1.0, 1 + P.eyes * .2)
         eye(e, s); g.restore()
       }
       if (mark) for (const s of [-1, 1]) { for (const [x, l, w] of [[104, 62, 9], [84, 40, 7]]) fill(mark, () => { g.moveTo(s * (x - w), 70); g.quadraticCurveTo(s * x, 66, s * (x + w), 68); g.quadraticCurveTo(s * (x - 4), 70 + l * .5, s * (x - 20), 70 + l); g.quadraticCurveTo(s * (x - 14), 70 + l * .5, s * (x - w), 70) }) } if (mark) fill(mark, () => { g.moveTo(0, -150); g.quadraticCurveTo(5, -122, 12, -112); g.quadraticCurveTo(4, -104, 0, -84); g.quadraticCurveTo(-4, -104, -12, -112); g.quadraticCurveTo(-5, -122, 0, -150) })
-      nose(); mouth(e); if (scar) { line(5, mix(skin, '#7a2f35', .55), () => { g.moveTo(52, -72); g.quadraticCurveTo(82, 0, 74, 86) }); line(2, mix(skin, '#fff', .3), () => { g.moveTo(56, -70); g.quadraticCurveTo(86, 0, 78, 84) }) } if (hag) wrinkles()
+      nose(); g.save(); g.translate(0, 148 - P.mouthY * 14); g.scale(1 + P.mouth * .32, 1 + P.mouth * .18); g.translate(0, -148); mouth(e); g.restore(); if (scar) { line(5, mix(skin, '#7a2f35', .55), () => { g.moveTo(52, -72); g.quadraticCurveTo(82, 0, 74, 86) }); line(2, mix(skin, '#fff', .3), () => { g.moveTo(56, -70); g.quadraticCurveTo(86, 0, 78, 84) }) } if (hag) wrinkles()
       g.restore()
     }
     function eye(e, s) {
@@ -93,15 +141,16 @@ function faceTexture({ iris = '#4f86b8', brow = INK, skin = '#f2c7a0', kind = 'f
       brows(e, s)
     }
     function brows(e, s) { // [inre x, inre y, mitt y, yttre y]
-      const up = f ? -84 : -54, [a, m, o] = e === 2 ? [up + 30, up + 8, up - 8] : e === 3 || e === 6 ? [up - 20, up - 6, up + 16] : e === 4 ? [up - 4, up - 20, up - 2] : e === 7 ? s > 0 ? [up - 8, up - 26, up - 10] : [up + 18, up + 12, up + 10] : [up + 6, up - (f ? 10 : 5), up + (f ? 6 : 2)], w = f ? 6 : hag ? 17 : 11
+      const up = f ? -84 : -54, [a, m, o] = e === 2 ? [up + 30, up + 8, up - 8] : e === 3 || e === 6 ? [up - 20, up - 6, up + 16] : e === 4 ? [up - 4, up - 20, up - 2] : e === 7 ? s > 0 ? [up - 8, up - 26, up - 10] : [up + 18, up + 12, up + 10] : [up + 6, up - (f ? 10 : 5), up + (f ? 6 : 2)], w = (f ? 6 : hag ? 17 : 11) * (1 + P.brows * .55)
       fill(hag ? brow : mix(brow, skin, f ? .30 : .14), () => { g.moveTo(-46, a - w * .3); g.bezierCurveTo(-20, a - w - (a - m) * .5, 20, m - w * .9, 60, o); g.bezierCurveTo(24, m + w * .3, -16, a - (a - m) * .5 + w * .5, -46, a + w * .6); g.quadraticCurveTo(-50, a, -46, a - w * .3) })
     }
-    function nose() {
+    function nose() { g.save(); g.translate(0, f ? 9 : 7); noseAt(); g.restore() }
+    function noseAt() {
       if (hag) { line(6, low, () => { g.moveTo(-26, 96); g.quadraticCurveTo(-34, 112, -16, 116); g.moveTo(26, 96); g.quadraticCurveTo(34, 112, 16, 116) }); return }
       if (f) { fill(low + '55', () => { g.moveTo(-3, 92); g.quadraticCurveTo(6, 84, 8, 94); g.quadraticCurveTo(4, 101, -5, 98) }); line(2.4, mix(low, '#8a2f3a', .3), () => { g.moveTo(-5, 97); g.quadraticCurveTo(1, 101, 7, 97) }); fill('#ffffffaa', () => g.ellipse(-2, 82, 2.6, 4, 0, 0, TAU)) } else { line(3, low + 'cc', () => { g.moveTo(13, 62); g.quadraticCurveTo(17, 78, 19, 90); g.quadraticCurveTo(16, 99, 3, 101) }); fill(low + '2e', () => { g.moveTo(9, 34); g.lineTo(20, 92); g.lineTo(5, 95) }) }
     }
     function mouth(e) {
-      const y = f ? 142 : 146, dark = '#6a2630', lip = f ? mix(warm, '#d0405a', makeup ? .6 : .22) : low, w = f ? 25 : hag ? 58 : 33
+      const y = f ? 150 : 152, dark = '#6a2630', lip = f ? mix(warm, '#d0405a', makeup ? .6 : .22) : low, w = f ? 25 : hag ? 58 : 33
       if (hag && e !== 5) { line(7, dark, () => { g.moveTo(-w, y + 6); g.quadraticCurveTo(0, y - (e === 4 ? -22 : 10), w, y + 6) }); return }
       if (e === 2 || e === 3) { fill(dark, () => { g.moveTo(-w, y - 9); g.quadraticCurveTo(0, y - 18, w, y - 9); g.quadraticCurveTo(w * .8, y + 18, 0, y + 18); g.quadraticCurveTo(-w * .8, y + 18, -w, y - 9) }); fill('#fff', () => { g.moveTo(-w * .8, y - 9); g.quadraticCurveTo(0, y - 16, w * .8, y - 9); g.lineTo(w * .7, y - 2); g.lineTo(-w * .7, y - 2) }) }
       else if (e === 4) { fill(dark, () => { g.moveTo(-w - 4, y - 11); g.quadraticCurveTo(0, y + 2, w + 4, y - 11); g.quadraticCurveTo(w * .7, y + 25, 0, y + 25); g.quadraticCurveTo(-w * .7, y + 25, -w - 4, y - 11) }); fill('#e58a8c', () => g.ellipse(0, y + 17, w * .5, 7, 0, 0, TAU)); fill('#fff', () => { g.moveTo(-w * .85, y - 8); g.quadraticCurveTo(0, y + 3, w * .85, y - 8); g.quadraticCurveTo(0, y + 10, -w * .85, y - 8) }) }
@@ -114,6 +163,6 @@ function faceTexture({ iris = '#4f86b8', brow = INK, skin = '#f2c7a0', kind = 'f
 }
 /** Sätter ansiktet på huvudet. rig.face(i) byter min. */
 export function attachFace(rig, look, size = 1) {
-  const map = faceTexture(look).clone(); map.needsUpdate = true; const m = new T.Mesh(headGeo(look.kind, look.fine).face, paint(new T.MeshToonMaterial({ map, gradientMap: ramp, transparent: true, alphaTest: .04, polygonOffset: true, polygonOffsetFactor: -2 }), { skin: true }))
+  const map = faceTexture(look).clone(); map.needsUpdate = true; const m = new T.Mesh(headGeo(look.kind, look.fine, look.face).face, paint(new T.MeshToonMaterial({ map, gradientMap: ramp, transparent: true, alphaTest: .04, polygonOffset: true, polygonOffsetFactor: -2 }), { skin: true }))
   Array.isArray(size) ? m.scale.set(...size) : m.scale.setScalar(size); m.position.copy(rig.headAt); m.receiveShadow = true; m.renderOrder = 1; rig.bones.head.add(m); rig.mask = m; rig.face = i => { map.offset.set(i % 4 * .25, i < 4 ? .5 : 0) }; rig.face(0)
 }

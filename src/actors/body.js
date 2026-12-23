@@ -4,6 +4,7 @@
  * samma yta lite längre ut. Därför kan kläder aldrig skära igenom kroppen, och
  * halsringning, bar midja och bara axlar är bara andra kanter på samma tyg.
  */
+import { weave } from './drape.js'
 import { sin, cos, PI, TAU, abs, max, min, sqrt, hypot } from '../core/math.js'
 
 export const ease = (a, b, v) => { const t = min(1, max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
@@ -23,24 +24,24 @@ function curve(P) {
  * Alla höjder i bålen räknas från höftleden.
  */
 export function figure({ sex = 'm', bust = .45, muscle = .4, hips = .5, butt = .5, orc = false } = {}) {
-  const f = sex === 'f', m = min(1.3, muscle + (orc ? .22 : 0)), h = hips - .5
+  const f = sex === 'f', m = min(1.3, muscle + (orc ? .22 : 0)), h = hips - .5, bt = f ? butt : butt * .55 + m * .12
   const S = f ? { leg: 1.03, torso: .7, shoulder: .182 + m * .022, arm: .7, hipW: .092 + h * .012 } : { leg: 1.04, torso: .77, shoulder: .222 + m * .055, arm: .77, hipW: .086 + m * .008 }
   const chestY = S.torso * .45, armY = S.torso * .87, neckY = S.torso * 1.07
   // [höjd, halv bredd, djup fram, djup bak]
   const T = f
-    ? curve([[-.1, .06, .045, .05], [-.035, .178 + h * .036, .09, .122 + h * .03], [.045, .178 + h * .045, .094, .13 + h * .035], [.13, .147 + h * .025, .088, .094 + h * .012], [.225, .108 + m * .012, .074, .068], [.31, .114 + m * .012, .08, .072], [.4, .136 + m * .014, .09, .086 + m * .008], [.5, .152 + m * .018, .092, .094 + m * .01], [.575, .163 + m * .02, .078, .088 + m * .01], [.615, .171 + m * .02, .062, .072 + m * .006], [.638, .148 + m * .018, .052, .062], [.66, .1 + m * .012, .048, .055], [.682, .062 + m * .006, .045, .049], [.705, .047 + m * .004, .044, .047], [.8, .042 + m * .004, .043, .042]])
+    ? curve([[-.1, .06, .045, .05], [-.035, .178 + h * .04 + bt * .012, .09, .108 + h * .03], [.045, .178 + h * .048 + bt * .013, .094, .118 + h * .03], [.13, .149 + h * .026 + bt * .006, .088, .086 + h * .008], [.225, .108 + m * .012, .074, .068], [.31, .114 + m * .012, .08, .072], [.4, .136 + m * .014, .09, .086 + m * .008], [.5, .152 + m * .018, .092, .094 + m * .01], [.575, .163 + m * .02, .078, .088 + m * .01], [.615, .171 + m * .02, .062, .072 + m * .006], [.638, .148 + m * .018, .052, .062], [.66, .1 + m * .012, .048, .055], [.682, .062 + m * .006, .045, .049], [.705, .047 + m * .004, .044, .047], [.8, .042 + m * .004, .043, .042]])
     : curve([[-.1, .06, .05, .05], [-.035, .148 + m * .014, .092, .106], [.05, .146 + m * .012, .093, .11], [.15, .134 + m * .01, .09, .092], [.25, .126 + m * .01, .088 + m * .004, .082 + m * .004], [.36, .143 + m * .024, .096 + m * .01, .092 + m * .012], [.47, .166 + m * .042, .102 + m * .018, .1 + m * .024], [.565, .18 + m * .044, .098 + m * .018, .1 + m * .024], [.645, .196 + m * .048, .076 + m * .012, .088 + m * .018], [.682, .194 + m * .046, .064, .076 + m * .012], [.712, .15 + m * .034, .056, .064 + m * .006], [.74, .096 + m * .02, .052, .057], [.772, .058 + m * .012, .05, .052], [.88, .05 + m * .01, .049, .049]])
   // byst eller bröstmuskler: två former som smälter ihop med bålen
   const B = f ? { x: .067 + bust * .017, y: .474 - bust * .02, z: .05 + bust * .028, r: .048 + bust * .054, up: 1.5, down: 1.0 - bust * .03, deep: 1.04 + bust * .17 } : { x: .08 + m * .012, y: .535, z: .046 + m * .012, r: .078 + m * .012, up: .72, down: .62, deep: .62 + m * .2 }
   // rumpan: två former baktill, på samma sätt
-  const bt = f ? butt : butt * .55 + m * .12, G = { x: .066 + bt * .013 + h * .01, y: -.004 - bt * .006, z: -.05 - bt * .024, r: (f ? .072 : .06) + bt * .034, up: 1.2, down: .84, deep: 1.0 + bt * .12 }
+  const G = { x: .07 + bt * .012 + h * .012, y: -.016 - bt * .012, z: -.044 - bt * .015, r: (f ? .08 : .066) + bt * .026, up: 1.45, down: 1.12, deep: .98 + bt * .1 }
   const swell = (y, a, B) => { // var strålen från ryggraden lämnar formen
     let best = 0; const sx = sin(a), cz = cos(a), v = (y - B.y) / (B.r * (y > B.y ? B.up : B.down)); if (abs(v) >= 1) return 0; const rr = sqrt(1 - v * v)
     for (const s of [-1, 1]) { const A = B.r * rr, D = B.r * B.deep * rr, ox = -s * B.x / A, oz = -B.z / D, dx = sx / A, dz = cz / D, a2 = dx * dx + dz * dz, b2 = ox * dx + oz * dz, c2 = ox * ox + oz * oz - 1, d = b2 * b2 - a2 * c2; if (d > 0) best = max(best, (-b2 + sqrt(d)) / a2) } return best
   }
   /** Avståndet från ryggraden till huden på höjd y åt håll a (0 = rakt fram). snug: tyg spänner över dalen mellan brösten. */
   const rad = (y, a, snug = .014) => {
-    const [w, df, db] = T(y), p = 2.25, s = abs(sin(a)), c = abs(cos(a)), r = 1 / ((s / w) ** p + (c / (cos(a) > 0 ? df : db)) ** p) ** (1 / p); if (cos(a) < -.1) { const e = y < .12 ? swell(y, a, G) : 0; return e ? blend(r, e, .012 + (snug - .014) * .8) : r }
+    const [w, df, db] = T(y), p = 2.25, s = abs(sin(a)), c = abs(cos(a)), r = 1 / ((s / w) ** p + (c / (cos(a) > 0 ? df : db)) ** p) ** (1 / p); if (cos(a) < -.1) { const e = y < .12 ? swell(y, a, G) : 0; return e ? blend(r, e, .03 + ease(.0, .1, y) * .03 + (snug - .014) * .8) : r }
     const e = swell(y, a, B); let q = e ? blend(r, e, snug) : r
     if (!f && m > .3 && cos(a) > .6) q -= .0045 * m * (Math.exp(-((sin(a) * r / .012) ** 2)) * ease(.08, .16, y) * (1 - ease(.44, .5, y)) + [.2, .275, .35].reduce((t, k) => t + Math.exp(-(((y - k) / .009) ** 2)) * (abs(sin(a) * r) < .075 ? 1 : 0), 0) * .8)
     return q
@@ -51,9 +52,16 @@ export function figure({ sex = 'm', bust = .45, muscle = .4, hips = .5, butt = .
   const aL = S.arm * .97, half = S.arm * .5, lL = S.leg * .965, knee = S.leg * .48
   const armR = f ? curve([[-.05, .02, 0, 1], [-.03, .041 + m * .008, 0, 1], [.02, .05 + m * .01, 0, 1], [.12, .044 + m * .013, .003, 1], [half - .06, .035 + m * .007, 0, 1], [half, .0335 + m * .004, 0, 1], [half + .09, .037 + m * .008, 0, .96], [aL - .1, .026 + m * .003, 0, .9], [aL, .0225, 0, .8]])
     : curve([[-.05, .018, 0, 1], [-.034, .038 + m * .014, 0, 1], [-.004, .054 + m * .02, 0, 1], [.05, .062 + m * .026, 0, 1], [.14, .056 + m * .026, .006, 1], [half - .06, .045 + m * .012, .002, 1], [half, .043 + m * .009, 0, 1], [half + .09, .049 + m * .016, 0, .96], [aL - .1, .034 + m * .006, 0, .88], [aL, .03 + m * .003, 0, .78]])
-  const legR = f ? curve([[-.05, .07 + h * .012, -.004, 1], [.02, .1 + h * .02 + bt * .004, -.006 - bt * .014, 1], [.07, .102 + h * .022 + bt * .004, -.003 - bt * .009, 1], [.14, .099 + h * .022 + m * .006, .003, 1], [.25, .085 + h * .016 + m * .008, .007, 1], [knee - .07, .061 + h * .004 + m * .004, .006, 1], [knee - .01, .0545 + m * .003, .007, 1], [knee + .05, .0495 + m * .003, -.002, 1], [knee + .14, .0565 + m * .009, -.013, 1], [knee + .3, .041 + m * .003, -.007, 1], [lL - .04, .03, 0, 1], [lL, .031, .002, 1.05]])
+  const legR = f ? curve([[-.05, .07 + h * .012, -.004, 1], [.02, .098 + h * .02 + bt * .009, -.006 - bt * .008, 1], [.07, .1 + h * .023 + bt * .011, -.005 - bt * .008, 1], [.14, .097 + h * .023 + bt * .011 + m * .006, -.001 - bt * .004, 1], [.25, .083 + h * .017 + bt * .008 + m * .008, .005, 1], [knee - .07, .061 + h * .006 + bt * .003 + m * .004, .006, 1], [knee - .01, .0545 + m * .003, .007, 1], [knee + .05, .0495 + m * .003, -.002, 1], [knee + .14, .0565 + m * .009, -.013, 1], [knee + .3, .041 + m * .003, -.007, 1], [lL - .04, .03, 0, 1], [lL, .031, .002, 1.05]])
     : curve([[-.05, .07, 0, 1], [.02, .086 + m * .012, 0, 1], [.1, .088 + m * .02, .002, 1], [.25, .082 + m * .02, .006, 1], [knee - .06, .067 + m * .008, .006, 1], [knee, .062 + m * .006, .004, 1], [knee + .06, .058 + m * .006, -.004, 1], [knee + .15, .064 + m * .016, -.012, 1], [knee + .3, .05 + m * .006, -.006, 1], [lL - .04, .037, 0, 1], [lL, .037, .002, 1.05]])
   const limb = (R, d, a, out) => { const [r, z, k] = R(d); return [sin(a) * (r * k + out), d < 0 ? -d * (S.arm < .75 ? .66 : .72) : -d, cos(a) * (r + out) + z] }
+  /** Benet, med skinkan som smälter in i lårets baksida så att höft, rumpa och ben är en och samma linje. n = sida, -1 höger. */
+  const thigh = (d, a, out, n) => {
+    const p = limb(legR, d, a, out); if (!n || d > .3 || cos(a) > .5) return p
+    const [r, z, k] = legR(d), y = p[1] - .02, v = (y - G.y) / (G.r * (y > G.y ? G.up : G.down)); if (abs(v) >= 1) return p
+    const q = sqrt(1 - v * v), A = G.r * q, D = G.r * G.deep * q, ox = -n * (G.x - S.hipW) / A, oz = (z - G.z) / D, dx = sin(a) / A, dz = cos(a) / D, a2 = dx * dx + dz * dz, b2 = ox * dx + oz * dz, d2 = b2 * b2 - a2 * (ox * ox + oz * oz - 1); if (d2 <= 0) return p
+    const e = (-b2 + sqrt(d2)) / a2, w = blend(r * (1 + (k - 1) * abs(sin(a))), e, .05) + out; return [sin(a) * w, p[1], cos(a) * w + z]
+  }
   /** Hudens egna toner: [skugga, rodnad] i en punkt på bålen, som en tecknare lägger dem med mjuk pensel. */
   const g_ = (v, s) => Math.exp(-((v / s) ** 2)), near = v => v
   const hue = (y, a) => {
@@ -72,11 +80,11 @@ export function figure({ sex = 'm', bust = .45, muscle = .4, hips = .5, butt = .
   /** Samma sak för en lem. d = längs lemmen, a = riktning, s = sida. */
   const limbHue = (leg, d, a, s) => {
     const front = cos(a), inner = -sin(a) * s; if (!leg) return [.12 * ease(.2, 1, inner) + .2 * g_(d - half, .02) * ease(.3, 1, front), .34 * g_(d + .01, .05) + .42 * g_(d - half, .03) * ease(.1, 1, -front) + .3 * ease(aL - .05, aL, d)]
-    return [.30 * ease(.1, 1, inner) * (1 - ease(.02, .24, d)) + (f ? .42 : .25) * g_(d - .088 - bt * .006, .013) * ease(.15, .8, -front) + .2 * g_(d - knee - .035, .014) * ease(.3, .9, front) + .12 * g_(d - knee, .05) * ease(.4, 1, -front) + .08 * ease(.2, 1, -front) * ease(knee + .1, knee + .2, d), .46 * g_(d - knee + .005, .032) * ease(.2, 1, front) + .14 * g_(d - .12, .09) * ease(.2, 1, -front) + .34 * ease(lL - .06, lL, d)]
+    return [.30 * ease(.1, 1, inner) * (1 - ease(.02, .24, d)) + (f ? .34 : .22) * g_(d - .105 - bt * .012, .016) * ease(.25, .9, -front) * ease(1, .1, abs(sin(a) - .15 * s)) + .2 * g_(d - knee - .035, .014) * ease(.3, .9, front) + .12 * g_(d - knee, .05) * ease(.4, 1, -front) + .08 * ease(.2, 1, -front) * ease(knee + .1, knee + .2, d), .46 * g_(d - knee + .005, .032) * ease(.2, 1, front) + .14 * g_(d - .12, .09) * ease(.2, 1, -front) + .34 * ease(lL - .06, lL, d)]
   }
   return {
     hue, limbHue, S, f, m, bust, armY, chestY, neckY, aL, lL, half, knee, B, rad, torso, spine, soft: f,
-    arm: (d, a, out = 0) => limb(armR, d, a, out), leg: (d, a, out = 0) => limb(legR, d, a, out), armAt: d => armR(d)[0], legAt: d => legR(d)[0],
+    arm: (d, a, out = 0) => limb(armR, d, a, out), leg: (d, a, out = 0, n = 0) => thigh(d, a, out, n), armAt: d => armR(d)[0], legAt: d => legR(d)[0],
     elbow: d => { const w = ease(half - .06, half + .06, d); return [1 - w, w] }, G, butt: bt, bend: d => { const w = ease(knee - .07, knee + .07, d); return [1 - w, w] },
     /** Hur mycket höften syns utanför linjen, för kjolar. */
     hip: a => rad(.03, a), waistY: f ? .19 : .16,
@@ -102,37 +110,47 @@ export class Tailor {
     else { let top = -9, bot = 9; for (let j = 0; j < n; j++) { top = max(top, H(a(j))); bot = min(bot, L(a(j))) } const r0 = Math.ceil(top / step), R = r0 - Math.floor(bot / step) + 1; k.cloth('hips', R, n, (i, j) => { const A = a(j), h = H(A), l = min(h, L(A)); return put(min(h, max(l, (r0 - i) * step)), A, i / (R - 1)) }, color, !arc) } this.k.cloak(null); return this
   }
   /** Smal kant längs en linje på bålen. */
-  trim(color, at, w = .012, { out = .012, arc, snug, f: m = 'metal' } = {}) { const f = typeof at === 'function' ? at : () => at; return this.wrap(color, a => f(a) - w / 2, a => f(a) + w / 2, { out, arc, snug, rows: 2, f: m === 'metal' ? ['metal', 6, 1] : m }) }
+  trim(color, at, w = .012, { out = .012, arc, snug, f: m = 'metal' } = {}) { if (typeof at === 'function') { const [a0, a1] = arc ?? [-PI, PI], n = this.n(34 * (a1 - a0) / TAU, 6) * 2; return this.strap(color, Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [at(a), a] }), w, { out: out + .0015, snug, steps: n / this.q * 1.3, f: m === 'metal' ? 'metal' : m, long: arc ? 2 : 6 }) }
+    const f = () => at; return this.wrap(color, a => f(a) - w / 2, a => f(a) + w / 2, { out, arc, snug, rows: 2, f: m === 'metal' ? ['metal', 6, 1] : m }) }
   /** Rem eller snöre längs punkter [höjd, riktning] på bålen. */
-  strap(color, pts, w = .02, { out = .012, snug, steps = 12, f } = {}) {
+  strap(color, pts, w = .02, { out = .012, snug, steps = 12, f, long } = {}) {
     this.cut(color, f, 1, 1)
     const { k, F } = this, n = this.n(steps, 5), at = t => { const u = t * (pts.length - 1), i = min(pts.length - 2, Math.floor(u)), f = u - i, a = pts[i], b = pts[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f] }
-    k.cloth('hips', n, 2, (i, j) => { const t = i / (n - 1), [y, a] = at(t), [y2, a2] = at(min(1, t + .02)), [y1, a1] = at(max(0, t - .02)), r = F.rad(y, a), dy = y2 - y1, da = (a2 - a1) * r, l = hypot(dy, da) || 1, s = (j - .5) * w, Y = y + da / l * s, A = a - dy / l * s / r, p = F.torso(Y, A, out, snug); p.push(F.spine(Y)); if (f) p.push([t * pts.length, j]); return p }, color); this.k.cloak(null); return this
+    k.cloth('hips', n, 2, (i, j) => { const t = i / (n - 1), [y, a] = at(t), [y2, a2] = at(min(1, t + .02)), [y1, a1] = at(max(0, t - .02)), r = F.rad(y, a), dy = y2 - y1, da = (a2 - a1) * r, l = hypot(dy, da) || 1, s = (j - .5) * w, Y = y + da / l * s, A = a - dy / l * s / r, p = F.torso(Y, A, out, snug); p.push(F.spine(Y)); if (f) p.push([t * (long ?? pts.length), j]); return p }, color); this.k.cloak(null); return this
   }
   /** Tyg eller hud runt en arm eller ett ben, från d0 till d1 längs lemmen. */
   tube(kind, n, color, d0, d1, { out = 0, flare = 0, rows = 14, cols = 12, puff = 0, cap = false, edge, f } = {}) {
     this.cut(color, f ?? (rows <= 3 ? ['metal', 3, 1] : kind === 'arm' ? 'sleeve' : 'stocking'), kind === 'arm' ? 1 : 2, 1)
     const { k, F } = this, leg = kind === 'leg', A = kind + n, B = (leg ? 'shin' : 'fore') + n, R = this.n(rows, 3), C = this.n(cols, 7), lim = leg ? F.leg : F.arm, w = leg ? F.bend : F.elbow
-    k.cloth(A, R + (cap ? 1 : 0), C, (i, j) => { const q = cap ? max(0, i - 1) : i, a = j / C * TAU, t = cap ? (q / (R - 1)) ** 1.5 : q / (R - 1), e = edge && i === R - 1 + (cap ? 1 : 0) ? edge(a) : 0, d = d0 + (d1 - d0) * t + e, o = out + flare * t * t + puff * sin(min(1, t * 1.15) * PI) ** .8, up = cap ? out * 1.5 * max(0, 1 - (d + .05) / .09) : 0, p = lim(d, a, cap && i === 0 ? -.8 * lim(d, 0, 0)[2] : o), [u, v] = w(d); p[1] += up; p.push({ [A]: u, [B]: v }); if (color === this.bare) p[5] = F.limbHue(leg, d, a, n === 'L' ? 1 : -1); return p }, color, true); this.k.cloak(null); return this
+    k.cloth(A, R + (cap ? 1 : 0), C, (i, j) => { const q = cap ? max(0, i - 1) : i, a = j / C * TAU, t = cap ? (q / (R - 1)) ** 1.5 : q / (R - 1), e = edge && i === R - 1 + (cap ? 1 : 0) ? edge(a) : 0, d = d0 + (d1 - d0) * t + e, o = out + flare * t * t + puff * sin(min(1, t * 1.15) * PI) ** .8, up = cap ? out * 1.5 * max(0, 1 - (d + .05) / .09) : 0, p = lim(d, a, cap && i === 0 ? -.8 * lim(d, 0, 0)[2] : o, leg ? n === 'L' ? 1 : -1 : 0), [u, v] = w(d); p[1] += up; p.push({ [A]: u, [B]: v }); if (color === this.bare) p[5] = F.limbHue(leg, d, a, n === 'L' ? 1 : -1); return p }, color, true); this.k.cloak(null); return this
   }
   both(kind, color, d0, d1, o) { for (const n of 'RL') this.tube(kind, n, color, d0, d1, o); return this }
   /** Kant runt en lem. */
   cuff(kind, color, d, h = .016, o = {}) { return this.both(kind, color, d - h / 2, d + h / 2, { rows: 2, out: .008, ...o }) }
-  /** Rock eller kjol som följer låren. arc 0 är rakt fram, slits blir en öppning i bågen. */
-  skirt(color, len, { arc, top = .15, flare = .16, out = .012, pleat = 0, hem = 0, trim, fall = 1, short = 0, f } = {}) {
-    const cloth_ = f ?? (pleat ? 'pleat' : trim && len > .28 ? 'hem' : 'drape'), full = arc ? (arc[1] - arc[0]) / TAU : 1; this.cut(color, cloth_, max(1, Math.round({ pleat: 3, plaid: 3, hem: 4, brocade: 5, silk: 3 }[cloth_] ?? 3) * full * 2) / 2, { brocade: max(1, Math.round(len * 5)) }[cloth_] ?? 1)
-    const { k, F } = this, loop = !arc, C = this.n(arc ? 30 * (arc[1] - arc[0]) / TAU : 30, 5) * (pleat ? 2 : 1), R = max(4, this.n(len / .055, 4)), kn = F.knee, a = j => arc ? arc[0] + (arc[1] - arc[0]) * j / (C - 1) : j / C * TAU
-    for (const n of 'LR') if (!k.index['hem' + n]) k.bone('hem' + n, 'leg' + n, ...k.bones[k.index['shin' + n]].l)
-    /** Hur långt ut låren når åt det hållet, så att kjolen alltid ligger utanpå. */
-    const thigh = (A, y) => { if (y > .06) return 0; const r = F.legAt(max(.02, min(.2, -y))) + .012, x = F.S.hipW * abs(sin(A)), q = r * r - (F.S.hipW * cos(A)) ** 2; return q > 0 ? (x + sqrt(q)) * ease(.06, -.03, y) : 0 }
-    const spot = (d, A, j, more = 0) => {
-      const y = top - d, body = max(F.rad(max(y, .0), A), thigh(A, y)), u = ease(0, .2, d), r = body + out + more + flare * max(0, d - .06) * (.75 + .25 * abs(sin(A))) + (pleat && j % 2 ? pleat * u : 0), x = sin(A) * r, z = cos(A) * r
-      const t = ease(.1, .32, d) * .96 * fall, side = ease(-.09, .09, x), low = ease(top + kn - .1, top + kn + .06, d), calf = low * ease(.09, -.06, z), hm = low - calf, up = 1 - low
-      return [x, y, z, { hips: 1 - t, legL: t * side * up, shinL: t * side * calf, hemL: t * side * hm, legR: t * (1 - side) * up, shinR: t * (1 - side) * calf, hemR: t * (1 - side) * hm }]
+  /** Hur långt ut kroppen når på höjd y åt håll A, med låren inräknade. */
+  girth(A, y) { const F = this.F, a = F.rad(max(y, 0), A, .05); if (y > .06) return a; const r = F.legAt(max(.02, min(.2, -y))) + .012, x = F.S.hipW * abs(sin(A)), q = r * r - (F.S.hipW * cos(A)) ** 2; return q > 0 ? max(a, (x + sqrt(q)) * ease(.06, -.03, y)) : a }
+  /**
+   * Rock eller kjol. Alla lager på samma figur delar ett enda nät av tyg (drape.js), som sys
+   * ihop i sew() när man vet hur långt det längsta når. arc 0 är rakt fram.
+   */
+  skirt(color, len, o = {}) {
+    const { arc, top = .15, flare = .16, out = .012, pleat = 0, hem = 0, trim, short = 0, f } = o, frill = top > .3
+    if (!frill) { this.low = min(this.low ?? 0, top - len); if (!arc || arc[1] - arc[0] > 3) this.wide = max(this.wide ?? 0, out + flare * .5) }
+    const make = () => {
+      const cloth_ = f ?? (pleat ? 'pleat' : trim && len > .28 ? 'hem' : 'drape'), full = arc ? (arc[1] - arc[0]) / TAU : 1; this.cut(color, cloth_, max(1, Math.round({ pleat: 3, plaid: 3, hem: 4, brocade: 5, silk: 3 }[cloth_] ?? 3) * full * 2) / 2, { brocade: max(1, Math.round(len * 5)) }[cloth_] ?? 1)
+      const { k, F, net } = this, loop = !arc, C = this.n(arc ? 34 * (arc[1] - arc[0]) / TAU : 34, 5) * (pleat ? 2 : 1), R = max(4, this.n(len / .034, 5)), a = j => arc ? arc[0] + (arc[1] - arc[0]) * j / (C - 1) : j / C * TAU
+      const spot = (d, A, j, more = 0) => { const y = top - d, u = ease(0, .2, d), r = (frill ? F.rad(y, A) : this.girth(A, y)) + out + (frill ? 0 : .007) + more + flare * max(0, d - (frill ? 0 : .06)) * (.75 + .25 * abs(sin(A))) + (pleat && j % 2 ? pleat * u : 0); return [sin(A) * r, y, cos(A) * r, frill ? F.spine(y) : net.bind(((A / TAU) % 1 + 1) % 1 * net.C, (net.y0 - y) / net.step)] }
+      const L = (A, j) => len - (hem && j % 2 ? hem : 0) - short * max(0, cos(A)) ** 2
+      k.cloth('hips', R, C, (i, j) => spot(L(a(j), j) * i / (R - 1), a(j), j), color, loop)
+      k.cloak(null); if (trim) { k.cloak('metal', 8, 1); k.cloth('hips', 2, C, (i, j) => spot(L(a(j), j) - (i ? 0 : .022), a(j), j, .004), trim, loop); k.cloak(null) }
     }
-    const L = (A, j) => len - (hem && j % 2 ? hem : 0) - short * max(0, cos(A)) ** 2
-    k.cloth('hips', R, C, (i, j) => spot(L(a(j), j) * i / (R - 1), a(j), j), color, loop)
-    this.k.cloak(null); if (trim) { k.cloak('metal', 8, 1); k.cloth('hips', 2, C, (i, j) => spot(L(a(j), j) - (i ? 0 : .022), a(j), j, .004), trim, loop); k.cloak(null) } return this
+    frill ? make() : (this.loom ??= []).push(make); return this
+  }
+  /** Syr ihop alla kjolar och rockar till ett nät av ben och bygger dem. */
+  sew() {
+    if (!this.loom) return null; const y0 = .03, span = y0 - this.low, C = this.q < 1.2 ? 10 : 14, R = max(3, min(this.q < 1.2 ? 5 : 6, Math.round(span / .13) + 1)), step = span / (R - 1), w = this.wide ?? .05
+    const grid = Array.from({ length: C }, (_, c) => Array.from({ length: R }, (_, r) => { const A = c / C * TAU, y = y0 - r * step, q = this.girth(A, y) + w * .4 + .14 * r * step; return [sin(A) * q, y, cos(A) * q] }))
+    this.net = Object.assign(weave(this.k, 'sk', 'hips', grid, { loop: true, legs: true, stops: 'k', gap: .012, bend: .06, stiff: grid[0].map((_, r) => [30, 9, 6, 4.2, 3.4, 3][r]), drag: 1.5, flap: .6, lift: -.55 }), { y0, step }); (this.k.nets ??= []).push(this.net); for (const f of this.loom) f(); this.loom = null; return this.net
   }
   /** Sko i ett stycke, från häl till tå. h = klackens höjd. */
   shoe(n, color, { sole = '#2a2434', heel = .012, wide = 1, point = .5, bare } = {}) {

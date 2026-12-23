@@ -6,7 +6,8 @@
 import { G } from '../core/game.js'
 import { flex } from './hands.js'
 import { props, serve, follow } from './props.js'
-import { holdClear, hangClear, shieldClear } from './tangle.js'
+import { holdClear, shieldClear } from './tangle.js'
+import { drape, slack } from './drape.js'
 import { sway, still as settle } from './hair.js'
 import { sin, cos, clamp, smooth, damp, abs, PI, lerp } from '../core/math.js'
 
@@ -139,6 +140,7 @@ export class Animator {
     let y = m ? abs(c) * (.05 + run * .05) - .03 * run : br * .008
     // vila: tyngden på ena benet, höften ut och knät mjukt. Kvinnor svänger mer, män står bredare
     let sway_ = 0; if (rig.kind === 'human' && m < 1 && !air && !guard && !still) { const q = (1 - m) * (rig.sex === 'f' ? 1 : .45), S = this.side = damp(this.side ?? 1, sin(G.time * .13 + this.phase0() * 2) > 0 ? 1 : -1, 1.6, dt), roll = .075 * S * q; sway_ = .036 * S * q; add('hips', 0, -.1 * S * q, -roll); const L = S > 0 ? 'L' : 'R', D = S > 0 ? 1 : -1, k = Math.abs(S) * q; for (const n of 'RL') add('leg' + n, 0, .08 * S * q, roll - sway_ * .95 + (n === 'L' ? 1 : -1) * (rig.sex === 'f' ? .012 : .075) * q); add('leg' + L, -.17 * k, .22 * D * k, .03 * D * k); add('shin' + L, .24 * k); add('chest', -.035 * q, .07 * S * q, roll * 1.25); add('head', .02 * q, .04 * S * q, -roll * .55); if (this.stance === 'none') { add('armR', .03 * q, 0, -.02 * q - roll * .4); add('armL', .03 * q, 0, .02 * q - roll * .4); add('foreR', -.1 * q, 0, 0); add('foreL', -.1 * q, 0, 0) } }
+    if (rig.spread) { add('armR', 0, 0, -rig.spread * .8); add('armL', 0, 0, rig.spread * .8) } // händerna går fria från kjolen
     if (air) { T.legR = [-.75, 0, 0]; T.shinR = [1.1, 0, 0]; T.legL = [.25, 0, 0]; T.shinL = [.75, 0, 0]; add('armL', -.4, 0, .9); add('armR', .1, 0, -.6) }
     if (guard) { add('armL', -.95 * guard, 0, -.28 * guard); add('foreL', -.35 * guard); add('chest', .16 * guard, .55 * guard); y -= .1 * guard; add('legL', -.4 * guard); add('shinL', .45 * guard); add('legR', .35 * guard) }
 
@@ -167,7 +169,7 @@ export class Animator {
     }
     for (const n in rig.bones) {
       const b = rig.bones[n]
-      if (n.startsWith('scarf') || n.startsWith('cape') || n.startsWith('tail') || n.startsWith('pad') || n.startsWith('hem') || n.startsWith('fing') || n.startsWith('tip') || n.startsWith('grip') || n === 'shield' || /^h[sbpt]([RL]?\d)/.test(n)) continue
+      if (/^(sk|cp|sf[ab]|sb)\d/.test(n) || n.startsWith('tail') || n.startsWith('pad') || n.startsWith('fing') || n.startsWith('tip') || n.startsWith('grip') || n === 'shield' || /^h[sbpt]([RL]?\d)/.test(n)) continue
       const to = T[n] ?? ZERO, o = cur[n] ??= [...to], r = n === 'wpn' || n.startsWith('arm') ? rate * 1.2 : rate
       for (let j = 0; j < 3; j++) o[j] = damp(o[j], to[j], r, dt)
       b.rotation.set(o[0], o[1], o[2])
@@ -181,33 +183,23 @@ export class Animator {
     if (rig.bones.handR && close0(rig)) { if (rig.kind === 'human') { props(rig, this.clip ? this.name : null, this.what); serve(rig, this.clip && this.name, this.t, k?.dur) } flex(rig, fingers(this, run), dt) }
     // axelplåtarna följer med en bit, skölden hålls upprätt
     const { padR, padL, armR, armL, foreL, shield } = rig.bones; if (padR) padR.rotation.set(armR.rotation.x * .3, armR.rotation.y * .3, armR.rotation.z * .45); if (padL) padL.rotation.set(armL.rotation.x * .3, armL.rotation.y * .3, armL.rotation.z * .45)
-    // rockens framsida faller över knäna när låret lyfts
-    if (rig.bones.hemL) for (const n of 'LR') rig.bones['hem' + n].rotation.x = Math.min(max0(rig.bones['shin' + n].rotation.x), max0(-rig.bones['leg' + n].rotation.x - .15))
     if (shield) shield.rotation.set(-(armL.rotation.x + foreL.rotation.x) * .85, 0, 0)
     const close = rig.root.visible && (!G.camera || !rig.root.parent || G.camera.position.distanceToSquared(rig.root.position) < 1000)
     // på håll räcker kanterna från bildens tuschfilter: hälften så många trianglar
     if (rig.line && rig.root.parent && G.camera) { const far = G.camera.position.distanceToSquared(rig.root.position) > 1000; if (far !== this.far) { this.far = far; rig.line.visible = !far; rig.mesh.castShadow = !far } }
     if (close) { shieldClear(rig, dt); if (!rig.tool && (string < .05 || this.stance !== 'bow')) holdClear(rig, dt) } follow(rig)
-    this.cloth(dt, m, run, spin, close)
-    // håret svänger på riktigt för dem man ser på nära håll
-    if (rig.hair && !eyes) { const near = rig.root.visible && (!G.camera || !rig.root.parent || rig.fresh || G.camera.position.distanceToSquared(rig.root.position) < 260); if (near) sway(rig, dt, G.time, G.wind ?? [.8, .5]); else settle(rig) }
+    this.tail(m, run)
+    // tyg och hår rör sig på riktigt för dem man ser på nära håll
+    const near = rig.root.visible && (!G.camera || !rig.root.parent || rig.fresh || G.camera.position.distanceToSquared(rig.root.position) < 260)
+    if (rig.nets?.length) { if (near) drape(rig, dt, G.time, G.wind ?? [.8, .5]); else slack(rig, true) }
+    if (rig.hair && !eyes) { if (near) sway(rig, dt, G.time, G.wind ?? [.8, .5]); else settle(rig) }
     // ansikte
     if (rig.face) { this.moodT -= dt; this.blink -= dt; if (this.blink < -.12) this.blink = 1.5 + Math.random() * 4; const n = this.clip && this.name, chat = n === 'talk1' || n === 'talk2' || this.speaking > G.time, merry = n === 'cheer' || n === 'laugh' || n === 'wave' || n === 'toast' || n === 'clapping'; rig.face(fall ? 1 : this.moodT > 0 ? this.mood : this.blink < 0 ? 1 : chat && sin(G.time * 13 + this.phase0() * 3) > .1 ? 5 : merry ? 4 : n === 'cower' ? 6 : this.humour ?? 0) }
   }
   phase0() { return this._p ??= Math.random() * 6 }
 
-  cloth(dt, m, run, spin, close) {
-    const B = this.rig.bones, t = G.time, wind = this.lean = damp(this.lean, .06 + m * .2 + run * .32 + (spin ? .6 : 0), 6, dt), F = this.folds ??= { cape: [], scarf: [] }
-    if (B.cape3) {
-      B.cape.rotation.set(wind + sin(t * 3.1) * .02, 0, sin(t * 1.7) * .02); B.cape2.rotation.set(wind * .35 + sin(t * 4.6 - 1) * (.03 + run * .1), 0, sin(t * 2.3) * .03); B.cape3.rotation.set(wind * .2 + sin(t * 4.6 - 2.3) * (.05 + run * .16), 0, 0)
-      if (close) { const [w, L] = this.rig.cloak, spot = [-1, 0, 1].flatMap(x => [.5, 1].map(y => [x * w * 1.1, -L * y, 0])); hangClear(this.rig, ['cape', 'cape2', 'cape3'], [spot, spot, spot], F.cape, dt) }
-    } else if (B.cape) { B.cape.rotation.set(wind + sin(t * 3.1) * .04, 0, sin(t * 1.7) * .03); B.cape2.rotation.set(wind * .5 + sin(t * 5 - 1) * (.05 + run * .1), 0, sin(t * 2.3) * .04) }
-    if (B.scarf0) { // den långa änden ligger alltid utanpå manteln
-      const base = B.cape3 ? B.cape.rotation.x + .1 : wind + .08, fall = B.cape3 ? [0, B.cape2.rotation.x * .7, B.cape2.rotation.x * .5, B.cape3.rotation.x * .7, .04] : [0, .03, .04, .04, .04]
-      for (let i = 0; B['scarf' + i]; i++) B['scarf' + i].rotation.set((i ? fall[i] : base + run * .25) + sin(t * 5.2 - i * .9) * (.03 + run * .13) * (i ? 1 : .4), 0, sin(t * 3.7 - i * .7) * (.05 + run * .06) + (i ? 0 : .1))
-      if (close && !B.cape3) hangClear(this.rig, ['scarf0', 'scarf1', 'scarf2'], [[[0, -.19, 0]], [[0, -.19, 0]], [[0, -.19, 0]]], F.scarf, dt)
-      B.scarfF.rotation.set(-max0(.02 + run * .1 + sin(t * 2.6) * .03 - B.chest.rotation.x * .2), 0, sin(t * 2.1) * .04)
-    }
+  tail(m, run) {
+    const B = this.rig.bones, t = G.time
     if (B.tail0) { const p = this.phase0(), wag = this.mood === 2 && this.moodT > 0 ? 9 : 2.1; for (let i = 0; B['tail' + i]; i++) B['tail' + i].rotation.set((i ? .16 : -.45 + run * .6 + m * .15) + sin(t * 1.6 + p - i * .8) * .1, sin(t * wag + p - i * .7) * (.16 + m * .12), 0) }
   }
 }

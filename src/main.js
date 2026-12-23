@@ -141,9 +141,10 @@ const eye = new T.Vector3(), look = new T.Vector3(), dir = new T.Vector3(), ray 
 function follow(dt, c, R, p, yaw, pitch, want, solo) {
   const hall = hallAt(p.pos.x, p.pos.z), up = (p.mount ? 1.1 : 0) + (p.buffs.giant ? .9 : 0); look.set(p.pos.x, p.pos.y + 1.75 + up - p.air * .3, p.pos.z); if (hall) want = min(want, 5.2)
   if (!solo) { look.lerp(tmp.set(G.buddy.pos.x, G.buddy.pos.y + 1.7, G.buddy.pos.z), .5); want += dist(p.pos, G.buddy.pos) * .8 } else { const side = p.held.draw != null ? 1 : .62; look.x += cos(yaw) * side; look.z -= sin(yaw) * side }
-  dir.set(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)); let len = want
+  // tittar man uppåt stannar kameran nere vid marken och vrider sig mot himlen i stället
+  const low = -.42, tip = max(0, low - pitch); pitch = max(low, pitch); dir.set(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)); let len = want
   for (let d = .5; d < want; d += .28) { const x = look.x + dir.x * d, y = look.y + dir.y * d, z = look.z + dir.z * d; if (hall && y > (hall.y ?? CITY.h) + hall.h - .5 || y < height(x, z) + .3 || blocksNear(x, z).some(b => max(b.a, b.b) > .9 && abs(x - b.x) < b.a + .2 && abs(z - b.z) < b.b + .2 && y < height(b.x, b.z) + b.h)) { len = max(.7, d - .35); break } }
-  R.d = len < R.d ? damp(R.d, len, 22, dt) : damp(R.d, len, 4, dt); eye.copy(look).addScaledVector(dir, R.d); eye.y = max(eye.y, height(eye.x, eye.z) + .4); c.position.copy(eye); const k = G.shake * G.shake * .9 + G.shake * .12; c.lookAt(look); c.position.x += (random() - .5) * k; c.position.y += (random() - .5) * k; c.rotation.z += (random() - .5) * k * .03
+  R.d = len < R.d ? damp(R.d, len, 22, dt) : damp(R.d, len, 4, dt); eye.copy(look).addScaledVector(dir, R.d); eye.y = max(eye.y, height(eye.x, eye.z) + .4); c.position.copy(eye); const k = G.shake * G.shake * .9 + G.shake * .12; c.lookAt(look); if (tip) c.rotateX(tip); c.position.x += (random() - .5) * k; c.position.y += (random() - .5) * k; c.rotation.z += (random() - .5) * k * .03
   // andning och steg ger kameran lite liv
   c.position.y += sin(G.time * 1.1) * .012 + (p.speed > 6 && !p.air ? abs(sin(p.anim.phase)) * .03 : 0); const fov = (G.split ? 64 : 56) + (G.fx?.speed ?? 0) * 9 + (p.mount && p.speed > 13 ? 8 : p === G.player && p.sprint && p.speed > 7 ? 4 : 0); if (abs(c.fov - fov) > .05) { c.fov = damp(c.fov, fov, 9, dt); c.updateProjectionMatrix() } c.updateMatrixWorld(); return R.d
 }
@@ -155,7 +156,7 @@ function eyes(dt, c, p, yaw, pitch) {
 }
 const headY = { y: 0 }
 function camera(dt) {
-  const p = G.player, I = G.input, first = p.firstPerson = !!s.first && !G.split && !G.buddy && !p.buffs.giant; if (p.rig.mask) p.rig.mask.visible = !first; if (p.rig.wasFirst !== first) { p.rig.wasFirst = first; p.rig.bones.head.scale.setScalar(first ? .001 : 1) }
+  const p = G.player, I = G.input, first = p.firstPerson = !!s.first && !G.split && !G.buddy && !p.buffs.giant; if (p.rig.mask) p.rig.mask.visible = !first; if (p.rig.wasFirst !== first) { p.rig.wasFirst = first; p.rig.bones.head.scale.setScalar(first ? .001 : p.rig.headSize ?? 1) }
   if (first) { eyes(dt, G.camera, p, I.yaw, I.pitch); p.rig.root.visible = true; return }
   const want = I.zoom + (G.boss?.dragon ? 6 : G.boss ? 2 : 0) + (p.mount ? 1.6 : 0) - (p.held.draw != null ? 2.2 : 0), solo = !G.buddy || G.split
   const d = follow(dt, G.camera, rigs[0], p, I.yaw, I.pitch, want, solo); p.rig.root.visible = G.split || d > 1.2; if (G.split) follow(dt, G.cam2, rigs[1], G.buddy, G.buddy.camYaw, .22, 6.6, true)

@@ -36,7 +36,7 @@ export class Input {
   }
   get locked() { return document.pointerLockElement === this.view }
   closed = -9999
-  look(x, y) { this.yaw -= x; this.pitch = clamp(this.pitch + y, s.first ? -1.35 : -.75, s.first ? 1.4 : 1.25) }
+  look(x, y) { this.yaw -= x; this.pitch = clamp(this.pitch + y, -1.5, 1.5) }
   setTouch() { this.touch = true; document.body.classList.add('touch'); this.#hint() }
   touchAim() { if (this.touch) { const t = G.player.aim.near; if (t) this.assist = t } }
   /** Be om muslås. Nekas det går vi över till fritt läge utan att störa. */

@@ -45,7 +45,7 @@ export function quadruped(name, coat) {
   const o = coat ? { ...species[name], coat, belly: coat } : species[name], model = cache[name + (coat ?? '')] ??= (() => {
     const k = new Kit(), { H, L } = o
     k.bone('body', null, 0, H, 0).bone('rear', 'body', 0, 0, -L * .45).bone('front', 'body', 0, .02, L * .4).bone('neck', 'front', 0, .1, .12).bone('head', 'neck', ...o.neck)
-    k.bone('rump', 'rear', 0, -.02, -.16).bone('breast', 'front', 0, 0, .16).bone('t0', 'rear', 0, .1, -.2).bone('t1', 't0', 0, -.02, -o.tail * .35).bone('t2', 't1', 0, 0, -o.tail * .35)
+    k.bone('rump', 'rear', 0, -.02, -.16).bone('breast', 'front', 0, 0, .16).bone('t0', 'rear', 0, .1, o.horse ? -.15 : -.2).bone('t1', 't0', 0, o.horse ? -.05 : -.02, o.horse ? -.12 : -o.tail * .35).bone('t2', 't1', 0, o.horse ? -.28 : 0, o.horse ? -.08 : -o.tail * .35)
     k.tube(['rump', 'rear', 'body', 'front', 'breast'], [o.r[0] * .45, o.r[0], o.r[1] * .93, o.r[2], o.r[2] * .55], o.coat, { flat: .88 })
     k.add('front', 'orb', o.belly, [0, -o.r[2] * .3, .06], [o.r[2] * 1.5, o.r[2] * 1.5, L * .6]).add('body', 'orb', o.belly, [0, -o.r[1] * .45, 0], [o.r[1] * 1.35, o.r[1] * 1.15, L * .9])
     k.tube(['front', 'neck', 'head'], [o.r[2] * .8, o.r[2] * .7, o.head * .42], o.coat); k.add('neck', 'orb', o.belly, [0, o.neck[1] * .25, .1], [o.head * .8, o.neck[1] + .2, o.head * .8], [-.4, 0, 0])
@@ -66,11 +66,15 @@ export function quadruped(name, coat) {
     if (o.mane) for (let i = 0; i < 7; i++) k.add(i < 3 ? 'front' : i < 6 ? 'body' : 'rear', lock(.28, .14, -.7), INK, [0, o.r[1] * .7, .18 - (i % 3) * .2], 1, [-.5, 0, 0])
     if (o.horse) {
       const M = ['#3a3540', '#e6dfd0'].includes(o.coat) ? (o.coat === '#3a3540' ? '#1f1b26' : '#c9bfae') : '#2f2427'
-      for (let i = 0; i < 6; i++) k.add('neck', lock(.34, .16, -.5, .3), M, [0, .12 + i * .1, -.02 + i * .06 - .1], 1, [-1.2, 0, (i % 2 - .5) * .7]); k.add('head', lock(.28, .14, .3, .4), M, [0, .16, .02], 1, [1.5, 0, 0]); for (let i = -1; i <= 1; i++) k.add('t0', lock(.95, .22, .25, .5), M, [i * .06, .02, -.05], 1, [PI + .55, 0, i * .12])
+      for (let i = 0; i < 18; i++) { const t = i / 17; k.add('neck', lock(.36 - t * .06, .13, .12, .35, 7), M, [0, .1 + t * .62, -.2 + t * .4 + .03], 1, [PI + .3 - t * .2, 0, (i % 2 ? 1 : -1) * (.5 + (i % 3) * .08)]) } k.add('head', lock(.28, .14, .3, .4), M, [0, .16, .02], 1, [1.5, 0, 0]); { // svansen är ett enda tagel som följer sin kedja
+        const N = 14, at = t => { const u = t * 3, i = Math.min(2, Math.floor(u)), f = u - i, P = [[0, 0, 0], [0, -.05, -.12], [0, -.33, -.2], [0, -.72, -.22]], c = j => P[Math.max(0, Math.min(3, j))]; return [0, 1, 2].map(k3 => { const a = c(i - 1)[k3], b = c(i)[k3], d = c(i + 1)[k3], e = c(i + 2)[k3]; return .5 * (2 * b + (d - a) * f + (2 * a - 5 * b + 4 * d - e) * f * f + (3 * b - a - 3 * d + e) * f ** 3) }) }
+        const w = t => { const u = t * 3; return { t0: Math.max(0, 1 - Math.max(0, u - .7)), t1: Math.max(0, 1 - abs(u - 1.6) / .9), t2: Math.max(0, Math.min(1, (u - 1.7))) } }
+        k.band = .3; k.cloak('hair', 2, 1); k.cloth('t0', N, 12, (i, j) => { const t = i / (N - 1), p = at(t), a = j / 12 * TAU, r = (.035 + .085 * sin(Math.min(1, t * 1.25 + .06) * PI) ** .8) * (1 - .25 * t) * (j % 2 ? 1 : .86) + .004; return [p[0] + sin(a) * r * .9, p[1] - (t > .9 ? (j % 3) * .05 : 0), p[2] + cos(a) * r * .75, w(t)] }, M, true); k.cloak(null); k.band = 0
+      }
       k.add('body', 'orb', '#7a3f3a', [0, .3, .02], [.62, .16, .78]).add('body', 'orb', '#6b4538', [0, .39, .02], [.42, .18, .62]).add('body', 'orb', '#6b4538', [0, .47, -.24], [.36, .2, .12]).add('body', 'cyl', '#5b3a30', [0, -.02, .02], [.66, .1, .7]); for (const s of [-1, 1]) k.add('body', 'box', '#5b3a30', [s * .335, .05, .06], [.03, .6, .06]).add('body', 'cyl', '#c99a45', [s * .37, -.28, .06], [.14, .05, .14], [PI / 2, 0, 0]).add('head', 'box', '#5b3a30', [s * .12, -.03, .28], [.02, .05, .4]); k.add('head', 'cyl', '#5b3a30', [0, 0, .32], [.27, .04, .25], [PI / 2, 0, 0])
     }
     if (name === 'Wolf') for (let i = 0; i < 9; i++) { const a = i / 9 * TAU; k.add('neck', lock(.32, .2, .2), i % 2 ? '#6b7288' : o.coat, [sin(a) * .16, .06 + cos(a) * .15, .02], 1, [-1.9 * 1 + cos(a) * .3, 0, -sin(a) * .5]) }
-    k.tube(['t0', 't1', 't2'], o.bushy ? [.05, .16, .1] : [.07, name === 'Wolf' ? .11 : .06, .03], o.coat); k.add('t2', 'orb', o.bushy ? o.belly : o.coat, [0, 0, -o.tail * .15], [o.bushy ? .2 : .08, o.bushy ? .2 : .08, o.tail * .45])
+    if (!o.horse) k.tube(['t0', 't1', 't2'], o.bushy ? [.05, .16, .1] : [.07, name === 'Wolf' ? .11 : .06, .03], o.coat); if (!o.horse) k.add('t2', 'orb', o.bushy ? o.belly : o.coat, [0, 0, -o.tail * .15], [o.bushy ? .2 : .08, o.bushy ? .2 : .08, o.tail * .45])
     return k.bake(1.8)
   })()
   const rig = spawn(model); rig.kind = 'beast'; rig.species = name; rig.root.scale.setScalar(o.scale); rig.scale = o.scale; rig.height = (o.H + o.neck[1] + o.head) * o.scale + .3
@@ -84,7 +88,7 @@ export function quadruped(name, coat) {
     B.body.position.y = rig.rest.body[1] * (1 - st.crouch * .33) * (1 - st.side) + st.side * .24 + abs(s) * .05 * m + run * max(0, s) * .1; B.body.rotation.set(run * m * c * .12 + st.crouch * .18 - st.up * .35 - hurt * .3, 0, st.side * 1.5)
     B.front.rotation.x = -run * c * .16; B.rear.rotation.x = run * c * .2
     B.neck.rotation.x = -st.howl * .75 + st.graze * (name === 'Hare' ? .4 : 1.1) + st.crouch * .3 - st.up * .1 + sin(ph * .5) * .03 + run * .25 - hurt * .5; B.head.rotation.x = -st.howl * .7 + st.graze * .5 - st.bite * .45 - run * .2; B.jaw.rotation.x = st.bite * .85 + (st.graze > .5 ? abs(sin(G.time * 7)) * .15 : 0)
-    B.t0.rotation.set((o.bushy ? -.1 : .55) - run * .55 + st.crouch * .4, sin(G.time * 3 + ph * .3) * .25, 0); B.t1.rotation.set(-.1, sin(G.time * 3 - .8) * .3, 0); B.t2.rotation.set(-.15, sin(G.time * 3 - 1.6) * .3, 0)
+    B.t0.rotation.set((o.horse ? .12 : o.bushy ? -.1 : .55) - run * .55 + st.crouch * .4, sin(G.time * 3 + ph * .3) * .25, 0); B.t1.rotation.set(-.1, sin(G.time * 3 - .8) * .3, 0); B.t2.rotation.set(-.15, sin(G.time * 3 - 1.6) * .3, 0)
   }
   return rig
 }
