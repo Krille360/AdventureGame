@@ -8,7 +8,7 @@ export const shapes = {
   box: new T.BoxGeometry(),
   ball: new T.IcosahedronGeometry(.5, 0),
   round: new T.IcosahedronGeometry(.5, 1),
-  orb: new T.SphereGeometry(.5, 18, 13),
+  orb: new T.SphereGeometry(.5, 18, 13), bead: new T.SphereGeometry(.5, 11, 8),
   cone: new T.ConeGeometry(.5, 1, 8),
   cyl: new T.CylinderGeometry(.5, .5, 1, 18),
   bell: new T.CylinderGeometry(.33, .5, 1, 10),
@@ -70,6 +70,7 @@ export class Kit {
 
   /** Fäst en form vid ett ben. s är storlek (tal eller [x,y,z]), glow gör den självlysande. */
   add(bone, geo, color, p = [0, 0, 0], s = 1, r = [0, 0, 0], glow = 0, follow) {
+    if (geo === 'orb' && this.fine === false) geo = 'bead' // vanligt folk klarar sig med grövre kulor
     if (typeof geo === 'string') geo = shapes[geo]
     const b = this.index[bone], o = this.bones[b].w
     const scale = typeof s === 'number' ? [s, s, s] : s
@@ -83,11 +84,18 @@ export class Kit {
 
   /** Tyg: ett rutnät av punkter mätta från ett ben, där varje punkt kan följa flera ben. point(i, j) ger [x, y, z, vikter]. */
   cloth(bone, rows, cols, point, color, loop = false, tune) {
-    const o = this.bones[this.index[bone]].w, pos = [], idx = [], bind = [], F = this.fabric, uv = F ? [] : null; let tint = null, fix = null
+    const o = this.bones[this.index[bone]].w, pos = [], idx = [], bind = [], F = this.fabric, uv = F ? [] : null; const drop = [], nrm = [], right = (a, b, c) => { const N = nrm[a] ?? nrm[b] ?? nrm[c]; if (!N) return true; const q = i => pos[i] - pos[a * 3 + i % 3], A = [0, 1, 2].map(i => q(b * 3 + i)), B = [0, 1, 2].map(i => q(c * 3 + i)); return (A[1] * B[2] - A[2] * B[1]) * N[0] + (A[2] * B[0] - A[0] * B[2]) * N[1] + (A[0] * B[1] - A[1] * B[0]) * N[2] > 0 }; let tint = null, fix = null
     // med mönster får sömmen en egen kolumn, annars dras hela rutan ihop i skarven
     if (F && loop) { const C = cols, P = point; cols = C + 1; loop = false; point = (i, j) => P(i, j % C); var seam = C }
-    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const P0 = point(i, j), [x, y, z, f, w, t] = P0; if (P0.mute) this.mute.add(this.n + i * cols + j); if (P0.nrm) (fix ??= []).push([i * cols + j, P0.nrm]); if (t) (tint ??= []).push(t[0], t[1]); pos.push(o[0] + x, o[1] + y, o[2] + z); bind.push(this.mix(f)); if (uv) uv.push(seam && j === seam ? 1 : w?.[0] ?? j / (seam ?? cols - 1), w?.[1] ?? i / (rows - 1)); if (i && (j || loop)) { const a = (i - 1) * cols + (j || cols) - 1, b = (i - 1) * cols + j, c = a + cols, d = b + cols; idx.push(a, c, b, b, c, d) } }
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const P0 = point(i, j), [x, y, z, f, w, t] = P0; if (P0.mute) this.mute.add(this.n + i * cols + j); drop[i * cols + j] = P0.drop; nrm[i * cols + j] = P0.nrm; if (P0.cov) (this.cov ??= new Map()).set(this.n + i * cols + j, P0.cov); if (P0.nrm) (fix ??= []).push([i * cols + j, P0.nrm]); if (t) (tint ??= []).push(t[0], t[1]); pos.push(o[0] + x, o[1] + y, o[2] + z); bind.push(this.mix(f)); if (uv) uv.push(seam && j === seam ? 1 : w?.[0] ?? j / (seam ?? cols - 1), w?.[1] ?? i / (rows - 1)); if (i && (j || loop)) { const a = (i - 1) * cols + (j || cols) - 1, b = (i - 1) * cols + j, c = a + cols, d = b + cols; if (!(drop[a] || drop[b] || drop[c] || drop[d])) idx.push(a, c, b, b, c, d) } }
+    if (fix) for (let i = idx.length - 3; i >= 0; i -= 3) if (!right(idx[i], idx[i + 1], idx[i + 2])) idx.splice(i, 3) // rutor som vikts åt fel håll när ytan flyttades
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); if (fix) for (const [n, q] of fix) g.attributes.normal.setXYZ(n, ...q); tune?.(g); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); if (seam) { const N = g.attributes.normal; for (let i = 0; i < rows; i++) { const a = i * cols, b = a + seam; v.fromBufferAttribute(N, a); q3.fromBufferAttribute(N, b); v.add(q3).normalize(); N.setXYZ(a, v.x, v.y, v.z); N.setXYZ(b, v.x, v.y, v.z) } } this.#push(g, color, 0, m4.identity(), i => bind[i], false, tint); return this
+  }
+
+  /** En färdig sammanhängande form, mätt från ett ben, där varje punkt kan följa flera ben. */
+  shape(bone, geo, color, bind, tint) {
+    const o = this.bones[this.index[bone]].w, P = geo.attributes.position, B = [], C = tint && []; for (let i = 0; i < P.count; i++) { const p = [P.getX(i), P.getY(i), P.getZ(i)]; B.push(this.mix(bind(...p))); if (tint) C.push(...tint(...p)) }
+    this.#push(geo, color, 0, m4.makeTranslation(...o), i => B[i], false, C || null); return this
   }
 
   /** Mjuk slang som följer en kedja av ben, för halsar, svansar och kroppar. */

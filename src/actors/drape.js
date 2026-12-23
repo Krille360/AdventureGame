@@ -50,6 +50,19 @@ export function behind(N, p, back, side, gap) {
   let z = (a.dot(back) * (1 - e) + b.dot(back) * e); if (N.C > 1) { const c = x > 0 === N.flip ? 0 : N.C - 1, k = min(1, abs(x) / half), i = c * N.R + r; z = z * (1 - k) + k * (N.p[i].dot(back) * (1 - e) + N.p[i + 1].dot(back) * e) } const s = z + gap - p.dot(back); if (s > 0) p.addScaledVector(back, s)
 }
 
+/**
+ * En kjol är alltid hel runt benen. Varje våd hör till en riktning från höften, och ska på varje höjd
+ * ligga utanför det ben som når längst ut åt det hållet, väven mellan punkterna inräknad.
+ * Då kan ett knä aldrig sticka igenom tyget och våderna aldrig trassla ihop sig.
+ */
+function around(N, solid, p, c, r, gap) {
+  t1.copy(p).applyMatrix4(N.inv); const A = c / N.C * TAU, step = TAU / N.C, R0 = N.rest[c * N.R + r], dy = (N.len[0] ?? .15) * .55; let q = hypot(t1.x, t1.z), a = Math.atan2(t1.x, t1.z) - A; a = Math.atan2(Math.sin(a), Math.cos(a))
+  const lim = step * .42; if (abs(a) > lim || q < .03) a = max(-lim, min(lim, a)); a += A; const x = Math.sin(a), z = Math.cos(a); let need = min(.1, hypot(R0.x, R0.z) * .5)
+  for (const b of solid) { const { a: P, b: Q, r: g } = b.cap, hi = max(P.y, Q.y) + g, lo = min(P.y, Q.y) - g; if (t1.y - dy > hi || t1.y + dy < lo) continue
+    for (let k = -1; k <= 1; k++) { const y = t1.y + dy * k; if (y > hi || y < lo) continue; const h = Q.y - P.y, t = max(0, min(1, abs(h) < .02 ? (k + 1) / 2 : (y - P.y) / h)), cx = P.x + (Q.x - P.x) * t, cz = P.z + (Q.z - P.z) * t, over = y - (P.y + h * t), rr = g * g - over * over; if (rr <= 0) continue
+      const along = cx * x + cz * z, off = max(0, abs(cx * z - cz * x) - q * step * .5), s = rr - off * off; if (s > 0) need = max(need, along + Math.sqrt(s) + gap) } }
+  need = min(need, .46); const w = max(q, need); if (w === q && x * t1.z === z * t1.x) return; t1.x = x * w; t1.z = z * w; p.copy(t1.applyMatrix4(N.at.matrixWorld))
+}
 const back = V(), side = V()
 /** Ett steg för alla nät på figuren. wind = vindens fart [x, z] i meter per sekund. */
 export function drape(rig, dt, time, wind) {
@@ -59,6 +72,7 @@ export function drape(rig, dt, time, wind) {
     const M = N.at.matrixWorld, solid = rig.solidFor?.[N.stops] ?? ((rig.solidFor ??= {})[N.stops] = (rig.body ?? []).filter(c => c.stops.includes(N.stops))); N.inv ??= new T.Matrix4(); N.inv.copy(M).invert(); N.at.getWorldQuaternion(aq); N.was ??= aq.clone()
     for (let i = 0; i < N.rest.length; i++) { const g = N.goal[i].copy(N.rest[i]).applyMatrix4(M), k = N.leg?.[i]; if (k && k.w > 0) g.lerp(w.copy(k.p).applyMatrix4(rig.bones['leg' + k.s].matrixWorld), k.w) }
     if (!N.live || N.p[0].distanceToSquared(N.goal[0]) > 1.2 || abs(aq.dot(N.was)) < .86) { N.goal.forEach((g, i) => { N.p[i].copy(g); N.o[i].copy(g) }); N.live = true }
+    if (N.legs) for (const c of solid) { const C = c.cap ??= { a: V(), b: V(), r: 0 }; C.a.set(...c.a).applyMatrix4(c.bone.matrixWorld).applyMatrix4(N.inv); C.b.set(...c.e).applyMatrix4(c.bone.matrixWorld).applyMatrix4(N.inv); C.r = c.r + (c.bone.name[0] === 's' || c.bone.name[0] === 'l' ? .012 + .01 * (N.C < 12) : 0) }
     N.was.copy(aq); const drag = N.drag ?? 1.1, W = hypot(...wind), gap = (N.gap ?? .012) * S
     for (let s = 1; s <= n; s++) {
       const keep = Math.exp(-drag * h)
@@ -77,11 +91,9 @@ export function drape(rig, dt, time, wind) {
         if (N.C > 1) for (let c = 0; c < N.C - (N.loop ? 0 : 1); c++) for (let r = 1; r < N.R; r++) { const a = N.p[c * N.R + r], b = N.p[(c + 1) % N.C * N.R + r], l0 = N.wide[c * N.R + r] * S; d.subVectors(b, a); const l = d.length() || 1e-5, to = l > l0 * 1.18 ? l0 * 1.18 : l < l0 * .5 ? l0 * .5 : l; if (to !== l) { d.multiplyScalar((l - to) / l * .5); a.add(d); b.sub(d) } }
         for (let c = 0; c < N.C; c++) for (let r = 1; r < N.R; r++) {
           const i = c * N.R + r, p = N.p[i], u = N.p[i - 1], l0 = N.len[i - 1] * S; if (p.y > u.y - l0 * (N.lift ?? -.4)) p.y = u.y - l0 * (N.lift ?? -.4); 
-          const face = N.leg?.[i].f
+          if (N.legs) { d.subVectors(p, u); p.copy(u).addScaledVector(d, l0 / (d.length() || 1e-5)); around(N, solid, p, c, r, gap / S); continue }
           for (const b of solid) {
-            // framsidan av en kjol ligger alltid framför låret och baksidan bakom, hur fort benet än lyfts
-            if (face && b.name[0] === 'l') { t1.copy(p).applyMatrix4(b.inv); const R = b.r + gap / S + (face > 0 ? .034 : .008) * min(1, max(0, -b.bone.rotation.x * 1.2)); if (abs(t1.x) < R * .96 && t1.y < b.a[1] + .05 && t1.y > b.e[1] - .04) { const z = Math.sqrt(R * R - t1.x * t1.x); if (t1.z * face < z) { t1.z = z * face; p.copy(t1.applyMatrix4(b.bone.matrixWorld)) } } }
-            else if (inside(b, p.x, p.y, p.z, gap)) p.add(push)
+            if (inside(b, p.x, p.y, p.z, gap)) p.add(push)
           }
           if (N.hug) rig.hug?.(p, N.hug)
           if (N.over) for (const q2 of N.over) { const K = net(rig, q2); if (K?.live) K.loop ? clearSkirt(K, p, gap) : behind(K, p, back, side, gap) }

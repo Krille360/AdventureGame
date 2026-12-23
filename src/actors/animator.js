@@ -141,7 +141,7 @@ export class Animator {
     let y = m ? abs(c) * (.05 + run * .05) - .03 * run : br * .008
     // vila: tyngden på ena benet, höften ut och knät mjukt. Kvinnor svänger mer, män står bredare
     let sway_ = 0; if (rig.kind === 'human' && m < 1 && !air && !guard && !still) { const q = (1 - m) * (rig.sex === 'f' ? 1 : .45), S = this.side = damp(this.side ?? 1, sin(G.time * .13 + this.phase0() * 2) > 0 ? 1 : -1, 1.6, dt), roll = .075 * S * q; sway_ = .036 * S * q; add('hips', 0, -.1 * S * q, -roll); const L = S > 0 ? 'L' : 'R', D = S > 0 ? 1 : -1, k = Math.abs(S) * q; for (const n of 'RL') add('leg' + n, 0, .08 * S * q, roll - sway_ * .95 + (n === 'L' ? 1 : -1) * (rig.sex === 'f' ? .012 : .075) * q); add('leg' + L, -.17 * k, .22 * D * k, .03 * D * k); add('shin' + L, .24 * k); add('chest', -.035 * q, .07 * S * q, roll * 1.25); add('head', .02 * q, .04 * S * q, -roll * .55); if (this.stance === 'none') { add('armR', .03 * q, 0, -.02 * q - roll * .4); add('armL', .03 * q, 0, .02 * q - roll * .4); add('foreR', -.1 * q, 0, 0); add('foreL', -.1 * q, 0, 0) } }
-    if (rig.spread) { add('armR', 0, 0, -rig.spread * .8); add('armL', 0, 0, rig.spread * .8) } // händerna går fria från kjolen
+    if (rig.spread) { add('armR', 0, 0, -rig.spread); add('armL', 0, 0, rig.spread) } // händerna går fria från kjolen
     if (air) { T.legR = [-.75, 0, 0]; T.shinR = [1.1, 0, 0]; T.legL = [.25, 0, 0]; T.shinL = [.75, 0, 0]; add('armL', -.4, 0, .9); add('armR', .1, 0, -.6) }
     if (guard) { add('armL', -.95 * guard, 0, -.28 * guard); add('foreL', -.35 * guard); add('chest', .16 * guard, .55 * guard); y -= .1 * guard; add('legL', -.4 * guard); add('shinL', .45 * guard); add('legR', .35 * guard) }
 

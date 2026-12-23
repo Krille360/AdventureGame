@@ -9,7 +9,7 @@ import { Pool } from '../gfx/kit.js'
 import { ease } from './body.js'
 import { sin, cos, PI, TAU, abs, max, min, lerp } from '../core/math.js'
 
-export const HEAD = { x: .137, y: .172, z: .15, up: .166 }
+export const HEAD = { x: .128, y: .172, z: .15, up: .166 }
 /** Miner: 0 öppen, 1 blink, 2 arg, 3 smärta, 4 glad, 5 pratar, 6 orolig, 7 skeptisk. */
 export const MOOD = { calm: 0, shut: 1, angry: 2, pain: 3, glad: 4, talk: 5, worried: 6, doubt: 7 }
 
@@ -18,8 +18,8 @@ const line_ = P => y => { const n = P.length; if (y <= P[0][0]) return P[0][1]; 
 const upper = [[.0, .995], [.2, 1], [.4, .955], [.6, .84], [.78, .655], [.9, .45], [.97, .25], [1, 0]]
 /** Ansiktets kontur rakt framifrån: halva bredden på varje höjd, från hakspets till hjässa. */
 const wide = {
-  f: line_([[-1, .09], [-.985, .17], [-.95, .30], [-.88, .465], [-.78, .625], [-.66, .762], [-.52, .868], [-.36, .938], [-.18, .972], ...upper]),
-  m: line_([[-1, .15], [-.985, .245], [-.95, .365], [-.88, .505], [-.78, .65], [-.66, .775], [-.52, .875], [-.36, .935], [-.18, .975], ...upper]),
+  f: line_([[-1, .075], [-.985, .15], [-.95, .275], [-.88, .44], [-.78, .605], [-.66, .75], [-.52, .863], [-.36, .935], [-.18, .972], ...upper]),
+  m: line_([[-1, .12], [-.985, .21], [-.95, .335], [-.88, .485], [-.78, .64], [-.66, .775], [-.52, .875], [-.36, .935], [-.18, .975], ...upper]),
   o: line_([[-1, .26], [-.97, .36], [-.9, .5], [-.8, .65], [-.66, .81], [-.52, .92], [-.36, .97], [-.18, .985], ...upper]),
 }
 /** Profilen: hur långt fram pannan, kinderna och hakan når, och hur långt bak nacken går. */
@@ -50,7 +50,7 @@ export function skull(a, y, kind = 'f', out = 0, P = PLAIN) {
     const X = abs(x)
     z += (o ? .09 : (f ? .052 : .078) * (1 + .5 * P.nose)) * Math.exp(-((x / (o ? .2 : f ? .1 : .115)) ** 2)) * (y > -.53 ? Math.exp(-(((y + .53) / .2) ** 2)) : Math.exp(-(((y + .53) / .055) ** 2))) // näsan
     z -= .034 * bump(y, -.17, .13) * bump(X, .46, .24) + .022 * bump(y, -.12, .09) * bump(X, 0, .13); x *= 1 - .018 * bump(y, -.12, .13) * bump(X, .85, .3) // ögonhålor och näsrot
-    z += (f ? .02 : .014) * bump(y, -.695, .05) * bump(X, 0, .16) - .022 * bump(y, -.79, .045) * bump(X, 0, .2) + (f ? .018 : .03) * bump(y, -.9, .07) * bump(X, 0, .2) // läppar, gropen under och hakan
+    z += (f ? .013 : .01) * bump(y, -.695, .06) * bump(X, 0, .17) - .012 * bump(y, -.79, .055) * bump(X, 0, .22) + (f ? .012 : .024) * bump(y, -.9, .08) * bump(X, 0, .2) // läppar, gropen under och hakan
   }
   { const r = max(0, 1 - (y - yj) / .1), q = 1 - .05 * r * r * (1 - bump(a, 0, .5) * .4); x *= q; z *= q } // käkens underkant är rundad, inte vass
   const drop = y < -.25 ? (y + .25) * HEAD.y * .2 * P.chin : 0, g = o ? 1.05 : 1
