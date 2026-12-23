@@ -106,12 +106,12 @@ export function figure({ sex = 'm', bust = .45, muscle = .4, hips = .5, butt = .
       d += .24 * g_(x, .014) * ease(.09, .2, y) * (1 - ease(.52, .64, y)) + .2 * g_(X - .036, .012) * g_(y - .1, .014)
       d += (f ? .78 : .5) * g_(x, .012 + bt * .003) * (1 - ease(.035, .1, y)); b += (f ? .2 : .08) * g_(X - G.x, .045) * g_(y - G.y - .02, .04) * ease(-.03, .03, y)
     }
-    return [near(d), b]
+    const calm = ease(.05, .16, y); return [near(d) * calm, b * calm] // höfter och ben har samma rena ton, skuggan kommer bara från ljuset
   }
   /** Samma sak för en lem. d = längs lemmen, a = riktning, s = sida. */
   const limbHue = (leg, d, a, s) => {
     const front = cos(a), inner = -sin(a) * s; if (!leg) return [.12 * ease(.12, .2, d) * ease(.2, 1, inner) + .2 * g_(d - half, .02) * ease(.3, 1, front), 0 * d + .42 * g_(d - half, .03) * ease(.1, 1, -front)]
-    return [.30 * ease(.1, 1, inner) * ease(.06, .16, d) * (1 - ease(.16, .26, d)) + (f ? .2 : .14) * g_(d - .125 - bt * .012, .02) * ease(.25, .9, -front) * ease(1, .1, abs(sin(a) - .15 * s)) + .2 * g_(d - knee - .035, .014) * ease(.3, .9, front) + .12 * g_(d - knee, .05) * ease(.4, 1, -front) + .08 * ease(.2, 1, -front) * ease(knee + .1, knee + .2, d), .46 * g_(d - knee + .005, .032) * ease(.2, 1, front) + .14 * g_(d - .2, .05) * ease(.2, 1, -front) + .34 * ease(lL - .06, lL, d)]
+    return [.2 * g_(d - knee - .035, .014) * ease(.3, .9, front) + .12 * g_(d - knee, .05) * ease(.4, 1, -front) + .08 * ease(.2, 1, -front) * ease(knee + .1, knee + .2, d), .46 * g_(d - knee + .005, .032) * ease(.2, 1, front) + .34 * ease(lL - .06, lL, d)]
   }
   return {
     hue, limbHue, S, f, m, bust, armY, chestY, neckY, aL, lL, half, knee, B, rad, torso, spine, soft: f,

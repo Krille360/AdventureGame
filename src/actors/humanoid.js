@@ -167,8 +167,8 @@ function clothe(k, W, F, o, c) {
 
   // ---- byggdelar ----
   const belt = (y = waist, col = LEATHER, h = .034, out = .026) => { W.wrap(col, y - h / 2, y + h / 2, { out, rows: 3, f: ['leather', 3, 1] }); const z = F.rad(y, 0) + out; k.add('hips', 'box', trim, [0, y, z + .004], [.05, h * 1.35, .014]).add('hips', 'box', col, [0, y, z + .008], [.026, h * .7, .014]) }
-  const pants = (col, d, out = .009) => { W.wrap(col, -.165, waist + .012, { out, snug: .05 }); W.both('leg', col, -.05, d, { out, snug: .05, rows: 16, cols: 14, f: 'drape' }) }
-  const shorts = (col, d = .07) => { W.wrap(col, -.165, waist - .004, { out: .004, snug: .05 }); W.both('leg', col, -.05, d, { out: .004, snug: .05, rows: 5, cols: 14, f: 'drape' }) }
+  const pants = (col, d, out = .009) => { W.wrap(col, -.165, waist + .012, { out, snug: .05, f: null }); W.both('leg', col, -.05, d, { out, snug: .05, rows: 16, cols: 14, f: null }) }
+  const shorts = (col, d = .07) => { W.wrap(col, -.165, waist - .004, { out: .004, snug: .05, f: null }); W.both('leg', col, -.05, d, { out: .004, snug: .05, rows: 5, cols: 14, f: null }) }
   const highs = (col, d = .22, edge = trim) => { W.both('leg', col, d, lL - .01, { out: .0045, rows: 15, cols: 14 }); W.cuff('leg', edge, d, .02, { out: .008 }) }
   const boots = (col, d, { cuff = shade(col, 1.3), heel = f ? .034 : .014, toe } = {}) => { W.both('leg', col, d, lL + .012, { out: .0115, rows: 13, cols: 14, f: 'boot' }); W.both('leg', cuff, d - .012, d + .04, { out: .017, flare: .004, rows: 3, f: ['leather', 2, 1] }); for (const n of 'RL') W.shoe(n, toe ?? col, { heel }) }
   const sleeves = (col, d0, d1, o2 = {}) => W.both('arm', col, d0, d1, { out: .009, rows: 13, cap: d0 < 0, ...o2 })
