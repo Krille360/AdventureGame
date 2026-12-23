@@ -1,4 +1,4 @@
-# AdventureGame: Eldoria 8.0
+# AdventureGame: Eldoria 8.1
 
 A hand-inked 3D adventure RPG in the browser. You arrive in the capital with a bad weapon and one skill. Everything else is bought, learned, practised, brewed, forged or cooked. Beyond the walls lies a continent of four countries, and you only get one life in it.
 
@@ -19,13 +19,13 @@ npm run preview  # try the build
 
 ## Accounts and heroes
 
-The title page asks you to sign in or create an account. Each account holds up to four heroes. The creator sets woman or man, people (human, elf, orc or one of six beastfolk kin), height, build, muscles, bust, hips, bottom, face, hair, colours and class. Clothes come from the class, a set of regalia, or a wardrobe of 11 tops, 12 bottoms, stockings and shoes, with a setting for how much skin they show. All characters are adults. A class is for life. A save from an earlier version shows up as "Your earlier adventure" and can be brought in.
+The title page asks you to sign in or create an account. Each account holds up to four heroes. The creator sets woman or man, people (human, elf, orc, demon or one of six beastfolk kin), height, build, muscles, bust, hips, bottom, hair, colours and class. Fifteen sliders shape the face and head. Drag to turn the figure, or up and down to look from above and below. Clothes come from the class, a set of regalia, or a wardrobe of 11 tops, 12 bottoms, stockings and shoes, with a setting for how much skin they show. All characters are adults. A class is for life. A save from an earlier version shows up as "Your earlier adventure" and can be brought in.
 
 Accounts are stored in the browser on that device. There is no server, so an account does not follow you to another computer, and clearing site data removes it. The password keeps siblings out of each other's saves. It is not real online security.
 
 ![The hero creator](docs/creator.jpg)
 
-![Human, elf, fox kin, orc, demon and a man in a short jacket](docs/characters.jpg)
+![Human, elf, fox kin, orc, demon and a swordsman](docs/characters.jpg)
 
 ## One life
 
@@ -40,6 +40,12 @@ Accounts are stored in the browser on that device. There is no server, so an acc
 Nights are cold and more dangerous. Pick leaves and bark, chop or saw down trees, collect stones and take hides from what you hunt. Build a campfire and a tent with `6`. Knives, axes, saws, pickaxes and waterskins come from the blacksmith.
 
 Fishing rods cost from 350 to 38,000,000 gold, and better rods reach rarer fish. Water ripples around whoever wades in it.
+
+### Weather
+
+The sky can be clear, cloudy, windy, rainy or stormy. Wind lifts skirts, capes, scarves and hair, and so does running or riding fast. Rain makes you cold. The Draper sells six oilpaper umbrellas in the old style. `9` opens and folds yours, and townsfolk bring their own.
+
+![A storm in Lightholm](docs/rain.jpg)
 
 ### Cooking
 
@@ -89,6 +95,10 @@ Shops have limited stock and a limited till. NPC hunters and alchemists supply t
 - **Alchemists** brew at a fire or a bench. Skill, tools and luck decide between Watery and Masterwork.
 - **Blacksmiths** forge weapons and armour from ore, coal, logs and hides.
 - **Anyone** can rent an empty shop in a city, furnish it, set prices and stock the shelves. Customers come by themselves.
+
+Furnishing opens a view from above with 65 pieces, floors, walls and colours. Drag things into place, turn and undo them, or pick one of five ready rooms and change what you like.
+
+![Furnishing a tea house](docs/furnish.jpg)
 
 ## The Guild
 
@@ -155,6 +165,12 @@ Most elves and beastfolk distrust humans. Some do not mind them, and a few like 
 
 ![Night in Lightholm](docs/night.jpg)
 
+### The outcasts
+
+Orcs and demons do not start in the capital. They wake up in Cinderhollow, a camp in the wilderness with its own traders, a teacher and a broker who hands out work. Townsfolk are afraid of them or hate them, and guards attack them on sight. Earn 30 reputation in a country and its guards leave you alone. A Quiet Charm from the camp makes you harder to notice until then. A few people never minded the horns.
+
+![Cinderhollow](docs/cinderhollow.jpg)
+
 ## Dragons
 
 Eight dragons, at least one in every country, ranked S to SSS. The greatest, Aurelion, guards Lightholm from the mountain behind the castle because of a promise to the first king. Attack her and the pact is broken: she raids villages until she is dead or the crown is paid.
@@ -186,9 +202,10 @@ Nobody is teleported to the party. Companions run or ride to catch up, and two l
 | Z, X, C, R, G, V, T | Learned skills. T also takes a second ultimate |
 | Q | Ultimate |
 | E | Talk, read, enter, carve, cook, gather, open |
-| O (8 with two players) | Second choice: chop, fish, turn furniture |
+| O (8 with two players) | Second choice: chop, fish, furnish your shop |
 | 1 to 4, H | Quick slots, healing potion |
 | 5, 6, 7 | Eat, make camp, drink from the waterskin |
+| 9 | Open or fold the umbrella |
 | Y, N | Horse, friendly fire |
 | I, K, B, J, P, M | Stats, skills, bag, journal, party, map. Tabs jump between them |
 | Esc | Close the open menu, or open the main menu |
@@ -224,6 +241,9 @@ Open the game with `#debug` at the end of the address to skip the title page. `w
 - **New dish:** `src/systems/goods.js` and `DISHES` in `src/systems/craft.js`.
 - **New dungeon floor:** `DUNGEONS` in `src/world/depths.js`.
 - **New garment:** the `own` outfit in `src/actors/humanoid.js`. Fabrics are drawn in `src/gfx/textiles.js`.
+- **Bodies and clothes:** `src/actors/body.js` measures the body as one surface, and every garment is the same surface a little farther out. `src/actors/drape.js` moves skirts, capes and scarves as cloth.
+- **New furniture or ready room:** `src/systems/furniture.js`. The view from above is `src/ui/decor.js`.
+- **Weather, umbrellas and outcasts:** `src/world/weather.js`, `src/systems/umbrella.js` and `src/systems/outcast.js`.
 - **New gear:** `src/core/gear.js`.
 - **New monster:** add an entry to `types` in `src/actors/enemies.js`.
 - **New country shape, town or road:** change `src/world/realms.js` and `scripts/chart.mjs`, then run `npm run chart`. It rewrites `src/world/lands.js`.
@@ -236,7 +256,7 @@ All models, sounds and music are generated in code. The only image files are the
 
 ## Not included
 
-Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 8.0 has local two-player only.
+Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 8.1 has local two-player only.
 
 ## Licences
 

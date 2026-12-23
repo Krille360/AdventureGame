@@ -65,7 +65,7 @@ export function skull(a, y, kind = 'f', out = 0, P = PLAIN, scalp = false) {
     z += (f ? .013 : .01) * bump(y, -.695, .06) * bump(X, 0, .17) - .012 * bump(y, -.79, .055) * bump(X, 0, .22) + (f ? .012 : .024) * bump(y, -.9, .08) * bump(X, 0, .2) // läppar, gropen under och hakan
   }
   { const r = max(0, 1 - (y - yj) / .1), q = 1 - .05 * r * r * (1 - bump(a, 0, .5) * .4) * ease(-.25, .25, c); x *= q; z *= q } // käkens underkant är rundad, inte vass
-  const drop = y < -.2 ? (y + .2) * HEAD.y * (.2 * P.chin - (o ? 0 : f ? .13 : .08)) : 0, g = o ? 1.05 : 1
+  const drop = y < -.2 ? (y + .2) * HEAD.y * ((P.chin < 0 ? .06 : .17) * P.chin - (o ? 0 : f ? .13 : .08)) : 0, g = o ? 1.05 : 1
   return [x * HEAD.x * g + s * out, y * HEAD.y + drop + (y > .5 ? out * (y - .5) * 1.6 : 0), z * HEAD.z * (o ? 1.03 : 1) + c * out]
 }
 const geos = {}
