@@ -1,0 +1,375 @@
+//! X11, GLX and ALSA, loaded when the game starts. Works under Wayland through XWayland.
+
+use super::Event;
+use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void, CStr, CString};
+use std::ptr::null_mut;
+
+#[link(name = "dl")]
+extern "C" {
+    fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+    fn dlsym(lib: *mut c_void, name: *const c_char) -> *mut c_void;
+}
+struct Lib(*mut c_void);
+impl Lib {
+    fn open(names: &[&str]) -> Option<Lib> {
+        names.iter().find_map(|n| {
+            let n = CString::new(*n).unwrap();
+            let l = unsafe { dlopen(n.as_ptr(), 2) };
+            (!l.is_null()).then_some(Lib(l))
+        })
+    }
+    fn sym(&self, name: &str) -> *mut c_void {
+        let n = CString::new(name).unwrap();
+        unsafe { dlsym(self.0, n.as_ptr()) }
+    }
+}
+/// A table of functions from a shared library.
+macro_rules! table {
+    ($name:ident { $($f:ident: fn($($a:ty),*) $(-> $r:ty)?),* $(,)? }) => {
+        #[allow(non_snake_case)]
+        struct $name { $($f: unsafe extern "C" fn($($a),*) $(-> $r)?),* }
+        impl $name {
+            fn load(l: &Lib) -> Result<Self, String> {
+                $(let $f = l.sym(stringify!($f)); if $f.is_null() { return Err(format!("{} is missing", stringify!($f))) })*
+                Ok(unsafe { $name { $($f: std::mem::transmute::<*mut c_void, unsafe extern "C" fn($($a),*) $(-> $r)?>($f)),* } })
+            }
+        }
+    };
+}
+type Dpy = *mut c_void;
+type Xid = c_ulong;
+type Atom = c_ulong;
+
+table!(X11 {
+    XOpenDisplay: fn(*const c_char) -> Dpy,
+    XDefaultScreen: fn(Dpy) -> c_int,
+    XRootWindow: fn(Dpy, c_int) -> Xid,
+    XCreateColormap: fn(Dpy, Xid, *mut c_void, c_int) -> Xid,
+    XCreateWindow: fn(Dpy, Xid, c_int, c_int, c_uint, c_uint, c_uint, c_int, c_uint, *mut c_void, c_ulong, *mut Attrs) -> Xid,
+    XMapWindow: fn(Dpy, Xid) -> c_int,
+    XStoreName: fn(Dpy, Xid, *const c_char) -> c_int,
+    XInternAtom: fn(Dpy, *const c_char, c_int) -> Atom,
+    XSetWMProtocols: fn(Dpy, Xid, *mut Atom, c_int) -> c_int,
+    XPending: fn(Dpy) -> c_int,
+    XNextEvent: fn(Dpy, *mut XEvent) -> c_int,
+    XPeekEvent: fn(Dpy, *mut XEvent) -> c_int,
+    XLookupString: fn(*mut XEvent, *mut c_char, c_int, *mut c_ulong, *mut c_void) -> c_int,
+    XCreateBitmapFromData: fn(Dpy, Xid, *const c_char, c_uint, c_uint) -> Xid,
+    XCreatePixmapCursor: fn(Dpy, Xid, Xid, *mut [c_ulong; 4], *mut [c_ulong; 4], c_uint, c_uint) -> Xid,
+    XDefineCursor: fn(Dpy, Xid, Xid) -> c_int,
+    XUndefineCursor: fn(Dpy, Xid) -> c_int,
+    XGrabPointer: fn(Dpy, Xid, c_int, c_uint, c_int, c_int, Xid, Xid, c_ulong) -> c_int,
+    XUngrabPointer: fn(Dpy, c_ulong) -> c_int,
+    XWarpPointer: fn(Dpy, Xid, Xid, c_int, c_int, c_uint, c_uint, c_int, c_int) -> c_int,
+    XSendEvent: fn(Dpy, Xid, c_int, c_long, *mut XEvent) -> c_int,
+    XFlush: fn(Dpy) -> c_int,
+    XQueryExtension: fn(Dpy, *const c_char, *mut c_int, *mut c_int, *mut c_int) -> c_int,
+    XGetEventData: fn(Dpy, *mut XEvent) -> c_int,
+    XFreeEventData: fn(Dpy, *mut XEvent),
+});
+table!(Glx {
+    glXChooseFBConfig: fn(Dpy, c_int, *const c_int, *mut c_int) -> *mut *mut c_void,
+    glXGetVisualFromFBConfig: fn(Dpy, *mut c_void) -> *mut Visual,
+    glXMakeCurrent: fn(Dpy, Xid, *mut c_void) -> c_int,
+    glXSwapBuffers: fn(Dpy, Xid),
+    glXGetProcAddressARB: fn(*const c_char) -> *const c_void,
+});
+
+#[repr(C)]
+struct Attrs {
+    background_pixmap: Xid,
+    background_pixel: c_ulong,
+    border_pixmap: Xid,
+    border_pixel: c_ulong,
+    bit_gravity: c_int,
+    win_gravity: c_int,
+    backing_store: c_int,
+    backing_planes: c_ulong,
+    backing_pixel: c_ulong,
+    save_under: c_int,
+    event_mask: c_long,
+    do_not_propagate: c_long,
+    override_redirect: c_int,
+    colormap: Xid,
+    cursor: Xid,
+}
+#[repr(C)]
+struct Visual {
+    visual: *mut c_void,
+    id: c_ulong,
+    screen: c_int,
+    depth: c_int,
+}
+/// Every X event fits in 24 longs. The fields are read by offset below.
+#[repr(C, align(8))]
+#[derive(Clone, Copy)]
+struct XEvent([c_long; 24]);
+impl XEvent {
+    fn kind(&self) -> c_int {
+        self.0[0] as c_int
+    }
+    fn int(&self, byte: usize) -> c_int {
+        unsafe { *(self.0.as_ptr() as *const u8).add(byte).cast::<c_int>() }
+    }
+}
+
+const MASK: c_long = 1 | 2 | 4 | 8 | 64 | (1 << 17) | (1 << 21); // keys, buttons, motion, structure, focus
+
+pub struct Window {
+    x: X11,
+    glx: Glx,
+    dpy: Dpy,
+    win: Xid,
+    root: Xid,
+    close: Atom,
+    blank: Xid,
+    size: (u32, u32),
+    grabbed: bool,
+    raw: c_int,
+    full: bool,
+}
+
+impl Window {
+    pub fn open(title: &str, w: u32, h: u32) -> Result<Window, String> {
+        let xl = Lib::open(&["libX11.so.6", "libX11.so"]).ok_or("libX11 was not found. On Arch: pacman -S libx11")?;
+        let gl = Lib::open(&["libGL.so.1", "libGL.so"]).ok_or("libGL was not found. On Arch: pacman -S libglvnd mesa")?;
+        let (x, glx) = (X11::load(&xl)?, Glx::load(&gl)?);
+        unsafe {
+            let dpy = (x.XOpenDisplay)(std::ptr::null());
+            if dpy.is_null() {
+                return Err("no X display. Under Wayland, install and start XWayland".into());
+            }
+            let screen = (x.XDefaultScreen)(dpy);
+            let root = (x.XRootWindow)(dpy, screen);
+            // RGBA8, 24 bit depth, double buffered, true colour
+            let want = [0x8012, 1, 0x8010, 1, 0x8011, 1, 0x22, 0x8002, 8, 8, 9, 8, 10, 8, 12, 24, 5, 1, 0];
+            let mut n = 0;
+            let cfgs = (glx.glXChooseFBConfig)(dpy, screen, want.as_ptr(), &mut n);
+            if cfgs.is_null() || n < 1 {
+                return Err("no suitable OpenGL framebuffer".into());
+            }
+            let cfg = *cfgs;
+            let vis = &*(glx.glXGetVisualFromFBConfig)(dpy, cfg);
+            let mut a: Attrs = std::mem::zeroed();
+            a.colormap = (x.XCreateColormap)(dpy, root, vis.visual, 0);
+            a.event_mask = MASK;
+            let win = (x.XCreateWindow)(dpy, root, 0, 0, w, h, 0, vis.depth, 1, vis.visual, (1 << 13) | (1 << 11) | (1 << 3), &mut a);
+            let name = CString::new(title).unwrap();
+            (x.XStoreName)(dpy, win, name.as_ptr());
+            let atom = |s: &str| (x.XInternAtom)(dpy, CString::new(s).unwrap().as_ptr(), 0);
+            let mut close = atom("WM_DELETE_WINDOW");
+            (x.XSetWMProtocols)(dpy, win, &mut close, 1);
+            (x.XMapWindow)(dpy, win);
+            let make = (glx.glXGetProcAddressARB)(c"glXCreateContextAttribsARB".as_ptr());
+            if make.is_null() {
+                return Err("OpenGL 3.3 is not available".into());
+            }
+            type Make = unsafe extern "C" fn(Dpy, *mut c_void, *mut c_void, c_int, *const c_int) -> *mut c_void;
+            let make: Make = std::mem::transmute(make);
+            let ctx = make(dpy, cfg, null_mut(), 1, [0x2091, 3, 0x2092, 3, 0x9126, 1, 0].as_ptr());
+            if ctx.is_null() || (glx.glXMakeCurrent)(dpy, win, ctx) == 0 {
+                return Err("could not create an OpenGL 3.3 context".into());
+            }
+            let sync = (glx.glXGetProcAddressARB)(c"glXSwapIntervalEXT".as_ptr());
+            if !sync.is_null() {
+                let f: unsafe extern "C" fn(Dpy, Xid, c_int) = std::mem::transmute(sync);
+                f(dpy, win, 1);
+            }
+            let bits = [0 as c_char; 8];
+            let pix = (x.XCreateBitmapFromData)(dpy, win, bits.as_ptr(), 8, 8);
+            let mut black = [0; 4];
+            let mut black2 = [0; 4];
+            let blank = (x.XCreatePixmapCursor)(dpy, pix, pix, &mut black, &mut black2, 0, 0);
+            let raw = Self::raw_input(&x, dpy, root).unwrap_or(-1);
+            Ok(Window { x, glx, dpy, win, root, close, blank, size: (w, h), grabbed: false, raw, full: false })
+        }
+    }
+    /// Asks for unaccelerated mouse movement through XInput 2.
+    fn raw_input(x: &X11, dpy: Dpy, root: Xid) -> Option<c_int> {
+        let (mut op, mut a, mut b) = (0, 0, 0);
+        unsafe {
+            if (x.XQueryExtension)(dpy, c"XInputExtension".as_ptr(), &mut op, &mut a, &mut b) == 0 {
+                return None;
+            }
+            let xi = Lib::open(&["libXi.so.6", "libXi.so"])?;
+            let (ver, sel) = (xi.sym("XIQueryVersion"), xi.sym("XISelectEvents"));
+            if ver.is_null() || sel.is_null() {
+                return None;
+            }
+            let ver: unsafe extern "C" fn(Dpy, *mut c_int, *mut c_int) -> c_int = std::mem::transmute(ver);
+            let (mut major, mut minor) = (2, 0);
+            if ver(dpy, &mut major, &mut minor) != 0 {
+                return None;
+            }
+            #[repr(C)]
+            struct Mask {
+                device: c_int,
+                len: c_int,
+                mask: *mut u8,
+            }
+            let mut bits = [0u8, 0, 2, 0]; // bit 17: raw motion
+            let mut m = Mask { device: 1, len: 4, mask: bits.as_mut_ptr() };
+            let sel: unsafe extern "C" fn(Dpy, Xid, *mut Mask, c_int) -> c_int = std::mem::transmute(sel);
+            sel(dpy, root, &mut m, 1);
+            Some(op)
+        }
+    }
+    pub fn proc_address(&self, name: &str) -> *const c_void {
+        unsafe { (self.glx.glXGetProcAddressARB)(CString::new(name).unwrap().as_ptr()) }
+    }
+    pub fn size(&self) -> (u32, u32) {
+        self.size
+    }
+    pub fn swap(&mut self) {
+        unsafe { (self.glx.glXSwapBuffers)(self.dpy, self.win) }
+    }
+    pub fn grab(&mut self, on: bool) {
+        if on == self.grabbed {
+            return;
+        }
+        self.grabbed = on;
+        unsafe {
+            if on {
+                (self.x.XDefineCursor)(self.dpy, self.win, self.blank);
+                (self.x.XGrabPointer)(self.dpy, self.win, 1, 4 | 8 | 64, 1, 1, self.win, self.blank, 0);
+                self.centre();
+            } else {
+                (self.x.XUngrabPointer)(self.dpy, 0);
+                (self.x.XUndefineCursor)(self.dpy, self.win);
+            }
+            (self.x.XFlush)(self.dpy);
+        }
+    }
+    fn centre(&self) {
+        let (w, h) = self.size;
+        unsafe { (self.x.XWarpPointer)(self.dpy, 0, self.win, 0, 0, 0, 0, w as c_int / 2, h as c_int / 2) };
+    }
+    pub fn fullscreen(&mut self) {
+        self.full = !self.full;
+        unsafe {
+            let atom = |s: &CStr| (self.x.XInternAtom)(self.dpy, s.as_ptr(), 0) as c_long;
+            let mut e = XEvent([0; 24]);
+            e.0[0] = 33;
+            e.0[4] = self.win as c_long;
+            e.0[5] = atom(c"_NET_WM_STATE");
+            e.0[6] = 32;
+            e.0[7] = self.full as c_long;
+            e.0[8] = atom(c"_NET_WM_STATE_FULLSCREEN");
+            (self.x.XSendEvent)(self.dpy, self.root, 0, (1 << 19) | (1 << 20), &mut e);
+            (self.x.XFlush)(self.dpy);
+        }
+    }
+    pub fn poll(&mut self, out: &mut Vec<Event>) {
+        let (cx, cy) = (self.size.0 as c_int / 2, self.size.1 as c_int / 2);
+        let mut strayed = false;
+        unsafe {
+            while (self.x.XPending)(self.dpy) > 0 {
+                let mut e = XEvent([0; 24]);
+                (self.x.XNextEvent)(self.dpy, &mut e);
+                match e.kind() {
+                    k @ (2 | 3) => {
+                        let code = (e.int(84) - 8) as u16;
+                        if k == 3 && (self.x.XPending)(self.dpy) > 0 {
+                            // a key held down sends release and press as a pair: skip both
+                            let mut n = XEvent([0; 24]);
+                            (self.x.XPeekEvent)(self.dpy, &mut n);
+                            if n.kind() == 2 && n.int(84) == e.int(84) && n.0[7] == e.0[7] {
+                                (self.x.XNextEvent)(self.dpy, &mut n);
+                                self.typed(&mut n, out);
+                                continue;
+                            }
+                        }
+                        out.push(Event::Key(code, k == 2));
+                        if k == 2 {
+                            self.typed(&mut e, out);
+                        }
+                    }
+                    k @ (4 | 5) => match e.int(84) {
+                        1 => out.push(Event::Button(0, k == 4)),
+                        2 => out.push(Event::Button(2, k == 4)),
+                        3 => out.push(Event::Button(1, k == 4)),
+                        4 if k == 4 => out.push(Event::Wheel(1.0)),
+                        5 if k == 4 => out.push(Event::Wheel(-1.0)),
+                        _ => {}
+                    },
+                    6 => {
+                        let (px, py) = (e.int(64), e.int(68));
+                        if self.grabbed {
+                            if self.raw < 0 && (px != cx || py != cy) {
+                                out.push(Event::Look((px - cx) as f32, (py - cy) as f32));
+                            }
+                            strayed |= (px - cx).abs() > self.size.0 as c_int / 5 || (py - cy).abs() > self.size.1 as c_int / 5 || self.raw < 0 && (px != cx || py != cy);
+                        } else {
+                            out.push(Event::Pointer(px as f32, py as f32));
+                        }
+                    }
+                    9 => out.push(Event::Focus(true)),
+                    10 => out.push(Event::Focus(false)),
+                    22 => {
+                        let s = (e.int(56) as u32, e.int(60) as u32);
+                        if s != self.size {
+                            self.size = s;
+                            out.push(Event::Resize(s.0, s.1));
+                        }
+                    }
+                    33 if e.0[7] as Atom == self.close => out.push(Event::Close),
+                    35 if e.int(32) == self.raw && (self.x.XGetEventData)(self.dpy, &mut e) != 0 => {
+                        if e.int(36) == 17 && self.grabbed {
+                            // XIRawEvent: valuators with a bit mask, raw values without acceleration
+                            let d = e.0[6] as *const u8;
+                            let len = *d.add(64).cast::<c_int>();
+                            let mask = *d.add(72).cast::<*const u8>();
+                            let mut raw = *d.add(88).cast::<*const f64>();
+                            let mut m = [0f32; 2];
+                            for (i, v) in m.iter_mut().enumerate() {
+                                if len > 0 && *mask & (1 << i) != 0 {
+                                    *v = *raw as f32;
+                                    raw = raw.add(1);
+                                }
+                            }
+                            out.push(Event::Look(m[0], m[1]));
+                        }
+                        (self.x.XFreeEventData)(self.dpy, &mut e);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if strayed {
+            self.centre();
+        }
+    }
+    fn typed(&self, e: &mut XEvent, out: &mut Vec<Event>) {
+        let mut buf = [0u8; 8];
+        let mut sym = 0;
+        let n = unsafe { (self.x.XLookupString)(e, buf.as_mut_ptr().cast(), 8, &mut sym, null_mut()) };
+        // XLookupString answers in Latin-1, which covers the western layouts
+        out.extend(buf[..n.max(0) as usize].iter().map(|&b| b as char).filter(|c| !c.is_control()).map(Event::Char));
+    }
+}
+
+/// Runs the mixer for ever and hands the sound to ALSA (PipeWire and PulseAudio answer to it too).
+pub fn audio_thread(rate: u32, mut fill: impl FnMut(&mut [i16]) + Send + 'static) {
+    std::thread::spawn(move || unsafe {
+        let Some(l) = Lib::open(&["libasound.so.2", "libasound.so"]) else { return };
+        table!(Alsa {
+            snd_pcm_open: fn(*mut *mut c_void, *const c_char, c_int, c_int) -> c_int,
+            snd_pcm_set_params: fn(*mut c_void, c_int, c_int, c_uint, c_uint, c_int, c_uint) -> c_int,
+            snd_pcm_writei: fn(*mut c_void, *const c_void, c_ulong) -> c_long,
+            snd_pcm_recover: fn(*mut c_void, c_int, c_int) -> c_int,
+        });
+        let Ok(a) = Alsa::load(&l) else { return };
+        let mut pcm = null_mut();
+        if (a.snd_pcm_open)(&mut pcm, c"default".as_ptr(), 0, 0) < 0 || (a.snd_pcm_set_params)(pcm, 2, 3, 2, rate, 1, 60_000) < 0 {
+            return;
+        }
+        let mut buf = [0i16; 1024];
+        loop {
+            fill(&mut buf);
+            let n = (a.snd_pcm_writei)(pcm, buf.as_ptr().cast(), 512);
+            if n < 0 && (a.snd_pcm_recover)(pcm, n as c_int, 1) < 0 {
+                return;
+            }
+        }
+    });
+}

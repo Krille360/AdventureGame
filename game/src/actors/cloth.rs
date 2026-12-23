@@ -1,0 +1,401 @@
+//! Cloth and hair that hang by their own weight: points held together by threads of a
+//! fixed length. A thread gives a little and is then pulled back, so nothing stretches.
+
+use super::body::Body;
+use super::rig::*;
+use ink::mesh::*;
+use ink::*;
+
+/// Round parts of the body that cloth cannot pass through.
+#[derive(Clone, Copy)]
+pub struct Limb {
+    pub a: Vec3,
+    pub b: Vec3,
+    pub r0: f32,
+    pub r1: f32,
+}
+impl Limb {
+    /// Pushes a point out and says how it was pushed.
+    fn push(&self, p: Vec3, gap: f32) -> Vec3 {
+        let d = self.b - self.a;
+        let t = ((p - self.a).dot(d) / d.dot(d).max(1e-6)).clamp(0.0, 1.0);
+        let c = self.a + d * t;
+        let r = lerp(self.r0, self.r1, t) + gap;
+        let q = p - c;
+        let l = q.len();
+        if l < r {
+            c + q * (r / l.max(1e-5))
+        } else {
+            p
+        }
+    }
+}
+/// The body as rods, in the world, for this moment.
+pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
+    let at = &b.at;
+    let f = b.b.female;
+    let k = if f { 1.0 } else { 1.02 };
+    let mut o = Vec::with_capacity(11);
+    for (leg, s) in [(LEG_L, 1.0), (LEG_R, -1.0)] {
+        let (h, n, a) = (m[leg].pos(), m[leg + 1].pos(), m[leg + 2].pos());
+        o.push(Limb { a: h, b: n, r0: 0.098 * k, r1: 0.064 * k });
+        o.push(Limb { a: n, b: a, r0: 0.066 * k, r1: 0.050 * k });
+        // the bottom, which lies a little behind
+        o.push(Limb { a: m[HIPS].point(v3(s * 0.062, -0.020, -0.050 - b.b.seat * 0.018)), b: m[leg].point(v3(0., -0.10, -0.030)), r0: 0.082 + b.b.seat * 0.022, r1: 0.082 });
+    }
+    o.push(Limb { a: m[HIPS].point(v3(0.050, 0.02, 0.0)), b: m[HIPS].point(v3(-0.050, 0.02, 0.0)), r0: 0.110, r1: 0.110 });
+    o.push(Limb { a: m[HIPS].point(v3(0., 0.12, 0.0)), b: m[CHEST].point(v3(0., at.shoulder.y - at.chest - 0.10, -0.01)), r0: 0.100, r1: if f { 0.132 } else { 0.150 + b.b.muscle * 0.02 } });
+    for arm in [ARM_L, ARM_R] {
+        o.push(Limb { a: m[arm].pos(), b: m[arm + 1].pos(), r0: b.arm_at(0.03) + 0.006, r1: b.arm_at(at.upper) + 0.006 });
+    }
+    o.push(Limb { a: m[ARM_L].point(v3(-0.02, 0.0, 0.0)), b: m[ARM_R].point(v3(0.02, 0.0, 0.0)), r0: if f { 0.066 } else { 0.082 }, r1: if f { 0.066 } else { 0.082 } });
+    o
+}
+
+/// A skirt, a cape or a scarf: columns of points hanging from a line on the body.
+pub struct Drape {
+    cols: usize,
+    rows: usize,
+    closed: bool,
+    /// Where the top hangs, in the bone it hangs from.
+    pins: Vec<Vec3>,
+    /// The shape it wants when nothing moves, in the same bone.
+    rest: Vec<Vec3>,
+    bone: usize,
+    p: Vec<Vec3>,
+    old: Vec<Vec3>,
+    stiff: f32,
+    pub kind: Kind,
+    pub mesh: gl::Mesh,
+    verts: Vec<Vert>,
+    colour: Rgb,
+    trim: Option<Rgb>,
+    pleats: f32,
+    fresh: bool,
+    pub part: u8,
+    /// Other clothes that this one lies on top of, in its bone.
+    pub over: Vec<Limb>,
+}
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Skirt,
+    Cape,
+}
+pub struct Cut {
+    pub kind: Kind,
+    pub cols: usize,
+    pub rows: usize,
+    pub closed: bool,
+    pub bone: usize,
+    pub stiff: f32,
+    pub colour: Rgb,
+    pub trim: Option<Rgb>,
+    pub pleats: f32,
+    pub part: u8,
+}
+impl Drape {
+    /// `f` gives the resting shape in the bone: across from 0 to 1, down from 0 to 1.
+    pub fn new(c: Cut, f: impl Fn(f32, f32) -> Vec3) -> Drape {
+        let across = if c.closed { c.cols } else { c.cols - 1 };
+        let rest: Vec<Vec3> = (0..c.rows).flat_map(|r| (0..c.cols).map(move |q| (q, r))).map(|(q, r)| f(q as f32 / across as f32, r as f32 / (c.rows - 1) as f32)).collect();
+        // front, back and hem, with a finer weave than the threads
+        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: gl::Mesh::new::<Vert>(&[], &[], &STATIC), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, fresh: true, part: c.part, over: Vec::new() };
+        let idx = d.indices();
+        d.weave();
+        let v = std::mem::take(&mut d.verts);
+        d.mesh.refill(&v, Some(&idx));
+        d.verts = v;
+        d
+    }
+    /// The room a skirt takes up, seen from a bone `up` metres above its own.
+    pub fn cone(&self, up: f32) -> Limb {
+        let last = self.rest[self.rest.len() - 1];
+        let back = (0..self.cols).map(|c| self.rest[(self.rows - 1) * self.cols + c]).fold(0.0f32, |a, p| a.max(-p.z));
+        Limb { a: v3(0., -up + 0.05, 0.), b: v3(0., last.y - up, 0.), r0: 0.120, r1: back + 0.012 }
+    }
+    /// How wide the hem is, for keeping the hands clear of it.
+    pub fn width(&self) -> (f32, f32) {
+        let last = &self.rest[(self.rows - 1) * self.cols..];
+        (last.iter().fold(0.0f32, |a, p| a.max(p.x)), self.rest[self.rest.len() - 1].y)
+    }
+    const FINE: usize = 4;
+    fn grid(&self) -> (usize, usize) {
+        let w = if self.closed { self.cols * Self::FINE } else { (self.cols - 1) * Self::FINE + 1 };
+        (w, (self.rows - 1) * Self::FINE + 1)
+    }
+    /// Which rows are cloth and which are trim. They share no corners, so the border stays sharp.
+    fn ribbons(&self) -> Vec<(usize, usize, bool)> {
+        let h = self.grid().1;
+        if self.trim.is_some() {
+            vec![(0, h - 3, false), (h - 3, h - 1, true)]
+        } else {
+            vec![(0, h - 1, false)]
+        }
+    }
+    fn indices(&self) -> Vec<u32> {
+        let (w, _) = self.grid();
+        let mut o = Vec::new();
+        let rows: usize = self.ribbons().iter().map(|r| r.1 - r.0 + 1).sum();
+        let n = (w * rows) as u32;
+        let last = if self.closed { w } else { w - 1 };
+        let mut base = 0;
+        for (r0, r1, _) in self.ribbons() {
+            let h = r1 - r0 + 1;
+            let f = |r: usize, c: usize| ((base + r) * w + c % w) as u32;
+            for r in 0..h - 1 {
+                for c in 0..last {
+                    let (a, b, d, e) = (f(r, c), f(r, c + 1), f(r + 1, c), f(r + 1, c + 1));
+                    o.extend([a, d, b, b, d, e]);
+                    o.extend([a + n, b + n, d + n, b + n, e + n, d + n]);
+                }
+                if !self.closed {
+                    for c in [0, w - 1] {
+                        let (a, b) = (f(r, c), f(r + 1, c));
+                        o.extend([a, a + n, b, b, a + n, b + n]);
+                    }
+                }
+            }
+            base += h;
+        }
+        for c in 0..last {
+            let (a, b) = (((base - 1) * w + c) as u32, ((base - 1) * w + (c + 1) % w) as u32);
+            o.extend([a, a + n, b, b, a + n, b + n]);
+        }
+        o
+    }
+    pub fn step(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32) {
+        let m = &bones[self.bone];
+        let (w, h) = (self.cols, self.rows);
+        let far = self.p[0] - m.point(self.pins[0]);
+        if self.fresh || far.len() > 1.5 {
+            self.fresh = false;
+            for (p, r) in self.p.iter_mut().zip(&self.rest) {
+                *p = m.point(*r);
+            }
+            self.old.copy_from_slice(&self.p);
+        }
+        let steps = (dt / 0.0085).ceil().clamp(1.0, 5.0) as usize;
+        let sd = (dt / steps as f32).min(0.012);
+        let centre = m.point(Vec3::ZERO);
+        let up = m.dir(Vec3::Y);
+        for _ in 0..steps {
+            for i in w..w * h {
+                let r = i / w;
+                let v = (self.p[i] - self.old[i]) * (1.0 - 2.6 * sd);
+                let v = if v.len() > 0.09 { v * (0.09 / v.len()) } else { v };
+                self.old[i] = self.p[i];
+                let home = m.point(self.rest[i]);
+                // cloth has a will of its own near where it is sewn
+                let will = self.stiff * (1.0 - 0.72 * (r as f32 / h as f32));
+                self.p[i] = self.p[i] + v + (v3(0., -9.0, 0.) + wind) * (sd * sd) + (home - self.p[i]) * (will * sd).min(0.5);
+            }
+            for c in 0..w {
+                self.p[c] = m.point(self.pins[c]);
+                self.old[c] = self.p[c];
+            }
+            for it in 0..3 {
+                for r in 1..h {
+                    for c in 0..w {
+                        let i = r * w + c;
+                        let len = (self.rest[i] - self.rest[i - w]).len();
+                        let d = self.p[i] - self.p[i - w];
+                        let l = d.len().max(1e-5);
+                        // threads down never grow, the one above holds
+                        let k = if r == 1 { 1.0 } else { 0.72 };
+                        let e = d * ((l - len) / l);
+                        self.p[i] -= e * k;
+                        if r > 1 {
+                            self.p[i - w] += e * (1.0 - k);
+                        }
+                    }
+                    let last = if self.closed { w } else { w - 1 };
+                    for c in 0..last {
+                        let (i, j) = (r * w + c, r * w + (c + 1) % w);
+                        let len = (self.rest[i] - self.rest[j]).len();
+                        let d = self.p[j] - self.p[i];
+                        let l = d.len().max(1e-5);
+                        // sideways it folds freely but stretches no more than a hand's width
+                        let want = l.clamp(len * 0.80, len * (1.10 + 0.20 * r as f32 / h as f32));
+                        let e = d * ((l - want) / l * 0.5);
+                        self.p[i] += e;
+                        self.p[j] -= e;
+                    }
+                }
+                for i in w..w * h {
+                    let mut p = self.p[i];
+                    if self.kind == Kind::Skirt {
+                        // each column keeps its own direction from the hips and lies outside the leg that reaches farthest there
+                        let home = m.point(self.rest[i]);
+                        let axis = centre + up * (p - centre).dot(up);
+                        let to = home - (centre + up * (home - centre).dot(up));
+                        let to = to.norm();
+                        let mut q = p - axis;
+                        let side = q - to * q.dot(to);
+                        let r = q.dot(to).max(0.03);
+                        q = to * r + side * 0.6;
+                        p = axis + q;
+                        let mut reach = r;
+                        for s in &solid[..7] {
+                            reach = reach.max(exit(axis + side * 0.6, to, s, 0.022));
+                        }
+                        p += to * (reach - r);
+                    } else {
+                        for s in solid {
+                            p = s.push(p, 0.026);
+                        }
+                        for s in &self.over {
+                            p = Limb { a: m.point(s.a), b: m.point(s.b), ..*s }.push(p, 0.022);
+                        }
+                    }
+                    p.y = p.y.max(floor + 0.02);
+                    self.p[i] = p;
+                }
+                let _ = it;
+            }
+        }
+        self.weave();
+        self.mesh.refill(&self.verts, None);
+    }
+    /// Follows the bone without moving on its own, for people far away.
+    pub fn settle(&mut self, bones: &[Mat4; LOOSE]) {
+        let m = &bones[self.bone];
+        for (p, r) in self.p.iter_mut().zip(&self.rest) {
+            *p = m.point(*r);
+        }
+        self.old.copy_from_slice(&self.p);
+        self.weave();
+        self.mesh.refill(&self.verts, None);
+    }
+    /// Draws smooth cloth between the points.
+    fn weave(&mut self) {
+        let (w, h) = self.grid();
+        let k = Self::FINE;
+        let (cw, ch) = (self.cols as i32, self.rows as i32);
+        let at = |c: i32, r: i32| {
+            let c = if self.closed { c.rem_euclid(cw) } else { c.clamp(0, cw - 1) };
+            self.p[(r.clamp(0, ch - 1) * cw + c) as usize]
+        };
+        let spline = |a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: f32| {
+            let (t2, t3) = (t * t, t * t * t);
+            (b * 2.0 + (c - a) * t + (a * 2.0 - b * 5.0 + c * 4.0 - d) * t2 + (b * 3.0 - a - c * 3.0 + d) * t3) * 0.5
+        };
+        let mut g = vec![Vec3::ZERO; w * h];
+        for r in 0..h {
+            let (r0, tr) = ((r / k) as i32, (r % k) as f32 / k as f32);
+            for c in 0..w {
+                let (c0, tc) = ((c / k) as i32, (c % k) as f32 / k as f32);
+                let row = |r: i32| spline(at(c0 - 1, r), at(c0, r), at(c0 + 1, r), at(c0 + 2, r), tc);
+                g[r * w + c] = if tr == 0.0 { row(r0) } else { spline(row(r0 - 1), row(r0), row(r0 + 1), row(r0 + 2), tr) };
+            }
+        }
+        let normal = |g: &[Vec3], r: usize, c: usize| {
+            let (l, q) = if self.closed { ((c + w - 1) % w, (c + 1) % w) } else { (c.saturating_sub(1), (c + 1).min(w - 1)) };
+            let (u, d) = (r.saturating_sub(1), (r + 1).min(h - 1));
+            (g[d * w + c] - g[u * w + c]).cross(g[r * w + q] - g[r * w + l]).norm()
+        };
+        if self.pleats > 0.0 {
+            let n: Vec<Vec3> = (0..w * h).map(|i| normal(&g, i / w, i % w)).collect();
+            for r in 0..h {
+                let t = r as f32 / (h - 1) as f32;
+                for c in 0..w {
+                    let s = ((c % k) as f32 / k as f32 * TAU).cos();
+                    g[r * w + c] += n[r * w + c] * (s * self.pleats * ease(0.0, 0.5, t));
+                }
+            }
+        }
+        let mut front = Vec::with_capacity((h + 1) * w * 2);
+        let mut back = Vec::with_capacity((h + 1) * w);
+        for (r0, r1, trim) in self.ribbons() {
+            let col = if trim { self.trim.unwrap_or(self.colour) } else { self.colour };
+            let part = self.part + if trim { 9 } else { 0 };
+            for r in r0..=r1 {
+                for c in 0..w {
+                    let n = normal(&g, r, c);
+                    // the bottom of a fold lies in its own shade
+                    let deep = if self.pleats > 0.006 && (c + k / 2) % k == 0 { 1.0 - 0.30 * ease(0.02, 0.3, r as f32 / h as f32) } else { 1.0 };
+                    let col = col.lit(deep);
+                    front.push(vert(g[r * w + c], n, col, mat::CLOTH, part));
+                    back.push(vert(g[r * w + c] - n * 0.005, -n, col.lit(0.80), mat::CLOTH, part));
+                }
+            }
+        }
+        front.extend(back);
+        self.verts = front;
+    }
+}
+/// How far out along `d` from `o` one has to go to leave a rod.
+fn exit(o: Vec3, d: Vec3, s: &Limb, gap: f32) -> f32 {
+    let mut best = 0.0f32;
+    // the rod as a few balls: cheap, and smooth enough for cloth
+    for i in 0..=6 {
+        let t = i as f32 / 6.0;
+        let (c, r) = (s.a.lerp(s.b, t), lerp(s.r0, s.r1, t) + gap);
+        let q = c - o;
+        let k = q.dot(d);
+        let h = r * r - (q.dot(q) - k * k);
+        if h > 0.0 {
+            best = best.max(k + h.sqrt());
+        }
+    }
+    best
+}
+
+/// Strings of points that carry long hair.
+pub struct Strands {
+    rest: Vec<Vec<Vec3>>,
+    p: Vec<Vec<Vec3>>,
+    old: Vec<Vec<Vec3>>,
+    fresh: bool,
+}
+impl Strands {
+    /// `points` are given where they were sculpted; `head` is where the head was then.
+    pub fn new(points: &[Vec<Vec3>], head: &Mat4) -> Strands {
+        let rest: Vec<Vec<Vec3>> = points.iter().map(|c| c.iter().map(|p| head.point(*p)).collect()).collect();
+        Strands { p: rest.clone(), old: rest.clone(), rest, fresh: true }
+    }
+    /// Moves the hair and gives the matrix for each of its bones.
+    pub fn step(&mut self, dt: f32, head: &Mat4, solid: &[Limb], wind: Vec3, out: &mut [Mat4]) {
+        if self.fresh || self.p.first().is_some_and(|c| (c[0] - head.point(self.rest[0][0])).len() > 1.5) {
+            self.fresh = false;
+            for (p, r) in self.p.iter_mut().zip(&self.rest) {
+                p.iter_mut().zip(r).for_each(|(p, r)| *p = head.point(*r));
+            }
+            self.old = self.p.clone();
+        }
+        let steps = (dt / 0.0085).ceil().clamp(1.0, 5.0) as usize;
+        let sd = (dt / steps as f32).min(0.012);
+        for (k, rest) in self.rest.iter().enumerate() {
+            let (p, old) = (&mut self.p[k], &mut self.old[k]);
+            for _ in 0..steps {
+                p[0] = head.point(rest[0]);
+                for i in 1..rest.len() {
+                    let v = (p[i] - old[i]) * (1.0 - 3.4 * sd);
+                    let v = if v.len() > 0.08 { v * (0.08 / v.len()) } else { v };
+                    old[i] = p[i];
+                    let home = head.point(rest[i]);
+                    let will = if i == 1 { 26.0 } else { 7.0 / i as f32 };
+                    p[i] = p[i] + v + (v3(0., -9.0, 0.) + wind * 0.8) * (sd * sd) + (home - p[i]) * (will * sd).min(0.5);
+                }
+                for _ in 0..2 {
+                    for i in 1..rest.len() {
+                        let len = (rest[i] - rest[i - 1]).len();
+                        let d = p[i] - p[i - 1];
+                        p[i] = p[i - 1] + d * (len / d.len().max(1e-5));
+                        for s in &solid[6..] {
+                            p[i] = s.push(p[i], 0.030);
+                        }
+                    }
+                }
+            }
+            // each bone sits halfway down its piece and turns with it
+            for i in 0..rest.len() - 1 {
+                let r = (rest[i + 1] - rest[i]).norm();
+                let d = (p[i + 1] - p[i]).norm();
+                let was = head.dir(r);
+                let q = Quat::between(was, d);
+                let turn = Mat4::trs(p[i], q, Vec3::ONE) * Mat4::at(-head.point(rest[i]));
+                out[k * (rest.len() - 1) + i] = turn * *head;
+            }
+        }
+    }
+}

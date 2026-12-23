@@ -1,0 +1,400 @@
+//! Trees, bushes, stones, flowers and grass. The same place always grows the same things.
+
+use super::ground::colour;
+use super::map::*;
+use ink::mesh::*;
+use ink::render::*;
+use ink::sculpt::*;
+use ink::*;
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Broad,
+    Pine,
+    Silver,
+    Acacia,
+    Bush,
+    Rock,
+}
+const KINDS: [Kind; 6] = [Kind::Broad, Kind::Pine, Kind::Silver, Kind::Acacia, Kind::Bush, Kind::Rock];
+
+/// Leaves scattered over a few balls. Each leaf is lit as if it were the ball, which gives soft, whole crowns.
+fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f32, r: &mut Rng) {
+    let total: f32 = balls.iter().map(|q| q[3] * q[3]).sum();
+    b.next();
+    for q in balls {
+        let c = v3(q[0], q[1], q[2]);
+        // a darker core, so that no sky shows through
+        b.ball(c, v3(q[3] * 0.80, q[3] * 0.80 * flat, q[3] * 0.80), hex(0x6a6a6a), mat::LEAVES, 5);
+        for _ in 0..(leaves as f32 * q[3] * q[3] / total) as usize {
+            let (u, a) = (r.range(-0.75, 1.0), r.f() * TAU);
+            let k = (1.0 - u * u).sqrt();
+            let n = v3(a.cos() * k, u, a.sin() * k);
+            let p = c + v3(n.x, n.y * flat, n.z) * (q[3] * r.range(0.82, 1.04));
+            if balls.iter().any(|o| o != q && (p - v3(o[0], o[1], o[2])).len() < o[3] * 0.72) {
+                continue;
+            }
+            let tilt = (n + v3(r.range(-0.5, 0.5), r.range(-0.7, 0.2), r.range(-0.5, 0.5))).norm();
+            let side = tilt.cross(v3(0.13, 1.0, 0.09)).norm();
+            let down = side.cross(tilt);
+            let s = size * r.range(0.75, 1.25);
+            let tone = Rgb(128, 128, 128).lit(0.80 + 0.26 * (u * 0.5 + 0.5) + r.range(-0.07, 0.07));
+            let i = b.verts.len() as u32;
+            for (x, y) in [(0.0, 1.0), (0.62, 0.0), (0.0, -1.15), (-0.62, 0.0)] {
+                b.verts.push(vert(p + side * (x * s) + down * (y * s), n, tone, mat::LEAVES, b.part));
+            }
+            b.idx.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+        }
+    }
+}
+fn trunk(b: &mut Builder, h: f32, r: f32, c: Rgb) {
+    b.next().lathe(Vec3::ZERO, &[(r * 1.9, -0.4), (r * 1.35, 0.15), (r, 0.7), (r * 0.80, h * 0.5), (r * 0.55, h)], 8, c, mat::WOOD);
+}
+fn shape(k: Kind, near: bool) -> Builder {
+    let mut b = Builder::new();
+    let mut r = Rng::new(31 + k as u32);
+    let q = |n: usize| if near { n } else { n / 14 };
+    let s = |v: f32| if near { v } else { v * 3.0 };
+    let bark = |c: u32| hex(c);
+    match k {
+        Kind::Broad => {
+            trunk(&mut b, 3.9, 0.30, bark(0x7a5648));
+            if near {
+                b.next().bar(v3(0., 2.4, 0.), v3(1.1, 3.6, 0.3), 0.13, 0.07, 5, bark(0x7a5648), mat::WOOD);
+                b.next().bar(v3(0., 2.7, 0.), v3(-1.0, 3.7, -0.5), 0.12, 0.06, 5, bark(0x7a5648), mat::WOOD);
+            }
+            crown(&mut b, &[[0., 4.6, 0., 1.75], [1.25, 3.9, 0.3, 1.25], [-1.1, 4.0, -0.5, 1.3], [0.2, 3.8, -1.25, 1.15], [-0.3, 3.7, 1.2, 1.15], [0.6, 5.4, -0.3, 1.0]], q(2300), s(0.165), 0.92, &mut r);
+        }
+        Kind::Pine => {
+            trunk(&mut b, 5.4, 0.27, bark(0x674a40));
+            // boughs in storeys
+            let n = if near { 7 } else { 4 };
+            b.next();
+            for i in 0..n {
+                let t = i as f32 / (n - 1) as f32;
+                let (y, rad) = (1.3 + t * 4.6, lerp(1.75, 0.42, t));
+                let c = Rgb(128, 128, 128).lit(0.86 + 0.18 * t);
+                b.next();
+                let m = if near { 13 } else { 7 };
+                for j in 0..m {
+                    // each storey is a star of drooping boughs
+                    let a0 = j as f32 / m as f32 * TAU + i as f32 * 0.7;
+                    let w = PI / m as f32 * 1.25;
+                    let p = |a: f32, r: f32, y: f32| v3(a.sin() * r, y, a.cos() * r);
+                    let tip = rad * r.range(0.88, 1.12);
+                    let top = v3(0., y + rad * 0.95, 0.);
+                    let nrm = v3(a0.sin(), 0.75, a0.cos()).norm();
+                    let i0 = b.verts.len() as u32;
+                    for (v, k) in [(top, 1.06), (p(a0 - w, tip * 0.70, y + rad * 0.16), 0.95), (p(a0, tip, y - rad * 0.14), 1.0), (p(a0 + w, tip * 0.70, y + rad * 0.16), 0.95), (p(a0, tip * 0.35, y - rad * 0.02), 0.55)] {
+                        b.verts.push(vert(v, nrm, c.lit(k), mat::LEAVES, b.part));
+                    }
+                    b.idx.extend([i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0 + 4, i0 + 2, i0 + 1, i0 + 4, i0 + 3, i0 + 2]);
+                }
+            }
+        }
+        Kind::Silver => {
+            trunk(&mut b, 9.0, 0.38, bark(0xe2dde0));
+            crown(&mut b, &[[0., 9.1, 0., 1.7], [1.7, 7.6, 0.5, 1.45], [-1.6, 7.9, -0.6, 1.5], [0.4, 6.9, -1.8, 1.35], [-0.5, 6.6, 1.7, 1.3], [1.0, 5.4, 1.0, 0.9]], q(2400), s(0.165), 0.8, &mut r);
+        }
+        Kind::Acacia => {
+            trunk(&mut b, 4.8, 0.26, bark(0x7a5540));
+            crown(&mut b, &[[0., 4.9, 0., 1.9], [1.7, 4.7, 0.4, 1.4], [-1.6, 4.75, -0.5, 1.5], [0.3, 4.7, -1.6, 1.3], [-0.4, 4.75, 1.6, 1.3]], q(2000), s(0.150), 0.42, &mut r);
+        }
+        Kind::Bush => crown(&mut b, &[[0., 0.5, 0., 0.75], [0.6, 0.38, 0.2, 0.52], [-0.5, 0.42, -0.3, 0.58]], q(620), s(0.105), 0.9, &mut r),
+        Kind::Rock => {
+            let f = |p: Vec3| {
+                let n = |k: f32, a: f32| ((p.x * k + a).sin() + (p.y * k * 1.3 + a * 2.0).sin() + (p.z * k * 0.9 + a * 3.0).sin()) * 0.05;
+                let e = egg(p, v3(0., 0.05, 0.), v3(1.0, 0.72, 0.92));
+                // a few flat faces, as if it had been split
+                let cut_ = [v3(0.7, 0.6, 0.2), v3(-0.5, 0.7, 0.5), v3(0.1, 0.5, -0.8), v3(-0.8, 0.1, -0.4), v3(0.4, 0.2, 0.9), v3(0.0, 1.0, 0.1)].iter().fold(e, |a, d| cut(a, p.dot(d.norm()) - 0.66, 0.10));
+                cut_ + n(3.1, 0.4) * 0.35
+            };
+            let s = carve(f, v3(-1.3, -0.9, -1.3), v3(1.3, 1.1, 1.3), if near { 0.10 } else { 0.28 });
+            let v: Vec<Vert> = s.pos.iter().zip(&s.normal).map(|(p, n)| vert(*p, *n, Rgb(128, 128, 128).lit(0.86 + 0.20 * ease(-0.2, 0.8, n.y)), mat::PLAIN, 3)).collect();
+            b.append(&v, &s.idx);
+        }
+    }
+    b
+}
+/// A tuft of grass, or a flower.
+fn tuft(flower: bool) -> Builder {
+    let mut b = Builder::new();
+    let mut r = Rng::new(77);
+    let n = if flower { 3 } else { 9 };
+    for i in 0..n {
+        let a = i as f32 / n as f32 * TAU + r.f();
+        let d = r.range(0.02, 0.20);
+        let o = v3(a.sin() * d, 0., a.cos() * d);
+        let h = r.range(0.24, 0.48) * if flower { 0.85 } else { 1.0 };
+        let lean = v3(a.sin(), 0., a.cos()) * r.range(0.04, 0.16);
+        let side = v3(a.cos(), 0., -a.sin()) * if flower { 0.010 } else { 0.021 };
+        let i0 = b.verts.len() as u32;
+        let green = |k: f32| if flower { hex(0x6a9a4a).lit(k) } else { Rgb(128, 128, 128).lit(k) };
+        let stem = if flower { mat::CLOTH } else { mat::LEAVES };
+        for (p, k) in [(o - side, 0.80), (o + side, 0.80), (o + lean * 0.4 - side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean * 0.4 + side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean + v3(0., h, 0.), 1.16)] {
+            b.verts.push(vert(p, Vec3::Y, green(k), stem, 0));
+        }
+        b.idx.extend([i0, i0 + 1, i0 + 2, i0 + 2, i0 + 1, i0 + 3, i0 + 2, i0 + 3, i0 + 4]);
+        if flower {
+            let c = o + lean + v3(0., h, 0.);
+            for j in 0..5 {
+                let g = j as f32 / 5.0 * TAU;
+                let k = b.verts.len() as u32;
+                let e = |g: f32, d: f32, y: f32| c + v3(g.sin() * d, y, g.cos() * d);
+                for p in [c, e(g - 0.5, 0.040, 0.012), e(g, 0.062, 0.018), e(g + 0.5, 0.040, 0.012)] {
+                    b.verts.push(vert(p, Vec3::Y, Rgb(128, 128, 128), mat::LEAVES, 0));
+                }
+                b.idx.extend([k, k + 1, k + 2, k, k + 2, k + 3]);
+            }
+            b.ball(c + v3(0., 0.012, 0.), Vec3::ONE * 0.016, hex(0xf2c94e), mat::CLOTH, 3);
+        }
+    }
+    b
+}
+
+#[derive(Clone, Copy)]
+struct Plant {
+    kind: Kind,
+    at: Inst,
+}
+fn tint(c: Rgb) -> [u8; 4] {
+    // half strength means the colour itself, as the leaves are painted in middle grey
+    [c.0, c.1, c.2, 255]
+}
+type Wood = (f32, &'static [(Kind, &'static [u32], f32, f32)], &'static [u32], u32);
+const GREENS: [u32; 4] = [0x6f9b46, 0x82aa4b, 0x5b8a48, 0x93b052];
+const PINKS: [u32; 3] = [0xe7a3ad, 0xefb9bf, 0xd98a9b];
+const AMBER: [u32; 4] = [0xd0843a, 0xc2622f, 0xdba545, 0xb9512f];
+const FIRS: [u32; 3] = [0x3c6b57, 0x4a7a55, 0x345f58];
+const FROST: [u32; 3] = [0xa9c4c4, 0xc5d8d8, 0x8fb0b4];
+const SILVER: [u32; 4] = [0x7fc4ae, 0xa8d8c0, 0x5fae9c, 0x8fd0c4];
+const OLIVE: [u32; 4] = [0x9a9a3f, 0xb0a24a, 0x7f8a3a, 0xa8883c];
+const HEATHER: [u32; 3] = [0x9a78ac, 0xb18fbd, 0x87905c];
+/// How dense the forest is, which trees with colour, size and share, the bushes, and the stone.
+fn wood(b: Biome) -> Wood {
+    match b {
+        Biome::Meadow => (0.50, &[(Kind::Broad, &GREENS, 1.12, 0.8), (Kind::Pine, &FIRS, 1.1, 1.0)], &GREENS, 0x8d8a96),
+        Biome::Mint => (0.52, &[(Kind::Broad, &PINKS, 1.12, 0.75), (Kind::Broad, &GREENS, 1.1, 1.0)], &GREENS, 0x8d8a96),
+        Biome::Autumn => (0.55, &[(Kind::Broad, &AMBER, 1.15, 0.9), (Kind::Pine, &FIRS, 1.1, 1.0)], &AMBER, 0x8d8a96),
+        Biome::Deep => (0.68, &[(Kind::Pine, &FIRS, 1.25, 0.8), (Kind::Broad, &GREENS, 1.2, 1.0)], &GREENS, 0x83808c),
+        Biome::Wheat => (0.20, &[(Kind::Broad, &AMBER, 1.0, 0.4), (Kind::Broad, &GREENS, 1.1, 1.0)], &AMBER, 0x9a9088),
+        Biome::Snow => (0.50, &[(Kind::Pine, &FROST, 1.2, 0.82), (Kind::Pine, &FIRS, 1.2, 1.0)], &FROST, 0xaeb8c4),
+        Biome::Elven => (0.62, &[(Kind::Silver, &SILVER, 1.15, 0.8), (Kind::Broad, &SILVER, 1.0, 1.0)], &SILVER, 0x9aa8a8),
+        Biome::Savanna => (0.26, &[(Kind::Acacia, &OLIVE, 1.1, 1.0)], &OLIVE, 0xa8653f),
+        Biome::Coast => (0.24, &[(Kind::Pine, &FIRS, 0.82, 0.86), (Kind::Broad, &OLIVE, 0.75, 1.0)], &HEATHER, 0x8f959e),
+    }
+}
+const TILE: f64 = 96.0;
+const PATCH: f32 = 8.0;
+
+pub struct Flora {
+    near: Vec<gl::Mesh>,
+    far: Vec<gl::Mesh>,
+    grass: gl::Mesh,
+    flower: gl::Mesh,
+    tiles: HashMap<(i32, i32), Vec<Plant>>,
+    lawn: HashMap<(i32, i32), [Vec<Inst>; 2]>,
+    counts: Vec<[usize; 2]>,
+    blades: [usize; 2],
+    city: Vec<[f32; 2]>,
+    pub reach: f32,
+}
+fn free(x: f64, z: f64, gap: f64, s: &Solids) -> bool {
+    if road(x, z) <= gap || in_city(x as f32, z as f32, 7.0) || s.blocked(x as f32, z as f32, 2.0) {
+        return false;
+    }
+    !flats(x, z).iter().any(|f| {
+        let l = (x - f.x).hypot(z - f.z);
+        l < match f.kind {
+            FlatKind::Camp(_) | FlatKind::Hollow => f.r + 3.0,
+            FlatKind::Stop(_) => 26.0,
+            FlatKind::Seat(_) => f.r + 6.0,
+        }
+    })
+}
+impl Flora {
+    pub fn new(city: Vec<[f32; 2]>) -> Flora {
+        let up = |b: Builder| b.upload().instanced::<Inst>(&INSTANCE);
+        Flora {
+            near: KINDS.iter().map(|k| up(shape(*k, true))).collect(),
+            far: KINDS.iter().map(|k| up(shape(*k, false))).collect(),
+            grass: up(tuft(false)),
+            flower: up(tuft(true)),
+            tiles: HashMap::new(),
+            lawn: HashMap::new(),
+            counts: vec![[0; 2]; KINDS.len()],
+            blades: [0; 2],
+            city,
+            reach: 300.0,
+        }
+    }
+    fn sow(&self, i: i32, j: i32, solids: &mut Solids) -> Vec<Plant> {
+        let mut r = Rng::new(((i + 60) as u32).wrapping_mul(7919) ^ ((j + 60) as u32).wrapping_mul(104729) ^ 17);
+        let mut o = Vec::new();
+        let mut put = |solids: &mut Solids, r: &mut Rng, kind: Kind, x: f32, z: f32, c: Rgb, size: f32| {
+            let size = size * r.range(0.84, 1.32);
+            let y = soil(x, z);
+            let y = if kind == Kind::Rock { y - size * 0.12 } else { y };
+            let hit = match kind {
+                Kind::Rock if size > 0.6 => size * 0.92,
+                Kind::Rock | Kind::Bush => 0.0,
+                Kind::Silver => 0.5,
+                _ => 0.36,
+            };
+            if hit > 0.0 {
+                solids.block(Block { x, z, a: hit, b: hit, h: if kind == Kind::Rock { size } else { 4.0 }, round: true });
+            }
+            o.push(Plant { kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) } });
+        };
+        let (x0, z0) = (i as f64 * TILE, j as f64 * TILE);
+        for (n, t) in self.city.iter().enumerate().filter(|(_, t)| (t[0] as f64 / TILE).floor() as i32 == i && (t[1] as f64 / TILE).floor() as i32 == j) {
+            let c = if n % 3 == 0 { hex(*r.pick(&GREENS)) } else { hex(*r.pick(&PINKS)) };
+            put(solids, &mut r, Kind::Broad, t[0], t[1], c, 0.82);
+        }
+        if shore(x0 + TILE / 2.0, z0 + TILE / 2.0) < -90.0 {
+            return o;
+        }
+        for n in 0..84 {
+            let (x, z) = (x0 + r.f() as f64 * TILE, z0 + r.f() as f64 * TILE);
+            let h = soil64(x, z);
+            if h < WATER as f64 + 0.5 || shore(x, z) < 12.0 || !free(x, z, 5.0, solids) {
+                continue;
+            }
+            let w = wood(biome(x, z));
+            let thick = noise(x * 0.013 + 11.0, z * 0.013) as f32;
+            let (fx, fz) = (x as f32, z as f32);
+            // forests and glades instead of trees spread evenly
+            if n % 11 != 0 && thick < 0.84 - w.0 + r.f() * 0.22 {
+                if n % 5 == 0 {
+                    let c = hex(*r.pick(w.2));
+                    let s = r.range(0.6, 1.2);
+                    put(solids, &mut r, Kind::Bush, fx, fz, c, s);
+                }
+                continue;
+            }
+            if n % 13 == 0 || h > 44.0 {
+                let s = r.range(1.2, 4.0);
+                put(solids, &mut r, Kind::Rock, fx, fz, if h > 47.0 { hex(0xc6cfd8) } else { hex(w.3) }, s);
+                continue;
+            }
+            if h > 20.0 {
+                let c = if h > 32.0 { hex(0xa9bfc0) } else { hex(*r.pick(&FIRS)) };
+                put(solids, &mut r, Kind::Pine, fx, fz, c, 1.12);
+            } else {
+                let t = r.f();
+                let k = w.1.iter().find(|k| t <= k.3).unwrap_or(&w.1[0]);
+                let c = hex(*r.pick(k.1));
+                put(solids, &mut r, k.0, fx, fz, c, k.2);
+            }
+        }
+        for _ in 0..7 {
+            let (x, z) = (x0 + r.f() as f64 * TILE, z0 + r.f() as f64 * TILE);
+            if shore(x, z) > 6.0 && free(x, z, 3.5, solids) {
+                let s = r.range(0.3, 1.2);
+                put(solids, &mut r, Kind::Rock, x as f32, z as f32, hex(wood(biome(x, z)).3), s);
+            }
+        }
+        o
+    }
+    fn lawn(&self, i: i32, j: i32, solids: &Solids) -> [Vec<Inst>; 2] {
+        let mut r = Rng::new((i as u32).wrapping_mul(73_856_093) ^ (j as u32).wrapping_mul(19_349_663));
+        let mut o = [Vec::new(), Vec::new()];
+        for n in 0..110 {
+            let (x, z) = ((i as f32 + r.f()) * PATCH, (j as f32 + r.f()) * PATCH);
+            let (dx, dz) = (x as f64, z as f64);
+            let h = soil64(dx, dz);
+            let city = in_city(x, z, 3.0);
+            // no grass on stone, on roads, on sand or under water
+            if h < WATER as f64 + 0.9 || h > 30.0 || (if city { street(x, z) < 0.5 } else { road(dx, dz) < 3.6 }) || solids.blocked(x, z, 0.12) {
+                continue;
+            }
+            if city && (z < -150.0 && x.abs() < 40.0 || hall_at(x, z).is_some()) {
+                continue;
+            }
+            if (x - ARENA[0]).hypot(z - ARENA[1]) < ARENA[2] || (x - YARD[0]).abs() < YARD[2] && (z - YARD[1]).abs() < YARD[3] {
+                continue;
+            }
+            if flats(dx, dz).iter().any(|f| (dx - f.x).hypot(dz - f.z) < if matches!(f.kind, FlatKind::Stop(_)) { 11.0 } else { f.r }) || dx.hypot(dz) > 1500.0 && shore(dx, dz) < 13.0 {
+                continue;
+            }
+            let c = colour(dx, dz, h);
+            let thick = noise(dx * 0.09 + 3.0, dz * 0.09) as f32;
+            let bloom = noise(dx * 0.05 + 60.0, dz * 0.05) as f32;
+            if n % 9 == 0 && bloom > 0.55 && h < 24.0 {
+                let c = hex([0xf4eee2, 0xe88aa0, 0xf2c94e, 0xb59be0, 0x8ab4e8][(bloom * 40.0) as usize % 5]);
+                o[1].push(Inst { pos: v3(x, h as f32, z), scale: r.range(0.8, 1.2), yaw: r.f() * TAU, tint: [c.0, c.1, c.2, 0] });
+            } else if thick > r.f() * 0.55 {
+                let c = c.lit(1.02);
+                o[0].push(Inst { pos: v3(x, h as f32 - 0.02, z), scale: r.range(0.75, 1.25) * (0.7 + thick * 0.6), yaw: r.f() * TAU, tint: [c.0, c.1, c.2, 0] });
+            }
+        }
+        o
+    }
+    /// Lets things grow around the hero and sorts out what is near and what is far.
+    pub fn update(&mut self, p: Vec3, solids: &mut Solids, budget: usize) {
+        let t = |v: f32| (v as f64 / TILE).floor() as i32;
+        let n = (self.reach as f64 / TILE).ceil() as i32;
+        let mut made = 0;
+        let mut ring: Vec<(i32, i32)> = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).collect();
+        ring.sort_by_key(|(i, j)| i * i + j * j);
+        for (i, j) in ring {
+            let k = (t(p.x) + i, t(p.z) + j);
+            if made < budget && !self.tiles.contains_key(&k) {
+                made += 1;
+                let l = self.sow(k.0, k.1, solids);
+                self.tiles.insert(k, l);
+            }
+        }
+        let mut lists: Vec<[Vec<Inst>; 2]> = (0..KINDS.len()).map(|_| [Vec::new(), Vec::new()]).collect();
+        for (k, l) in &self.tiles {
+            if (k.0 - t(p.x)).abs() > n || (k.1 - t(p.z)).abs() > n {
+                continue;
+            }
+            for q in l {
+                let d = (q.at.pos - p).flat();
+                if d < self.reach && (q.kind != Kind::Bush || d < 170.0) {
+                    lists[q.kind as usize][(d > 62.0) as usize].push(q.at);
+                }
+            }
+        }
+        for (k, l) in lists.iter().enumerate() {
+            self.near[k].fill_instances(&l[0]);
+            self.far[k].fill_instances(&l[1]);
+            self.counts[k] = [l[0].len(), l[1].len()];
+        }
+        let f = |v: f32| (v / PATCH).floor() as i32;
+        let r = 5;
+        let mut l = [Vec::new(), Vec::new()];
+        for i in f(p.x) - r..=f(p.x) + r {
+            for j in f(p.z) - r..=f(p.z) + r {
+                if !self.lawn.contains_key(&(i, j)) {
+                    let g = self.lawn(i, j, solids);
+                    self.lawn.insert((i, j), g);
+                }
+                let g = &self.lawn[&(i, j)];
+                l[0].extend_from_slice(&g[0]);
+                l[1].extend_from_slice(&g[1]);
+            }
+        }
+        if self.lawn.len() > 900 {
+            self.lawn.retain(|k, _| (k.0 - f(p.x)).abs() < 9 && (k.1 - f(p.z)).abs() < 9);
+        }
+        // blades shrink towards the edge, so that the lawn has no border
+        for q in l.iter_mut().flatten() {
+            let d = (q.pos - p).flat();
+            q.scale *= ease(PATCH * r as f32, PATCH * r as f32 * 0.7, d);
+        }
+        self.grass.fill_instances(&l[0]);
+        self.flower.fill_instances(&l[1]);
+        self.blades = [l[0].len(), l[1].len()];
+    }
+    pub fn draw<'a>(&'a self, s: &mut Scene<'a>) {
+        for (k, c) in self.counts.iter().enumerate() {
+            s.crowds.push(Crowd { mesh: &self.near[k], count: c[0], shadow: true });
+            s.crowds.push(Crowd { mesh: &self.far[k], count: c[1], shadow: false });
+        }
+        s.crowds.push(Crowd { mesh: &self.grass, count: self.blades[0], shadow: false });
+        s.crowds.push(Crowd { mesh: &self.flower, count: self.blades[1], shadow: false });
+    }
+}

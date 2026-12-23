@@ -1,0 +1,5 @@
+[package]
+name = "ink"
+description = "The engine behind Eldoria. No dependencies."
+version.workspace = true
+edition.workspace = true

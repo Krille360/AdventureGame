@@ -1,0 +1,45 @@
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec4 aNorm;
+layout(location=2) in vec4 aCol;
+#ifdef SKIN
+layout(location=3) in uvec4 aBone;
+layout(location=4) in vec4 aWeight;
+layout(location=5) in vec2 aUv;
+uniform mat4 uBones[48];
+#else
+uniform mat4 uModel;
+#endif
+#ifdef INST
+layout(location=6) in vec4 iPos;
+layout(location=8) in float iYaw;
+layout(location=7) in vec4 iTint;
+uniform vec4 uPush;
+#endif
+uniform mat4 uView;
+uniform vec2 uWind;
+uniform float uClock;
+out vec3 vPos, vNorm;
+out vec4 vCol;
+out vec2 vUv;
+flat out float vMat, vPart;
+void main(){
+  vMat=floor(aCol.a*255.+.5); vPart=aNorm.w; vCol=vec4(aCol.rgb,aNorm.w); vUv=vec2(-9.);
+#ifdef SKIN
+  mat4 m=uBones[aBone.x]*aWeight.x+uBones[aBone.y]*aWeight.y+uBones[aBone.z]*aWeight.z+uBones[aBone.w]*aWeight.w;
+  vUv=aUv;
+  vec4 p=m*vec4(aPos,1.); vNorm=mat3(m)*aNorm.xyz;
+#elif defined(INST)
+  float c=cos(iYaw),s=sin(iYaw); mat3 r=mat3(c,0,-s,0,1,0,s,0,c);
+  vec4 p=vec4(r*aPos*iPos.w+iPos.xyz,1.); vNorm=r*aNorm.xyz; if(vMat==6.||vMat==0.) vCol.rgb*=iTint.rgb*2.;
+  float a=uClock*1.7+iPos.x*.35+iPos.z*.27, k=aPos.y;
+  if(iTint.a<.5) vPart=-1.; // grass and flowers get no ink
+  if(vMat==6.){ // leaves and grass bend with the wind, grass also away from feet
+    float sway=(sin(a)+.5*sin(a*2.3+aPos.x*3.))*.035*k+.02*k;
+    p.xz+=uWind*sway*iPos.w; vec2 d=p.xz-uPush.xz; float l=length(d);
+    if(iTint.a<.5&&l<uPush.w) p.xz+=d/max(l,.05)*(uPush.w-l)*k*.9;
+  }
+#else
+  vec4 p=uModel*vec4(aPos,1.); vNorm=mat3(uModel)*aNorm.xyz;
+#endif
+  vPos=p.xyz; gl_Position=uView*p;
+}

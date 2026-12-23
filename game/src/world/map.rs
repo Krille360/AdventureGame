@@ -1,0 +1,509 @@
+//! The continent: its coast, its mountains, its roads, and what one can bump into.
+
+use super::data::*;
+use ink::{noise, v3, Vec3};
+use std::sync::OnceLock;
+
+pub const RADIUS: f64 = 1820.0;
+pub const SIZE: f64 = 3770.0;
+pub const WATER: f32 = -2.5;
+/// Edges of the capital: west, east, north, south, and the back wall of the castle.
+pub struct City {
+    pub x0: f32,
+    pub x1: f32,
+    pub z0: f32,
+    pub z1: f32,
+    pub back: f32,
+    pub h: f32,
+}
+pub const CITY: City = City { x0: -150., x1: 150., z0: -150., z1: 158., back: -268., h: 1.2 };
+/// Round places: x, z, radius.
+pub const PLAZA: [f32; 3] = [0., 10., 19.];
+pub const ARENA: [f32; 3] = [-33., 81., 15.];
+pub const MARKET: [f32; 3] = [-82., -19., 11.];
+/// Square places: x, z, half width, half depth.
+pub const YARD: [f32; 4] = [31., 80., 17., 15.];
+pub const STABLE: [f32; 4] = [76., 24., 11., 8.];
+pub const GAOL: [f32; 4] = [34., -62., 7., 6.];
+pub const CHAPEL: [f32; 4] = [82., -19., 9., 14.];
+pub const PARK: [f32; 4] = [-82., 34., 17., 15.];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Realm {
+    Empire,
+    Elf,
+    Beast,
+    Human,
+}
+#[derive(Clone, Copy)]
+pub struct Hill {
+    pub x: f64,
+    pub z: f64,
+    pub h: f64,
+    pub flat: f64,
+    pub slope: f64,
+}
+pub struct Seat {
+    pub name: &'static str,
+    pub realm: Realm,
+    pub x: f64,
+    pub z: f64,
+    pub r: f64,
+    pub core: f64,
+}
+pub struct Stop {
+    pub name: &'static str,
+    pub realm: Realm,
+    pub x: f64,
+    pub z: f64,
+}
+pub struct Camp {
+    pub name: &'static str,
+    pub kind: &'static str,
+    pub boss: &'static str,
+    pub x: f64,
+    pub z: f64,
+    pub r: f64,
+    pub count: usize,
+}
+/// A building one can walk into. `turn` counts quarter turns: 0 opens south, 1 east, 2 north, 3 west.
+pub struct Hall {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub sub: &'static str,
+    pub x: f32,
+    pub z: f32,
+    pub w: f32,
+    pub d: f32,
+    pub h: f32,
+    pub up: f32,
+    pub turn: u8,
+    pub roof: u32,
+    pub wall: u32,
+}
+impl Hall {
+    /// Half width and half depth as they lie on the map.
+    pub fn half(&self) -> (f32, f32) {
+        if self.turn % 2 == 1 {
+            (self.d * 0.5, self.w * 0.5)
+        } else {
+            (self.w * 0.5, self.d * 0.5)
+        }
+    }
+    pub fn yaw(&self) -> f32 {
+        self.turn as f32 * std::f32::consts::FRAC_PI_2
+    }
+}
+pub fn hall_at(x: f32, z: f32) -> Option<&'static Hall> {
+    HALLS.iter().find(|h| (x - h.x).abs() < h.half().0 && (z - h.z).abs() < h.half().1)
+}
+
+fn smooth(t: f64) -> f64 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+/// Distance in from the coast. Below zero is sea.
+pub fn shore(x: f64, z: f64) -> f64 {
+    RADIUS - 14.0 - x.hypot(z) - 104.0 * noise(x * 0.0034 + 70.0, z * 0.0034 + 11.0) - 26.0 * noise(x * 0.021, z * 0.021 + 5.0)
+}
+fn rolling(x: f64, z: f64) -> f64 {
+    let h = 2.6 + (x * 0.043).sin() * 2.7 + (z * 0.05).cos() * 2.9 + (x * 0.13 - z * 0.086).sin() * 1.1 + ((x + z) * 0.017 + 1.0).sin() * 3.2;
+    h + (noise(x * 0.011 + 5.0, z * 0.011) - 0.42) * 13.0
+}
+pub fn realm_at(x: f64, z: f64) -> Realm {
+    if x < 600.0 {
+        return Realm::Empire;
+    }
+    let u = x + (noise(x * 0.0045 + 3.0, z * 0.0045) - 0.5) * 170.0 + (noise(x * 0.019 + 9.0, z * 0.019) - 0.5) * 38.0;
+    let v = z + (noise(x * 0.0045 + 40.0, z * 0.0045 + 7.0) - 0.5) * 170.0 + (noise(x * 0.019 + 50.0, z * 0.019) - 0.5) * 38.0;
+    match () {
+        _ if u < 726.0 => Realm::Empire,
+        _ if u > 1392.0 => Realm::Human,
+        _ if v < 190.0 => Realm::Elf,
+        _ => Realm::Beast,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Biome {
+    Meadow,
+    Deep,
+    Mint,
+    Wheat,
+    Autumn,
+    Snow,
+    Elven,
+    Savanna,
+    Coast,
+}
+pub fn biome(x: f64, z: f64) -> Biome {
+    match realm_at(x, z) {
+        Realm::Elf => return Biome::Elven,
+        Realm::Beast => return Biome::Savanna,
+        Realm::Human => return Biome::Coast,
+        Realm::Empire => {}
+    }
+    let wx = x + (noise(x * 0.02, z * 0.02) - 0.5) * 130.0;
+    let wz = z + (noise(x * 0.02 + 40.0, z * 0.02) - 0.5) * 130.0;
+    let far = (noise(x * 0.0042 + 21.0, z * 0.0042 + 5.0) - 0.5) * 420.0;
+    if wz + far * 0.8 < -960.0 {
+        return Biome::Snow;
+    }
+    let home = (1.0 - x.hypot(z) / (330.0 + far)).max(0.0);
+    let n = noise(wx * 0.0026 + 8.0, wz * 0.0026 + 3.0) + if wz > 700.0 { 0.12 } else { 0.0 } - if wx < -900.0 { 0.12 } else { 0.0 };
+    let k = n + (0.43 - n) * (home * 2.2).min(1.0);
+    match () {
+        _ if k < 0.36 => Biome::Deep,
+        _ if k < 0.5 => Biome::Meadow,
+        _ if k < 0.62 => Biome::Mint,
+        _ if k < 0.78 => Biome::Wheat,
+        _ => Biome::Autumn,
+    }
+}
+
+const CELL: f64 = 2.5;
+const GN: usize = (SIZE / CELL) as usize + 1;
+const FAR: f64 = 72.0;
+/// Ground made level: middle, radius and height. `kind` tells what stands there.
+#[derive(Clone, Copy)]
+pub struct Flat {
+    pub x: f64,
+    pub z: f64,
+    pub r: f64,
+    pub h: f64,
+    pub kind: FlatKind,
+}
+#[derive(Clone, Copy)]
+pub enum FlatKind {
+    Camp(usize),
+    Stop(usize),
+    Hollow,
+    Seat(usize),
+}
+#[derive(Default)]
+struct Cell {
+    flats: Vec<Flat>,
+    hills: Vec<Hill>,
+}
+struct Terrain {
+    road: Vec<f32>,
+    cells: Vec<Cell>,
+}
+const CN: i32 = 64;
+fn cell(x: f64, z: f64) -> usize {
+    let i = ((x / 64.0).floor() as i32 + CN / 2).clamp(0, CN - 1);
+    let j = ((z / 64.0).floor() as i32 + CN / 2).clamp(0, CN - 1);
+    (i * CN + j) as usize
+}
+fn terrain() -> &'static Terrain {
+    static T: OnceLock<Terrain> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut road = vec![(FAR * FAR) as f32; GN * GN];
+        for &[a, b, c, e] in &ROADS {
+            let (u, v) = (c - a, e - b);
+            let l = if u * u + v * v == 0.0 { 1.0 } else { u * u + v * v };
+            let at = |q: f64| (q + SIZE / 2.0) / CELL;
+            let lo = |q: f64| at(q - FAR).floor().max(0.0) as usize;
+            let hi = |q: f64| (at(q + FAR).ceil() as usize).min(GN - 1);
+            for j in lo(b.min(e))..=hi(b.max(e)) {
+                for i in lo(a.min(c))..=hi(a.max(c)) {
+                    let (x, z) = (i as f64 * CELL - SIZE / 2.0 - a, j as f64 * CELL - SIZE / 2.0 - b);
+                    let t = ((x * u + z * v) / l).clamp(0.0, 1.0);
+                    let d = ((x - u * t).powi(2) + (z - v * t).powi(2)) as f32;
+                    let k = &mut road[j * GN + i];
+                    *k = k.min(d);
+                }
+            }
+        }
+        road.iter_mut().for_each(|v| *v = v.sqrt());
+        let mut cells: Vec<Cell> = (0..CN * CN).map(|_| Cell::default()).collect();
+        let flat = |x: f64, z: f64, r: f64, kind| Flat { x, z, r, h: rolling(x, z).max(1.4), kind };
+        let mut flats: Vec<Flat> = CAMPS.iter().enumerate().map(|(i, c)| flat(c.x, c.z, c.r + 2.0, FlatKind::Camp(i))).collect();
+        flats.extend(STOPS.iter().enumerate().map(|(i, c)| flat(c.x, c.z, 16.0, FlatKind::Stop(i))));
+        flats.push(flat(-430.0, 110.0, 19.0, FlatKind::Hollow));
+        flats.extend(SEATS.iter().enumerate().map(|(i, c)| flat(c.x, c.z, c.r + 6.0, FlatKind::Seat(i))));
+        let mut spread = |x: f64, z: f64, l: f64, put: &dyn Fn(&mut Cell)| {
+            let f = |v: f64| (v / 64.0).floor() as i32;
+            for i in f(x - l)..=f(x + l) {
+                for j in f(z - l)..=f(z + l) {
+                    if (-CN / 2..CN / 2).contains(&i) && (-CN / 2..CN / 2).contains(&j) {
+                        put(&mut cells[((i + CN / 2) * CN + j + CN / 2) as usize]);
+                    }
+                }
+            }
+        };
+        for f in &flats {
+            spread(f.x, f.z, f.r + 16.0, &|c| c.flats.push(*f));
+        }
+        for p in PEAKS.iter().chain(&RANGES) {
+            spread(p.x, p.z, p.flat + p.slope, &|c| c.hills.push(*p));
+        }
+        Terrain { road, cells }
+    })
+}
+pub fn flats(x: f64, z: f64) -> &'static [Flat] {
+    &terrain().cells[cell(x, z)].flats
+}
+/// Distance to the nearest road, at most 72 metres.
+pub fn road(x: f64, z: f64) -> f64 {
+    let g = |q: f64| ((q + SIZE / 2.0) / CELL).clamp(0.0, GN as f64 - 1.001);
+    let (u, v) = (g(x), g(z));
+    let (i, j) = (u as usize, v as usize);
+    let (a, b) = (u - i as f64, v - j as f64);
+    let r = &terrain().road;
+    let k = j * GN + i;
+    let f = |k: usize| r[k] as f64;
+    (f(k) * (1.0 - a) + f(k + 1) * a) * (1.0 - b) + (f(k + GN) * (1.0 - a) + f(k + GN + 1) * a) * b
+}
+/// Distance to the nearest street in the capital. Below zero is on the stones.
+pub fn street(x: f32, z: f32) -> f32 {
+    STREETS.iter().fold((x - PLAZA[0]).hypot(z - PLAZA[1]) - PLAZA[2], |d, &[a, b, c, e, w]| {
+        let (u, v) = (c - a, e - b);
+        let t = (((x - a) * u + (z - b) * v) / (u * u + v * v)).clamp(0.0, 1.0);
+        d.min((x - a - u * t).hypot(z - b - v * t) - w)
+    })
+}
+pub fn in_city(x: f32, z: f32, m: f32) -> bool {
+    x > CITY.x0 - m && x < CITY.x1 + m && z > CITY.back - m && z < CITY.z1 + m
+}
+/// The ground itself, without floors and stairs.
+pub fn soil64(x: f64, z: f64) -> f64 {
+    let ch = CITY.h as f64;
+    let city = if x.abs() > 200.0 || !(-315.0..=205.0).contains(&z) {
+        0.0
+    } else {
+        let dx = (-158.0 - x).max(0.0).max(x - 158.0);
+        let dz = (-274.0 - z).max(0.0).max(z - 166.0);
+        1.0 - smooth(dx.hypot(dz) / 34.0)
+    };
+    if city >= 1.0 {
+        return ch;
+    }
+    let mut h = rolling(x, z);
+    let c = &terrain().cells[cell(x, z)];
+    for f in &c.flats {
+        let d = (x - f.x).hypot(z - f.z);
+        if d < f.r + 16.0 {
+            h += (f.h - h) * (1.0 - smooth((d - f.r) / 16.0));
+        }
+    }
+    for p in &c.hills {
+        let d = (x - p.x).hypot(z - p.z);
+        if d <= p.flat + p.slope {
+            let k = 1.0 - smooth((d - p.flat) / p.slope);
+            h = h * (1.0 - k * 0.8) + p.h * k + (x * 0.5).sin() * (z * 0.43).cos() * 1.6 * k * smooth((d - p.flat) / 12.0);
+        }
+    }
+    if h < 0.0 {
+        // roads always lie dry, on a low bank through the marshes
+        let d = road(x, z);
+        if d < 13.0 {
+            h += (-0.25 - h.min(-0.25)) * (1.0 - smooth((d - 5.0) / 8.0));
+        }
+    }
+    let e = if x.abs() < 1000.0 && z.abs() < 1000.0 { 99.0 } else { shore(x, z) };
+    if e > 0.0 && h < -2.4 {
+        h = -2.4 - (1.0 - ((h + 2.4) * 0.8).exp()) * 0.9;
+    }
+    h += (ch - h) * city;
+    if e > 24.0 {
+        h
+    } else {
+        h * ((e + 6.0) / 24.0).clamp(0.0, 1.0) - (-e - 6.0).max(0.0) * 0.5
+    }
+}
+pub fn soil(x: f32, z: f32) -> f32 {
+    soil64(x as f64, z as f64) as f32
+}
+
+/// Something solid, square or round, standing on the ground.
+#[derive(Clone, Copy, Debug)]
+pub struct Block {
+    pub x: f32,
+    pub z: f32,
+    pub a: f32,
+    pub b: f32,
+    pub h: f32,
+    pub round: bool,
+}
+/// A floor above the ground, or a ramp along z when the two heights differ.
+#[derive(Clone, Copy)]
+pub struct Deck {
+    pub x0: f32,
+    pub x1: f32,
+    pub z0: f32,
+    pub z1: f32,
+    pub h0: f32,
+    pub h1: f32,
+}
+/// What stands in the way, sorted into squares so that few have to be asked.
+#[derive(Default)]
+pub struct Solids {
+    blocks: std::collections::HashMap<(i32, i32), Vec<Block>>,
+    decks: Vec<Deck>,
+}
+impl Solids {
+    pub fn block(&mut self, b: Block) {
+        let f = |v: f32| (v / 12.0).floor() as i32;
+        for i in f(b.x - b.a - 3.0)..=f(b.x + b.a + 3.0) {
+            for j in f(b.z - b.b - 3.0)..=f(b.z + b.b + 3.0) {
+                self.blocks.entry((i, j)).or_default().push(b);
+            }
+        }
+    }
+    pub fn deck(&mut self, d: Deck) {
+        self.decks.push(d);
+    }
+    pub fn near(&self, x: f32, z: f32) -> &[Block] {
+        self.blocks.get(&((x / 12.0).floor() as i32, (z / 12.0).floor() as i32)).map_or(&[], |v| v)
+    }
+    pub fn blocked(&self, x: f32, z: f32, r: f32) -> bool {
+        self.near(x, z).iter().any(|b| if b.round { (x - b.x).hypot(z - b.z) < b.a + r } else { (x - b.x).abs() < b.a + r && (z - b.z).abs() < b.b + r })
+    }
+    pub fn height(&self, x: f32, z: f32) -> f32 {
+        let mut h = soil(x, z);
+        for d in &self.decks {
+            if x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1 {
+                h = h.max(d.h0 + (d.h1 - d.h0) * (z - d.z0) / (d.z1 - d.z0));
+            }
+        }
+        h
+    }
+    /// Moves someone, sliding along what is in the way. Says whether something was.
+    pub fn walk(&self, p: &mut Vec3, x: f32, z: f32, r: f32) -> bool {
+        let n = (x.hypot(z) / 0.3).ceil().max(1.0);
+        let mut hit = false;
+        for _ in 0..n as usize {
+            p.x += x / n;
+            p.z += z / n;
+            for b in self.near(p.x, p.z) {
+                let (q, f) = (p.x - b.x, p.z - b.z);
+                if b.round {
+                    let (d, rr) = (q.hypot(f), b.a + r);
+                    if d < rr {
+                        hit = true;
+                        let (u, v) = if d > 0.0 { (q / d, f / d) } else { (1.0, 0.0) };
+                        (p.x, p.z) = (b.x + u * rr, b.z + v * rr);
+                    }
+                    continue;
+                }
+                let (u, v) = (b.a + r - q.abs(), b.b + r - f.abs());
+                if u > 0.0 && v > 0.0 {
+                    hit = true;
+                    if u < v {
+                        p.x += u.copysign(q);
+                    } else {
+                        p.z += v.copysign(f);
+                    }
+                }
+            }
+        }
+        // the sea lets one wade a little way out, no farther
+        if p.x.abs() > 1000.0 || p.z.abs() > 1000.0 {
+            for _ in 0..40 {
+                if shore(p.x as f64, p.z as f64) > -9.0 {
+                    break;
+                }
+                let l = p.flat();
+                *p -= v3(p.x / l, 0.0, p.z / l) * 0.5;
+            }
+        }
+        hit
+    }
+    /// How far the camera can pull back before a wall gets in the way.
+    pub fn clear(&self, from: Vec3, to: Vec3, r: f32) -> f32 {
+        let n = ((to - from).len() / 0.15).ceil().max(1.0);
+        for i in 1..=n as usize {
+            let t = i as f32 / n;
+            let p = from.lerp(to, t);
+            if p.y < self.height(p.x, p.z) + 0.15 || self.near(p.x, p.z).iter().any(|b| b.h > 2.2 && p.y < soil(b.x, b.z) + b.h && (p.x - b.x).abs() < b.a + r && (p.z - b.z).abs() < b.b + r) {
+                return ((i - 1) as f32 / n).max(0.0);
+            }
+        }
+        1.0
+    }
+}
+
+/// Distance to the nearest town or village. Below zero is inside, where no monster goes.
+pub fn haven(x: f32, z: f32) -> f32 {
+    let dx = (CITY.x0 - 6.0 - x).max(x - CITY.x1 - 6.0);
+    let dz = (CITY.back - 6.0 - z).max(z - CITY.z1 - 6.0);
+    let mut d = if dx <= 0.0 && dz <= 0.0 { dx.max(dz) } else { dx.max(0.0).hypot(dz.max(0.0)) };
+    for s in &STOPS {
+        d = d.min((x - s.x as f32).hypot(z - s.z as f32) - 25.0);
+    }
+    for s in &SEATS {
+        d = d.min((x - s.x as f32).hypot(z - s.z as f32) - s.r as f32 - 5.0);
+    }
+    d
+}
+pub fn zone(x: f32, z: f32) -> &'static str {
+    let near = |a: f64, b: f64, r: f64| (x as f64 - a).hypot(z as f64 - b) < r;
+    if let Some(c) = CAMPS.iter().find(|c| near(c.x, c.z, c.r + 6.0)) {
+        return c.name;
+    }
+    if in_city(x, z, 0.0) {
+        if let Some(h) = hall_at(x, z) {
+            return h.name;
+        }
+        if (x - ARENA[0]).hypot(z - ARENA[1]) < ARENA[2] {
+            return "The Arena";
+        }
+        if (x - YARD[0]).abs() < YARD[2] && (z - YARD[1]).abs() < YARD[3] {
+            return "Training Yard";
+        }
+        return if z < -152.0 { "King’s Castle" } else { "Lightholm" };
+    }
+    if let Some(s) = SEATS.iter().find(|s| near(s.x, s.z, s.r + 6.0)) {
+        return s.name;
+    }
+    let r = x.hypot(z);
+    if r < 245.0 {
+        return match () {
+            _ if x > 60.0 && z < -60.0 => "Crystal Grove",
+            _ if x < -60.0 && z < 90.0 => "Westwood",
+            _ if x > 90.0 => "Sun Coast",
+            _ => "Windmeadow",
+        };
+    }
+    let reach = if r < 600.0 { 260.0 } else { 85.0 };
+    let best = SHRINES[7..].iter().map(|s| (s.0, (s.1 - x).hypot(s.2 - z))).filter(|s| s.1 < reach).min_by(|a, b| a.1.total_cmp(&b.1));
+    best.map_or_else(
+        || match biome(x as f64, z as f64) {
+            Biome::Snow => "The Northern Snows",
+            Biome::Deep => "The Deepwood",
+            Biome::Meadow => "The Open Meadows",
+            Biome::Mint => "The Blossom Downs",
+            Biome::Wheat => "The Golden Fields",
+            Biome::Autumn => "The Amber Hills",
+            Biome::Elven => "The Silver Forest",
+            Biome::Savanna => "The Rukhara Plains",
+            Biome::Coast => "Lastlight Heath",
+        },
+        |b| b.0,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The first game wrote down its ground in 900 places. The continent must not have moved.
+    #[test]
+    fn the_continent_is_the_same() {
+        for l in include_str!("samples.txt").lines() {
+            let p: Vec<&str> = l.split(' ').collect();
+            let n: Vec<f64> = p[..4].iter().map(|v| v.parse().unwrap()).collect();
+            assert!((soil64(n[0], n[1]) - n[2]).abs() < 0.02, "height at {l}: {}", soil64(n[0], n[1]));
+            assert!((road(n[0], n[1]) - n[3]).abs() < 0.02, "road at {l}: {}", road(n[0], n[1]));
+            assert_eq!(format!("{:?}", biome(n[0], n[1])).to_lowercase(), p[4], "nature at {l}");
+        }
+    }
+    #[test]
+    fn walls_stop_and_let_slide() {
+        let mut s = Solids::default();
+        s.block(Block { x: 160.0, z: 200.0, a: 2.0, b: 5.0, h: 3.0, round: false });
+        let mut p = v3(156.0, 0.0, 200.0);
+        assert!(s.walk(&mut p, 5.0, 1.0, 0.4));
+        assert!((p.x - 157.6).abs() < 1e-3 && (p.z - 201.0).abs() < 1e-3, "{p:?}");
+    }
+}

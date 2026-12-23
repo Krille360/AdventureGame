@@ -1,0 +1,10 @@
+[package]
+name = "eldoria"
+version.workspace = true
+edition.workspace = true
+
+
+
+
+[dependencies]
+ink = { path = "../engine" }

@@ -1,0 +1,192 @@
+//! Someone in the world: a body, clothes, a face, and everything that moves on them.
+
+use super::anim::*;
+use super::body::*;
+use super::cloth::*;
+use super::face::{self, Paint};
+use super::figure::*;
+use super::hair::{self, Style};
+use super::outfit::*;
+use super::rig::*;
+use ink::render::*;
+use ink::*;
+
+/// Everything needed to make someone.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Look {
+    pub build: Build,
+    pub skin: Rgb,
+    pub hair: Rgb,
+    pub iris: Rgb,
+    pub style: Style,
+    pub outfit: Outfit,
+    pub main: Rgb,
+    pub second: Rgb,
+    pub tall: f32,
+    pub lips: f32,
+    pub eyes: f32,
+    pub tilt: f32,
+    pub brows: f32,
+    pub mouth: f32,
+    pub seed: u32,
+}
+impl Default for Look {
+    fn default() -> Self {
+        Look {
+            build: Build::default(),
+            skin: hex(0xf6d3b8),
+            hair: hex(0x7a4a2c),
+            iris: hex(0x3f7fc0),
+            style: Style::Long,
+            outfit: Outfit::Traveller,
+            main: hex(0x2f4f86),
+            second: hex(0x7c4a34),
+            tall: 0.5,
+            lips: 0.35,
+            eyes: 0.5,
+            tilt: 0.5,
+            brows: 0.5,
+            mouth: 0.5,
+            seed: 5,
+        }
+    }
+}
+impl Look {
+    pub fn scale(&self) -> f32 {
+        let k = 0.94 + self.tall * 0.12;
+        k * match self.build.race {
+            Race::Orc => 1.10,
+            Race::Goblin => 0.64,
+            _ => 1.0,
+        }
+    }
+}
+/// The parts that take time to make and that several people can share.
+pub struct Cast {
+    pub look: Look,
+    pub body: Body,
+    pub rig: Rig,
+    pub mesh: gl::Mesh,
+    pub face: gl::Texture,
+    strands: Vec<Vec<Vec3>>,
+}
+/// Made away from the graphics card, so that it can be done in the background.
+pub struct Draft {
+    pub look: Look,
+    model: Model,
+    strands: Vec<Vec<Vec3>>,
+}
+impl Draft {
+    pub fn new(look: Look, fine: f32) -> Draft {
+        let body = Body::new(look.build);
+        let skin = Skin { colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
+        let d = garments(&body, &look);
+        let mut model = sculpt(&body, &skin, &d, fine);
+        let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine);
+        Draft { look, model, strands: chains.points }
+    }
+    pub fn finish(self, face_px: usize) -> Cast {
+        let body = Body::new(self.look.build);
+        let rig = Rig::new(body.at);
+        let l = &self.look;
+        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: false };
+        Cast { mesh: self.model.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look }
+    }
+}
+fn garments(b: &Body, l: &Look) -> Vec<Garment> {
+    dress_only(b, l.outfit, l.main, l.second)
+}
+
+pub struct Person {
+    pub cast: std::rc::Rc<Cast>,
+    pub anim: Anim,
+    pub pos: Vec3,
+    pub yaw: f32,
+    /// Extra turn of the whole body, for rolls and falls.
+    pub m: [Mat4; LOOSE],
+    drapes: Vec<Drape>,
+    strands: Option<Strands>,
+    loose: Vec<Mat4>,
+    pub flash: [f32; 4],
+    pub scale: f32,
+}
+impl Person {
+    pub fn new(cast: std::rc::Rc<Cast>, stance: Stance, seed: f32) -> Person {
+        let l = &cast.look;
+        let drapes = dress(&cast.body, l.outfit, l.main, l.second).drapes;
+        let head = cast.rig.inv[HEAD];
+        let strands = (!cast.strands.is_empty()).then(|| Strands::new(&cast.strands, &head));
+        let loose = vec![Mat4::ID; cast.strands.len() * hair::LINKS];
+        let scale = l.scale();
+        let mut anim = Anim::new(l.build.female, stance, seed);
+        // the hands hang beside the skirt, not inside it
+        let at = cast.rig.at;
+        for d in drapes.iter().filter(|d| d.kind == Kind::Skirt) {
+            let (w, low) = d.width();
+            let hands = at.shoulder.y - at.hip.y - at.upper - at.fore - 0.12;
+            let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
+            anim.spread = ((there + 0.045 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
+        }
+        Person { anim, pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, cast }
+    }
+    /// `near` people have cloth and hair that move for real, the others keep theirs still.
+    pub fn update(&mut self, dt: f32, time: f32, g: Gait, wind: Vec3, near: bool) {
+        let (pose, shift, whole) = self.anim.update(dt, time, g);
+        let hip = self.cast.rig.at.hip.y;
+        // a roll turns around the hips, a fall around the feet
+        let fallen = self.anim.clip.is_some_and(|c| c.fall > 0.0);
+        let turn = if fallen {
+            Mat4::trs(v3(0., 0.10 * (1.0 - whole.w.abs()) * 2.0, 0.), whole, Vec3::ONE)
+        } else {
+            Mat4::at(v3(0., hip, 0.)) * Mat4::trs(Vec3::ZERO, whole, Vec3::ONE) * Mat4::at(v3(0., -hip, 0.))
+        };
+        // cloth lives in metres of the figure's own size, so that everyone's cloth behaves alike
+        let place = Mat4::trs(self.pos * (1.0 / self.scale), Quat::axis(Vec3::Y, self.yaw), Vec3::ONE);
+        let rig = &self.cast.rig;
+        let mut m = rig.solve(&pose, shift, place * turn);
+        // the lower foot stands on the ground
+        if !g.air && !fallen && whole.w.abs() > 0.999 {
+            let sole = |f: usize| m[f].point(v3(0., -(rig.at.hip.y - (rig.at.thigh + rig.at.shin) * LEG_OUT.cos()), 0.02)).y;
+            let low = sole(FOOT_L).min(sole(FOOT_R)) - self.pos.y / self.scale;
+            if low.abs() < 0.25 {
+                m.iter_mut().for_each(|b| b.0[13] -= low);
+            }
+        }
+        self.m = m;
+        let body = limbs(&self.cast.body, &m);
+        let floor = self.pos.y / self.scale;
+        if near {
+            for d in &mut self.drapes {
+                d.step(dt, &m, &body, wind, floor);
+            }
+            if let Some(s) = &mut self.strands {
+                s.step(dt, &m[HEAD], &body, wind, &mut self.loose);
+            }
+        } else {
+            self.loose.fill(m[HEAD]);
+            // stiff cloth follows the hips
+            for d in &mut self.drapes {
+                d.settle(&m);
+            }
+        }
+    }
+    pub fn at(&self, bone: usize, p: Vec3) -> Vec3 {
+        self.m[bone].point(p) * self.scale
+    }
+    /// A matrix that places something in a bone, in the world.
+    pub fn hold(&self, bone: usize) -> Mat4 {
+        Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale) * self.m[bone]
+    }
+    pub fn draw<'a>(&'a self, s: &mut Scene<'a>, time: f32) {
+        let k = Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale);
+        let rig = &self.cast.rig;
+        let mut bones: Vec<Mat4> = self.m.iter().zip(&rig.inv).map(|(m, i)| k * *m * *i).collect();
+        bones.extend(self.loose.iter().map(|m| k * *m * rig.inv[HEAD]));
+        bones.resize(BONES, Mat4::ID);
+        let centre = self.pos + v3(0., 1.0, 0.);
+        s.figures.push(Figure { mesh: &self.cast.mesh, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre });
+        for d in &self.drapes {
+            s.fixed.push(Fixed { mesh: &d.mesh, model: k, centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
+        }
+    }
+}

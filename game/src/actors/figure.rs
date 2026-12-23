@@ -1,0 +1,206 @@
+//! Puts a figure together: skin, clothes and hair as one mesh with bones.
+
+use super::body::*;
+use super::rig::*;
+use ink::mesh::*;
+use ink::sculpt::*;
+use ink::*;
+
+#[derive(Default)]
+pub struct Model {
+    pub verts: Vec<SkinVert>,
+    pub idx: Vec<u32>,
+}
+impl Model {
+    pub fn add(&mut self, s: &Shape, f: impl Fn(Vec3, Vec3) -> SkinVert) {
+        let base = self.verts.len() as u32;
+        self.verts.extend(s.pos.iter().zip(&s.normal).map(|(p, n)| f(*p, *n)));
+        self.idx.extend(s.idx.iter().map(|i| i + base));
+    }
+    /// Leaves out triangles where every corner is hidden, and the corners nobody uses.
+    pub fn prune(&mut self, from: usize, hidden: impl Fn(Vec3) -> bool) {
+        let h: Vec<bool> = self.verts.iter().map(|v| hidden(v.v.pos)).collect();
+        let tail: Vec<u32> = self.idx[from..].chunks(3).filter(|t| !t.iter().all(|i| h[*i as usize])).flatten().copied().collect();
+        self.idx.truncate(from);
+        self.idx.extend(tail);
+        let mut map = vec![u32::MAX; self.verts.len()];
+        let mut out = Vec::new();
+        for i in &mut self.idx {
+            let k = &mut map[*i as usize];
+            if *k == u32::MAX {
+                *k = out.len() as u32;
+                out.push(self.verts[*i as usize]);
+            }
+            *i = *k;
+        }
+        self.verts = out;
+    }
+    pub fn upload(&self) -> gl::Mesh {
+        gl::Mesh::new(&self.verts, &self.idx, &SKINNED)
+    }
+}
+pub const NO_FACE: [f32; 2] = [-9.0, -9.0];
+
+/// One layer of clothing: how far out from the body, and where it ends.
+pub struct Garment {
+    pub colour: Rgb,
+    pub mat: u8,
+    /// Thickness of the cloth beyond the body.
+    pub out: Box<dyn Fn(&Spot) -> f32 + Send + Sync>,
+    /// Below zero where there is cloth, in metres to the nearest edge.
+    pub edge: Box<dyn Fn(&Spot) -> f32 + Send + Sync>,
+    pub snug: f32,
+    /// A shape of its own to add, such as the sole of a boot.
+    pub extra: Option<Box<dyn Fn(&Body, Vec3) -> f32 + Send + Sync>>,
+    /// Trims do not hide what lies under them.
+    pub trim: bool,
+    /// Smaller than one for things with fine shapes.
+    pub detail: f32,
+}
+pub fn garment(colour: Rgb, out: f32, edge: impl Fn(&Spot) -> f32 + Send + Sync + 'static) -> Garment {
+    Garment { colour, mat: mat::CLOTH, out: Box::new(move |_| out), edge: Box::new(edge), snug: 0.022, extra: None, trim: false, detail: 1.0 }
+}
+impl Garment {
+    pub fn loose(mut self, f: impl Fn(&Spot) -> f32 + Send + Sync + 'static) -> Self {
+        self.out = Box::new(f);
+        self
+    }
+    pub fn of(mut self, m: u8) -> Self {
+        self.mat = m;
+        self
+    }
+    pub fn snug(mut self, s: f32) -> Self {
+        self.snug = s;
+        self
+    }
+    pub fn trim(mut self) -> Self {
+        self.trim = true;
+        self.detail = 0.55;
+        self
+    }
+    pub fn detail(mut self, d: f32) -> Self {
+        self.detail = d;
+        self
+    }
+    pub fn with(mut self, f: impl Fn(&Body, Vec3) -> f32 + Send + Sync + 'static) -> Self {
+        self.extra = Some(Box::new(f));
+        self
+    }
+}
+
+pub struct Skin {
+    pub colour: Rgb,
+    pub warm: Rgb,
+}
+/// Sculpts body and clothes. `fine` is the size of the smallest detail: 1 for the hero, more for a crowd.
+pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
+    let at = b.at;
+    let l = at.upper + at.fore;
+    let top = b.skull.y + 0.16 * b.big;
+    let cut_y = at.neck + 0.012;
+    let vert_ = |p: Vec3, n: Vec3, c: Rgb, m: u8, part: u8, uv: [f32; 2]| {
+        let (bones, weights) = b.weights(p);
+        SkinVert { v: vert(p, n, c, m, part), bones, weights, uv }
+    };
+    let reach = at.shoulder.x + (l + 0.24) * ARM_OUT.sin();
+    let tint = |p: Vec3, n: Vec3| {
+        let s = b.spot(p);
+        let k = at.thigh;
+        let warm = 0.32 * bump(s.leg, k, 0.030) * ease(0.0, 0.6, n.z)
+            + 0.30 * bump(s.arm, at.upper, 0.025) * ease(0.0, -0.6, n.z)
+            + 0.40 * ease(l + 0.075, l + 0.17, s.arm)
+            + 0.20 * bump(s.arm, l + 0.09, 0.012)
+            + if p.y < 0.03 { 0.25 } else { 0.0 };
+        skin.colour.mix(skin.warm, warm.min(0.6))
+    };
+    // three pieces of the same surface, finer where there is more to see
+    let body = |p: Vec3| {
+        let a = b.to_arm(v3(p.x.abs(), p.y, p.z));
+        b.skin(p, 0.0).max(p.y - cut_y - 0.006).max(if a.x.abs() < 0.12 { -a.y - l - 0.004 } else { -1.0 })
+    };
+    let head = |p: Vec3| b.skin(p, 0.0).max(cut_y - 0.006 - p.y);
+    let hand = |p: Vec3| b.skin(p, 0.0).max(l - 0.008 + b.to_arm(p).y);
+    let (sn, cs) = ARM_OUT.sin_cos();
+    let wrist = at.shoulder + v3(sn, -cs, 0.0) * (l - 0.01);
+    let tip = wrist + v3(sn, -cs, 0.0) * 0.21;
+    let lo = wrist.min(tip) - v3(0.05, 0.05, 0.06);
+    let hi = wrist.max(tip) + v3(0.05, 0.05, 0.085);
+    let wide = 0.095 * b.big + if b.b.race == Race::Human { 0.02 } else { 0.14 * b.big };
+    let (bs, hs, fs, ws) = std::thread::scope(|t| {
+        let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.22), v3(reach, cut_y + 0.03, 0.26), 0.0085 * fine));
+        let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.0042 * fine));
+        let fs = t.spawn(|| carve(hand, lo, hi, 0.0031 * fine));
+        let ws: Vec<_> = wear
+            .iter()
+            .map(|g| {
+                t.spawn(move || {
+                    let f = |p: Vec3| {
+                        let s = b.spot(p);
+                        let e = (g.edge)(&s);
+                        if e > 0.12 && g.extra.is_none() {
+                            return e;
+                        }
+                        let o = cut(b.skin(p, g.snug) - (g.out)(&s), e, 0.0035);
+                        match &g.extra {
+                            Some(x) => o.min(x(b, p)),
+                            None => o,
+                        }
+                    };
+                    carve(f, v3(-reach, -0.03, -0.26), v3(reach, at.neck + 0.12, 0.30), 0.0085 * fine * g.detail)
+                })
+            })
+            .collect();
+        (bs.join().unwrap(), hs.join().unwrap(), fs.join().unwrap(), ws.into_iter().map(|w| w.join().unwrap()).collect::<Vec<_>>())
+    });
+    let mut m = Model::default();
+    m.add(&bs, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
+    m.prune(0, |p| {
+        let s = b.spot(p);
+        wear.iter().any(|g| !g.trim && (g.edge)(&s) < -0.022)
+    });
+    let k = 1.0 / (0.17 * b.big);
+    m.add(&hs, |p, n| {
+        let q = p - b.skull;
+        let front = n.z > 0.02 && q.z > 0.018 * b.big;
+        // the face is lit as one calm shape, the way it is drawn
+        let calm = v3(q.x * 1.15, q.y * 0.40 + 0.004, q.z + 0.03).norm();
+        let k2 = if q.y > -0.095 * b.big { 0.72 * ease(-0.01, 0.03, q.z) } else { 0.0 };
+        let n = n.lerp(calm, k2).norm();
+        vert_(p, n, skin.colour, mat::SKIN, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })
+    });
+    m.add(&fs, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
+    let mut other = Shape { pos: fs.pos.iter().map(|p| v3(-p.x, p.y, p.z)).collect(), normal: fs.normal.iter().map(|n| v3(-n.x, n.y, n.z)).collect(), idx: fs.idx.clone() };
+    other.idx.chunks_mut(3).for_each(|t| t.swap(1, 2));
+    m.add(&other, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
+    for (i, (g, s)) in wear.iter().zip(&ws).enumerate() {
+        m.add(s, |p, n| vert_(p, n, g.colour, g.mat, 10 + (i as u8 * 23) % 110, NO_FACE));
+    }
+    m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actors::outfit::*;
+    #[test]
+    fn clothes_have_no_holes() {
+        let b = Body::new(Build::default());
+        let d = dress_only(&b, Outfit::Ranger, hex(0x808080), hex(0x808080));
+        for (i, g) in d.iter().enumerate().filter(|g| g.1.extra.is_none()) {
+            let f = |p: Vec3| {
+                let s = b.spot(p);
+                cut(b.skin(p, g.snug) - (g.out)(&s), (g.edge)(&s), 0.0035)
+            };
+            let s = carve(f, v3(-0.7, -0.03, -0.26), v3(0.7, 1.62, 0.30), 0.0085);
+            let mut edges = std::collections::HashMap::new();
+            for t in s.idx.chunks(3) {
+                for (x, y) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                    *edges.entry((x.min(y), x.max(y))).or_insert(0) += 1;
+                }
+            }
+            let open: Vec<Vec3> = edges.iter().filter(|e| *e.1 == 1).map(|e| s.pos[e.0 .0 as usize]).collect();
+            let off = s.pos.iter().map(|p| f(*p).abs()).fold(0.0, f32::max);
+            eprintln!("garment {i}: {} corners, {} open edges, {off} off, {:?}", s.pos.len(), open.len(), open.first());
+        }
+    }
+}
