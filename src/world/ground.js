@@ -1,7 +1,8 @@
 /** Mark, hav och himmel. */
 import * as T from 'three'
 import { G } from '../core/game.js'
-import { soil as height, road, peaks, street, inCity, shape, biome, shore, RADIUS, SIZE, YARD, ARENA, WATER, CITY, MARKET } from './map.js'
+import { soil as height, soil, hallAt, road, peaks, street, inCity, shape, biome, shore, RADIUS, SIZE, YARD, ARENA, WATER, CITY, MARKET } from './map.js'
+import { lamps, fires } from './build.js'
 import { stream, flow, sweep, KEY } from './stream.js'
 import { toon, uniforms } from '../gfx/toon.js'
 import { hypot, noise, abs, clamp, smooth, sin, cos, min, TAU } from '../core/math.js'
@@ -9,7 +10,7 @@ import { hypot, noise, abs, clamp, smooth, sin, cos, min, TAU } from '../core/ma
 const pal = Object.fromEntries(Object.entries({
   sand: '#e9d2a0', road: '#cda673', road2: '#b98f62', snow: '#e9eef2', rock: '#85838f', rock2: '#6d6a7c', ash: '#75677f', ash2: '#5a4e69',
   autumn: '#cf9a4c', autumn2: '#b97f3c', deep: '#5d9152', deep2: '#4a7c4b', mint: '#a3bf74', mint2: '#87ab68', grass: '#8fb95a', grass2: '#74a24d', mud: '#8d6f55', stone: '#c2b6a2', stone2: '#aea18e', yard: '#c9a877', yard2: '#b8956a',
-  drift: '#e3ebee', drift2: '#cddbe2', wheat: '#d9bf66', wheat2: '#c7a84f', elven: '#7fb694', elven2: '#5f9d84', plain: '#d2b062', plain2: '#bf964c', heath: '#9cab72', heath2: '#8a8f72', moon: '#d6dad6', moon2: '#bcc9c8', clay: '#c08a5a', clay2: '#a8734a', flag: '#a9adb3', flag2: '#949aa3',
+  drift: '#e3ebee', drift2: '#cddbe2', wheat: '#d9bf66', wheat2: '#c7a84f', elven: '#7fb694', elven2: '#5f9d84', plain: '#d2b062', plain2: '#bf964c', heath: '#9cab72', heath2: '#8a8f72', moon: '#d6dad6', moon2: '#bcc9c8', clay: '#c08a5a', clay2: '#a8734a', moss: '#4f7a4a', frost: '#b9cfdd', frost2: '#f7fafc', flag: '#a9adb3', flag2: '#949aa3',
 }).map(([k, v]) => [k, new T.Color(v)]))
 const out = new T.Color()
 
@@ -36,8 +37,14 @@ export function groundColor(x, z, h = height(x, z)) {
   if (hypot(x - peaks[3].x, z - peaks[3].z) < 66 + wob * 4) return mix('ash', 'ash2')
   if (h > 27 + wob * 3) return mix('rock', 'rock2')
   if (h < WATER + .7 + wob * .3) return out.copy(pal.sand).multiplyScalar(h < WATER ? .72 : .95)
-  return mix(...tones[biome(x + wob * 3, z + wob * 3)])
+  const B = biome(x + wob * 3, z + wob * 3), c = mix(...tones[B])
+  // stora färgskiftningar, fläckar av jord, mossa och torrt gräs
+  const m = noise(x * .016 + 40, z * .016), p = noise(x * .052 - 7, z * .052 + 3), w = (m - .5) * (B === 'snow' ? .05 : .2); c.r *= 1 + w; c.b *= 1 - w * 1.2; c.multiplyScalar(.93 + p * .14)
+  const q = patch[B]; if (q) { if (p > .66) c.lerp(pal[q[0]], Math.min(.42, (p - .66) * 3) * (.6 + n2 * .5)); else if (p < .3) c.lerp(pal[q[1]], Math.min(.42, (.3 - p) * 3) * (.6 + n2 * .5)) }
+  if (d < 6.5) c.lerp(pal.road2, .34 * (1 - (d - 3) / 3.5) * (.5 + n2)); if (h < WATER + 1.6) c.multiplyScalar(.88)
+  return c
 }
+const patch = { autumn: ['road2', 'deep'], deep: ['mint2', 'moss'], mint: ['wheat', 'grass2'], meadow: ['wheat2', 'deep'], snow: ['frost', 'frost2'], wheat: ['road', 'grass'], elven: ['mint', 'moss'], savanna: ['clay', 'heath'], coast: ['plain', 'deep2'] }
 
 /** Bakad markbild och höjdkarta, delas med kartan och vattnet. */
 export const baked = { n: 1200, px: null, hn: 1201, heights: null, tex: null }
@@ -70,7 +77,13 @@ export async function buildGround(say) {
       vec2 bw=vec2(pn(vW.xz*1.7),pn(vW.zx*1.7+31.))-.5;
       vec4 tx=texture2D(map,vMapUv+bw*uW); diffuseColor.rgb*=tx.rgb;
       float st=pn(vec2(vW.x*.55+vW.z*.35,vW.z*1.9-vW.x*.8));
-      diffuseColor.rgb*=.965+.07*step(.56,st)-.05*step(.78,pn(vW.xz*.42+4.));
+      diffuseColor.rgb*=.965+.07*smoothstep(.54,.58,st)-.05*smoothstep(.76,.8,pn(vW.xz*.42+4.));
+      float near=1.-smoothstep(9.,30.,length(vViewPosition)), pale=smoothstep(.62,.8,dot(tx.rgb,vec3(.333))), up=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
+      // korta penseldrag nära, bar jord där det sluttar, glitter i snön
+      if(tx.a<.5){ float g1=pn(vec2(vW.x*7.+vW.z*2.,vW.z*2.3)), g2=pn(vec2(vW.x*2.1-vW.z*.7,vW.z*8.)); diffuseColor.rgb*=1.+near*(1.-pale*.7)*(.10*smoothstep(.62,.68,g1)-.10*smoothstep(.66,.72,g2));
+        float peb=ph(floor(vW.xz*3.3)); vec2 pf=fract(vW.xz*3.3)-.5; diffuseColor.rgb*=1.-near*.16*step(.955,peb)*smoothstep(.24,.18,length(pf*vec2(1.,1.5)));
+        float slope=smoothstep(.93,.80,up); diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.40,.30,.23),vec3(.55,.60,.70),pale)*(.85+.3*st),slope*.62);
+        vec2 sp=floor(vW.xz*26.); float tw=ph(sp+floor(uTime*1.6)); diffuseColor.rgb+=pale*near*step(.9965,tw)*.7*(1.-uDark*.5); }
       if(tx.a>.5){ vec2 q=vW.xz*1.25+bw*.25; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q), f=fract(q)-.5; float far=smoothstep(14.,46.,length(vViewPosition)); float e=max(abs(f.x),abs(f.y)); float r=ph(id); diffuseColor.rgb*=mix(.88+.2*r,1.,far); diffuseColor.rgb*=mix(1.-.34*smoothstep(.41,.46,e+.05*pn(vW.xz*8.)),.95,far); }`)
     }
     mat.customProgramCacheKey = () => 'ground'; return mat
@@ -149,9 +162,11 @@ export function buildSky() {
   G.scene.add(sky)
 
   const hemi = new T.HemisphereLight('#dfeaff', '#7a6788', 1.75), sun = new T.DirectionalLight('#fff', 2.3)
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .09; sun.shadow.bias = -.0004; sun.shadow.radius = 2
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = .09; sun.shadow.bias = -.0004; sun.shadow.radius = 3
   Object.assign(sun.shadow.camera, { left: -46, right: 46, top: 46, bottom: -46, near: 10, far: 260 })
   G.scene.add(hemi, sun, sun.target)
+  // tre varma ljus som flyttar sig till de närmaste lyktorna och eldarna
+  const glows = Array.from({ length: 3 }, () => { const l = new T.PointLight('#ffb25e', 0, 15, 1.5); G.scene.add(l); return l }), warm = new T.Color('#ffb25e'), cool = new T.Color('#a8d8ff'); let pickT = 0
   G.sun = sun
 
   // Dygnet: morgon, dag, solnedgång och en ljus sommarnatt
@@ -163,7 +178,7 @@ export function buildSky() {
     [.88, '#2f4577', '#a58fae', '#ffb48f', '#d5c4ea', 1.3, 1.3, '#8d85a8', .5],
     [1, '#3f83bd', '#c5e0df', '#ffe2b0', '#fff2dc', 2.3, 1.75, '#c3dcdf', 0],
   ].map(k => k.map((v, i) => typeof v === 'string' ? new T.Color(v) : v))
-  const dir = new T.Vector3()
+  const dir = new T.Vector3(), tmp = new T.Color(), near = []
   G.day = .08
   /** Skuggorna följer den som kameran tittar på, även i delad skärm. */
   G.lightFor = (P, cam) => { const s = 92 / 2048 * 8; sun.target.position.set(Math.round(P.x / s) * s, P.y, Math.round(P.z / s) * s); sun.position.copy(sun.target.position).addScaledVector(dir, 130); sun.target.updateMatrixWorld(); sky.position.copy(cam.position) }
@@ -175,6 +190,10 @@ export function buildSky() {
     sun.color.lerpColors(a[4], b[4], t); sun.intensity = a[5] + (b[5] - a[5]) * t; hemi.intensity = a[6] + (b[6] - a[6]) * t
     G.scene.fog.color.lerpColors(a[7], b[7], t); u.night.value = a[8] + (b[8] - a[8]) * t
     G.sea.sky.value.copy(u.low.value); G.sea.light.value = .45 + .55 * sun.intensity / 2.3; uniforms.dark.value = u.night.value; G.night = u.night.value
+    // skuggans färg följer dagen: blå mitt på dagen, vinröd i solnedgången, djupblå på natten
+    uniforms.shade.value.setRGB(.37, .37, .5).lerp(tmp.copy(b[3]).multiplyScalar(.52), clamp(1 - abs(G.day - .62) / .14) * .55).lerp(tmp.setRGB(.24, .27, .46), u.night.value * .8)
+    if ((pickT -= dt) < 0 && G.player) { pickT = .4; const P = G.player.pos; near.length = 0; for (const l of lamps) { const q = l.pos ?? l, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k, q, 1]) } for (const f of fires) { const q = f.pos ?? f, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k - 40, q, 2]) } near.sort((a, b) => a[0] - b[0]) }
+    glows.forEach((l, i) => { const n = near[i], hall = G.player && hallAt(G.player.pos.x, G.player.pos.z), on = n ? (n[2] > 1 ? .35 + .65 * u.night.value : u.night.value) + (hall ? .3 : 0) : 0; if (n && l.n !== n[1]) { l.n = n[1]; l.intensity = 0; l.position.set(n[1].x, (n[1].y ?? soil(n[1].x, n[1].z)) + (n[2] > 1 ? 1.4 : n[1].y == null ? 3.5 : 0), n[1].z); l.color.copy(G.law?.here === 'elf' && n[2] < 2 ? cool : warm) } l.intensity += (on * (n?.[2] > 1 ? 15 : 13) * (.93 + .07 * sin(G.time * 9 + i * 2) * sin(G.time * 5.3)) - l.intensity) * Math.min(1, dt * 5) })
     const rise = .52 + .26 * cos(G.day * TAU), az = -.9 + sin(G.day * TAU) * .5
     dir.set(sin(az) * cos(rise), sin(rise), cos(az) * cos(rise)); u.sunDir.value.copy(dir); G.sea.sunDir.value.copy(dir)
   }

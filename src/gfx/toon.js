@@ -6,7 +6,7 @@ export const ramp = new T.DataTexture(tones, 16, 1, T.RedFormat)
 ramp.minFilter = ramp.magFilter = T.NearestFilter
 ramp.needsUpdate = true
 
-export const uniforms = { time: { value: 0 }, dark: { value: 0 }, wind: { value: 1 }, push: { value: new T.Vector3() } }
+export const uniforms = { time: { value: 0 }, dark: { value: 0 }, shade: { value: new T.Color(.36, .35, .5) }, wind: { value: 1 }, push: { value: new T.Vector3() } }
 
 const NOISE = /* glsl */`
 float ph(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -20,7 +20,7 @@ float pn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 export function paint(mat, { wind = 0, glow = false, flash = false, grass = false, ground = false, lit = false } = {}) {
   mat.userData.u = { flash: { value: 0 }, tint: { value: new T.Color(1, 1, 1) } }
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { uTime: uniforms.time, uPush: uniforms.push, uDark: uniforms.dark, uFlash: mat.userData.u.flash, uTint: mat.userData.u.tint })
+    Object.assign(sh.uniforms, { uTime: uniforms.time, uPush: uniforms.push, uDark: uniforms.dark, uShade: uniforms.shade, uFlash: mat.userData.u.flash, uTint: mat.userData.u.tint })
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         varying vec3 vW; uniform float uTime; uniform vec3 uPush;
@@ -43,12 +43,15 @@ export function paint(mat, { wind = 0, glow = false, flash = false, grass = fals
           vW=(modelMatrix*w4).xyz; }`)
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vW; uniform float uFlash,uTime,uDark; uniform vec3 uTint; ${glow ? 'varying float vGlow;' : ''}${NOISE}`)
+        varying vec3 vW; uniform float uFlash,uTime,uDark; uniform vec3 uTint,uShade; ${glow ? 'varying float vGlow;' : ''}${NOISE}`)
       .replace('#include <gradientmap_pars_fragment>', `
         uniform sampler2D gradientMap;
         vec3 getGradientIrradiance(vec3 n, vec3 l){
           float w=(pn(vW.xz*3.1+vW.y*2.7)-.5)*.16+(pn(vW.zx*9.+vW.y*7.)-.5)*.07;
-          return vec3(texture2D(gradientMap, vec2(clamp(dot(n,l)*.5+.5+w,.01,.99),.5)).r);}`)
+          float d=dot(n,l)*.5+.5+w*.8;
+          // kall skugga, varm övergång som genom hud och tyg, ljus med mjuk kant
+          vec3 c=mix(uShade,vec3(.80,.63,.60),smoothstep(.405,.455,d));
+          return mix(c,vec3(1.,.985,.95),smoothstep(.535,.60,d));}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${wind && !grass ? '{ float dz=length(vViewPosition); if(dz<4.6 && ph(floor(gl_FragCoord.xy))>(dz-1.4)/3.2) discard; }' : ''}
         diffuseColor.rgb*=uTint;
@@ -58,7 +61,7 @@ export function paint(mat, { wind = 0, glow = false, flash = false, grass = fals
       .replace('#include <opaque_fragment>', `
         ${lit ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*1.35,.25+.7*uDark);' : ''}
         ${glow ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*1.25,vGlow);' : ''}
-        ${flash ? 'float rim=1.-abs(dot(normalize(vNormal),normalize(vViewPosition))); outgoingLight+=diffuseColor.rgb*step(.74,rim)*.22*step(0.,normalize(vNormal).y+.35);' : ''}
+        ${flash ? 'vec3 rn=normalize(vNormal); float rim=1.-abs(dot(rn,normalize(vViewPosition))); outgoingLight+=(diffuseColor.rgb*.75+vec3(.22,.21,.2))*smoothstep(.64,.80,rim)*(.34-.16*uDark)*smoothstep(-.35,.25,rn.y+rn.x*.3);' : ''}
         ${flash ? 'outgoingLight=mix(outgoingLight,vec3(1.,.90,.78),uFlash*.72);' : ''}
         #include <opaque_fragment>`)
   }

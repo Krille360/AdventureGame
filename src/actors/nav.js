@@ -4,6 +4,7 @@
  * ska in i eller ut ur en stad, ett slott eller ett läger tar närmaste port.
  */
 import { blocksNear, onBlock, walls } from '../world/map.js'
+import { yieldTo } from '../systems/solid.js'
 import { hypot, abs, max, min, floor, heading, random, sin, cos } from '../core/math.js'
 
 // ---------- Rutnät över hinder, byggt efter hand ----------
@@ -66,7 +67,8 @@ let budget = 2
 /** Så många vägar får sökas per bild. Resten väntar en stund till. */
 export const refresh = () => { budget = 2 }
 /** Riktningen mot målet just nu, runt hinder och genom portar. */
-export function steer(o, to, dt = .016) {
+export const steer = (o, to, dt) => yieldTo(o, course(o, to, dt), to)
+function course(o, to, dt = .016) {
   const N = o.nav ??= { t: random() * .2, k: 0 }, p = o.pos; N.t -= dt; N.k += dt
   // står man och trycker mot något är vägen inte fri, vad ögat än säger
   if (N.k > .7) { const l = N.x == null ? 9 : hypot(p.x - N.x, p.z - N.z); N.stuck = l < .35 && N.asked > .45 ? (N.stuck ?? 0) + 1 : 0; N.x = p.x; N.z = p.z; N.k = 0; N.asked = 0; if (N.stuck) N.t = 0 } N.asked = (N.asked ?? 0) + dt

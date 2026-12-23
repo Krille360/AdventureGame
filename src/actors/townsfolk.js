@@ -1,5 +1,6 @@
 /** Människor i städer och byar. De går sina ärenden, minns oförrätter och kan skadas. */
 import { G } from '../core/game.js'
+import { mindOf, regard, remark, banter, gawk } from '../systems/minds.js'
 import { level } from '../core/state.js'
 import { Creature } from './creature.js'
 import { Animator, clips } from './animator.js'
@@ -34,7 +35,7 @@ const guardTalk = ['Move along, citizen.', 'Weapons sheathed inside the walls.',
 export class Townsman extends Creature {
   constructor(o) {
     super(person(o.look), o.x, o.z, { max: o.role === 'guard' ? 1 : 160, r: .42, voice: 'human', kind: 'folk', blood: '#8c3a3a', yaw: o.yaw ?? 0, ...o })
-    this.realm = o.realm ?? 'empire'; this.net = nets[o.net ?? this.realm]; this.links = this.net.links; if (o.name === undefined) this.name = 'Townsperson'
+    this.realm = o.realm ?? 'empire'; this.net_ = o.net ?? this.realm; this.net = nets[this.net_]; this.links = this.net.links; if (o.name === undefined) this.name = 'Townsperson'
     this.home2 = this.yaw; this.anim = new Animator(this.rig, o.stance ?? 'none'); if (o.role === 'guard') { this.trail = new Trail('#dfe6ea', 10); this.hp = this.max = 900; this.weight = 2.2 }
     this.t = range(0, 5); this.owl = random() < .35; this.state = 'calm'; this.side = range(-2.2, 2.2); this.talkT = range(5, 40); if (o.walk) { this.at = o.walk; this.next = pick(this.links[o.walk]) } if (o.up) this.pos.y += o.up
   }
@@ -53,7 +54,7 @@ export class Townsman extends Creature {
     if (this.dead) { this.back -= dt; this.deadT += dt; this.rig.mat.userData.u.flash.value = max(0, this.rig.mat.userData.u.flash.value - dt * 8); if (d < 80) this.anim.update(dt); if (this.back < 0 && (d > 12 || this.named || this.keeper)) { this.dead = false; this.hp = this.max; this.state = 'calm'; this.anim.stop(); this.anim.moodT = 0; this.pos.set(this.home.x, height(this.home.x, this.home.z) + (this.up ?? 0), this.home.z); if (this.walk) { this.at = this.walk; this.next = pick(this.links[this.walk]) } if (this.keeper) this.say('Ow. We have a returns policy, you know.') } return }
     if (this.indoors) { if ((G.night ?? 0) > .35) { this.show(false); return } this.indoors = false; this.porch = null }
     if (this.away) { this.show(false); return } if (d > 88 && !(this.role === 'guard' && this.foe)) { this.show(false); if (this.walk && random() < dt * .1) this.stride(3, dt); else if (this.role === 'guard' && !this.walk && dist(this.pos, this.home) > 2 && G.near(this.home) > 70) { this.pos.set(this.home.x, height(this.home.x, this.home.z) + (this.up ?? 0), this.home.z); this.yaw = this.home2; this.nav = null } return } if (!this.active) this.show(true)
-    const k = this.status(dt); if (this.dead) return; this.lineT = (this.lineT ?? 0) - dt; if (this.lineT < 0) this.line = null
+    const k = this.status(dt); if (this.dead) return; this.lineT = (this.lineT ?? 0) - dt; if (this.lineT < 0) this.line = null; if (this.reply && (this.reply.t -= dt) < 0) { const r = this.reply; this.reply = null; if (this.state === 'calm') r.fn() }
     if (this.hp < this.max && G.time - (this.lastHit ?? -99) > 12) this.hp = min(this.max, this.hp + this.max * .1 * dt)
     let v = 0, y = this.yaw; const P = nearest(G.fighters.filter(f => !f.minion && !f.ai), this.pos)?.pos ?? G.player.pos, near = dist(P, this.pos)
     if (!k) v = 0
@@ -66,22 +67,41 @@ export class Townsman extends Creature {
     else this.post(dt, near, P, n => { y = n })
     this.yaw = turn(this.yaw, y, dt * 6); if (v || this.push.lengthSq() > .01) { this.physics(dt, sin(this.yaw) * v * k, cos(this.yaw) * v * k); if (this.up) this.pos.y += this.up }
     this.rig.root.rotation.y = this.yaw; this.anim.update(dt, { speed: v * k, idle: !v }); if (this.trail) this.trail.update(dt, this.anim.trailing, this.rig.bones.wpn, 1.2, 1.8)
-    if (!this.line && this.state === 'calm' && near < 5.5 && (this.talkT -= dt) < 0) { this.talkT = range(16, 45); if (random() < .5 && !this.sit) this.say(pick(this.role === 'guard' ? wardTalk[this.realm] ?? guardTalk : this.lines ?? speech[this.realm] ?? chat)) }
+    if (!this.line && this.state === 'calm' && near < 5.5 && (this.talkT -= dt) < 0) { this.talkT = range(16, 45); if (random() < .55 && !this.sit && !this.keeper) this.say(random() < .3 ? pick(this.role === 'guard' ? wardTalk[this.realm] ?? guardTalk : this.lines ?? speech[this.realm] ?? chat) : remark(this)) }
+    if (near < 11 && this.state === 'calm' && G.player.casts !== this.sawCast) { if (this.sawCast != null && !this.sit && random() < .16) gawk(this); this.sawCast = G.player.casts }
   }
   /** Står på sin plats: hantverk, samtal, applåder. */
   post(dt, near, P, face) {
     const busy = this.job && this.anim.name === this.job; if (this.job && !busy && !this.anim.clip && (near > 4 || this.always)) this.anim.play(this.job)
-    if (near < 5 && !this.sit && !this.always) { if (busy) this.anim.stop(); face(heading(this.pos, P)); if (!this.met) { this.met = true; this.anim.play(pick(['wave', 'nod'])) } else if (!this.anim.clip && random() < dt * .22) this.anim.play(pick(['talk1', 'talk2', 'nod'])) } else { face(this.home2); if (near > 14) this.met = false }
+    if (near < 5 && !this.sit && !this.always) { if (busy) this.anim.stop(); face(heading(this.pos, P)); if (!this.met) { this.met = true; if (regard(this) > -20 || this.keeper) this.anim.play(pick(['wave', 'nod'])); else this.anim.express(7, 2) } else if (!this.anim.clip && random() < dt * .22) this.anim.play(pick(['talk1', 'talk2', 'nod'])) } else { face(this.home2); if (near > 14) this.met = false }
     if (this.onJob && busy && this.anim.t % this.anim.clip.dur > this.anim.clip.hit && this.beat !== Math.floor(this.anim.loops ?? 0)) { this.beat = Math.floor(this.anim.loops ?? 0); this.onJob() }
   }
   /** På kvällen går folk hem till närmaste dörr och kommer ut igen på morgonen. */
   homeward(dt) { const p = this.porch ??= nearest(porches.filter(q => dist(q, this.pos) < 60), this.pos) ?? this.home, d = dist(p, this.pos); if (d < 1.1) { this.indoors = true; if (d < 30) G.audio.play('door', this.pos, .5); return [0, this.yaw] } return [2.3, steer(this, p, dt)] }
+  /** Vill något: handla, träffa folk vid torget, vila benen. Olika människor vill olika saker olika ofta. */
+  think() {
+    const m = mindOf(this), c = seats.find(q => q.id === (this.net_ ?? this.realm)) ?? null, mid = c && dist(c, this.pos) < c.r + 10 ? c : this.realm === 'empire' && !c ? { x: 0, z: 10, core: 9 } : null
+    const shops = G.folk.filter(k => k.keeper && k.active && !k.dead && ['tomes', 'potions', 'weapons', 'armour', 'inn'].includes(k.shop) && dist(k.pos, this.pos) < 48), r = random()
+    if (shops.length && r < .5 + m.greed * .2) { const k = shops.sort((a, b) => (hypot(a.pos.x, a.pos.z) * 7.3 + m.age) % 5 - (hypot(b.pos.x, b.pos.z) * 7.3 + m.age) % 5)[Math.floor(random() * Math.min(2, shops.length))], a = k.yaw + range(-.45, .45); this.plan = { kind: 'shop', who: k, x: k.home.x + sin(a) * 4, z: k.home.z + cos(a) * 4, t: 70 } }
+    else if (mid) { const a = random() * PI * 2, q = (mid.core ?? 9) * range(.55, .85); this.plan = { kind: 'meet', x: mid.x + sin(a) * q, z: mid.z + cos(a) * q, face: mid, t: 70 } }
+  }
+  errand(dt) {
+    const p = this.plan, d = dist(this.pos, p), done = () => { this.plan = null; const { N } = this.net; let b = null, k = 1e9; for (const n in N) { const l = hypot(N[n][0] - this.pos.x, N[n][1] - this.pos.z); if (l < k) { k = l; b = n } } this.at = b; this.next = b; return [0, this.yaw] }
+    if ((p.t -= dt) < 0) return done()
+    if (!p.here) { if (d > 1.3) return [this.pace ?? 1.7, steer(this, p, dt)]; p.here = true; p.t = range(8, 20) }
+    const to = p.who?.pos ?? p.face, y = to ? heading(this.pos, to) : this.yaw
+    if (p.kind === 'shop' && !p.asked && p.who && !p.who.dead) { p.asked = true; this.say(pick(['The usual, please.', 'How much? For THAT?', 'Do you have it in brown?', 'My husband sent me. I do not know what it is called.', 'Is it fresh? Is it supposed to move?', 'I will take two. No. One. No. Two.']), 3.4); this.anim.play('talk2'); this.anim.speaking = G.time + 2; const k = p.who; k.reply = { t: 2.8, fn: () => { k.say(pick(['Coming right up.', 'For you? Same price as everyone.', 'Mind the wet floor.', 'You said that last week.', 'No refunds. Not after last time.']), 3); k.anim.speaking = G.time + 2 } } }
+    else if (!this.anim.clip && random() < dt * .3) this.anim.play(pick(p.kind === 'meet' ? ['stretch', 'look', 'laugh', 'talk1'] : ['look', 'nod', 'talk2']))
+    return [0, y]
+  }
   stride(v, dt) { const { N, links } = this.net, g = N[this.next], a = Math.atan2(g[0] - this.pos.x, g[1] - this.pos.z), tx = g[0] + cos(a) * this.side, tz = g[1] - sin(a) * this.side, d = hypot(tx - this.pos.x, tz - this.pos.z); if (d < 1.4 + v * dt) { const L = links[this.next].filter(n => n !== this.at); this.at = this.next; this.next = L.length ? pick(L) : links[this.at][0]; if (random() < .3) this.pause = range(2, 7) } return [v, this.active ? steer(this, this.mark = Object.assign(this.mark ?? {}, { x: tx, z: tz }), dt) : Math.atan2(tx - this.pos.x, tz - this.pos.z)] }
   stroll(dt, near, P) {
     if ((this.pause = (this.pause ?? 0) - dt) > 0) { if (!this.anim.clip && random() < dt * .4) this.anim.play(pick(['look', 'stretch', 'talk1', 'nod'])); return [0, near < 4 ? heading(this.pos, P) : this.yaw] }
     if (near < 1.3) return [0, heading(this.pos, P)]
+    if (near < 7 && regard(this) < -50 && this.role !== 'guard' && random() < dt * .4) { this.say(remark(this), 2.6); this.next = this.at }
     // två som möts stannar ibland och pratar
-    if (random() < dt * .25) { const o = G.folk.find(q => q !== this && q.walk && !q.dead && q.role !== 'guard' && !(q.pause > 0) && dist(q.pos, this.pos) < 2.6); if (o) { const t = range(4, 9); this.pause = o.pause = t; this.yaw = heading(this.pos, o.pos); o.yaw = this.yaw + PI; this.anim.play('talk1'); o.anim.play('nod'); if (near < 12) this.say(pick(speech[this.realm] ?? chat)); return [0, this.yaw] } }
+    if (random() < dt * .25) { const o = G.folk.find(q => q !== this && q.walk && !q.dead && q.role !== 'guard' && !(q.pause > 0) && dist(q.pos, this.pos) < 2.6); if (o) { const t = range(4, 9); this.pause = o.pause = t; this.yaw = heading(this.pos, o.pos); o.yaw = this.yaw + PI; this.pause = o.pause = Math.max(t, near < 26 ? banter(this, o) : 5); return [0, this.yaw] } }
+    if (this.plan) return this.errand(dt); if (random() < dt * .045 && near < 80) this.think()
     return this.stride(this.pace ?? 1.7, dt)
   }
 

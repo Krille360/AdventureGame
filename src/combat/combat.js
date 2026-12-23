@@ -1,7 +1,7 @@
 /** Träffar, projektiler och zoner. */
 import * as T from 'three'
 import { G } from '../core/game.js'
-import { s, power, practise, mastery, perk } from '../core/state.js'
+import { s, power, practise, mastery, perk, craft, crafts, hone, SCHOOL } from '../core/state.js'
 import { height, blocked } from '../world/map.js'
 import { hypot, abs, angle, heading, dist, random, range, clamp, max } from '../core/math.js'
 
@@ -21,10 +21,10 @@ function fair(f, a, busy) {
   if (!human(f) || !s.pvp) return false
   return f.aim.target === a || !busy()
 }
-const others = f => [...G.folk, ...G.fighters.filter(a => !a.minion || a.owner !== f)]
+const others = f => [...G.folk, ...G.fighters.filter(a => (!a.minion || a.owner !== f) && !(G.show && a.rogue && a.rogue !== f))]
 /** Allt som f kan slå på. */
 export function prey(f) {
-  if (f?.rogue) return G.fighters.filter(a => a !== f && a.alive && !a.rogue)
+  if (f?.rogue) return G.fighters.filter(a => a !== f && a.alive && (a === f.rogue || a.owner === f.rogue || !a.rogue && !a.rival && a.kind === 'fighter' && f.rogue === G.player && !G.duel))
   const L = [...G.enemies, ...G.animals].filter(a => !a.dead && a.active); if (f) { let b; const busy = () => b ??= inFight(f); for (const a of others(f)) if (!a.dead && a.active && fair(f, a, busy)) L.push(a) } return L
 }
 /** Fientliga mål: monster, och folk som redan är ute efter f. */
@@ -44,9 +44,14 @@ export function strike(f, a, base, o = {}) {
   if (dealt !== false) {
     f.critNext = false; f.onDealt?.(a, n, o)
     // övning ger färdighet: varje träff räknas, men dockor lär en bara grunderna
-    if (f === G.player && f.using && !o.dot && f.practised !== f.casts) { f.practised = f.casts; const l = practise(f.using, a.dummy ? 1 : a.boss ? 3 : 1, a.dummy ? 4 : 10); if (l) { G.audio.play('level', null, .6); G.hud.tell(`${f.usingName}: practice level ${l}`); f.m = 1 + mastery(f.using).l * .07 } else if (a.dummy && mastery(f.using).l >= 4) G.hud.hint('dummy', 'The dummy has taught you all it knows about that. Try something that hits back.') }
+    if (f === G.player && f.using && !o.dot && f.practised !== f.casts) { f.practised = f.casts; lesson(f, a, a.spar ? 'spar' : a.dummy && a.target === true ? 'target' : a.dummy ? 'dummy' : a.boss ? 'boss' : 'wild') }
   }
   return dealt
+}
+/** En träff är en lektion. Målet avgör hur mycket den lär ut. */
+export function lesson(f, a, where, k = 1) {
+  const [n, cap, c, top] = SCHOOL[where], l = practise(f.using, n * k, cap), h = hone(f.clsId, c * k, top); if (l) { G.audio.play('level', null, .6); G.hud.tell(`${f.usingName}: practice level ${l}`); f.m = 1 + mastery(f.using).l * .07 } if (h) { G.audio.play('level', null, .8); G.hud.tell(`${crafts[f.clsId]} is now ${h}. All your damage goes up.`) }
+  if (!l && where !== 'wild' && where !== 'boss' && mastery(f.using).l >= cap && craft(f.clsId).l >= top) G.hud.hint(where, where === 'dummy' ? 'The dummies have taught you all they know. Try the targets, or spar with someone.' : 'You have outgrown the targets. Spar with someone who hits back.')
 }
 /** Båge framför kämpen. half är halva öppningsvinkeln. */
 export function arc(f, reach, half, base, o = {}) {
@@ -81,7 +86,7 @@ export function updateCombat(dt) {
       const ground = height(p.pos.x, p.pos.z)
       if (p.pos.y < ground + .05 || p.t > .06 && !p.ghost && p.pos.y < ground + 3.5 && blocked(p.pos.x, p.pos.z)) { p.pos.y = max(p.pos.y, ground + .05); p.onGround?.(p); gone = true; break }
       for (const a of targets) {
-        if (p.hit.has(a) || a.alive === false || a === p.src || hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > a.r + p.r || p.pos.y < a.pos.y - p.r || p.pos.y > a.pos.y + a.height + p.r) continue
+        G.shot = p; if (p.hit.has(a) || a.alive === false || a === p.src || hypot(a.pos.x - p.pos.x, a.pos.z - p.pos.z) > a.r + p.r || p.pos.y < a.pos.y - p.r || p.pos.y > a.pos.y + a.height + p.r) continue
         p.hit.add(a); if (p.onHit(a, p) === 'pass') continue
         if (!p.pierce) { gone = true; break }
       }
@@ -97,6 +102,8 @@ export function updateCombat(dt) {
     if (z.t > z.life || z.gone) { z.end?.(z); G.fx.kill(z.fx); zones.splice(i, 1) }
   }
 }
+/** Är en pil eller ett eldklot på väg mot a inom t sekunder? */
+export const threat = (a, t) => projectiles.some(p => { if (p.team !== 'f') return false; const dx = a.pos.x - p.pos.x, dz = a.pos.z - p.pos.z, v = hypot(p.vel.x, p.vel.z) || 1, k = (dx * p.vel.x + dz * p.vel.z) / v; return k > 0 && k < v * t && abs(dx * p.vel.z - dz * p.vel.x) / v < a.r + .6 })
 export const zonesOf = kind => zones.filter(z => z.kind === kind)
 export function clearCombat() { projectiles.forEach(p => p.mesh && G.scene.remove(p.mesh)); projectiles.length = 0; zones.forEach(z => { G.fx.kill(z.fx) }); zones.length = 0 }
 

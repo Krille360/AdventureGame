@@ -4,6 +4,8 @@
  * träff och tung efterrörelse, som i tecknad film.
  */
 import { G } from '../core/game.js'
+import { flex } from './hands.js'
+import { props } from './props.js'
 import { holdClear, hangClear, shieldClear } from './tangle.js'
 import { sin, cos, clamp, smooth, damp, abs, PI, lerp } from '../core/math.js'
 
@@ -95,6 +97,10 @@ const stances = {
 }
 
 const ZERO = [0, 0, 0]
+const OPEN = { bolt1: .1, bolt2: .05, raise: .08, slam: .1, channel: 0, wave: 0, clap: 0, clapping: 0, stretch: .1, cower: .15, roar: .9, hurt: .1, die: .15, die2: .2, cheer: 1.3, charge: 1.2, throw: .2, salute: 0, sitchair: .3, sit: .3, spin: .3, land: .15, flip: .8 }, HOLD = { draw: 1, shootbow: 1, eat: 1.1, butcher: 1, smith: 1.2, stir: 1.25, write: 1.15, wipe: .35, toast: 1.2, lute: .7, ride: 1.25, look: .35 }
+const close0 = rig => rig.root.visible && (!G.camera || !rig.root.parent || G.camera.position.distanceToSquared(rig.root.position) < 900)
+/** Hur knutna händerna är, 0 öppen till 1.4 knuten. */
+function fingers(a, run) { const n = a.clip && a.name, talk = n === 'talk1' || n === 'talk2', k = talk ? .3 + sin(a.t * 5) * .22 : HOLD[n] ?? OPEN[n] ?? .42 + run * .65 + sin(G.time * .9 + a.phase0()) * .06; return { R: k, L: a.rig.bones.shield ? 1.2 : k } }
 export class Animator {
   constructor(rig, stance = 'none') { this.rig = rig; this.stance = stance; this.cur = {}; this.phase = Math.random() * 6; this.clip = null; this.y = 0; this.w = 0; this.blink = 2; this.mood = 0; this.moodT = 0; this.lean = 0 }
 
@@ -144,7 +150,7 @@ export class Animator {
     }
     for (const n in rig.bones) {
       const b = rig.bones[n]
-      if (n.startsWith('scarf') || n.startsWith('cape') || n.startsWith('tail') || n.startsWith('pad') || n.startsWith('hem') || n === 'shield') continue
+      if (n.startsWith('scarf') || n.startsWith('cape') || n.startsWith('tail') || n.startsWith('pad') || n.startsWith('hem') || n.startsWith('fing') || n.startsWith('tip') || n.startsWith('grip') || n === 'shield') continue
       const to = T[n] ?? ZERO, o = cur[n] ??= [...to], r = n === 'wpn' || n.startsWith('arm') ? rate * 1.2 : rate
       for (let j = 0; j < 3; j++) o[j] = damp(o[j], to[j], r, dt)
       b.rotation.set(o[0], o[1], o[2])
@@ -154,16 +160,20 @@ export class Animator {
     const h = rig.bones.hips
     h.position.y = rig.rest.hips[1] + this.y - abs(fall) * (rig.rest.hips[1] - .2); h.rotation.y += spin; h.rotation.x += flip - fall * 1.45
     if (flip) h.position.y += sin(clamp(this.t / .5) * PI) * .1
+    // fingrarna: slappna, knyts när man springer, öppnas i trollformler och gester
+    if (rig.bones.handR && close0(rig)) { flex(rig, fingers(this, run), dt); if (rig.kind === 'human') props(rig, this.clip ? this.name : null) }
     // axelplåtarna följer med en bit, skölden hålls upprätt
     const { padR, padL, armR, armL, foreL, shield } = rig.bones; if (padR) padR.rotation.set(armR.rotation.x * .3, armR.rotation.y * .3, armR.rotation.z * .45); if (padL) padL.rotation.set(armL.rotation.x * .3, armL.rotation.y * .3, armL.rotation.z * .45)
     // rockens framsida faller över knäna när låret lyfts
     if (rig.bones.hemL) for (const n of 'LR') rig.bones['hem' + n].rotation.x = Math.min(max0(rig.bones['shin' + n].rotation.x), max0(-rig.bones['leg' + n].rotation.x - .15))
     if (shield) shield.rotation.set(-(armL.rotation.x + foreL.rotation.x) * .85, 0, 0)
     const close = rig.root.visible && (!G.camera || !rig.root.parent || G.camera.position.distanceToSquared(rig.root.position) < 1000)
+    // på håll räcker kanterna från bildens tuschfilter: hälften så många trianglar
+    if (rig.line && rig.root.parent && G.camera) { const far = G.camera.position.distanceToSquared(rig.root.position) > 1000; if (far !== this.far) { this.far = far; rig.line.visible = !far; rig.mesh.castShadow = !far } }
     if (close) { shieldClear(rig, dt); if (string < .05 || this.stance !== 'bow') holdClear(rig, dt) }
     this.cloth(dt, m, run, spin, close)
     // ansikte
-    if (rig.face) { this.moodT -= dt; this.blink -= dt; if (this.blink < -.12) this.blink = 1.5 + Math.random() * 4; rig.face(fall ? 1 : this.moodT > 0 ? this.mood : this.blink < 0 ? 1 : 0) }
+    if (rig.face) { this.moodT -= dt; this.blink -= dt; if (this.blink < -.12) this.blink = 1.5 + Math.random() * 4; const n = this.clip && this.name, chat = n === 'talk1' || n === 'talk2' || this.speaking > G.time, merry = n === 'cheer' || n === 'laugh' || n === 'wave' || n === 'toast' || n === 'clapping'; rig.face(fall ? 1 : this.moodT > 0 ? this.mood : this.blink < 0 ? 1 : chat && sin(G.time * 13 + this.phase0() * 3) > .1 ? 5 : merry ? 4 : n === 'cower' ? 6 : this.humour ?? 0) }
   }
   phase0() { return this._p ??= Math.random() * 6 }
 

@@ -7,9 +7,9 @@ export const shapes = {
   box: new T.BoxGeometry(),
   ball: new T.IcosahedronGeometry(.5, 0),
   round: new T.IcosahedronGeometry(.5, 1),
-  orb: new T.SphereGeometry(.5, 14, 10),
+  orb: new T.SphereGeometry(.5, 18, 13),
   cone: new T.ConeGeometry(.5, 1, 8),
-  cyl: new T.CylinderGeometry(.5, .5, 1, 12),
+  cyl: new T.CylinderGeometry(.5, .5, 1, 18),
   bell: new T.CylinderGeometry(.33, .5, 1, 10),
   gem: new T.OctahedronGeometry(.5),
   ring: new T.TorusGeometry(.5, .025, 5, 40),
@@ -17,16 +17,18 @@ export const shapes = {
 
 /** Avsmalnande lem med rundade ändar, från y=0 ned till y=-h. */
 const limbCache = {}
-export function limb(top, bottom, h, sides = 9) {
+export function limb(top, bottom, h, sides = 13) {
   return limbCache[[top, bottom, h, sides]] ??= (() => {
     const p = [[0, top * .55], [top * .75, top * .3], [top, -h * .12], [lerp(top, bottom, .55), -h * .55], [bottom, -h * .9], [bottom * .7, -h - bottom * .15], [0, -h - bottom * .35]]
-    return new T.LatheGeometry(p.reverse().map(([r, y]) => new T.Vector2(max(r, .0001), y)), sides)
+    return new T.LatheGeometry(soft(p.reverse(), 11), sides)
   })()
 }
-export const lathe = (pts, sides = 14) => new T.LatheGeometry((pts[0][1] > pts.at(-1)[1] ? [...pts].reverse() : pts).map(([r, y]) => new T.Vector2(max(r, .0001), y)), sides)
+/** Mjuk linje genom profilens punkter, så att formerna blir runda i stället för facetterade. */
+const soft = (pts, n) => new T.SplineCurve(pts.map(([r, y]) => new T.Vector2(max(r, .0001), y))).getPoints(n).map(q => q.set(max(q.x, .0001), q.y))
+export const lathe = (pts, sides = 14) => { const p = pts[0][1] > pts.at(-1)[1] ? [...pts].reverse() : pts; return new T.LatheGeometry(p.length > 3 ? soft(p, p.length * 2) : p.map(([r, y]) => new T.Vector2(max(r, .0001), y)), sides < 10 ? sides + 4 : sides + 6) }
 
 /** Hårtofs eller tagg: böjd, avsmalnande och med diamantprofil. Växer längs +y. */
-export function lock(len, width, bend = .3, thick = .5, steps = 5) {
+export function lock(len, width, bend = .3, thick = .5, steps = 6) {
   const pos = [], idx = []
   for (let i = 0; i <= steps; i++) {
     const t = i / steps, w = width * (i ? 1 - t ** 1.7 : .75) * .5, y = len * t, z = bend * len * t * t
@@ -53,7 +55,7 @@ const m4 = new T.Matrix4(), m3 = new T.Matrix3(), q = new T.Quaternion(), e = ne
  * skinn. Trettio orcher blir då sextio ritanrop i stället för tusentals.
  */
 export class Kit {
-  bones = []; index = {}; pos = []; nor = []; col = []; glow = []; si = []; sw = []; tri = []; part = []; n = 0
+  bones = []; index = {}; pos = []; nor = []; col = []; glow = []; si = []; sw = []; tri = []; part = []; n = 0; band = 0
 
   bone(name, parent, x, y, z) {
     const p = parent == null ? null : this.bones[this.index[parent]], w = p ? [p.w[0] + x, p.w[1] + y, p.w[2] + z] : [x, y, z]
@@ -122,7 +124,7 @@ export class Kit {
       const t = (P.getY(i) - lo) / (hi - lo || 1)
       v.fromBufferAttribute(P, i).applyMatrix4(mat); this.pos.push(v.x, v.y, v.z)
       v.fromBufferAttribute(N, i).applyMatrix3(m3).normalize(); this.nor.push(v.x, v.y, v.z)
-      c.set(color).multiplyScalar(glow ? 1 : .93 + .1 * t); this.col.push(c.r, c.g, c.b)
+      c.set(color).multiplyScalar(glow ? 1 : this.band ? (.8 + .22 * t) * (1 + this.band * Math.exp(-(((t - .62) / .13) ** 2))) : .93 + .1 * t); this.col.push(c.r, c.g, c.b)
       this.glow.push(glow); this.part.push(id)
       const [a, b, x, y, e = 0, h = 0, z = 0, w = 0] = bind(i); this.si.push(a, b, e, h); this.sw.push(x, y, z, w)
     }

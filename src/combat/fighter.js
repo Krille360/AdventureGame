@@ -1,6 +1,6 @@
 /** En kämpe: spelaren, Sora, följeslagarna. Yrket avgör allt den kan göra. */
 import { G } from '../core/game.js'
-import { s, level, power, mastery, gearOf, perk } from '../core/state.js'
+import { s, level, power, mastery, gearOf, perk, craft, hone } from '../core/state.js'
 import { person } from '../actors/humanoid.js'
 import { Animator } from '../actors/animator.js'
 import { Trail } from '../gfx/fx.js'
@@ -78,8 +78,11 @@ export class Fighter {
   transmute(f) { this.take(70 * power(), { src: f, heavy: true, stun: .4 }) }
   dismount() { if (!this.mount) return; G.scene.remove(this.mount.root); this.mount = null; this.rig.mesh.position.y = this.rig.line.position.y = 0; this.anim.stop(); G.fx.puff(this.pos, '#cbb99c', { n: 8, size: .4 }) }
 
-  /** Returnerar 'parry', 'block', 'miss' eller 'hit'. */
-  hurt(n, { src, kb = 4, elem, unblockable = false, dir, stun = 0, from } = {}) {
+  /** Returnerar 'parry', 'block', 'miss' eller 'hit'. Den som klarar sig undan lär sig försvara sig. */
+  hurt(n, o = {}) {
+    const rolling = this.immune > 0 && ['roll', 'flip'].includes(this.anim.name), r = this.#hurt(n, o); if (this === G.player && o.src && o.src.pos && (r === 'parry' || r === 'block' || r === 'miss' && rolling && !G.god)) { if (G.time - (this.lesson ?? -9) > .5) { this.lesson = G.time; const h = hone('defence', (o.src.spar ? 3 : o.src.dummy ? 1.8 : .7) * (r === 'parry' ? 1.4 : 1)); if (h) { G.audio.play('level', null, .8); G.hud.tell(`Defence is now ${h}. You take ${(h * .8).toFixed(0)} % less damage.`) } } } return r
+  }
+  #hurt(n, { src, kb = 4, elem, unblockable = false, dir, stun = 0, from } = {}) {
     if (!this.alive || this.immune > 0 || G.god) return 'miss'
     if (this.mount) this.dismount(); this.lastFoe = src
     const o = from ?? src?.pos, front = o ? abs(angle(heading(this.pos, o) - this.yaw)) < 1.35 : true, c = this.cls; dir ??= o ? V(this.pos.x - o.x, 0, this.pos.z - o.z).normalize() : V(0, 0, 0)
@@ -88,7 +91,7 @@ export class Fighter {
     if (this.guard > .5 && front) {
       const taken = unblockable ? .45 : .06; G.audio.play('clang', this.pos); G.fx.spark(at.addScaledVector(dir, -.6), '#ffe6a8', { n: 14, speed: 8 }); this.push.addScaledVector(dir, kb * .4); G.shake = max(G.shake, .12); c.blocked?.(this, n, src); n *= taken; kb = 0; stun = 0; if (n < 2) { popup(this.pos, 'Blocked', 'dim'); return 'block' }
     }
-    n *= (1 - (c.armor ?? 0)) * (1 - (this.ai ? Math.min(.25, level() * .01) : DR[gearOf(this.clsId).a])); if (this.buffs.oath) n *= .5; if (this.buffs.hide) n *= .8; if (this.buffs.bryn) n *= .75
+    n *= (1 - (c.armor ?? 0)) * (1 - (this.ai ? Math.min(.25, level() * .01) : DR[gearOf(this.clsId).a])); if (this === G.player) n *= 1 - craft('defence').l * .008; if (this.buffs.oath) n *= .5; if (this.buffs.hide) n *= .8; if (this.buffs.bryn) n *= .75
     if (this.shield > 0) { const a = Math.min(this.shield, n); this.shield -= a; n -= a; G.fx.spark(at, '#bfe3ff', { n: 10 }); G.audio.play('glass', this.pos, .6); if (n < 1) { popup(this.pos, 'Absorbed', 'dim'); return 'block' } }
     n = Math.max(1, Math.round(n)); this.life -= n; this.immune = .32; popup(this.pos, '-' + n, this === G.player ? 'pain' : 'dim'); c.hit?.(this, n)
     if (elem === 'fire') this.burn = 3; if (elem === 'ice') this.slow = 2.5; if (elem === 'poison') this.sick = 4
@@ -146,7 +149,7 @@ export class Fighter {
     c.tick?.(this, dt)
     this.anim.update(dt, { speed: this.mount ? 0 : this.speed, idle: this.calm > 5 && !want, air: this.air > .25 && !this.mount, guard: this.guard ?? 0, still: a?.still, stride: c.sturdy ? .82 : 1 })
     if (this.rig.bones.wpn && c.blade) this.trail.update(dt, this.anim.trailing, this.rig.bones.wpn, ...c.blade)
-    r.mesh.visible = true; if (r.line) r.line.visible = this.hidden <= 0; r.mat.transparent = this.hidden > 0; r.mat.opacity = this.hidden > 0 ? .35 : 1
+    r.mesh.visible = true; if (r.line) r.line.visible = this.hidden <= 0 && !this.anim.far; r.mat.transparent = this.hidden > 0; r.mat.opacity = this.hidden > 0 ? .35 : 1
   }
   get safe() { return isSafe(this.pos) }
 }

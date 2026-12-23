@@ -2,6 +2,7 @@
 import * as T from 'three'
 import { Kit, limb, lock, lathe, sheet, spawn } from '../gfx/kit.js'
 import { ramp, paint } from '../gfx/toon.js'
+import { openHand, fist } from './hands.js'
 import { LOOK } from '../core/gear.js'
 import { body, outline } from './tangle.js'
 import { sin, cos, abs, PI, TAU } from '../core/math.js'
@@ -9,62 +10,69 @@ import { sin, cos, abs, PI, TAU } from '../core/math.js'
 const INK = '#2a2434', GOLD = '#c99a45', STEEL = '#aab4c0', LEATHER = '#6d4634', SKIN = '#f2c7a0'
 
 // ---------- Ansikten ----------
-const faces = {}
-/** Fyra rutor: öppen, blink, ilsken/ropande, smärta. */
+const faces = {}, SIZE = 256
+/** Miner: 0 öppen, 1 blink, 2 arg, 3 smärta, 4 glad, 5 pratar, 6 orolig, 7 skeptisk. */
+export const MOOD = { calm: 0, shut: 1, angry: 2, pain: 3, glad: 4, talk: 5, worried: 6, doubt: 7 }
+const shade = (hex, k) => '#' + new T.Color(hex).multiplyScalar(k).getHexString()
 function faceTexture({ iris = '#4f86b8', brow = INK, soft = false, orc = false, goblin = false }) {
   return faces[[iris, brow, soft, orc, goblin]] ??= (() => {
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 256
+    const c = document.createElement('canvas'); c.width = SIZE * 8; c.height = SIZE
     const g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round'
-    for (let f = 0; f < 4; f++) {
-      g.save(); g.translate(f * 256 + 128, 128)
+    const line = (w, col, fn) => { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); fn(); g.stroke() }, fill = (col, fn) => { g.fillStyle = col; g.beginPath(); fn(); g.fill() }
+    for (let f = 0; f < 8; f++) {
+      g.save(); g.beginPath(); g.rect(f * SIZE, 0, SIZE, SIZE); g.clip(); g.translate(f * SIZE + 128, 128)
+      // rodnad på kinderna
+      if (!orc && !goblin) for (const s of [-1, 1]) { const b = g.createRadialGradient(s * 74, 40, 2, s * 74, 40, 27); b.addColorStop(0, f === 4 ? '#e2696a88' : '#e2696a44'); b.addColorStop(1, '#e2696a00'); g.fillStyle = b; g.fillRect(s * 74 - 30, 10, 60, 60) }
       for (const s of [-1, 1]) {
         g.save(); g.scale(s, 1); g.translate(52, 6)
-        const line = (w, col, fn) => { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); fn(); g.stroke() }
         if (orc || goblin) {
           const h = f === 1 ? 2 : f === 2 ? 15 : 11
-          g.fillStyle = INK; g.beginPath(); g.ellipse(0, 0, 31, h + 7, -.22, 0, TAU); g.fill()
-          g.fillStyle = iris; g.beginPath(); g.ellipse(0, 0, 25, h, -.22, 0, TAU); g.fill()
-          g.fillStyle = INK; g.beginPath(); g.ellipse(-3, 0, goblin ? 4 : 5, h * .95, 0, 0, TAU); g.fill()
+          fill(INK, () => g.ellipse(0, 0, 31, h + 7, -.22, 0, TAU)); fill(iris, () => g.ellipse(0, 0, 25, h, -.22, 0, TAU)); fill(INK, () => g.ellipse(-3, 0, goblin ? 4 : 5, h * .95, 0, 0, TAU)); fill('#fff8', () => g.ellipse(-9, -h * .4, 4, 3, 0, 0, TAU))
           line(orc ? 15 : 10, brow, () => { g.moveTo(-33, -8); g.lineTo(34, -30) })
-        } else if (f === 1) line(6, INK, () => { g.moveTo(-27, 6); g.quadraticCurveTo(0, 18, 28, 4) })
+        } else if (f === 1) { line(7, INK, () => { g.moveTo(-28, 4); g.quadraticCurveTo(0, 18, 30, 1) }); line(4, INK, () => { g.moveTo(26, 4); g.lineTo(35, 9) }) }
+        else if (f === 4) { line(7.5, INK, () => { g.moveTo(-28, 12); g.quadraticCurveTo(0, -22, 30, 9) }); line(4, INK, () => { g.moveTo(27, 6); g.lineTo(36, 1) }) }
         else if (f === 3) line(7, INK, () => { g.moveTo(-24, -10); g.lineTo(14, 4); g.lineTo(-24, 16) })
         else {
-          const tall = soft ? 34 : 29
-          g.save(); g.beginPath(); g.moveTo(-27, -8); g.quadraticCurveTo(-4, -tall - 6, 28, -14); g.quadraticCurveTo(29, 18, 10, tall - 4); g.quadraticCurveTo(-18, tall, -27, -8); g.closePath(); g.fillStyle = '#f7f1e6'; g.fill(); g.clip()
-          g.fillStyle = iris; g.beginPath(); g.ellipse(1, 1, 18, 27, 0, 0, TAU); g.fill()
-          g.fillStyle = '#0006'; g.fillRect(-30, -40, 60, 32)
-          g.fillStyle = INK; g.beginPath(); g.ellipse(1, 2, 8, 14, 0, 0, TAU); g.fill()
-          g.fillStyle = '#fff'; g.beginPath(); g.ellipse(-s * 7 , -10, 6, 7, 0, 0, TAU); g.fill(); g.restore()
-          line(f === 2 ? 11 : 9, INK, () => { g.moveTo(-29, -7); g.quadraticCurveTo(-5, -tall - 8, 31, -13) })
-          line(4, INK, () => { g.moveTo(-10, 28); g.lineTo(13, 27) })
-          if (soft) line(5, INK, () => { g.moveTo(27, -15); g.lineTo(37, -21) })
+          const tall = soft ? 37 : 31, lid = f === 7 ? 15 : f === 2 ? 5 : 0
+          g.save(); g.beginPath(); g.moveTo(-28, -6 + lid * .4); g.quadraticCurveTo(-5, -tall - 6 + lid * 1.6, 29, -13 + lid); g.quadraticCurveTo(30, 18, 11, tall - 4); g.quadraticCurveTo(-18, tall, -28, -6 + lid * .4); g.closePath(); g.fillStyle = '#fbf6ec'; g.fill(); g.clip()
+          // iris: mörk upptill, lysande nedtill, med stjärnljus
+          const w = soft ? 20 : 18.5, G2 = g.createLinearGradient(0, -28, 0, 30); G2.addColorStop(0, shade(iris, .28)); G2.addColorStop(.45, iris); G2.addColorStop(1, shade(iris, 1.9))
+          fill(shade(iris, .22), () => g.ellipse(1, 1, w + 1.5, 29, 0, 0, TAU)); fill(G2, () => g.ellipse(1, 1, w - 1.5, 26, 0, 0, TAU))
+          fill(INK, () => g.ellipse(1, 0, 7.5, 13, 0, 0, TAU)); fill(shade(iris, 2.6) + '66', () => g.ellipse(1, 17, 11, 7, 0, 0, TAU))
+          g.fillStyle = '#1b152566'; g.fillRect(-32, -46, 64, 28 + lid)
+          fill('#fff', () => g.ellipse(-s * 7 + 1, -10 + lid * .5, 6.5, 8, -.2, 0, TAU)); fill('#fffd', () => g.ellipse(s * 7, 11, 3.4, 4, 0, 0, TAU)); g.restore()
+          // tjock ögonfrans upptill, veck ovanför, tunn linje under
+          fill(INK, () => { g.moveTo(-31, -4 + lid * .4); g.quadraticCurveTo(-6, -tall - 9 + lid * 1.6, 32, -14 + lid); g.lineTo(soft ? 42 : 37, -20 + lid); g.quadraticCurveTo(28, -8 + lid, 27, -8 + lid); g.quadraticCurveTo(-4, -tall + (f === 2 ? 4 : 2) + lid * 1.6, -31, -4 + lid * .4) })
+          line(2.6, '#8d5545aa', () => { g.moveTo(-18, -tall + 3); g.quadraticCurveTo(4, -tall - 13, 27, -25) }); line(3.4, INK, () => { g.moveTo(-9, 29); g.quadraticCurveTo(4, 32, 16, 25) })
+          if (soft) line(4, INK, () => { g.moveTo(29, -7 + lid); g.lineTo(39, -8 + lid) })
         }
-        if (!orc && !goblin) line(7, brow, () => f === 2 ? (g.moveTo(-28, -34), g.lineTo(27, -53)) : (g.moveTo(-24, -47), g.quadraticCurveTo(4, -57, 30, -46)))
+        if (!orc && !goblin) line(soft ? 5.5 : 7.5, brow, () => { const up = f === 4 ? 6 : 0; if (f === 2) { g.moveTo(-28, -36); g.lineTo(28, -56) } else if (f === 6 || f === 3) { g.moveTo(-26, -60); g.quadraticCurveTo(4, -56, 30, -43) } else if (f === 7 && s > 0) { g.moveTo(-24, -52); g.quadraticCurveTo(4, -70, 32, -58) } else if (f === 7) { g.moveTo(-26, -40); g.lineTo(30, -44) } else { g.moveTo(-24, -50 - up); g.quadraticCurveTo(4, -61 - up, 31, -49) } })
         g.restore()
       }
-      g.strokeStyle = '#8d5545'; g.lineWidth = 4
       if (!orc && !goblin) {
-        g.beginPath(); g.moveTo(-3, 42); g.lineTo(3, 45); g.stroke()
-        g.strokeStyle = '#6e3035'; g.lineWidth = 5; g.beginPath()
-        if (f > 1) { g.fillStyle = '#6e3035'; g.ellipse(0, 72, 14, f === 2 ? 11 : 7, 0, 0, TAU); g.fill() }
-        else { g.moveTo(-12, 69); g.quadraticCurveTo(0, soft ? 78 : 73, 13, 67); g.stroke() }
+        line(3.6, '#a9684f', () => { g.moveTo(-3, 43); g.quadraticCurveTo(0, 48, 4, 45) }); fill('#fff5', () => g.ellipse(2, 34, 2.4, 4, 0, 0, TAU))
+        const lip = '#6e3035'
+        if (f === 2 || f === 3) { fill(lip, () => g.ellipse(0, 73, 15, f === 2 ? 11 : 8, 0, 0, TAU)); fill('#fff', () => g.rect(-9, 63.5, 18, 4)); fill('#c96a68', () => g.ellipse(0, 80, 8, 3.6, 0, 0, TAU)) }
+        else if (f === 4) { fill(lip, () => { g.moveTo(-17, 65); g.quadraticCurveTo(0, 71, 17, 65); g.quadraticCurveTo(10, 88, 0, 88); g.quadraticCurveTo(-10, 88, -17, 65) }); fill('#e08a84', () => g.ellipse(0, 83, 7, 3.6, 0, 0, TAU)) }
+        else if (f === 5) { fill(lip, () => g.ellipse(0, 72, 9, 7.5, 0, 0, TAU)); fill('#d47a76', () => g.ellipse(0, 76, 5, 2.8, 0, 0, TAU)) }
+        else line(4.6, lip, () => { if (f === 6) { g.moveTo(-11, 74); g.quadraticCurveTo(-3, 67, 11, 74) } else if (f === 7) { g.moveTo(-11, 73); g.lineTo(13, 68) } else { g.moveTo(-12, 69); g.quadraticCurveTo(0, soft ? 78 : 74, 13, 67) } })
       }
       g.restore()
     }
-    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.repeat.set(.25, 1); return t
+    const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.repeat.set(.125, 1); t.anisotropy = 4; return t
   })()
 }
 /** Huvudform med haka. Ansiktet är en bit av samma yta, strax utanpå. */
 const chin = v => { const t = Math.max(0, -v.y / .5); v.x *= 1 - .36 * t * t; v.z = v.z * (1 - .24 * t * t) + .06 * t; return v }
 const deform = (g, k = 1) => { const P = g.attributes.position, v = new T.Vector3(); for (let i = 0; i < P.count; i++) { chin(v.fromBufferAttribute(P, i)).multiplyScalar(k); P.setXYZ(i, v.x, v.y, v.z) } g.computeVertexNormals(); return g }
-const headGeo = deform(new T.SphereGeometry(.5, 18, 14))
-const faceGeo = deform(new T.SphereGeometry(.5, 14, 14, PI / 2 - .82, 1.64, PI / 2 - .78, 1.62), 1.012)
+const headGeo = deform(new T.SphereGeometry(.5, 30, 22))
+const faceGeo = deform(new T.SphereGeometry(.5, 22, 22, PI / 2 - .82, 1.64, PI / 2 - .78, 1.62), 1.012)
 
 function attachFace(rig, look, size) {
   const map = faceTexture(look).clone(); map.needsUpdate = true
   const m = new T.Mesh(faceGeo, paint(new T.MeshToonMaterial({ map, gradientMap: ramp, transparent: true, alphaTest: .15, polygonOffset: true, polygonOffsetFactor: -2 })))
   m.scale.setScalar(size); m.position.copy(rig.headAt); m.receiveShadow = true; rig.bones.head.add(m)
-  rig.face = i => { map.offset.x = i * .25 }
+  rig.face = i => { map.offset.x = i * .125 }
 }
 
 // ---------- Kropp ----------
@@ -80,7 +88,8 @@ function skeleton(k, o) {
 
 const hero = { leg: .92, torso: .82, shoulder: .27, arm: .74, hipW: .115 }
 
-function hairdo(k, style, color, y, hat) {
+function hairdo(k, ...a) { k.band = .55; styled(k, ...a); k.band = 0 }
+function styled(k, style, color, y, hat) {
   const L = (p, r, len, w, b = .2) => hat && p[1] >= .15 && p[2] < .1 && len < .6 ? k : k.add('head', lock(len, w, b), color, [p[0], (hat ? Math.min(p[1], p[2] < .1 ? .06 : .19) : p[1]) + y, p[2]], 1, r)
   k.add('head', headGeo, color, [0, y + (hat ? .025 : .045), -.045], [.63, hat ? .58 : .62, .64])
   const messy = style === 'messy', long = style === 'long', tail = style === 'tail', short = style === 'short'
@@ -112,16 +121,23 @@ const plate = (c, k, s, big) => { // lager av axelplåtar på ett eget ben, så 
 
 // ---------- Tyg som följer kroppen ----------
 const ease = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
+/** Ärm eller byxben i ett stycke: böjer sig mjukt i leden i stället för att vara två delar. */
+function sleeveOf(k, a, b, la, lb, R, fat, color, color2 = color) {
+  const n = R.length - 1, len = la + lb, at = t => { const u = t * n, i = Math.min(n - 1, Math.floor(u)), f = u - i, e = f * f * (3 - 2 * f); return (R[i] + (R[i + 1] - R[i]) * e) * fat }
+  const part = (t0, t1, m, c) => k.cloth(a, m, 14, (i, j) => { const t = t0 + (t1 - t0) * i / (m - 1), d = len * t, w = ease(la - .085, la + .085, d), q = j / 14 * TAU, r = at(t) * (i === 0 && t0 === 0 ? .3 : i === m - 1 && t1 === 1 ? .55 : 1); return [sin(q) * r, (i === 0 && t0 === 0 ? .055 : .02) - d - .02 * t, cos(q) * r, { [a]: 1 - w, [b]: w }] }, c, true)
+  if (color === color2) part(0, 1, 15, color); else { part(0, .56, 9, color); part(.56, 1, 7, color2) }
+}
 /** Hur en punkt på en kjol, d nedanför bältet, delas mellan höft, lår och vad. */
 const legs = (x, z, d, soft = .1) => { const t = ease(.1, .3, d) * .96, side = ease(-soft, soft, x), low = ease(.48, .62, d), calf = low * ease(.09, -.06, z), hem = low - calf, up = 1 - low; return { hips: 1 - t, legL: t * side * up, shinL: t * side * calf, hemL: t * side * hem, legR: t * (1 - side) * up, shinR: t * (1 - side) * calf, hemR: t * (1 - side) * hem } }
 /** Rock, kjol eller förkläde runt höften. arc = [från, till] i radianer, 0 är rakt fram. */
-function drape(k, color, len, { arc = [0, TAU], flare = .1, out = 0, hem = .05, top = .1, wide = 1, deep = 1, soft } = {}) {
+function drape(k, color, len, { arc = [0, TAU], flare = .1, out = 0, hem = .05, top = .1, wide = 1, deep = 1, soft, bare } = {}) {
   const loop = arc[1] - arc[0] > TAU - .01, cols = Math.max(3, Math.round((arc[1] - arc[0]) / .3)) + (loop ? 0 : 1), rows = Math.max(3, Math.round(len / .1)) + 1
   for (const n of 'LR') if (!k.index['hem' + n]) k.bone('hem' + n, 'leg' + n, ...k.bones[k.index['shin' + n]].l)
   k.cloth('hips', rows, cols, (i, j) => {
     const a = arc[0] + (arc[1] - arc[0]) * j / (loop ? cols : cols - 1), d = len * i / (rows - 1) - (i === rows - 1 && j % 2 ? hem : 0), u = ease(0, .17, d), fold = loop || hem ? (j % 2 ? 1 : -1) * .012 * u : 0
     const x = sin(a) * ((.2 + .062 * u) * wide + flare * d + out + fold), z = cos(a) * ((.158 + .044 * u) * deep + flare * d + out + fold); return [x, top - d, z, legs(x, z, d, soft)]
   }, color, loop)
+  if (hem && !bare) k.cloth('hips', 2, cols, (i, j) => { const a = arc[0] + (arc[1] - arc[0]) * j / (loop ? cols : cols - 1), d = len - (j % 2 ? hem : 0) - (i ? .004 : .05), fold = (j % 2 ? 1 : -1) * .012, x = sin(a) * (.262 * wide + flare * d + out + fold + .003), z = cos(a) * (.202 * deep + flare * d + out + fold + .003); return [x, top - d, z, legs(x, z, d, soft)] }, shade(color, .74), loop)
 }
 /** Mantel: kragen sitter på bröstet, resten hänger i tre ben bakom ryggen. */
 function mantle(k, color, trim, { width = .27, back = .22, len = .94 } = {}) {
@@ -171,12 +187,12 @@ const weapons = {
     k.add('wpn', 'gem', t ? L.gem : '#8fd0ea', [0, 1.3, 0], [.2 + t * .012, .32 + t * .02, .2 + t * .012], [0, 0, 0], 1); if (t > 2) k.add('wpn', new T.TorusGeometry(.24, .02, 5, 20), L.trim, [0, 1.3, 0], 1); if (t > 4) k.add('wpn', new T.TorusGeometry(.24, .02, 5, 20), L.trim, [0, 1.3, 0], 1, [0, PI / 2, 0]); k.add('wpn', 'cyl', GOLD, [0, 1.02, 0], [.09, .08, .09])
   },
   bow(k, b, L, t) {
-    k.bone('wpn', b, 0, -.04, 0).bone('string', 'wpn', 0, 0, -.02)
-    const pts = []; for (let i = 0; i <= 10; i++) { const t = i / 5 - 1; pts.push(new T.Vector3(0, t * .72, .2 - t * t * .34 + (Math.abs(t) > .8 ? (Math.abs(t) - .8) * .5 : 0))) }
-    k.add('wpn', new T.TubeGeometry(new T.CatmullRomCurve3(pts), 14, .024 + t * .002, 6), t > 3 ? L.metal : '#7a4c33').add('wpn', 'cyl', INK, [0, 0, .2], [.06, .2, .06]).add('wpn', 'gem', t ? L.gem : GOLD, [0, .5, .14], [.06, .15, .06], [0, 0, 0], t > 2 ? 1 : 0).add('wpn', 'gem', t ? L.gem : GOLD, [0, -.5, .14], [.06, .15, .06], [0, 0, 0], t > 2 ? 1 : 0); if (t > 2) for (const s of [-1, 1]) k.add('wpn', lock(.24, .07, .5), L.trim, [0, s * .66, -.06], 1, [s > 0 ? -.4 : PI + .4, 0, 0])
+    k.bone('wpn', b, 0, -.05, 0).bone('string', 'wpn', 0, 0, -.22)
+    const pts = []; for (let i = 0; i <= 10; i++) { const t = i / 5 - 1; pts.push(new T.Vector3(0, t * .72, -t * t * .34 + (Math.abs(t) > .8 ? (Math.abs(t) - .8) * .5 : 0))) }
+    k.add('wpn', new T.TubeGeometry(new T.CatmullRomCurve3(pts), 14, .024 + t * .002, 6), t > 3 ? L.metal : '#7a4c33').add('wpn', 'cyl', INK, [0, 0, 0], [.056, .2, .056]).add('wpn', 'gem', t ? L.gem : GOLD, [0, .5, -.06], [.06, .15, .06], [0, 0, 0], t > 2 ? 1 : 0).add('wpn', 'gem', t ? L.gem : GOLD, [0, -.5, -.06], [.06, .15, .06], [0, 0, 0], t > 2 ? 1 : 0); if (t > 2) for (const s of [-1, 1]) k.add('wpn', lock(.24, .07, .5), L.trim, [0, s * .66, -.26], 1, [s > 0 ? -.4 : PI + .4, 0, 0])
   },
   flask(k, b) {
-    k.bone('wpn', b, 0, -.1, .04).add('wpn', lathe([[0, -.09], [.09, -.06], [.1, .02], [.04, .1], [.035, .18]], 10), '#9fd36a', [0, 0, 0], 1, [0, 0, 0], .6).add('wpn', 'cyl', LEATHER, [0, .19, 0], [.06, .05, .06])
+    k.bone('wpn', b, 0, -.1, .04).add('wpn', lathe([[0, -.09], [.09, -.06], [.1, .02], [.04, .1], [.035, .18]], 10), '#9fd36a', [0, .125, 0], 1, [0, 0, 0], .6).add('wpn', 'cyl', LEATHER, [0, .315, 0], [.06, .05, .06])
   },
   axe(k, b) {
     k.bone('wpn', b, 0, -.04, .02).add('wpn', 'cyl', LEATHER, [0, .38, 0], [.075, 1.3, .075]); const blade = s => sheet([[0, .72, .03], [0, 1.0, .03], [0, 1.14, s * .4], [0, .86, s * .48], [0, .56, s * .38]], [[0, 1, 2], [0, 2, 3], [0, 3, 4]])
@@ -200,7 +216,7 @@ function beastly(k, o, hy) {
     else if (beast === 'bear' || beast === 'lion') k.add('head', 'orb', fur, [s * .23, hy + .24, -.02], [.21, .21, .12]).add('head', 'orb', pale, [s * .23, hy + .235, .035], [.12, .12, .06])
     else { const h = beast === 'fox' ? .4 : .32; k.add('head', 'cone', fur, [s * .19, hy + .36, -.02], [.23, h, .13], [-.08, 0, -s * .24]).add('head', 'cone', beast === 'fox' ? pale : '#e0a8a0', [s * .19, hy + .34, .035], [.12, h * .66, .06], [-.08, 0, -s * .24]); if (beast === 'fox') k.add('head', 'cone', '#3a2d33', [s * .22, hy + .47, -.03], [.1, .15, .07], [-.08, 0, -s * .24]) }
     // pälsklädda underarmar och klor
-    const n = s < 0 ? 'R' : 'L'; k.add('fore' + n, limb(.083, .07, .3), fur, [0, -.03, 0], 1.12).add('hand' + n, 'orb', fur, [0, -.04, .01], [.15, .17, .16]); for (const i of [-1, 0, 1]) k.add('hand' + n, 'cone', '#efe6d2', [i * .035, -.13, .04], [.024, .07, .024], [PI, 0, 0])
+    const n = s < 0 ? 'R' : 'L'; k.add('fore' + n, limb(.083, .07, .3), fur, [0, -.03, 0], 1.04)
   }
   if (full) { const L = beast === 'hare' ? .15 : beast === 'cat' ? .17 : .24; k.add('head', 'orb', pale, [0, hy - .115, .21], [.25, .18, L]).add('head', 'orb', '#2a2434', [0, hy - .065, .2 + L * .48], [.09, .06, .07]); for (const s of [-1, 1]) k.add('head', lock(.2, .12, .2), pale, [s * .24, hy - .12, .06], 1, [PI - .5, 0, s * .9]) }
   if (beast === 'lion') for (let i = 0; i < 15; i++) { const a = i / 15 * TAU; k.add('head', lock(.36, .19, -.2), o.mane ?? '#9a4f2a', [sin(a) * .22, hy + cos(a) * .22, -.02], 1, [-.35, 0, -a]) }
@@ -218,22 +234,26 @@ export function person(o) {
   const key = JSON.stringify({ ...o, build: undefined }) // kroppsbyggnaden är bara en skala, samma modell duger
   const model = looks[key] ??= (() => {
     const at = o.at ?? 1, k = new Kit(), skin = o.beast && o.full ? o.fur : o.skin ?? SKIN, { coat = '#2d4468', trim = at === 1 ? GOLD : LOOK[at].trim, trousers = '#3a3547', under = '#e6dcc8', outfit } = o, heavy = outfit === 'knight', S = heavy ? { ...hero, shoulder: .33, hipW: .14 } : hero
-    skeleton(k, S)
+    skeleton(k, S); const palm = heavy ? INK : o.glove ?? (o.beast ? o.fur ?? '#8a6a4c' : skin), nails = o.beast ? '#efe6d2' : undefined
     // bål: midja, bröst, krage
-    k.add('hips', lathe([[0, -.12], [.15, -.1], [.185, 0], [.16, .16], [.145, .24]], 12), heavy ? STEEL : trousers, [0, 0, 0], [heavy ? 1.35 : 1.1, 1, heavy ? 1.1 : .86])
-    k.add('chest', lathe([[.142, -.16], [.17, 0], [.215, .2], [.205, .3], [.11, .4], [.062, .44], [.06, .52]], 14), coat, [0, 0, 0], [heavy ? 1.42 : 1.12, 1, heavy ? 1.15 : .82])
+    k.add('hips', lathe([[0, -.12], [.15, -.1], [.185, 0], [.155, .12], [.12, .2]], 12), heavy ? STEEL : trousers, [0, 0, 0], [heavy ? 1.35 : 1.1, 1, heavy ? 1.1 : .86])
+    k.add('chest', lathe([[.15, -.235], [.147, -.16], [.17, 0], [.215, .2], [.205, .3], [.11, .4], [.062, .44], [.06, .52]], 14), coat, [0, 0, 0], [heavy ? 1.42 : 1.12, 1, heavy ? 1.15 : .82])
     k.add('chest', 'cyl', skin, [0, .46, .01], [.13, .14, .13])
+    if (!heavy) { // krage, knappslå och fåll
+      k.add('chest', lathe([[.1, .36], [.135, .4], [.115, .47], [.1, .475]], 12), shade(coat, .82), [0, 0, 0], [1.08, 1, .95])
+      if (outfit === 'plain' || outfit === 'guild' || outfit === 'swordsman') { k.add('chest', 'box', shade(coat, .84), [.0, .04, .152], [.035, .46, .035], [-.09, 0, 0]); for (let i = 0; i < 3; i++) k.add('chest', 'orb', trim, [.0, -.1 + i * .115, .172 + (i === 1 ? .008 : 0)], [.03, .03, .018]) }
+    }
     k.add('hips', 'cyl', LEATHER, [0, .13, 0], [heavy ? .48 : .37, .075, heavy ? .4 : .29]).add('hips', 'box', trim, [0, .13, heavy ? .2 : .145], [.09, .085, .03])
-    for (const [s, n] of [[-1, 'R'], [1, 'L']]) {
-      const sleeve = heavy ? STEEL : o.sleeve ?? coat
-      k.add('arm' + n, limb(.088, .07, .37), sleeve, [0, 0, 0], heavy ? 1.35 : 1)
-      k.add('fore' + n, limb(.07, .05, .33), heavy ? STEEL : o.bare ? skin : sleeve, [0, 0, 0], heavy ? 1.35 : 1)
-      k.add('fore' + n, 'cyl', o.bracer ?? LEATHER, [0, -.2, 0], [.155, .2, .155]).add('fore' + n, 'cyl', trim, [0, -.1, 0], [.165, .03, .165])
-      k.add('hand' + n, 'orb', heavy ? INK : o.glove ?? skin, [0, -.04, .01], heavy ? [.17, .18, .17] : [.115, .15, .13]).add('hand' + n, 'orb', heavy ? INK : o.glove ?? skin, [-s * .05, -.02, .05], [.05, .1, .06])
-      k.add('leg' + n, limb(.112, .082, .45), heavy ? STEEL : trousers, [0, 0, 0], heavy ? 1.2 : 1)
-      k.add('shin' + n, limb(.084, .06, .38), heavy ? STEEL : trousers, [0, 0, 0], heavy ? 1.2 : 1)
-      k.add('shin' + n, limb(.098, .078, .27), heavy ? '#8a94a3' : o.boots ?? LEATHER, [0, -.12, 0]).add('shin' + n, 'cyl', trim, [0, -.13, 0], [.215, .04, .215])
-      k.add('shin' + n, 'orb', heavy ? '#8a94a3' : o.boots ?? LEATHER, [0, -.425, .055], [.165, .13, .31])
+    for (const n of 'RL') {
+      const sleeve = heavy ? STEEL : o.sleeve ?? coat, fat = heavy ? 1.3 : 1, boot = heavy ? '#8a94a3' : o.boots ?? LEATHER, hold = n === (o.weapon === 'bow' ? 'L' : 'R') && o.weapon
+      sleeveOf(k, 'arm' + n, 'fore' + n, S.arm * .5, S.arm * .45, [.05, .082, .087, .077, .066, .065, .069, .062, .05], fat, sleeve, o.bare && !heavy ? skin : sleeve)
+      sleeveOf(k, 'leg' + n, 'shin' + n, S.leg * .48, S.leg * .4, [.09, .114, .11, .098, .086, .08, .088, .078, .062], heavy ? 1.18 : 1, heavy ? STEEL : trousers)
+      // armskydd med sömmar
+      k.add('fore' + n, lathe([[.064, -.1], [.079, -.12], [.075, -.2], [.066, -.29], [.058, -.3]], 12), o.bracer ?? LEATHER, [0, 0, 0], fat).add('fore' + n, 'cyl', trim, [0, -.118, 0], [.162 * fat, .024, .162 * fat]).add('fore' + n, 'cyl', trim, [0, -.284, 0], [.135 * fat, .018, .135 * fat])
+      if (hold) k.add('hand' + n, 'orb', palm, [0, .012, 0], heavy ? .115 : .09); else openHand(k, n, palm, { big: heavy ? 1.28 : 1.06, nails })
+      // stövlar: skaft, vikt krage, vrist och sula
+      k.add('shin' + n, lathe([[.099, -.1], [.106, -.13], [.093, -.24], [.082, -.35], [.075, -.42]], 13), boot).add('shin' + n, lathe([[.1, -.085], [.115, -.1], [.112, -.15], [.1, -.16]], 13), heavy ? trim : shade(boot, 1.25))
+      k.add('shin' + n, 'orb', boot, [0, -.415, .012], [.155, .13, .18]).add('shin' + n, 'orb', boot, [0, -.428, .095], [.15, .105, .2]).add('shin' + n, 'round', INK, [0, -.468, .055], [.165, .035, .33]).add('shin' + n, 'cyl', shade(boot, .72), [0, -.375, .008], [.17, .03, .175], [.12, 0, 0])
       if (heavy) k.add('shin' + n, 'gem', trim, [0, .01, .1], [.17, .22, .1])
     }
     // kläder per yrke
@@ -277,7 +297,7 @@ export function person(o) {
     if (outfit === 'mage' && o.hat !== false) { k.add('head', lathe([[.05, .02], [.52, -.03], [.54, 0], [.3, .06], [.2, .2], [.12, .42]], 16), coat, [0, hy + .2, -.03], 1, [-.16, 0, 0]).add('head', lock(.42, .28, -.7, 1), coat, [0, hy + .58, -.1], 1, [-.35, 0, .3]).add('head', 'cyl', trim, [0, hy + .3, -.05], [.55, .07, .55], [-.16, 0, 0]) }
     if (outfit === 'alchemist') for (const s of [-1, 1]) k.add('head', 'cyl', '#8a6a3c', [s * .115, hy + .2, .27], [.19, .08, .19], [PI / 2 - .5, 0, 0]).add('head', 'cyl', '#e3a23f', [s * .115, hy + .218, .305], [.14, .03, .14], [PI / 2 - .5, 0, 0], .8)
     if (o.glasses) for (const s of [-1, 1]) k.add('head', new T.TorusGeometry(.075, .009, 5, 16), GOLD, [s * .1, hy - .02, .285], 1, [0, s * .25, 0])
-    if (o.weapon) weapons[o.weapon](k, o.weapon === 'bow' ? 'handL' : 'handR', LOOK[o.wt ?? 1], o.wt ?? 1)
+    if (o.weapon) { const n = o.weapon === 'bow' ? 'L' : 'R'; weapons[o.weapon](k, 'hand' + n, LOOK[o.wt ?? 1], o.wt ?? 1); fist(k, n, palm, { big: heavy ? 1.28 : 1.08, thick: { hammer: .033, flask: .03, bow: .028 }[o.weapon] ?? .025, nails }) }
     if (o.shield && o.shield !== 'none') {
       k.bone('shield', 'foreL', o.shield === 'tower' ? .24 : .17, -.24, .02)
       const low = o.shield === 'tower' ? -.27 : 0, w = o.shield === 'tower' ? 1 : .62, h = o.shield === 'tower' ? 1 : .55, c = o.shieldColor ?? coat
@@ -289,7 +309,7 @@ export function person(o) {
   const rig = spawn(model); rig.headAt = new T.Vector3(0, .235, 0); rig.kind = 'human'; rig.height = 2.25; if (o.build) { rig.root.scale.set(o.build[0], o.build[1], o.build[0]); rig.height *= o.build[1] }
   const heavy = o.outfit === 'knight'; solids(rig, o, heavy, { swordsman: .4, hunter: .3, mage: .86, alchemist: .7, guild: .6, plain: .4 }[o.outfit] ?? 0); rig.cloak = heavy ? [.34, 1 / 3] : o.outfit === 'hunter' ? [.27, .5 / 3] : [.27, .94 / 3]
   if (o.weapon === 'bow') { // bågsträngen följer dragarhanden
-    const g = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, .72, -.13, 0, 0, -.13, 0, -.72, -.13], 3))
+    const g = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, .72, -.33, 0, 0, -.33, 0, -.72, -.33], 3))
     rig.cord = new T.Line(g, new T.LineBasicMaterial({ color: '#efe6d2' })); rig.cord.frustumCulled = false; rig.bones.wpn.add(rig.cord)
   }
   if (o.helm) rig.face = () => {}; else attachFace(rig, { iris: o.eyes ?? '#4f86b8', brow: o.hairColor ?? INK, soft: o.soft }, .55)
@@ -310,7 +330,7 @@ export function brute(kind) {
     for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; k.add('hips', lock(.42 * t, .26 * t, .08, .25, 3), i % 2 ? hide : cloth, [sin(a) * .29 * t, .1 * t, cos(a) * .25 * t], 1, [PI - cos(a) * .16, 0, sin(a) * .16]) }
     for (const [s, n] of [[-1, 'R'], [1, 'L']]) {
       k.add('arm' + n, 'orb', skin, [0, 0, 0], .36 * t).add('arm' + n, limb(.165 * t, .125 * t, S.arm * .5), skin).add('fore' + n, limb(.14 * t, .1 * t, S.arm * .46), skin).add('fore' + n, 'cyl', iron, [0, -S.arm * .28, 0], [.29 * t, .24 * t, .29 * t])
-      k.add('hand' + n, 'round', dark, [0, -.05, 0], .25 * t)
+      s < 0 ? k.add('hand' + n, 'orb', dark, [0, 0, 0], .2 * t) : openHand(k, n, dark, { big: 2.1 * t, nails: '#ddd2bd' })
       k.add('leg' + n, limb(.18 * t, .14 * t, S.leg * .5), hide).add('shin' + n, limb(.145 * t, .1 * t, S.leg * .4), skin).add('shin' + n, 'orb', LEATHER, [0, -S.leg * .45, .07 * t], [.27 * t, .2 * t, .46 * t]).add('shin' + n, 'cyl', LEATHER, [0, -S.leg * .32, 0], [.28 * t, .2 * t, .28 * t])
       if (!gob && (s < 0 || boss)) { k.add('arm' + n, 'orb', iron, [s * .04, .08, 0], [.5, .4, .5]); for (let i = 0; i < (boss ? 3 : 2); i++) k.add('arm' + n, 'cone', '#ddd2bd', [s * (.08 + i * .08), .3 - i * .09, 0], [.12, .36, .12], [0, 0, -s * (.25 + i * .4)]) }
     }
@@ -327,7 +347,7 @@ export function brute(kind) {
     else { k.add('head', 'orb', INK, [0, hy + .22, -.08], [.26, .2, .34]); for (let i = 0; i < 4; i++) k.add('head', lock(.3, .12, -.4), INK, [0, hy + .26 - i * .05, .02 - i * .1], 1, [-.5 - i * .3, 0, 0]); k.add('chest', 'box', LEATHER, [0, .15, .02], [.12, .95, .86], [0, 0, .75]) }
     if (boss || chief) { const w = t * .5, p = [], tr = []; for (let i = 0; i <= 6; i++) { const s = i / 6 * 2 - 1; p.push([s * w, 0, -.12], [s * w * 1.3, -.62 * t - (i % 2) * .1, -.2 - (i % 2) * .05]); if (i) { const b = i * 2; tr.push([b - 2, b - 1, b], [b, b - 1, b + 1]) } } k.add('cape', sheet(p, tr), cloth).add('cape2', sheet(p.map(([x, y, z]) => [x * 1.25, y, z]), tr), cloth) }
     const w = { orc: 'axe', orcspear: 'spear', general: 'greataxe', goblin: 'dagger', goblinthrower: 'flask', chief: 'axe' }[kind]
-    weapons[w](k, 'handR', LOOK[1], 1)
+    weapons[w](k, 'handR', LOOK[1], 1); fist(k, 'R', dark, { big: 2 * t, thick: .04, nails: '#ddd2bd' })
     return k.bake(3)
   })()
   const rig = spawn(model), gob = kind.startsWith('goblin') || kind === 'chief'

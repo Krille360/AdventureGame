@@ -11,6 +11,8 @@ import { dragon } from './beasts.js'
 import { height, peaks, isSafe } from '../world/map.js'
 import { V, shoot, zone, lob, popup } from '../combat/combat.js'
 import { flat } from '../gfx/toon.js'
+import { souls, attitude, move_, meetWyrm, observe } from '../systems/wyrms.js'
+import { habits } from '../combat/habits.js'
 import { sin, cos, PI, TAU, dist, heading, angle, abs, turn, range, random, max, min, clamp, hypot, damp, smooth } from '../core/math.js'
 
 const kinds = [
@@ -29,10 +31,10 @@ export class Dragon extends Creature {
     this.yaw = i * 1.7; if (s.dead['d' + i] && Date.now() - s.dead['d' + i] < REST) { this.dead = true; this.corpseT = 0 }
   }
   get speedUp() { return 1 + (this.phase - 1) * .14 }
-  guarded() { return this.state === 'sleep' ? 1 : this.defiant ? .12 : this.st.downed > 0 ? 2.4 : 1 }
+  guarded() { return this.sparring ? .5 : this.state === 'sleep' ? 1 : this.defiant ? .12 : this.st.downed > 0 ? 2.4 : 1 }
   interrupt() {}
   hurtBy(src, n, o) {
-    if (src) this.threat.set(src, (this.threat.get(src) ?? 0) + n); if (this.state === 'sleep') this.wake()
+    if (src) this.threat.set(src, (this.threat.get(src) ?? 0) + n); if (this.state === 'sleep') this.wake(true); if (this.state === 'parley') this.betrayed(src === G.player)
     if (this.st.downed > 0 || o.dot) return
     this.poise -= (o.heavy ? 3.4 : .8) * (o.blunt ? 1.6 : 1) * (o.stun > 1 ? 1.5 : 1)
     if (n > this.max * .012 && G.time - (this.cry ?? -9) > 2.2) { this.cry = G.time; G.audio.voice('dragon', 'shriek', this.pos); this.shakeT = .7; if (o.dir) this.twistT = .4; this.twistDir = random() < .5 ? 1 : -1 }
@@ -40,7 +42,14 @@ export class Dragon extends Creature {
   }
   apply(k, t) { if (['stun', 'frozen', 'root', 'hare'].includes(k)) return; super.apply(k, k === 'slow' ? t * .5 : t) }
 
-  wake() { if (this.state !== 'sleep' || this.dead) return; this.state = 'wake'; this.t = 0; G.hud.shout(this.name, ['“You climbed my mountain. How brave. How short.”', '“Another snack with a sword.”', '“You woke me. At this hour.”', '“WHERE IS MY CHILD?”'][this.index]) }
+  /** Den som anfaller mitt i ett samtal har gjort sig en fiende. */
+  betrayed(mine) { if (mine) move_(this.index, -45); this.sparring = false; this.state = 'fight'; this.wait = .5; G.audio.voice('dragon', 'alert', this.pos); G.shake = .6; G.hud.shout(this.name, souls[this.index].angry) }
+  /** Vakna i lugn och ro: draken sätter sig upp och väntar på vad du har att säga. */
+  greet() { this.state = 'parley'; this.t = 0; this.bored = 0; meetWyrm(this.index); const k = souls[this.index]; G.audio.voice('dragon', 'yawn', this.pos); G.hud.shout(this.name, attitude(this.index) === 'friend' ? k.warm[0] : k.calm[Math.floor(random() * k.calm.length)]) }
+  /** Vänskapligt prov: draken nöjer sig med en femtedel av sin kraft, och dödar inte. */
+  spar() { this.sparring = true; this.sparHp = this.hp; this.state = 'fight'; this.wait = 1.4; G.audio.voice('dragon', 'alert', this.pos); G.hud.shout(this.name, '“Show me. I will hold back. Mostly.”') }
+  endSpar(won) { this.sparring = false; this.act = null; this.alt = 0; this.hp = this.sparHp ?? this.max; this.st = {}; this.phase = 1; this.state = 'parley'; this.t = 0; this.bored = 0; const p = G.player; p.life = max(p.life, Math.round(p.max * .4)); p.burn = p.sick = p.slow = 0; if (won) { move_(this.index, 10); G.earn(1800); G.hud.tell('You held your own against a dragon. +1800 XP'); G.audio.play('quest') } G.hud.shout(this.name, won ? '“ENOUGH! Hah. You are not as small as you look.”' : '“Down you go. Again tomorrow, if your bones agree.”') }
+  wake(hit) { if (this.state !== 'sleep' || this.dead) return; if (!hit && attitude(this.index) !== 'hostile') return this.greet(); if (hit) move_(this.index, -35); this.state = 'wake'; this.t = 0; G.hud.shout(this.name, ['“You climbed my mountain. How brave. How short.”', '“Another snack with a sword.”', '“You woke me. At this hour.”', '“WHERE IS MY CHILD?”'][this.index]) }
 
   /** Den som gör mest skada, är nära eller försöker läka sig. */
   target() {
@@ -59,16 +68,22 @@ export class Dragon extends Creature {
     this.status(dt); if (this.dead) return; for (const [k, v] of this.threat) this.threat.set(k, v * Math.exp(-dt * .05)); this.wait -= dt; this.cool -= dt
     const P = this.pose = { fold: 1, rate: 7 }; this.t = (this.t ?? 0) + dt; let speed = 0; this.gust = false
     const f = this.target(), near = f && this.inReach(f.pos)
-    this.defiant = this.state !== 'sleep' && !G.fighters.some(q => q.alive && this.inReach(q.pos))
+    this.defiant = this.state !== 'sleep' && this.state !== 'parley' && !G.fighters.some(q => q.alive && this.inReach(q.pos))
     if (this.state === 'sleep') { P.sleep = 1; if ((this.snore = (this.snore ?? 0) - dt) < 0) { this.snore = 3.6; G.audio.voice('dragon', 'snore', this.pos) } if (far > 34 && random() < dt * .03) this.nap = { t: 0, k: random() < .5 ? 'yawn' : 'scratch' }; if (this.nap) { const n = this.nap; n.t += dt; P.sleep = n.t < 4 ? .25 : 1; if (n.t > .8 && n.t < 3.6) P[n.k] = 1; if (n.k === 'yawn' && n.t > 1 && !n.s) { n.s = true; G.audio.voice('dragon', 'yawn', this.pos) } if (n.t > 5) this.nap = null } if (random() < dt * .5) { this.mouth(); G.fx.puff(this.headAt, this.fx[1], { n: 2, size: .3, rise: 1.2, speed: .4, life: 1.2 }) } if (far < 24 && G.player.alive && !(G.player.hidden > 0)) this.wake() }
     else if (this.state === 'wake') { P.rear = this.t > .8 ? .75 : 0; P.jaw = this.t > .9 ? 1 : 0; P.fold = this.t > .7 ? 0 : 1; P.rate = 4; P.throat = this.t > .5 ? 1 : 0; P.stretch = this.t > 1.4 ? .6 : 0; if (!this.growled) { this.growled = true; G.audio.voice('dragon', 'growl', this.pos) } if (!this.roared && this.t > .9) { this.roared = true; G.audio.voice('dragon', 'alert', this.pos); G.shake = .9; G.fx.speedLines(1); G.fx.shock(this.pos, 26, this.fx[1], .9); for (const h of G.fighters) if (dist(h.pos, this.pos) < 24) { h.push?.addScaledVector(V(h.pos.x - this.pos.x, 0, h.pos.z - this.pos.z).normalize(), 12); h.slow = 1.2 } } if (this.t > 2.9) { this.state = 'fight'; this.wait = .3; this.roared = this.growled = false } }
+    else if (this.state === 'parley') { // sitter upp, följer dig med blicken och väntar
+      const p = G.player, d = dist(p.pos, this.pos); this.physics(dt); this.alt = 0; P.fold = 1; P.rear = .16 + sin(G.time * .7) * .03; P.look = this.look(p); P.rate = 3; P.jaw = this.talkT > G.time ? .25 + .25 * sin(G.time * 11) : 0; this.yaw = turn(this.yaw, heading(this.pos, p.pos), dt * .7); this.bored += dt
+      if (attitude(this.index) === 'hostile') this.betrayed(false); else if (d > 48 || this.bored > 150) { this.state = 'sleep'; this.act = null; if (d < 60) G.hud.shout(this.name, '“If that was all, I shall go back to not moving.”') }
+      if (random() < dt * .35) { this.mouth(); G.fx.puff(this.headAt, this.fx[1], { n: 1, size: .22, rise: .9, speed: .3, life: 1 }) } }
     else if (this.state === 'retreat') { // ingen kvar på berget: hem, slicka såren, somna om
-      const y = heading(this.pos, this.peak), d = dist(this.pos, this.peak); this.alt = max(0, this.alt - dt * 7); this.hp = min(this.max, this.hp + this.max * .035 * dt); if (d > 2) { this.yaw = turn(this.yaw, y, dt * 2); speed = 5; this.physics(dt, sin(this.yaw) * 5, cos(this.yaw) * 5) } else { this.physics(dt); if (this.t > 9 && this.hp > this.max * .97) { this.state = 'sleep'; this.reset() } } if (near) { this.state = 'fight'; this.wait = .4 } }
+      const y = heading(this.pos, this.peak), d = dist(this.pos, this.peak); this.alt = max(0, this.alt - dt * 7); this.hp = min(this.max, this.hp + this.max * .035 * dt); if (d > 2) { this.yaw = turn(this.yaw, y, dt * 2); speed = 5; this.physics(dt, sin(this.yaw) * 5, cos(this.yaw) * 5) } else { this.physics(dt); if (this.t > 9 && this.hp > this.max * .97) { this.state = 'sleep'; this.reset() } } if (near && attitude(this.index) === 'hostile') { this.state = 'fight'; this.wait = .4 } }
     else if (this.st.downed > 0) { P.dead = .85; P.fold = .55; P.rate = 5; this.alt = max(0, this.alt - dt * 16); this.physics(dt) }
     else if (this.act) speed = this.perform(dt, P)
     else if (!near) { if (f && this.cool <= 0 && dist(f.pos, this.pos) < 70 && G.time - (this.lastHit ?? -9) < 2) { this.start('barrage', f); this.cool = 5 } else { this.lone = (this.lone ?? 0) + dt; if (this.lone > 3.5) { this.state = 'retreat'; this.t = 0; this.lone = 0 } this.physics(dt); P.look = f ? this.look(f) : [0, 0] } }
     else { this.lone = 0; speed = this.think(dt, f, P) }
-    if (this.phase < 3 && this.hp < this.max * (this.phase === 1 ? .68 : .34) && this.state === 'fight' && !(this.st.downed > 0)) { this.phase++; this.start('ascend', f ?? G.player); G.hud.shout(this.name, this.phase === 2 ? '“Enough playing.”' : '“THEN BURN WITH MY MOUNTAIN!”') }
+    if (this.sparring) { const p = G.player; if (this.hp < (this.sparHp ?? this.max) - this.max * .05) this.endSpar(true); else if (!p.alive || p.life < p.max * .22 || dist(p.pos, this.pos) > 60) { if (!p.alive) p.mercy = true; this.endSpar(false) } }
+    if (this.state === 'fight' && !this.sparring && (this.remarkT = (this.remarkT ?? range(16, 28)) - dt) < 0) { this.remarkT = range(26, 44); G.hud.shout(this.name, observe()) }
+    if (!this.sparring && this.phase < 3 && this.hp < this.max * (this.phase === 1 ? .68 : .34) && this.state === 'fight' && !(this.st.downed > 0)) { this.phase++; this.start('ascend', f ?? G.player); G.hud.shout(this.name, this.phase === 2 ? '“Enough playing.”' : '“THEN BURN WITH MY MOUNTAIN!”') }
     this.pos.y = height(this.pos.x, this.pos.z) + this.alt; this.rig.root.rotation.y = this.yaw; this.height = 7; this.moving = damp(this.moving ?? 0, speed, 5, dt); if (this.alt > 1.5) { P.fly = 1; P.fold = P.dive ? .3 : 0; P.flap ??= 1 }
     if ((this.twistT = (this.twistT ?? 0) - dt) > 0) P.twist = .16 * this.twistDir; if (this.st.downed > 0) P.shake = this.st.downed < 1 ? 1 : 0
     this.rig.animate(dt, { ...P, speed: this.moving })
@@ -85,9 +100,9 @@ export class Dragon extends Creature {
       const crowd = G.fighters.filter(q => q.alive && dist(q.pos, this.pos) < 9 && !q.minion).length, heal = f.anim?.name === 'eat', guard = f.guard > .5, ice = this.elem === 'ice'
       const W = {
         bite: d < 8.5 && side < .7 ? 3 : 0, claws: d < 8 && side < 1.1 ? 3 : 0, tail: d < 13 && side > 1.7 ? 6 : crowd > 2 ? 2 : d < 8 ? .7 : 0,
-        gust: d < 9 ? (crowd > 1 ? 2.6 : .8) + (guard ? 1 : 0) : 0, stomp: d < 9 ? 1.7 : 0, breath: d > 5 && d < 26 && side < .9 ? 3 + (guard ? -1 : 0) : 0,
+        gust: d < 9 ? (crowd > 1 ? 2.6 : .8) + (guard ? 1 : 0) : 0, stomp: d < 9 ? 1.7 : 0, breath: d > 5 && d < 26 && side < .9 ? 3 + (guard ? 1.5 : 0) + habits().guard * 2 : 0,
         slam: d < 11 && side < 1.2 ? 2.4 : 0, grab: d < 7.5 && side < .5 && !guard ? 1.6 : 0, taunt: d > 12 && this.hp < this.max * .97 ? .55 : 0,
-        pounce: d > 10 && d < 32 && side < 1 ? 2.8 + (heal ? 9 : 0) : 0, barrage: d > 13 ? 2.2 + (heal ? 7 : 0) : 0, storm: this.phase > 1 ? 1.3 : 0,
+        pounce: d > 10 && d < 32 && side < 1 ? 2.8 + (heal ? 9 : 0) : 0, barrage: d > 13 ? 2.2 + (heal ? 7 : 0) + habits().far * 1.5 : 0, storm: this.phase > 1 ? 1.3 : 0,
         ascend: this.phase > 1 && G.time - this.flown > 42 && d > 14 ? 1.6 : 0,
       }
       if (ice) W.storm *= 1.5
@@ -100,10 +115,10 @@ export class Dragon extends Creature {
   }
   walk(dt, vx, vz) { const dx = this.pos.x + vx * dt - this.peak.x, dz = this.pos.z + vz * dt - this.peak.z; if (hypot(dx, dz) > this.roam) { vx *= .1; vz *= .1; this.pos.x -= dx * dt * .3; this.pos.z -= dz * dt * .3 } this.physics(dt, vx, vz) }
 
-  start(name, f) { this.act = { name, f, t: 0, n: 0, hits: 0, feint: random() < (this.dodged ?? 0) * .35 ? .45 : 0 }; this.last = [name, ...this.last].slice(0, 3); if (name === 'ascend') { this.flown = G.time; this.act.passes = this.phase > 2 ? 3 : 2 } }
+  start(name, f) { this.act = { name, f, t: 0, n: 0, hits: 0, feint: random() < (this.dodged ?? 0) * .3 + habits().dodge * .3 ? .45 : 0 }; this.last = [name, ...this.last].slice(0, 3); if (name === 'ascend') { this.flown = G.time; this.act.passes = this.phase > 2 ? 3 : 2 } }
   /** Avslutar en attack och lär av utfallet. */
   finish(pause = .5) { const a = this.act; if (!a) return; const m = this.mem[a.name] ?? 1; this.mem[a.name] = clamp(a.hits ? m * 1.25 : m * .82, .35, 2.4); if (!a.hits) this.dodged = min(2, (this.dodged ?? 0) + .34); else this.dodged = max(0, (this.dodged ?? 0) - .5); this.act = null; this.wait = pause / this.speedUp * range(.7, 1.2); const c = { bite: 'claws', gust: 'breath', pounce: 'tail', claws: 'bite' }[a.name]; if (c && a.hits && a.f?.alive && random() < .3 + this.phase * .12 && dist(a.f.pos, this.pos) < 24) this.start(c, a.f) }
-  hitAll(test, dmg, o = {}) { let n = 0; for (const f of [...G.fighters]) if (f.alive && test(f)) { const r = f.hurt(dmg * FURY * range(.92, 1.08), { src: this, elem: this.elem, kb: 10, stun: .4, ...o }); if (r === 'hit') { n++; if (this.act) this.act.hits++ } } return n }
+  hitAll(test, dmg, o = {}) { let n = 0; for (const f of [...G.fighters]) if (f.alive && test(f)) { const r = f.hurt(dmg * (this.sparring ? .45 : FURY) * range(.92, 1.08), { src: this, elem: this.elem, kb: 10, stun: .4, ...o }); if (r === 'hit') { n++; if (this.act) this.act.hits++ } } return n }
   at(d, a = 0) { const p = V(this.pos.x + sin(this.yaw + a) * d, 0, this.pos.z + cos(this.yaw + a) * d); p.y = height(p.x, p.z); return p }
   once(k, t) { const a = this.act; if (a.t >= t && !a[k]) { a[k] = true; return true } return false }
 
@@ -182,6 +197,6 @@ export class Dragon extends Creature {
     if (this.corpseT > 0) { this.show(far < 190 && this.corpseTick(dt)); this.alt = max(0, this.alt - dt * 14); this.pos.y = height(this.pos.x, this.pos.z) + this.alt - (this.corpseT < 3 ? (3 - this.corpseT) * 1.4 : 0); const k = this.deadT; if (k < 1.3) this.rig.animate(dt, { rear: .9, fold: 0, jaw: 1, shake: 1, flap: .8, rate: 5 }); else if (k < 2.4) this.rig.animate(dt, { crouch: .7, fold: .3, jaw: .5, twist: .3, speed: 1, rate: 4 }); else { if (!this.fell) { this.fell = true; G.audio.play('boom', this.pos, 1.6); G.shake = .8; G.fx.shock(this.pos, 14, '#e5dcc6', .7); G.fx.puff(this.pos, '#d8cfbf', { n: 30, size: 1, speed: 8 }) } this.rig.animate(dt, { dead: 1, fold: .7, rate: 5 }) } }
     else if (far > 120 && Date.now() - (s.dead['d' + this.index] ?? 0) > REST) { this.dead = this.carved = this.fell = false; this.hp = this.max; if (this.index === 3) this.yields = null; this.reset() }
   }
-  reset() { this.state = 'sleep'; this.act = null; this.hp = this.max; this.phase = 1; this.poise = 100; this.alt = 0; this.threat.clear(); this.mem = {}; this.lone = 0; this.st = {}; this.pos.set(this.peak.x, height(this.peak.x, this.peak.z), this.peak.z) }
+  reset() { this.sparring = false; this.state = 'sleep'; this.act = null; this.hp = this.max; this.phase = 1; this.poise = 100; this.alt = 0; this.threat.clear(); this.mem = {}; this.lone = 0; this.st = {}; this.pos.set(this.peak.x, height(this.peak.x, this.peak.z), this.peak.z) }
 }
 export const awaken = () => peaks.map((_, i) => { const d = new Dragon(i); G.enemies.push(d); return d })

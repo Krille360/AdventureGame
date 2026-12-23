@@ -1,12 +1,15 @@
 /** Följeslagare, namngivna personer, Sora (spelare två) och arenan. */
 import { G } from '../core/game.js'
-import { s, save } from '../core/state.js'
+import { s, save, level } from '../core/state.js'
 import { Fighter } from '../combat/fighter.js'
 import { add, later, crowd, settle, settleAbroad, dress, kinOf } from '../actors/townsfolk.js'
 import { quadruped } from '../actors/beasts.js'
 import { height, stops, seats, realms, ARENA } from '../world/map.js'
 import { spots } from '../world/town.js'
 import { foes, inFight } from '../combat/combat.js'
+import { duelist, verdict } from '../combat/brain.js'
+import { recs, embody, updateRivals, settle as rate, simulate, wile, enroll } from './rivals.js'
+import { YARD } from '../world/map.js'
 import { steer, detour, clear } from '../actors/nav.js'
 import { dist, heading, sin, cos, nearest, random, abs, angle, hypot, turn, rng, PI, pick } from '../core/math.js'
 
@@ -15,11 +18,12 @@ export const roster = [
   { name: 'Iris', cls: 'mage', role: 'Healer', desc: 'Mends the party and throws a little lightning when bored.', look: { hair: 'long', hairColor: '#b9b3d9', soft: true, eyes: '#8a62b0', kit: { coat: '#cfc3dd', trim: '#8b6fae', hat: false } } },
   { name: 'Bryn', cls: 'knight', role: 'Guardian', desc: 'Draws the enemy’s anger. You take a quarter less damage.', look: { hair: 'short', hairColor: '#b5553c', eyes: '#557a9c', kit: { helm: false, coat: '#3d5a52', cape: undefined, shieldColor: '#3d5a52' } } },
 ]
-export const villagers = [], resting = [], keepers = [], stalled = []
+export const villagers = [], resting = [], keepers = [], stalled = []; G.horses = stalled
 const kit = { hunter: { outfit: 'hunter', weapon: 'bow', sleeve: '#e6dcc8' }, mage: { outfit: 'mage', weapon: 'staff' }, knight: { outfit: 'knight', weapon: 'hammer', shield: 'tower' } }
 const preview = r => { const { kit: k, ...l } = r.look; return { ...l, ...kit[r.cls], ...k } }
 
 export function gather() {
+  enroll()
   const g = spots.guild, at = p => ({ x: p.x, z: p.z, yaw: p.yaw }), keep = (shop, name, title, p, look, o = {}) => { const k = add({ name, title, shop, keeper: true, ...at(p), look: { hair: 'messy', hairColor: '#6b4538', outfit: 'plain', at: 1, ...look }, ...o }); keepers.push(k); return k }
   keep('reception', 'Elsie', 'Receptionist', { ...g.keeper, x: g.keeper.x, z: g.keeper.z, yaw: PI / 2 }, { hair: 'tail', hairColor: '#c98a5a', soft: true, eyes: '#5a8a5a', coat: '#7c2f38', outfit: 'guild', glasses: true }, { job: 'write' })
   G.npcs.mira = add({ name: 'Mira', title: 'Guildmaster', named: true, ...at(g.mira), look: { hair: 'long', hairColor: '#b0403d', coat: '#3d6b52', outfit: 'guild', glasses: true, elf: true, soft: true, eyes: '#a9683a' } })
@@ -87,6 +91,7 @@ export function syncTeam() {
   for (const i of s.team) if (!G.fighters.some(f => f.mate === i)) { const r = roster[i], n = resting[i], f = new Fighter({ name: r.name, cls: r.cls, look: r.look, ai: true, max: 130 }); f.mate = i; const near = dist(n.pos, G.player.pos) < 30; near ? f.place(n.pos.x, n.pos.z) : f.place(G.player.pos.x + 1.5, G.player.pos.z + 1.5); G.fighters.push(f) }
   resting.forEach(n => { n.away = s.team.includes(n.i) })
 }
+G.dropFighter = f => drop(f)
 function drop(f) { f.dismount(); G.scene.remove(f.rig.root); f.trail.remove(); const i = G.fighters.indexOf(f); if (i >= 0) G.fighters.splice(i, 1) }
 /** Följeslagaren går hem. grudge = måste blidkas innan den följer med igen. */
 export function sendHome(f, grudge) { s.team = s.team.filter(i => i !== f.mate); if (grudge) (s.grudge ??= {})[f.mate] = true; drop(f); syncTeam(); save() }
@@ -97,17 +102,19 @@ function choose(f, L) { let b = null, k = 1e9; for (const a of L) { const v = di
 /** Kliver ur ringar på marken innan de smäller. */
 function hazard(f) { for (const h of G.hazards) if (h.until > G.time && dist(h, f.pos) < h.r + .9) return h; return null }
 function think(f, dt) {
-  const P = G.player, slot = s.team.indexOf(f.mate), enemy = f.rogue; let foe
+  if (f.rogue?.pos && (f.duel != null || f.bout)) return f.rogue.alive === false ? null : f.immune > .6 && !f.bout ? null : duelist(f, f.rogue, dt, { skill: f.skill ?? .8 })
+  const own = f.rival && !f.rogue, P = own ? f.guide : G.player, slot = own ? 0 : s.team.indexOf(f.mate), enemy = f.rogue; let foe
   if (enemy) { foe = enemy.alive ? enemy : null; if (!foe || dist(f.pos, foe.pos) > 60) f.done = true }
+  else if (own) { if (f.life < f.max * .3) f.shy = G.time + 14; foe = f.shy > G.time ? null : f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, f.pos) < 26 ? f.foe : (f.foe = choose(f, G.enemies.filter(a => !a.dead && a.active && !a.dragon && !a.boss && dist(a.pos, f.pos) < (f.follow > G.time ? 22 : a.state === 'fight' ? 18 : 14)))); if (f.foe?.dead) f.foe = null }
   else foe = f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, P.pos) < 28 && !(f.foe.friendly?.(f)) ? f.foe : (f.foe = choose(f, foes(f).filter(a => a.kind !== 'fighter' && (a.state === 'fight' && dist(a.pos, P.pos) < 24 || a === P.aim.target && P.calm < 3) && a.role !== 'guard')))
   const d = dist(f.pos, P.pos); let tx = P.pos.x - sin(P.yaw + (slot ? .7 : -.7)) * 2.8, tz = P.pos.z - cos(P.yaw + (slot ? .7 : -.7)) * 2.8, stop = .9
   // ingen teleportering: de springer ikapp, rider när du rider, och går hem om de tappar bort dig
-  f.hurry = !foe && d > 7; if (f.mate != null && !enemy) { if (P.mount && d > 5 && !f.mount && !foe && f.alive) mountUp(f, horseCoats[0].coat); else if (f.mount && (!P.mount && d < 7 || foe)) f.dismount(); f.lost = d > 150 ? (f.lost ?? 0) + dt : 0; if (f.lost > 30) { G.hud.tell(`${f.name} lost track of you and went back to the Guild.`); sendHome(f); return null } }
+  f.hurry = !foe && d > (own ? 60 : 7); if (f.mate != null && !enemy) { if (P.mount && d > 5 && !f.mount && !foe && f.alive) mountUp(f, horseCoats[0].coat); else if (f.mount && (!P.mount && d < 7 || foe)) f.dismount(); f.lost = d > 150 ? (f.lost ?? 0) + dt : 0; if (f.lost > 30) { G.hud.tell(`${f.name} lost track of you and went back to the Guild.`); sendHome(f); return null } }
   if (foe) {
     const y = heading(f.pos, foe.pos), l = dist(f.pos, foe.pos) - foe.r, melee = f.clsId === 'knight' || f.clsId === 'swordsman'; f.aim.yaw = y; f.aim.target = foe; f.aim.point.copy(foe.pos); f.wish = null
     if (melee) { tx = foe.pos.x; tz = foe.pos.z; stop = foe.r + 1.5 } else { const keep = foe.dragon ? 17 : 9; if (l < keep * .55) { tx = f.pos.x - sin(y) * 4; tz = f.pos.z - cos(y) * 4 } else if (l < keep * 1.5) { tx = f.pos.x + cos(y) * (slot ? 1 : -1) * 2; tz = f.pos.z - sin(y) * (slot ? 1 : -1) * 2; stop = random() < .5 ? 3 : .5 } else { tx = foe.pos.x; tz = foe.pos.z } }
     if (foe.dragon && abs(angle(heading(foe.pos, f.pos) - foe.yaw)) < .5 && !melee) { tx = f.pos.x + cos(y) * 6; tz = f.pos.z - sin(y) * 6; stop = .1 }
-    f.brain = (f.brain ?? 0) - dt
+    f.brain = (f.brain ?? 0) - dt * (own ? 1.3 : 1)
     if (f.brain <= 0) {
       f.brain = step; const cd = k => f.slots[k] && (f.cd[k] ?? 0) <= 0 && f.res >= (f.slots[k].cost ?? 0), wind = foe.action && foe.action.t < .25 || foe.atk && foe.atk.t > (foe.atk.hit ?? 1) - .3
       if (wind && l < 4 && random() < .4 && !f.busy) { f.wish = { x: cos(y) * (random() < .5 ? 1 : -1), z: -sin(y) }; f.clsId === 'swordsman' && random() < .5 ? tap(f, 'rmb') : tap(f, 'dodge') }
@@ -153,16 +160,48 @@ export const champions = [
   { name: 'The Undefeated', cls: 'swordsman', lv: 29, prize: 6000, line: '“Rank zero. At last, someone interesting.”', look: { hair: 'long', hairColor: '#2a2434', eyes: '#d9a441', kit: { coat: '#2f2a3d', cape: '#2f2a3d', scarf: undefined, wt: 4, at: 4 } } },
 ]
 export function duel(i) {
-  const c = champions[i], f = new Fighter({ name: c.name, cls: c.cls, look: c.look, ai: true, max: 100 }); Object.defineProperty(f, 'max', { get: () => Math.round((170 + c.lv * 62) * f.cls.hp) }); Object.defineProperty(f, 'power', { get: () => .7 + c.lv * .11 }); f.life = f.max; f.boss = true; f.rank = ['F', 'D', 'C', 'B', 'A', 'S'][i]; f.duel = i; f.rogue = G.player
+  const c = champions[i], f = new Fighter({ name: c.name, cls: c.cls, look: c.look, ai: true, max: 100 }); Object.defineProperty(f, 'max', { get: () => Math.round((170 + c.lv * 62) * f.cls.hp) }); Object.defineProperty(f, 'power', { get: () => .7 + c.lv * .11 }); f.life = f.max; f.boss = true; f.rank = ['F', 'D', 'C', 'B', 'A', 'S'][i]; f.duel = i; f.rogue = G.player; f.skill = [.5, .62, .74, .82, .9, .97][i]
   f.place(ARENA.x, ARENA.z + 9); f.immune = 2.5; f.yaw = PI; G.player.place(ARENA.x, ARENA.z - 6); G.input.yaw = PI; G.input.pitch = .16; G.player.heal(G.player.max); G.fighters.push(f); G.duel = f; G.hud.shout(c.name, c.line); G.audio.play('horn', f.pos, .8); G.audio.crowd?.(1)
 }
 function judge() {
+  const B = G.bout; if (B) { B.t += 1 / 60; if (B.over) return; const [a, b] = B.two, low = q => !q.alive || q.life < q.max * (B.floor ?? 0), ring = B.at ?? ARENA, away = [a, b].find(q => !q.ai && dist(q.pos, ring) > (ring.r ?? 15) + 9), lost = low(a) ? a : low(b) ? b : away; if (lost) { B.over = true; B.end(lost === a ? b : a, lost, !!away && !low(lost)) } return }
   const f = G.duel; if (!f) return; const p = G.player, out = dist(p.pos, ARENA) > ARENA.r + 5
   if (!f.alive) { G.duel = null; const c = champions[f.duel], first = s.arena <= f.duel; if (first) s.arena = f.duel + 1; const gold = first ? c.prize : Math.round(c.prize * .3); s.gold += gold; G.earn(Math.round(c.prize * (first ? .8 : .3))); G.audio.play('quest'); G.audio.crowd?.(2); G.hud.shout('Magnus', `“${pick(['What a fight!', 'The crowd goes wild!', 'Somebody fetch a broom!'])}”`); G.hud.tell(`${c.name} is beaten. ${gold} gold${first ? ' and a place on the wall of champions' : ''}.`); f.leave = 3.5; save() }
   else if (!p.alive || out) { G.duel = null; f.leave = .1; p.mercy = !p.alive; G.hud.tell(out ? 'You left the ring. The duel is over.' : `${f.name} wins. No shame, and no fee.`) }
 }
 
+/** En match mellan två kämpar. floor = hur lite liv som räknas som förlust. */
+function bout(a, b, { at = ARENA, floor = 0, end }) {
+  for (const [f, z, o] of [[a, 7, b], [b, -7, a]]) { f.dismount?.(); f.place(at.x, at.z + z * (at.r ?? 15) / 15); f.immune = 1.6; f.yaw = heading(f.pos, at); f.life = f.max; f.res = f.cls.res.start ?? f.cls.res.max; f.cd = {}; f.burn = f.sick = f.slow = 0; f.bout = true; f.score = 0; f.mind = null; if (f !== G.player && f !== G.buddy || b !== G.player && a !== G.player) f.rogue = o }
+  if (a === G.player || b === G.player) { G.input.yaw = heading(at, G.player.pos); G.input.pitch = .16 } G.bout = { two: [a, b], floor, at, t: 0, end(w, l, out) { for (const f of [a, b]) if (f !== G.player && f !== G.buddy) verdict(f, f === a ? b : a, f === w); for (const f of [a, b]) { f.bout = false; f.rogue = null; f.held = {}; f.guard = 0; f.mind = null; f.spar = false } for (const f of [a, b]) { if (!f.alive) { f.alive = true; f.anim.stop() } f.life = Math.max(f.life, Math.round(f.max * .5)); f.immune = 2; f.burn = f.sick = 0 } G.bout = null; G.audio.crowd?.(2); end(w, l, out) } }; G.audio.play('horn', at, .8); if (at === ARENA) G.audio.crowd?.(1)
+}
+const hold = r => { r.busy = true; return r.f ?? embody(r, ARENA.x, ARENA.z) }, free = (r, wait = 3) => { setTimeout(() => { r.busy = false; r.t = 0 }, wait * 1000) }
+/** Utmana en annan äventyrare. Räknas i rankningen. */
+export function challenge(r, done) {
+  const f = hold(r); f.skill = wile(r); bout(f, G.player, { end(w, l, out) { const won = w === G.player, d = rate(won ? null : r, won ? r : null), D = s.duels ??= { w: 0, l: 0 }; won ? D.w++ : D.l++; const gold = won ? 40 + r.m.lv * 14 : 0; s.gold += gold; G.earn(won ? 60 + r.m.lv * 22 : 25); G.audio.play(won ? 'quest' : 'page'); G.hud.shout(r.name, won ? pick(['“Good. Again some day. Soon.”', '“How did you … never mind. Well fought.”']) : pick(['“You will get there. Not today.”', '“I saw that coming. I see most things coming.”'])); G.hud.tell(`${out ? 'Out of the ring. ' : ''}${won ? `You win: +${d} rating, ${gold} gold` : `You lose ${d} rating`}.`); free(r); save(); done?.(won) } }); G.hud.shout(r.name, `“${r.line}”`)
+}
+/** Två äventyrare möts medan du ser på. Vadslagning är tillåten. */
+export function watch(a, b, bet) { const A = hold(a), B = hold(b); A.skill = wile(a); B.skill = wile(b); G.show = true; bout(A, B, { end(w) { G.show = false; const r = w === A ? a : b, l = r === a ? b : a; rate(r, l); free(a); free(b); if (bet) { const won = bet.on === r; if (won) s.gold += bet.n * 2; G.audio.play(won ? 'coin' : 'deny'); G.hud.tell(won ? `${r.name} wins, and so do you: ${bet.n * 2} gold.` : `${r.name} wins. Your ${bet.n} gold belongs to Magnus now.`) } else G.hud.tell(`${r.name} beats ${l.name}.`); G.hud.shout('Magnus', `“${r.name.toUpperCase()}!”`); save() } }) }
+/** Mot Sora: bäst av tre, med lika mycket liv. */
+export function versus() { const b = G.buddy, score = [0, 0], round = () => { G.hud.shout(`Round ${score[0] + score[1] + 1}`, `${s.hero.name} ${score[0]} : ${score[1]} ${b.name}`); const was = s.pvp; s.pvp = true; bout(b, G.player, { floor: .02, end(w) { s.pvp = was; score[w === G.player ? 0 : 1]++; const n = Math.max(...score); if (n < 2) setTimeout(round, 1800); else { G.audio.play('quest'); G.hud.system('The Arena', [`<b>${score[0] > score[1] ? s.hero.name : b.name}</b> wins ${Math.max(...score)} to ${Math.min(...score)}.`]) } } }) }; round() }
+/** Åtta kämpar, tre rundor. De matcher du inte är med i avgörs av rating. */
+export function tournament() {
+  const field = [...recs].sort((a, b) => Math.abs(a.m.elo - (s.elo ?? 900)) - Math.abs(b.m.elo - (s.elo ?? 900))).slice(0, 7), order = [null, ...field.sort(() => random() - .5)]; s.cups ??= 0
+  const play = (L, n) => { const name = ['Quarter-final', 'Semi-final', 'Final'][n], opp = L[1]; const rest = []; for (let i = 2; i < L.length; i += 2) rest.push(simulate(L[i], L[i + 1])); G.hud.tell(rest.length ? `Elsewhere: ${rest.map(r => r.name).join(', ')} ${rest.length > 1 ? 'go' : 'goes'} through.` : 'Everybody is watching.'); G.hud.shout(name, `${s.hero.name} against ${opp.name}`); challenge(opp, won => { if (!won) { const g = [0, 60, 200][n]; s.gold += g; G.hud.tell(`Out in the ${name.toLowerCase()}.${g ? ` ${g} gold for the trouble.` : ''}`); return } const p = G.player; p.life = p.max; if (n === 2) { const g = 500 + level() * 45; s.gold += g; s.cups++; G.earn(700 + level() * 60); G.hud.system('Champion of the cup', [`Three wins. <b>${g} gold</b> and a cup that leaks.`, `Cups won: ${s.cups}.`]); save() } else setTimeout(() => play([null, ...rest], n + 1), 4200) }) }
+  play(order, 0)
+}
+/** Sparring på träningsplatsen: ingen dör, och du lär dig mer än av någon docka. */
+export const partners = [
+  { name: 'Tim, Recruit', cls: 'swordsman', gap: -3, skill: .45, look: { hair: 'short', hairColor: '#c98a5a', kit: { coat: '#7a5a3d', cape: null, scarf: null, wt: 0, at: 0 } } }, { name: 'Sister Ash', cls: 'knight', gap: 0, skill: .7, look: { hair: 'bob', hairColor: '#8a8790', soft: true, kit: { helm: false, coat: '#5b6577', cape: null, wt: 1, at: 1 } } },
+  { name: 'Fletcher Moss', cls: 'hunter', gap: 0, skill: .75, look: { hair: 'tail', hairColor: '#6b4538', kit: { coat: '#4d6b52', cape: null, scarf: null } } }, { name: 'Adept Nima', cls: 'mage', gap: 1, skill: .8, look: { hair: 'bun', hairColor: '#b0403d', soft: true, kit: { coat: '#4a4377', hat: false, cape: null } } }, { name: 'Captain Hild', cls: 'swordsman', gap: 4, skill: .95, look: { hair: 'short', hairColor: '#a8a4aa', soft: true, eyes: '#4f6a86', kit: { coat: '#7c2f38', cape: '#3a3547', scarf: null, wt: 2, at: 2 } } },
+]
+export function spar(i) {
+  const c = partners[i], lv = Math.max(1, level() + c.gap), f = new Fighter({ name: c.name, cls: c.cls, look: c.look, ai: true, max: 100 }); Object.defineProperty(f, 'max', { get: () => Math.round((260 + lv * 62) * f.cls.hp) }); Object.defineProperty(f, 'power', { get: () => .5 + lv * .08 }); f.skill = c.skill; f.spar = true; G.fighters.push(f); G.hud.shout(c.name, pick(['“Whenever you are ready. That was a trick. Now.”', '“Guard up. Eyes open. Again until it is easy.”', '“Hit me like you mean it.”']))
+  bout(f, G.player, { at: { ...YARD, z: YARD.z - 2, r: 11 }, floor: .14, end(w) { f.leave = 1.6; f.spar = false; const won = w === G.player; G.earn(won ? 40 + lv * 9 : 20 + lv * 4); G.hud.tell(won ? `${c.name} yields. You learned a lot.` : `${c.name} stops at the last moment. You learned a lot, mostly about ${pick(['footwork', 'humility', 'timing', 'the ground'])}.`); if (won) (s.spars ??= {})[i] = (s.spars[i] ?? 0) + 1; save() } }); f.spar = true
+}
+
 export function updateParty(dt) {
+  updateRivals(dt)
   judge(); crowd.update(dt); for (const n of [...G.folk]) n.update(dt)
   for (const h of stalled) { const d = G.near(h.rig.root.position); h.rig.root.visible = d < 80; if (d < 60) h.rig.animate(dt, { graze: sin(G.time * .3 + h.i * 2) > .2 ? 1 : 0 }) }
   if (s.team.includes(2) && G.fighters.some(f => f.mate === 2 && f.alive && !f.rogue)) G.player.buffs.bryn = .3
@@ -171,6 +210,6 @@ export function updateParty(dt) {
     if (f.leave != null && (f.leave -= dt) < 0) { drop(f); continue }
     if (f.minion) { f.update(dt, f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, f.owner.pos) < 22 ? f.foe : (f.foe = nearest(foes(f.owner).filter(a => dist(a.pos, f.owner.pos) < 16 && a.state !== 'sleep'), f.pos))); continue }
     if (f === G.buddy) { f.update(dt, buddyMove(f, dt)); continue }
-    f.update(dt, f.alive ? think(f, dt) : null); if (f.mate != null && f.rogue && (f.done || f.gone)) { G.hud.tell(`${f.name} storms off to the Guild. An apology might help.`); sendHome(f, true) }
+    f.update(dt, f.alive ? think(f, dt) : null); if (f.rival && f.rogue && !f.bout && (f.done || f.gone || !f.rogue.alive || (f.rogueT = (f.rogueT ?? 45) - dt) < 0)) { f.rogue = null; f.anger = 0; f.warned = f.done = f.gone = false; f.rogueT = 45 } if (f.mate != null && f.rogue && (f.done || f.gone)) { G.hud.tell(`${f.name} storms off to the Guild. An apology might help.`); sendHome(f, true) }
   }
 }

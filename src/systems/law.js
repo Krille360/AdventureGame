@@ -1,5 +1,6 @@
 /** Brott och straff. Våld innanför murarna gör dig efterlyst. */
 import { G } from '../core/game.js'
+import { feel, fame } from './minds.js'
 import { s, save } from '../core/state.js'
 import { cityAt, realmAt, realms, seatOf, hallAt, ARENA } from '../world/map.js'
 import { spots } from '../world/town.js'
@@ -47,6 +48,7 @@ export const law = G.law = {
 }
 /** Någon slog en annan person: vän, stadsbo eller vakt. */
 G.onAssault = (src, victim, n) => {
+  if (src === G.player && victim.kind === 'folk' && G.time - (victim.sore ?? -9) > 2) { victim.sore = G.time; feel(victim, -30); fame(victim.realm ?? 'empire', -2) }
   if (!src || src === victim || src.kind !== 'fighter') return; if (victim.friendly?.(src) || victim.role === 'guard') law.crime(src, victim)
   // följeslagare tål en del, men inte vad som helst
   if (victim.kind === 'fighter' && victim.ai && !victim.rogue && !src.ai) { victim.anger += n / victim.max; victim.foe = null; if (victim.anger > .22 && !victim.warned) { victim.warned = true; G.hud.shout(victim.name, { Yuna: '“That was my good arm!”', Iris: '“I can stop healing you, you know.”', Bryn: '“Do that again. I dare you.”' }[victim.name] ?? '“Hey!”') } if (victim.anger > .6) { victim.rogue = src; G.hud.shout(victim.name, '“That is it. We are DONE.”') } }

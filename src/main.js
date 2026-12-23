@@ -16,6 +16,15 @@ import { height, blocksNear, isSafe, hallAt, street, inCity, peaks, CITY } from 
 import * as worldMap from './world/map.js'
 import { doors, swings, spots } from './world/town.js'
 import { Dummies } from './actors/dummy.js'
+import { nameOf, fame } from './systems/minds.js'
+import { attitude } from './systems/wyrms.js'
+import { spar, challenge, watch, versus, tournament, partners } from './systems/party.js'
+import { recs, ladder } from './systems/rivals.js'
+import { duelist, snapshot, forget, verdict } from './combat/brain.js'
+import { habits } from './combat/habits.js'
+import * as minds from './systems/minds.js'
+import { solid } from './systems/solid.js'
+import { breathe } from './gfx/breath.js'
 import { Mood } from './world/mood.js'
 import { Fighter } from './combat/fighter.js'
 import { updateCombat, clearCombat, prey, mid } from './combat/combat.js'
@@ -58,7 +67,7 @@ async function boot() {
   const p = G.player = new Fighter({ name: s.hero.name, cls: s.cls, look: s.hero.look }); G.fighters.push(p); p.life = s.life > 0 && s.x != null ? min(s.life, p.max) : p.max; const here = s.x != null && isFinite(s.x) && !worldMap.blocked(s.x, s.z, .3); here ? p.place(s.x, s.z) : p.place(0, 88); p.yaw = Math.PI; G.hud = new HUD(); G.input = new Input(); G.input.yaw = s.yaw ?? 0
   gather(); dummies = new Dummies(); populate(); awaken(); stockWildlife(); moodFx = new Mood(); redraw()
 
-  G.applyQuality = () => { const q = s.quality; Object.assign(G.quality, { high: { grass: true, shadows: true, ink: true, scale: 1.5 }, medium: { grass: true, shadows: true, ink: true, scale: 1 }, low: { grass: false, shadows: false, ink: false, scale: .75 } }[q]); G.sun.castShadow = G.quality.shadows; G.post.u.ink.value = G.quality.ink ? 1 : 0; resize() }
+  G.applyQuality = () => { const q = s.quality; Object.assign(G.quality, { high: { grass: true, shadows: true, ink: true, scale: 1.5 }, medium: { grass: true, shadows: true, ink: true, scale: 1 }, low: { grass: false, shadows: false, ink: false, scale: .75 } }[q]); G.sun.castShadow = G.quality.shadows; G.post.u.ink.value = G.quality.ink ? 1 : 0; G.post.u.rich.value = q === 'high' ? 1 : 0; resize() }
   G.time = 0; G.applyQuality(); for (let i = 0; i < 2; i++) { step(1 / 60, sky) } G.arrive(); camera(1); draw(); await next(); curtain()
   $('#loading').hidden = true
   const go = () => { G.audio.start(); G.running = true; $('#title').classList.add('go'); $('#hud').hidden = false; setTimeout(() => $('#title')?.remove(), 800); G.input.resume(); G.input.lockBtn.hidden = false; G.input.grab(); if (!s.exp && !s.quest) G.hud.tell('Follow the yellow marker to the Adventure Guild. The door is open.'); persist() }
@@ -69,7 +78,7 @@ async function boot() {
     // hackar det i flera sekunder sänks kvaliteten ett steg
     if (G.running && !G.paused && !document.hidden) { slow = raw > .031 ? slow + raw : max(0, slow - raw * 2); if (slow > 5 && s.quality !== 'low') { slow = -8; s.quality = s.quality === 'high' ? 'medium' : 'low'; G.applyQuality(); G.hud.tell(`Graphics lowered to ${s.quality} to keep things smooth. Change it in the menu.`) } }
     G.music.update(mood()); if (G.running && !G.paused) { step(raw, sky); if ((saveT -= raw) < 0) { saveT = 6; persist() } } camera(raw); draw() }
-  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue, figures: { person, brute, dressed, classes, Animator, clips, tangled } }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
+  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue, figures: { person, brute, dressed, classes, Animator, clips, tangled }, arena: { spar, challenge, watch, versus, tournament, recs, ladder, partners }, brain: { duelist, snapshot, forget, verdict }, Fighter, updateCombat, clearCombat, habits, minds }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
   requestAnimationFrame(loop)
 }
 let ambience, dummies, moodFx
@@ -88,7 +97,7 @@ function step(raw, sky) {
   // går Kai och Sora isär delas skärmen, ingen dras med mot sin vilja
   const apart = G.buddy ? dist(p.pos, G.buddy.pos) : 0, was = !!G.split; G.split = !!G.buddy && apart > (was ? 13 : 17); if (G.split !== was) resize()
   refresh(); if (G.hazards.length) G.hazards = G.hazards.filter(h => h.until > G.time)
-  const I = G.input; aim(p); p.wish = p.alive ? G.input.move(raw) : null; p.sprint = I.sprint && !!p.wish && !p.guard && p.held.draw == null; p.update(dt, p.wish); updateParty(dt); law.update(dt); dummies.update(dt); updateEnemies(dt); updateWildlife(dt); updateCombat(dt); updateFires(dt); updateThings(dt); G.fx.update(dt); sky(dt); G.terrain(pts); moodFx.update(dt); ambience.update(raw); ajar(dt); prompt(); G.hud.update(raw)
+  const I = G.input; aim(p); p.wish = p.alive ? G.input.move(raw) : null; p.sprint = I.sprint && !!p.wish && !p.guard && p.held.draw == null; p.update(dt, p.wish); updateParty(dt); law.update(dt); dummies.update(dt); updateEnemies(dt); updateWildlife(dt); solid(); updateCombat(dt); updateFires(dt); updateThings(dt); G.fx.update(dt); breathe(dt); sky(dt); G.terrain(pts); moodFx.update(dt); ambience.update(raw); ajar(dt); prompt(); G.hud.update(raw)
   G.shake = max(0, G.shake - raw * 1.7); G.post.u.speed.value = G.fx.speed = max(0, (G.fx.speed ?? 0) - raw * 2.6)
 }
 
@@ -135,6 +144,9 @@ function prompt() {
     if (up(G.npcs.mira)) offer(G.npcs.mira.pos, 3.4, 'Talk to Mira', UI.story); if (up(G.npcs.leon)) offer(G.npcs.leon.pos, 4, 'Talk to Sir Leon', UI.knight); offer(B.pos, 3.2, 'Read the quest board', UI.questBoard); for (const v of villagers) if (up(v)) offer(v.pos, v.ruler || v.queen ? 5 : 3.5, `Talk to ${v.name}`, () => UI.talk(v)); for (const r of resting) if (!r.away && up(r)) offer(r.pos, 2.4, `Talk to ${r.name}`, UI.party)
     for (const k of keepers) if (up(k)) offer(k.pos, 3.9, `${k.name}, ${k.title}`, () => UI.shop(k.shop, k)); if (law.owed() && !law.wanted.has(p)) for (const g of G.folk) if (g.role === 'guard' && g.realm === law.here && g.active && up(g)) offer(g.pos, 3, 'Pay your fine', UI.guard); if (law.wanted.has(p) && p.calm > 1.5) for (const g of G.folk) if (g.role === 'guard' && g.active && up(g)) offer(g.pos, 5, 'Surrender', UI.guard)
     for (const q of p.mount ? [] : spots.stalls4 ?? []) if (dist(q, p.pos) < 2.4) offer(q, 2.4, 'Pat the horse', () => { p.act('bolt2', { lock: .4 }); G.audio.play('snort', q); G.fx.icon({ x: q.x, y: q.y + 2.6, z: q.z }, 'heart', '#d9737c', { size: .6, life: 1 }) })
+    if (!fn || d0 > 2) for (const n of G.folk) if (n.active && !n.keeper && !villagers.includes(n) && !resting.includes(n) && n !== G.npcs.mira && n !== G.npcs.leon && !n.indoors && up(n) && !n.foe && n.state === 'calm' && dist(n.pos, p.pos) < 2.6) { const y = abs(angle(heading(p.pos, n.pos) - (G.input.yaw + Math.PI))); if (y < 1.2) offer(n.pos, 2.6, `Talk to ${nameOf(n)}`, () => { n.yaw = heading(n.pos, p.pos); UI.chat(n) }) }
+    for (const a of G.enemies) if (a.dragon && a.state === 'parley' && !a.dead) offer({ x: p.pos.x + max(0, dist(a.pos, p.pos) - 14), z: p.pos.z }, 8, `Speak with ${a.name.split(',')[0]}`, () => UI.wyrm(a))
+    for (const f of G.fighters) if (f.rival && f.alive && !f.rogue && !f.bout && !f.foe && dist(f.pos, p.pos) < 3) offer(f.pos, 3, `Talk to ${f.name}`, () => UI.adventurer(f.rival))
     for (const b of boxes) if (!b.open) offer(b.pos, 3, 'Open chest', () => openChest(b)); for (const w of stones) if (s.found.includes(w.i)) offer(w.pos, 3, 'Travel by waystone', UI.map)
     for (const a of [...G.enemies, ...G.animals]) { if (a.lootable) offer(a.dragon ? { x: p.pos.x + max(0, dist(a.pos, p.pos) - 6), z: p.pos.z } : a.pos, 2.6 + a.r, `Carve ${a.name}`, () => butcher(a)) }
     const f = nearFire(); if (f) offer(f.pos, 5, f.own || f.village || f.camp ? 'Cook and rest' : 'Cook', UI.kitchen); if (s.accepted.includes(4)) for (const a of G.animals) if (!a.dead && a.active && ['Hare', 'Fox', 'Deer'].includes(a.name) && !s.observed.includes(a.name)) offer(a.pos, 8, `Sketch the ${a.name.toLowerCase()}`, () => { s.observed.push(a.name); G.earn(25); G.audio.play('quest'); G.hud.tell(`Sketched: ${a.name}`) })
@@ -145,10 +157,12 @@ function prompt() {
 // ---------- Belöningar, död och resor ----------
 G.earn = n => { const l = level(); s.exp += n; const now = level(); if (now > l) { const p = G.player; p.life = p.max; G.audio.play('level'); G.hud.system('Level up', [`${s.hero.name} has reached <b>level ${now}</b>.`, `<b>+${(now - l) * 3}</b> ability points. Open Stats with <kbd>I</kbd>.`]); G.fx.pillar(p.pos, 1.2, 7, '#f0d27a', .9); G.fx.rune(p.pos, 2.4, '#f0d27a', 1.4); if (now === 5 && p.clsId === 'mage') G.refit(); redraw(); if (now === 5 && p.clsId === 'mage') G.hud.tell('Your sidestep has become Blink.') } }
 G.onKill = (a, src, o) => {
+  // en annan äventyrares byte: du får din del om du hjälpte till
+  if (src?.rival && !(src.follow > G.time)) { src.rival.m.xp += (a.xp ?? 0) * .5; const part = min(1, (a.byPlayer ?? 0) / a.max); if (part < .15) return; a = Object.assign(Object.create(a), { xp: Math.round((a.xp ?? 0) * part), gold: Math.round((a.gold ?? 0) * part) }) }
   if (src?.kind === 'monster') return // vargen tog den, inte du
   if (o.midas) { const g = Math.round((a.gold ?? 5) * 1.5); s.gold += g; G.fx.spark(a.pos, '#f0d27a', { n: 14 }) } if (G.player.clsId === 'alchemist') G.player.gain(14)
   s.gold += a.gold ?? 0; G.earn(a.xp ?? 0); if (a.gold) G.hud.loot({ name: `gold, ${a.xp} XP` }, a.gold)
-  if (a.kind === 'folk') return
+  if (a.kind === 'folk') { fame(a.realm ?? 'empire', -8); return } if (a.kind === 'monster') fame(law.here ?? 'empire', a.boss ? 4 : .12)
   if (a.kind === 'animal') { s.totals.animal = (s.totals.animal ?? 0) + 1; return } s.totals[a.type ?? 'dragon'] = (s.totals[a.type ?? 'dragon'] ?? 0) + 1; if (a.type === 'slime') s.kills++; if (a.type === 'golem') s.run++
   if (a.dragon) { if (a.index === 3) { give('dragon', 2); give('scale', 3); G.hud.shout('Vesper', '“Enough. You fight like someone who returns things. Bring me my child.” She leaves a shed tail behind.') } else G.hud.tell(`${a.name} is slain. The whole island felt it.`) } save()
 }
@@ -157,6 +171,9 @@ G.respawn = () => {
   if (p.mercy) { p.mercy = false; p.life = p.max; p.immune = 2; G.hud.risen(); return }
   if (p.arrested) { p.arrested = false; const fine = Math.min(s.gold, law.owed(law.where)); s.gold -= fine; delete s.debts[law.where]; law.wanted.clear(); clearCombat(); p.life = Math.round(p.max * .6); p.burn = p.sick = p.slow = 0; G.jail(p); G.input.yaw = 0; G.hud.risen(); G.arrive(); G.hud.tell(law.where === 'empire' ? `You wake up in the City Gaol. They kept ${fine} gold and your dignity.` : `You wake up outside the gates of ${worldMap.seatOf(law.where).name}. They kept ${fine} gold.`); save(); return }
   const lost = Math.round(s.gold * .08); s.gold -= lost; clearCombat(); p.life = p.max; p.sick = p.burn = p.slow = 0; const home = hypot(p.pos.x, p.pos.z) < 620, stone = !home && nearest(s.found.map(i => ({ x: worldMap.shrines[i][1] + 3, z: worldMap.shrines[i][2] + 2.5, name: worldMap.shrines[i][0] })), p.pos), bed = home ? spots.guild.inside : stone; p.place(bed.x, bed.z); G.arrive(); G.input.yaw = Math.PI / 2; G.hud.risen(); G.hud.tell(`${home ? 'Mira drags you home to the Guild.' : `A passing merchant drops you off at ${stone.name}.`}${lost ? ` Carrying fee: ${lost} gold.` : ''}`); for (const e of G.enemies) if (e.state === 'fight' && !e.dragon) e.state = 'return'; save() }
+G.W = { attitude }; G.lairs = lairs
+G.dragons = () => G.enemies.filter(e => e.dragon).map(e => ({ name: e.name, dead: e.dead && !!s.slain[e.index], friend: attitude(e.index) === 'friend' && (s.wyrms?.[e.index]?.met ?? 0) > 0 }))
+G.nearCamp = P => worldMap.camps.filter(c => dist(c, P) < 420).sort((a, b) => dist(a, P) - dist(b, P))[0]
 /** Efter en resa byggs allt kring spelaren klart direkt, i stället för att växa fram. */
 G.arrive = () => { G.terrain([G.player.pos], Infinity); for (const d of [crowd, lairs, herds]) d.update(0, true) }
 // bara de som står bredvid följer med genom stenen

@@ -23,7 +23,7 @@ export class Creature {
     if (this.st.hare > 0) n *= 2.5
     if (this.st.frozen > 0 && elem === 'fire') { n *= 2; this.st.frozen = 0; popup(this.pos, 'SHATTER!', 'gold'); G.audio.play('glass', this.pos); G.fx.chunk(V(this.pos.x, this.pos.y + 1, this.pos.z), '#cfeaf0', { n: 14 }) }
     if (this.weak > 0) n *= 1.25
-    n = Math.max(1, Math.round(n * (1 - this.armor) * (this.guarded?.(o) ?? 1))); this.hp -= n; this.lastHit = G.time
+    n = Math.max(1, Math.round(n * (1 - this.armor) * (this.guarded?.(o) ?? 1))); this.hp -= n; this.lastHit = G.time; if (src === G.player) this.byPlayer = (this.byPlayer ?? 0) + n
     const at = o.at ?? V(this.pos.x + range(-.2, .2), this.pos.y + min(this.height * .55, 3.4), this.pos.z + range(-.2, .2)); if (!o.at && dir) at.addScaledVector(dir, -min(this.r, 2.4) * .7)
     popup({ x: at.x, y: at.y + .4, z: at.z }, n, crit ? 'crit' : dot ? 'dot' : heavy ? 'big' : '')
     if (elem === 'fire') this.apply('burn', 3); if (elem === 'acid') this.apply('acid', 3); if (elem === 'ice') this.apply('slow', 3); if (elem === 'shock') this.apply('shock', .5)

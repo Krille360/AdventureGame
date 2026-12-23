@@ -1,4 +1,4 @@
-# AdventureGame: Eldoria 6.1
+# AdventureGame: Eldoria 7.0
 
 A hand-inked 3D adventure RPG in the browser. You arrive in the capital with a bad weapon and one skill. Everything else is bought, learned or practised. Beyond the walls lies a continent of four countries.
 
@@ -57,7 +57,8 @@ Every service has a building you walk into.
 | Potion shop | Healing, resource recovery, strength, speed, antidotes, Phoenix Tears |
 | Weaponsmith, armourer | Seven tiers of each for every class. The last tier needs dragon scales |
 | Inn, stable | Rest and food, horses |
-| Training yard, arena | Safe practice on dummies, duels against six champions |
+| Training yard | Dummies, still and moving targets, spell crystals, a quintain that hits back, five sparring partners |
+| Arena | Six champions, a ranked ladder, a cup, bets, and best of three against player two |
 
 ![The quest board inside the Adventure Guild](docs/guild.jpg)
 
@@ -96,6 +97,37 @@ Walk in without it and the guards give you a few seconds to turn around. Then th
 | Mage | Mana | Fire, frost and lightning. Frozen enemies shatter when burned |
 | Alchemist | Reagents | Leaves pools that react: fire on acid explodes, frost on acid crystallises. Brews in the field |
 
+### Practice
+
+Skills rise from 0 to 10 and your craft (swordsmanship, archery, spellcraft and so on) from 0 to 20. Defence rises when you dodge, block or parry. Where you practise decides how fast it goes, per hit:
+
+| Where | Skill | Craft |
+| --- | --- | --- |
+| Fighting monsters | 0.45 | 0.4 |
+| Dummies, up to skill 5 | 1.3 | 1.2 |
+| Targets and crystals, up to skill 7 | 2 | 2 |
+| Sparring | 2.6 | 2.8 |
+
+## People
+
+You can talk to anyone. Each person has a name, a temper, opinions on twelve subjects and a memory of you. Agree, argue, joke, give gifts or insult them, and it changes how they see you. Some change their minds. They argue with each other too, run errands and go home at night.
+
+Most elves and beastfolk distrust humans. Some do not mind them, and a few like them. Time and good deeds soften the rest.
+
+![Night in Lightholm](docs/night.jpg)
+
+## Dragons
+
+All four dragons can talk. Each has its own taste, so one dragon may welcome your hero and attack another's. Offer gifts, answer riddles, ask for a blessing or spar with them. Strike first and they remember it.
+
+![Lumi, willing to talk](docs/dragon-talk.jpg)
+
+## Adventurers who learn
+
+Eight adventurers live in the world as if they were players. They rest, train, hunt, level up and fight for rank in the arena. You can hunt with them or challenge them.
+
+In duels they use a small reinforcement learner. It was trained in several thousand simulated matches (`src/combat/instinct.json`) and keeps learning from how you fight. Its lessons are saved with your hero. Monsters keep score too: clever ones repeat what hits you, fake a swing when you dodge early, block, drink potions and surround you.
+
 ## Law and PvP
 
 Townsfolk can be hurt, and so can companions and the second player. Do it inside the walls and the guards come for you. Leave the city and they lose you after a while, but the debt remains. Under 250 gold they leave you alone when you return. From 250 gold they recognise you. Pay a guard to clear it, or wake up in the gaol. Companions you attack remember it. `N` turns friendly fire on or off.
@@ -125,7 +157,7 @@ Two players on one keyboard: open Party (P). Sora uses the arrow keys, K, L, O, 
 
 ## Code
 
-![An orc warcamp and its general](docs/warcamp.jpg)
+![The training yard](docs/yard.jpg)
 
 ```
 src/
@@ -133,14 +165,15 @@ src/
   world/     countries, terrain, sky, cities, castles, camps, vegetation, streaming
   gfx/       cel shading, model builder, effects, ink post-processing
   actors/    models, animation, pathfinding, monster and dragon AI, townsfolk, wildlife
-  combat/    hits, projectiles, fighters, classes, skill library
-  systems/   quests, party, law, horses, potions, cooking
+  combat/    hits, projectiles, fighters, classes, skill library, the learning duel brain
+  systems/   quests, party, adventurers, minds and opinions, dragons' tempers, solid bodies, law, horses, potions, cooking
   audio/     synthesised sound effects, ambience and generative music
   ui/        title page, hero creator, HUD, menus, map
 ```
 
 Open the game with `#debug` at the end of the address to skip the title page. `window.eldoria` is then available in the console.
 
+- **New opinion or line:** `src/systems/opinions.js`.
 - **New skill:** `src/combat/classes.js`. Place it in the learning order in `src/combat/book.js`.
 - **New gear:** `src/core/gear.js`.
 - **New monster:** add an entry to `types` in `src/actors/enemies.js`.
@@ -150,11 +183,11 @@ Open the game with `#debug` at the end of the address to skip the title page. `w
 
 All models, sounds and music are generated in code. The only image files are the pictures in `src/assets`.
 
-`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, visits every city, walks to every throne, and checks the guards, castle permits, that no weapon, shield or cape cuts into the body in any movement, sprinting, the arena, split screen, and that no road runs under water.
+`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, visits every city, walks to every throne, and checks the guards, castle permits, conversations, dragons, sparring, the arena, that nobody walks through anybody, that no weapon, shield or cape cuts into the body in any movement, sprinting, the arena, split screen, and that no road runs under water.
 
 ## Not included
 
-Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 6.1 has local co-op only.
+Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 7.0 has local two-player only.
 
 ## Licences
 

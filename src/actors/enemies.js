@@ -1,6 +1,7 @@
 /** Monster: beteende, attacker och läger. */
 import * as T from 'three'
 import { G } from '../core/game.js'
+import { habits, landed, teach, choose, study } from '../combat/habits.js'
 import { s } from '../core/state.js'
 import { Creature } from './creature.js'
 import { Animator, clips } from './animator.js'
@@ -12,7 +13,7 @@ import { height, camps, sanctuary, isSafe, peaks, ranges, realmAt, shore, biome 
 import { Dens } from '../world/dens.js'
 import { discard } from '../gfx/kit.js'
 import { steer, detour, clear, feel } from './nav.js'
-import { V, shoot, lob, popup } from '../combat/combat.js'
+import { V, shoot, lob, popup, threat } from '../combat/combat.js'
 import { sin, cos, PI, TAU, dist, heading, angle, abs, turn, range, random, pick, max, min, clamp, hypot, rng } from '../core/math.js'
 
 /**
@@ -47,6 +48,8 @@ export const types = {
     attacks: [{ clip: 'sweep', speed: .92, range: 5.2, reach: 5.6, half: 1.5, dmg: 53, cd: .9, kb: 11, lunge: 1.6, chain: 'chop' }, { clip: 'chop', speed: .85, range: 5.4, reach: 5.6, half: .6, dmg: 69, cd: 1.7, kb: 10, lunge: 1.8, shock: 3.4 }, { clip: 'leapslam', speed: .92, range: 20, min: 7, reach: 6.5, half: 4, dmg: 80, cd: 7, kb: 14, leap: true, warn: 'fill', shock: 8, jumpable: true }, { clip: 'spin', speed: .8, range: 4.5, reach: 5.2, half: 4, dmg: 39, cd: 6, kb: 9, whirl: true, warn: 'fill' }] },
 }
 clips.slam.hit ??= .36
+/** Hur klipska de är, 0 till 5. Styr om de spärrar av, skenanfaller, blockerar, dricker och väljer offer. */
+const wits = { slime: 0, golem: 1, wolf: 2, goblin: 2, orc: 2, orcspear: 3, goblinthrower: 3, bandit: 4, banditarcher: 4, chief: 4, general: 4, banditking: 5 }
 
 /** Färre som slår samtidigt, fler som cirklar. Rättvist och farligare att se på. */
 const tokens = new Map()
@@ -54,7 +57,7 @@ const tokens = new Map()
 export class Enemy extends Creature {
   constructor(type, x, z, extra = {}) {
     // längre från huvudstaden är allt äldre, segare och bättre betalt
-    const d = types[type], k = extra.tier ?? 0, titles = d.boss || !k ? '' : k === 1 ? 'Seasoned ' : 'Elder '; super(d.make(), x, z, { ...d, type, max: Math.round(d.max * (1 + k * .5)), xp: Math.round(d.xp * (1 + k * .65)), gold: Math.round(d.gold * (1 + k * .6)), name: titles + d.name, ...extra }); this.def = d; this.force = 1 + k * .28; this.state = 'idle'; this.t = range(0, 3); this.cds = {}; this.wait = 0; this.side = random() < .5 ? 1 : -1; this.arc = range(.35, .95); this.los = true; this.eye = range(0, .3)
+    const d = types[type], k = extra.tier ?? 0, titles = d.boss || !k ? '' : k === 1 ? 'Seasoned ' : 'Elder '; super(d.make(), x, z, { ...d, type, max: Math.round(d.max * (1 + k * .5)), xp: Math.round(d.xp * (1 + k * .65)), gold: Math.round(d.gold * (1 + k * .6)), name: titles + d.name, ...extra }); this.def = d; this.force = 1 + k * .28; this.state = 'idle'; this.t = range(0, 3); this.cds = {}; this.wait = 0; this.side = random() < .5 ? 1 : -1; this.arc = range(.35, .95); this.los = true; this.eye = range(0, .3); this.wit = Math.min(5, (wits[type] ?? 1) + (k > 1 ? 1 : 0)); this.nerve = range(.7, 1.35)
     if (d.stance) this.anim = new Animator(this.rig, d.stance); if (d.blade) this.trail = new Trail(d.boss ? '#f3b59a' : '#e8dccb', 12)
   }
   interrupt() { if (this.atk && !(this.boss)) { this.atk = null; this.anim?.stop(); this.wait = .5 } }
@@ -66,7 +69,7 @@ export class Enemy extends Creature {
   }
   target() {
     if (this.tauntBy?.alive) return this.tauntBy
-    let best = null, k = 1e9; for (const f of G.fighters) { if (!f.alive || f.hidden > 0 || isSafe(f.pos)) continue; const d = dist(f.pos, this.pos) - (f === this.focus ? 2.5 : 0) + (f.ai ? 2 : 0); if (d < k) { k = d; best = f } }
+    let best = null, k = 1e9; for (const f of G.fighters) { if (!f.alive || f.hidden > 0 || isSafe(f.pos)) continue; const d = dist(f.pos, this.pos) - (f === this.focus ? 2.5 : 0) + (f.ai ? 2 : 0) - (this.wit > 2 ? (1 - f.life / f.max) * 5 + (['mage', 'alchemist'].includes(f.clsId) ? 2.5 : 0) + (f.anim?.name === 'eat' ? 4 : 0) : 0); if (d < k) { k = d; best = f } }
     return (this.focus = best)
   }
 
@@ -109,6 +112,20 @@ export class Enemy extends Creature {
 
   /** Fri sikt till målet? Kollas några gånger i sekunden. */
   sees(f, dt) { if (!f) return this.los = false; if ((this.eye -= dt) < 0) { this.eye = .28; this.los = dist(f.pos, this.pos) < 4 || clear(this.pos, f.pos, true) } return this.los }
+  /** Den som kan fäkta tar emot slag framifrån och svarar direkt. Tunga slag går igenom. */
+  guarded(o) {
+    if (this.wit < 3 || this.def.keep || this.atk || this.state !== 'fight' || o.dot || o.heavy || !o.src?.pos || this.st.stun > 0 || (this.tired ?? 0) > G.time) return 1
+    if (abs(angle(heading(this.pos, o.src.pos) - this.yaw)) > .9 || random() > .16 + this.wit * .05) return 1
+    this.tired = G.time + 2.6; this.wait = .12; G.audio.play('clang', this.pos, .8); G.fx.spark(V(this.pos.x + sin(this.yaw) * .6, this.pos.y + this.height * .6, this.pos.z + cos(this.yaw) * .6), '#ffe6a8', { n: 9 }); popup({ x: this.pos.x, y: this.pos.y + this.height, z: this.pos.z }, 'Blocked', 'dim'); this.anim?.play('parry', { speed: 1.4 }); return .18
+  }
+  /** Klipska fiender dricker, helar varandra och går undan från en pil. */
+  cunning(f, d) {
+    if (this.wit < 3 || this.atk || this.fly || !f) return false
+    if (!this.boss && !this.drank && this.hp < this.max * .38 && d > 5 && this.def.voice === 'human') { this.drank = true; this.anim.play('eat', { speed: 1.1 }); this.sipping = 1.1; popup({ x: this.pos.x, y: this.pos.y + this.height + .4, z: this.pos.z }, 'Drinking', 'dim') }
+    if (this.type === 'goblinthrower' && !(this.cds.mend > 0)) { const pal = G.enemies.find(e => e !== this && !e.dead && e.active && !e.dragon && e.hp < e.max * .5 && dist(e.pos, this.pos) < 14); if (pal) { this.cds.mend = 9; this.anim.play('throw'); const o = V(this.pos.x, this.pos.y + 1.2, this.pos.z), me = this; shoot({ team: 'e', victims: [], pos: o, vel: lob(o, pal.pos, .7, 17), g: 17, r: .1, life: 1, mesh: new T.Mesh(new T.SphereGeometry(.14, 8, 6), flat('#d9737c')), onHit() {}, onGround() { if (pal.dead) return; pal.hp = min(pal.max, pal.hp + pal.max * .3); popup(pal.pos, '+' + Math.round(pal.max * .3), 'heal'); G.fx.puff(V(pal.pos.x, pal.pos.y + 1, pal.pos.z), ['#e8a0a8', '#f3d0c8'], { n: 10, size: .3 }); G.audio.play('glass', pal.pos, .6); void me } }); this.wait = .8; return true } }
+    if (this.nimble < .4 && threat(this, .42) && random() < this.wit * .13) { this.nimble = 1.6; const y = heading(this.pos, f.pos) + this.side * 1.6; this.side *= -1; this.fly = { t: 0, d: .26, h: .25, vx: sin(y) * 8, vz: cos(y) * 8 }; G.audio.play('dash', this.pos, .4) }
+    return false
+  }
   /** Kvick nog att kliva undan när man laddar ett slag eller när en pil är på väg. Den som är svårt sårad backar en gång och ropar på hjälp. */
   shaken(f) {
     const D = this.def; if (this.boss || !f || this.atk) return false
@@ -131,10 +148,12 @@ export class Enemy extends Creature {
   approach(dt, f) {
     const D = this.def, d = dist(this.pos, f.pos) - f.r, direct = heading(this.pos, f.pos), way = steer(this, f.pos, dt), y = detour(this) ? way : direct, facing = abs(angle(y - this.yaw)) < .5
     if (this.leaderTick(dt, f, d)) return [0, 0, y]
+    if (this.sipping > 0) { this.sipping -= dt; if (this.sipping <= 0) { this.hp = min(this.max, this.hp + this.max * .35); popup(this.pos, '+' + Math.round(this.max * .35), 'heal'); G.audio.play('bubble', this.pos) } return [-sin(y) * D.speed * .4, -cos(y) * D.speed * .4, y] }
+    if (this.cunning(f, d)) return [0, 0, y]; if (this.wit > 2 && f.anim?.name === 'eat' && d < 7) this.wait = min(this.wait, .05) // den som dricker får inte vara ifred
     if (detour(this)) return [sin(y) * D.speed, cos(y) * D.speed, y] // något står i vägen: gå runt det först
     if (this.wait <= 0 && facing && (this.los || !D.keep)) {
       const busy = tokens.get(f) ?? 0, ok = D.attacks.filter(a => (this.cds[a.clip ?? a.id] ?? 0) <= 0 && d < a.range + (a.ranged ? 0 : this.r * .3) && d > (a.min ?? 0))
-      if (ok.length && (this.boss || ok[0].ranged || busy < 3 || this.st.rage > 0 && busy < 6)) { this.begin(pick(ok), f); return [0, 0, y] }
+      if (ok.length && (this.boss || ok[0].ranged || busy < 3 || this.st.rage > 0 && busy < 6)) { this.begin(this.wit > 1 ? choose(this.type, ok) : pick(ok), f); return [0, 0, y] }
     }
     const v = D.speed, keep = D.keep
     if (keep) { this.side = random() < dt * .3 ? -this.side : this.side; const back = d < keep * .6 ? -1 : d > keep * 1.35 ? 1 : 0; return [(sin(y) * back + cos(y) * this.side * .45) * v * .8, (cos(y) * back - sin(y) * this.side * .45) * v * .8, y] }
@@ -142,13 +161,16 @@ export class Enemy extends Creature {
     if (D.circle && (tokens.get(f) ?? 0) >= 3 && d < D.circle + 1.5) { // vänta på sin tur, i ring runt målet
       if (random() < dt * .25) this.side *= -1; const q = clamp((d - D.circle) * .7, -1, 1); return [(sin(y) * q + cos(y) * this.side * .8) * v * .5, (cos(y) * q - sin(y) * this.side * .8) * v * .5, y] }
     // flocken sprider ut sig och kommer från sidorna i stället för på ett led
-    if (d > reach) { const pack = D.circle && G.enemies.some(e => e !== this && e.state === 'fight' && !e.dead && dist(e.pos, this.pos) < 9), q = pack ? y + this.side * this.arc * clamp((d - reach) / 7) : y; return [sin(q) * v, cos(q) * v, y] }
+    if (d > reach) { const mob = D.circle || this.wit > 1 ? G.enemies.filter(e => e.state === 'fight' && !e.dead && e.active && !e.def?.keep && !e.dragon && e.focus === f && dist(e.pos, f.pos) < 13) : [], i = mob.indexOf(this)
+      // var och en tar sin plats runt målet, den klipska helst bakom ryggen
+      if (i >= 0 && mob.length > 1 && d < 11) { const base = f.yaw + PI, a = base + (i - (mob.length - 1) / 2) * min(1.5, TAU / mob.length), px = f.pos.x + sin(a) * (reach + f.r), pz = f.pos.z + cos(a) * (reach + f.r), l = hypot(px - this.pos.x, pz - this.pos.z); if (l > 1.2) { let g = Math.atan2(px - this.pos.x, pz - this.pos.z); if (abs(angle(g - y)) < .5 && d < reach + 2.5 && abs(angle(heading(f.pos, this.pos) - a)) > 1) g = y + this.side * 1.2; return [sin(g) * v, cos(g) * v, y] } }
+      const pack = mob.length > 1, q = pack ? y + this.side * this.arc * clamp((d - reach) / 7) : y; return [sin(q) * v, cos(q) * v, y] }
     if (this.wait > 0 && D.circle) return [cos(y) * this.side * v * .35, -sin(y) * this.side * v * .35, y]
     return [0, 0, y]
   }
 
   begin(a, f) {
-    const c = a.clip && clips[a.clip], sp = (a.speed ?? 1) * (this.st.rage > 0 ? 1.18 : 1); this.atk = { a, f, t: 0, hit: (c ? c.hit ?? .5 : a.hit) / sp, dur: (c ? c.dur : a.dur) / sp, fired: false }
+    const c = a.clip && clips[a.clip], sp = (a.speed ?? 1) * (this.st.rage > 0 ? 1.18 : 1); this.atk = { a, f, t: 0, hit: (c ? c.hit ?? .5 : a.hit) / sp, dur: (c ? c.dur : a.dur) / sp, fired: false, sp, hold: this.wit > 2 && !a.ranged && !a.leap && !a.whirl && random() < habits().dodge * .16 * this.wit ? range(.22, .45) : 0 }
     this.anim?.play(a.clip, { speed: sp }); this.anim?.express(2, this.atk.dur); if (!a.ranged && !this.boss) tokens.set(f, (tokens.get(f) ?? 0) + 1)
     G.audio.voice(this.voice, 'attack', this.pos, this.size ?? 1); const T0 = this.atk
     if (a.leap) { const lead = .35, p = V(f.pos.x + (f.vx ?? 0) * lead, 0, f.pos.z + (f.vz ?? 0) * lead), z = sanctuary(p.x, p.z); if (z.d < 2) { p.x += z.nx * (2 - z.d); p.z += z.nz * (2 - z.d) } p.y = height(p.x, p.z); T0.land = p; G.fx.warn('fill', p, a.reach, T0.hit) }
@@ -156,7 +178,7 @@ export class Enemy extends Creature {
     if (a.whirl) T0.pulses = [.25, .5, .75, 1].map(k => k * T0.dur * .85)
   }
   attacking(dt, f) {
-    const A = this.atk, a = A.a, D = this.def; A.t += dt; const y = heading(this.pos, A.f.pos), before = A.t < A.hit - .16; let vx = 0, vz = 0, fx = before ? y : this.yaw; this.turnRate = before ? (this.boss ? 5 : 4) : .5
+    const A = this.atk, a = A.a, D = this.def; if (A.hold > 0 && A.t > A.hit - .36) { A.hold -= dt; if (this.anim) this.anim.speed = .06; if (A.hold <= 0 && this.anim) this.anim.speed = A.sp; dt *= .06 } A.t += dt; const y = heading(this.pos, A.f.pos), before = A.t < A.hit - .16; let vx = 0, vz = 0, fx = before ? y : this.yaw; this.turnRate = before ? (this.boss ? 5 : 4) : .5
     // blänk strax innan träffen, läsbart även mitt i en folksamling
     if (!A.glint && A.t > A.hit - .3) { A.glint = true; const b = this.rig.bones.wpn ?? this.rig.bones.head, p = V(0, D.blade ? D.blade[1] : .2, 0); if (b) { b.updateWorldMatrix(true, false); G.fx.icon(p.applyMatrix4(b.matrixWorld), 'star', a.ranged ? '#ffe08a' : '#ff8a6a', { size: this.boss ? 2 : 1, life: .22, rise: 0, turn: 6, pop: true }) } }
     if (a.leap && !A.jump && A.t > A.hit * .4) { A.jump = true; const d = A.hit * .6; this.fly = { t: 0, d, h: 3 + dist(this.pos, A.land) * .16, vx: (A.land.x - this.pos.x) / d, vz: (A.land.z - this.pos.z) / d }; G.audio.play('dash', this.pos, 1.4); G.fx.puff(this.pos, '#cbb99c', { n: 10, size: .5, speed: 3 }) }
@@ -168,8 +190,9 @@ export class Enemy extends Creature {
     return [vx, vz, fx]
   }
   reach(a) {
-    const k = (this.st.rage > 0 ? 1.2 : 1) * this.force
-    for (const f of [...G.fighters]) { const d = dist(f.pos, this.pos); if (!f.alive || d > a.reach + f.r || abs(angle(heading(this.pos, f.pos) - this.yaw)) > a.half && d > .9 || f.pos.y - this.pos.y > (a.jumpable ? 1 : 2.4)) continue; f.hurt(a.dmg * k * range(.9, 1.1), { src: this, kb: a.kb, stun: a.dmg > 40 ? .45 : 0 }) }
+    const k = (this.st.rage > 0 ? 1.2 : 1) * this.force; let hits = 0
+    for (const f of [...G.fighters]) { const d = dist(f.pos, this.pos); if (!f.alive || d > a.reach + f.r || abs(angle(heading(this.pos, f.pos) - this.yaw)) > a.half && d > .9 || f.pos.y - this.pos.y > (a.jumpable ? 1 : 2.4)) continue; if (f.hurt(a.dmg * k * range(.9, 1.1), { src: this, kb: a.kb, stun: a.dmg > 40 ? .45 : 0 }) === 'hit') { hits++; if (f === G.player) landed() } }
+    if (this.wit > 1 && this.focus && dist(this.focus.pos, this.pos) < 12) teach(this.type, a.clip ?? a.id, hits)
   }
   fire(a, f) {
     const y = this.yaw, o = V(this.pos.x + sin(y) * .8, this.pos.y + this.height * .75, this.pos.z + cos(y) * .8), d = dist(o, f.pos), t = clamp(d / (a.ranged === 'spear' ? 24 : a.ranged === 'arrow' ? 36 : 15), .15, 1.3), to = V(f.pos.x + (f.vx ?? 0) * t * .7, f.pos.y + .9, f.pos.z + (f.vz ?? 0) * t * .7), dart = a.ranged === 'spear' || a.ranged === 'arrow', g = dart ? 9 : 17, src = this; G.audio.play('swing', this.pos)
@@ -236,7 +259,7 @@ function fill(c, R) {
   for (let i = 0; i < left; i++) add(i % 4 === 3 ? far : melee, c.gate + R.range(.5, TAU - .5), R.range(6.5, c.r - 6), { post: 'camp' })
 }
 export function updateEnemies(dt) {
-  lairs.update(dt); tokens.clear(); for (const e of G.enemies) if (e.atk && !e.boss && e.atk.f && !e.atk.a?.ranged) tokens.set(e.atk.f, (tokens.get(e.atk.f) ?? 0) + 1)
+  study(dt); lairs.update(dt); tokens.clear(); for (const e of G.enemies) if (e.atk && !e.boss && e.atk.f && !e.atk.a?.ranged) tokens.set(e.atk.f, (tokens.get(e.atk.f) ?? 0) + 1)
   for (const e of [...G.enemies]) e.update(dt)
   for (const c of camps) if (c.fallen && G.time - c.fallen > 420 && dist(c, G.player.pos) > 130) { c.fallen = 0; for (const r of lairs.list) if (r.extra?.camp === c) { r.gone = false; if (r.e?.dead) r.e.revive() } }
 }

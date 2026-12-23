@@ -8,7 +8,7 @@ import { Animator } from '../actors/animator.js'
 const shots = {}
 const pose = { swordsman: ['slash1', .07], knight: ['heavy1', .3], hunter: ['draw', .6], mage: ['raise', .36], alchemist: ['throw', .1] }
 /** Hela utseendet för en hjälte: kropp och ansikte ur look, kläder ur klassen. */
-export const dressed = (look, cls, gear = { w: 1, a: 1 }) => ({ hair: 'messy', hairColor: '#2a2434', ...look, ...classes[cls].look(look), wt: gear.w, at: gear.a })
+export const dressed = (look, cls, gear = { w: 1, a: 1 }) => ({ hair: 'messy', hairColor: '#2a2434', ...look, ...(classes[cls]?.look(look) ?? look.kit), wt: gear.w, at: gear.a })
 /** Ritar en figur till en bild. at/look = kamera och blickpunkt, clip = [rörelse, tid]. */
 export function snapshot(opts, { w = 330, h = 440, fov = 29, at = [0, 1.75, 5.6], look = [0, 1.25, 0], turn = .35, clip, stance = 'none', bg = '#8ea37c', mood = 0, speed = 0, guard = 0, air = false } = {}) {
   const r = G.renderer, S = new T.Scene(), cam = new T.PerspectiveCamera(fov, w / h, .1, 30), rt = new T.WebGLRenderTarget(w, h, { samples: 4 }); S.background = new T.Color(bg)

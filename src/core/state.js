@@ -1,7 +1,7 @@
 /** Sparfil och utveckling. */
 import { floor } from './math.js'
 import { weaponPower } from './gear.js'
-const fresh = () => ({ cls: null, hero: { name: 'Kai', look: {}, people: 'human' }, stats: { str: 0, agi: 0, vit: 0, int: 0, sen: 0 }, title: null, exp: 0, gold: 60, life: 100, boots: false, vigor: 0, quest: 0, kills: 0, run: 0, win: false, found: [0], loot: [], contracts: {}, accepted: [], base: {}, bounties: [], done: 0, track: null, totals: {}, slain: {}, observed: [], team: [], bag: { potion: 3 }, quick: ['potion', 'mana', null, null], eaten: 0, camps: {}, dead: {}, learned: {}, slots: {}, mastery: {}, gear: {}, horses: [], horse: null, debts: {}, met: [], passes: {}, arena: 0, pvp: true, tips: {}, sens: .0032, volume: .8, music: .7, quality: 'high' })
+const fresh = () => ({ cls: null, hero: { name: 'Kai', look: {}, people: 'human' }, stats: { str: 0, agi: 0, vit: 0, int: 0, sen: 0 }, title: null, exp: 0, gold: 60, life: 100, boots: false, vigor: 0, quest: 0, kills: 0, run: 0, win: false, found: [0], loot: [], contracts: {}, accepted: [], base: {}, bounties: [], done: 0, track: null, totals: {}, slain: {}, observed: [], team: [], bag: { potion: 3 }, quick: ['potion', 'mana', null, null], eaten: 0, camps: {}, dead: {}, learned: {}, slots: {}, mastery: {}, craft: {}, gear: {}, horses: [], horse: null, debts: {}, met: [], passes: {}, arena: 0, pvp: true, tips: {}, sens: .0032, volume: .8, music: .7, quality: 'high' })
 export const s = fresh()
 let key = null, onSave = null
 /** Fyller spelet med en hjältes framsteg. key = var de ska sparas, null = ingenstans. */
@@ -22,7 +22,7 @@ export function wipe() { const k = key, h = s.hero, c = s.cls; key = null; try {
 export const xpFor = l => floor(70 * (l - 1) ** 1.85)
 export function level() { let l = 1; while (l < 60 && s.exp >= xpFor(l + 1)) l++; return l }
 export const gearOf = (cls = s.cls) => (s.gear[cls] ??= { w: 0, a: 0 })
-export const power = (cls = s.cls ?? 'swordsman') => (1 + (level() - 1) * .07) * weaponPower(cls, gearOf(cls).w) * (1 + .01 * (['mage', 'alchemist'].includes(cls) ? s.stats.int : s.stats.str))
+export const power = (cls = s.cls ?? 'swordsman') => (1 + (level() - 1) * .07) * weaponPower(cls, gearOf(cls).w) * (1 + craft(cls).l * .012) * (1 + .01 * (['mage', 'alchemist'].includes(cls) ? s.stats.int : s.stats.str))
 /** Tre poäng per nivå att fördela. */
 export const freePoints = () => (level() - 1) * 3 - Object.values(s.stats).reduce((a, b) => a + b, 0)
 /** Vad egenskaperna ger, samlat på ett ställe. */
@@ -34,5 +34,12 @@ const need = l => 7 + l * 6
 /** Skicklighet 0–10 i en förmåga, och hur långt det är till nästa. */
 export function mastery(id) { let x = s.mastery[id] ?? 0, l = 0; while (l < 10 && x >= need(l)) { x -= need(l); l++ } return { l, k: l < 10 ? x / need(l) : 1 } }
 export const masteryBoost = id => 1 + mastery(id).l * .07
-/** Returnerar ny nivå om övningen gav en. Dockor räcker bara till nivå 4. */
+// ---------- Hantverket: svärd, hammare, båge, magi, alkemi och försvar, 0 till 20 ----------
+export const crafts = { swordsman: 'Swordsmanship', knight: 'Hammer and shield', hunter: 'Archery', mage: 'Spellcraft', alchemist: 'Flask throwing', defence: 'Defence' }
+const step = l => 26 + l * 15
+export function craft(id) { let x = s.craft?.[id] ?? 0, l = 0; while (l < 20 && x >= step(l)) { x -= step(l); l++ } return { l, k: l < 20 ? x / step(l) : 1 } }
+/** Var övningen sker avgör hur fort den går: strid ute är långsammast, sparring snabbast. [övning, tak för förmågan, hantverk, tak för hantverket] */
+export const SCHOOL = { wild: [.45, 10, .4, 20], boss: [1.6, 10, 1.6, 20], dummy: [1.3, 5, 1.2, 6], target: [2, 7, 2, 11], spar: [2.6, 10, 2.8, 20] }
+export function hone(id, n, cap = 20) { const a = craft(id).l; if (a >= cap) return 0; (s.craft ??= {})[id] = +((s.craft[id] ?? 0) + n).toFixed(2); const b = craft(id).l; return b > a ? b : 0 }
+/** Returnerar ny nivå om övningen gav en. */
 export function practise(id, n = 1, cap = 10) { const a = mastery(id).l; if (a >= cap) return 0; s.mastery[id] = (s.mastery[id] ?? 0) + n; const b = mastery(id).l; return b > a ? b : 0 }
