@@ -81,6 +81,7 @@ const sounds = {
   fire: (A, o, t, r) => { A.noise(o, t, { a: .02, d: .32, f: 500 * r, f1: 1900, q: .7, gain: .8 }); A.tone(o, t, { d: .2, f: 240, f1: 90, gain: .3 }) },
   ice: (A, o, t, r) => { for (let i = 0; i < 6; i++) A.tone(o, t + i * .035, { d: .3, f: range(1500, 4200) * r, type: 'triangle', gain: .16 }); A.noise(o, t, { d: .35, f: 5200, f1: 2200, q: 1, gain: .5 }) },
   zap: (A, o, t, r) => { for (let i = 0; i < 5; i++) A.noise(o, t + i * .035, { d: .03, f: range(1800, 5200), q: .8, gain: .8 }); A.tone(o, t, { d: .2, f: 90 * r, f1: 50, type: 'sawtooth', gain: .35 }) },
+  thunder: (A, o, t, r) => { A.noise(o, t, { d: .12, f: 2400 * r, f1: 500, type: 'lowpass', q: .5, gain: .7 }); A.noise(o, t + .06, { d: 3.4, f: 420 * r, f1: 45, type: 'lowpass', q: .7, gain: 1.5 }); A.noise(o, t + .7, { d: 2.4, f: 210 * r, f1: 38, type: 'lowpass', q: .6, gain: 1.1 }); A.tone(o, t, { d: 1.6, f: 58 * r, f1: 24, gain: .9 }) },
   boom: (A, o, t, r) => { A.noise(o, t, { d: .8, f: 900 * r, f1: 60, type: 'lowpass', q: .6, gain: 1.6 }); A.tone(o, t, { d: .7, f: 92 * r, f1: 26, gain: 1.6 }); A.noise(o, t, { d: .05, f: 3000, q: .5, gain: 1 }) },
   glass: (A, o, t, r) => { for (let i = 0; i < 7; i++) A.tone(o, t + range(0, .07), { d: range(.06, .22), f: range(2300, 6200) * r, type: 'triangle', gain: .13 }); A.noise(o, t, { d: .08, f: 5200, q: .8, gain: .7 }) },
   bubble: (A, o, t, r) => { for (let i = 0; i < 5; i++) A.tone(o, t + i * .07 + range(0, .03), { d: .06, f: range(260, 480) * r, f1: range(700, 1100), gain: .35 }) },

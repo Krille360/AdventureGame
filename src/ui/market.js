@@ -15,6 +15,7 @@ import { library } from '../combat/book.js'
 import { outlaw } from '../systems/law.js'
 import { figure } from './portrait.js'
 import { FURNITURE, mine, rent, leave, roomIn, shelved, charm, priceOf, shelve, unshelve, carry, sellBack } from '../systems/premises.js'
+import { UMBRELLAS, art } from '../systems/umbrella.js'
 import { seatOf } from '../world/map.js'
 import { depths } from '../world/depths.js'
 
@@ -38,6 +39,12 @@ export const tools = page((rods = false) => {
 })
 const rack = (box, again) => list(box, RODS.map((r, i) => { const own = s.rod === i, old = s.rod != null && i < s.rod; return [`<i class="sw" style="background:${r.color}"></i>${row(r.name, r.desc, own ? 'In your pack' : old ? 'Outgrown' : `${money(r.price)} gold`)}`, buy(r.price, () => { s.rod = i; G.audio.play('equip'); G.hud.tell(`${r.name} is yours. Stand by the water and press O.`) }, again), own ? 'now' : '', own || old] }))
 export const angler = page(() => { if (outlaw()) return refused('Fishmonger'); const el = open('The Wet Wager', `<p>“People laugh at the price. Then they see what lives down there. Then they pay.”</p>${wallet()}<p class="soft">Stand at the water’s edge and press O to cast. When the float dives, press E or attack at once. Then hold the button to reel in, and let go before the line snaps. Better rods reach rarer fish.</p><div class="list"></div>`, [['Sell fish and food', () => trade('kitchen', 'The Wet Wager', '“Fresh? I will be the judge of fresh.”', 'sell')]], { wide: true }); rack(el.querySelector('.list'), angler) })
+
+/** Draperiståndet: paraplyer av papper och bambu. */
+export const draper = page(() => {
+  if (outlaw()) return refused('Draper'); const el = open('The Dry Side', `<p>“Oiled paper, split bamboo and a great deal of patience. The rain hates me.”</p>${wallet()}<p class="soft">An umbrella keeps the rain off, so you stay warm for longer. Press 9 to open it or fold it. It folds by itself when a fight starts.</p><div class="list brollies"></div>`, [], { wide: true })
+  list(el.querySelector('.list'), Object.entries(UMBRELLAS).map(([id, u]) => { const own = s.umbrellas?.[id], on = s.umbrella === id; return [`<i class="brolly" style="background-image:url(${art(id).image.toDataURL()})"></i>${row(u.name, u.desc, on ? 'In your hand' : own ? 'Yours' : `${money(u.price)} gold`)}`, own ? () => { s.umbrella = id; G.audio.play('equip'); draper() } : buy(u.price, () => { (s.umbrellas ??= {})[id] = true; s.umbrella = id; s.brolly = G.weather.rain > .2; G.audio.play('equip'); G.hud.tell(`${u.name} is yours. Press 9 to open it.`) }, draper), on ? 'now' : '', on] }))
+})
 
 // ---------- Hantverk ----------
 const needs = N => Object.entries(N).map(([k, n]) => `<span class="${have(k) >= n ? 'ok' : 'no'}">${n} ${items[k].name}</span>`).join(', ')

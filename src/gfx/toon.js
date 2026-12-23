@@ -6,7 +6,7 @@ export const ramp = new T.DataTexture(tones, 16, 1, T.RedFormat)
 ramp.minFilter = ramp.magFilter = T.NearestFilter
 ramp.needsUpdate = true
 
-export const uniforms = { time: { value: 0 }, dark: { value: 0 }, shade: { value: new T.Color(.36, .35, .5) }, wind: { value: 1 }, push: { value: new T.Vector3() } }
+export const uniforms = { time: { value: 0 }, dark: { value: 0 }, shade: { value: new T.Color(.36, .35, .5) }, wind: { value: 1 }, gust: { value: new T.Vector2() }, push: { value: new T.Vector3() } }
 
 const NOISE = /* glsl */`
 float ph(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -20,10 +20,10 @@ float pn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
 export function paint(mat, { wind = 0, glow = false, flash = false, grass = false, ground = false, lit = false, fabric = null, skin = false } = {}) {
   mat.userData.u = { flash: { value: 0 }, tint: { value: new T.Color(1, 1, 1) } }
   mat.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { uTime: uniforms.time, uPush: uniforms.push, uDark: uniforms.dark, uShade: uniforms.shade, uFlash: mat.userData.u.flash, uTint: mat.userData.u.tint, ...fabric ? { uFab: { value: fabric } } : {} })
+    Object.assign(sh.uniforms, { uTime: uniforms.time, uPush: uniforms.push, uWind: uniforms.wind, uGust: uniforms.gust, uDark: uniforms.dark, uShade: uniforms.shade, uFlash: mat.userData.u.flash, uTint: mat.userData.u.tint, ...fabric ? { uFab: { value: fabric } } : {} })
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vW; uniform float uTime; uniform vec3 uPush;
+        varying vec3 vW; uniform float uTime; uniform vec3 uPush; uniform float uWind; uniform vec2 uGust;
         ${glow ? 'attribute float glow; varying float vGlow;' : ''}${fabric ? 'attribute vec3 fab; varying vec3 vFab;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${glow ? 'vGlow=glow;' : ''}${fabric ? 'vFab=fab;' : ''}
@@ -31,7 +31,7 @@ export function paint(mat, { wind = 0, glow = false, flash = false, grass = fals
           #ifdef USE_INSTANCING
             o=vec3(instanceMatrix[3]);
           #endif
-          float k=${grass ? 'position.y' : 'max(0.,position.y-.4)'}*${wind.toFixed(3)};
+          float k=${grass ? 'position.y' : 'max(0.,position.y-.4)'}*${wind.toFixed(3)}; transformed.xz+=uGust*k*(1.+.5*sin(uTime*2.3+o.x*.11+o.z*.09))*${grass ? '2.6' : '1.'}; k*=uWind;
           transformed.x+=sin(uTime*1.7+o.x*.21+o.z*.17+position.y)*k;
           transformed.z+=cos(uTime*1.3+o.z*.23+position.x)*k*.7;
           ${grass ? 'vec2 a=o.xz-uPush.xz; float n=length(a); float q=position.y*max(0.,1.-n/1.5); transformed.xz+=a/max(n,.1)*q*1.1; transformed.y*=1.-q*.45;' : ''} }` : ''}`)

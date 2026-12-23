@@ -7,6 +7,7 @@ import { fishing, tug, sip } from '../systems/wilds.js'
 import { camp } from '../ui/market.js'
 import { letGo } from '../systems/premises.js'
 import { ride } from '../systems/ride.js'
+import { toggle as umbrella } from '../systems/umbrella.js'
 import { clamp, hypot } from './math.js'
 
 const $ = q => document.querySelector(q), SK = { KeyF: 'dodge', KeyZ: 'z', KeyX: 'x', KeyC: 'c', KeyR: 'r', KeyG: 'g', KeyV: 'v', KeyT: 't', KeyQ: 'q' }, SORA = { KeyK: 'lmb', KeyL: 'z', KeyO: 'x', KeyU: 'q', KeyI: 'dodge' }
@@ -61,7 +62,7 @@ export class Input {
     if (G.buddy && SORA[c]) return G.buddy.press(SORA[c]); this.keys.add(c); if (e.ctrlKey || e.metaKey) return
     if (fishing() && (c === 'KeyE' || c === 'Space')) { this.reeling = true; tug(); return }
     if (P[c]) return UI[P[c]](); if (SK[c]) return G.player.press(SK[c])
-    if (c === 'Space') G.player.jump(); if (c === 'KeyE') G.hud.action?.(); if (c === 'KeyO' || c === 'Digit8') G.hud.other?.(); if (c === 'KeyH') drink(s.bag.potion2 && G.player.life < G.player.max * .45 ? 'potion2' : 'potion'); if (/^Digit[1-4]$/.test(c)) quick(+c[5] - 1); if (c === 'KeyY') ride(); if (c === 'KeyU') { s.first = !s.first; save(); G.audio.play('ui') } if (c === 'KeyN') { s.pvp = !s.pvp; save(); G.audio.play('ui'); G.hud.tell(s.pvp ? 'Friendly fire is on. Blows land on whoever you aim at.' : 'Friendly fire is off.') } if (c === 'Digit5') eatBest(); if (c === 'Digit6') camp(); if (c === 'Digit7') sip(); if (c === 'KeyL') { if (this.free) { this.free = false; this.grab() } else { this.letGo = true; document.exitPointerLock?.(); this.goFree() } }
+    if (c === 'Space') G.player.jump(); if (c === 'KeyE') G.hud.action?.(); if (c === 'KeyO' || c === 'Digit8') G.hud.other?.(); if (c === 'KeyH') drink(s.bag.potion2 && G.player.life < G.player.max * .45 ? 'potion2' : 'potion'); if (/^Digit[1-4]$/.test(c)) quick(+c[5] - 1); if (c === 'KeyY') ride(); if (c === 'KeyU') { s.first = !s.first; save(); G.audio.play('ui') } if (c === 'KeyN') { s.pvp = !s.pvp; save(); G.audio.play('ui'); G.hud.tell(s.pvp ? 'Friendly fire is on. Blows land on whoever you aim at.' : 'Friendly fire is off.') } if (c === 'Digit5') eatBest(); if (c === 'Digit6') camp(); if (c === 'Digit7') sip(); if (c === 'Digit9') umbrella(); if (c === 'KeyL') { if (this.free) { this.free = false; this.grab() } else { this.letGo = true; document.exitPointerLock?.(); this.goFree() } }
   }
   /** Shift springer. På pekskärm springer man när spaken trycks längst ut. */
   get sprint() { return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || hypot(this.joy[0], this.joy[1]) > .93 }

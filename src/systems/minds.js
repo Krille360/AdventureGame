@@ -60,6 +60,8 @@ export function banter(a, b) {
 export function remark(n) {
   const m = mindOf(n), r = regard(n), k = mood(r), p = G.player; n.anim.humour = k === 'hate' ? 2 : k === 'cold' ? 7 : k === 'warm' ? 4 : 0
   if (p.mount && random() < .4) return m.bold > .5 ? 'Get that horse off the pavement!' : 'Beautiful animal. Does it bite?'
+  if (G.weather?.rain > .3 && random() < .4) return p.rig.parasol ? pick(['Lovely umbrella. Mine left with my husband.', 'You came prepared. I respect that.', 'Is there room for one more under there?']) : pick(['You are dripping on my shoes.', 'The Draper sells umbrellas. Just saying.', 'Good weather, if you are a turnip.'])
+  if (G.weather?.wind > 6 && random() < .25) return pick(['Hold on to your hat!', 'The wind took my washing. All of it.', 'My skirt is trying to leave without me.'])
   if (p.life < p.max * .35 && r > -30 && random() < .7) return pick(['You are bleeding on the street.', 'Sit down before you fall down.', 'The Cauldron sells red bottles. Buy a red bottle.'])
   if (G.cold > .5 && random() < .3) return pick(['Cold enough to crack a bell.', 'Blow on your fingers. Then keep walking.', 'I can see my own words today.'])
   if ((s.arena ?? 0) > 2 && random() < .25) return r > 0 ? 'I saw you in the ring! Well. I saw dust, and then you.' : 'So you can fight. So can geese.'

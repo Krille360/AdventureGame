@@ -121,9 +121,9 @@ export async function buildGround(say) {
 export function buildSky() {
   const mat = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false,
-    uniforms: { time: uniforms.time, top: { value: new T.Color() }, low: { value: new T.Color() }, warm: { value: new T.Color() }, sunDir: { value: new T.Vector3(0, 1, 0) }, night: { value: 0 } },
+    uniforms: { time: uniforms.time, top: { value: new T.Color() }, low: { value: new T.Color() }, warm: { value: new T.Color() }, sunDir: { value: new T.Vector3(0, 1, 0) }, night: { value: 0 }, cloud: { value: 0 }, flash: { value: 0 } },
     vertexShader: 'varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position.z=gl_Position.w*.99999; }',
-    fragmentShader: `varying vec3 d; uniform float time,night; uniform vec3 top,low,warm,sunDir;
+    fragmentShader: `varying vec3 d; uniform float time,night,cloud,flash; uniform vec3 top,low,warm,sunDir;
       float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
       float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+7.1;a*=.5;}return s;}
@@ -132,14 +132,14 @@ export function buildSky() {
         vec3 c=mix(low,top,smoothstep(-.02,.5,y));
         float s=max(0.,dot(v,sunDir));
         c=mix(c,warm,.55*pow(s,6.)*(1.-smoothstep(.0,.6,v.y))+.25*pow(s,40.));
-        c=mix(c,vec3(1.,.96,.84),step(.9986,s));
-        if(night>.05){ vec2 q=v.xz/(v.y+.6)*60.; c+=night*step(.9965,h(floor(q)))*step(.05,v.y)*.7; }
+        c=mix(c,vec3(1.,.96,.84),step(.9986,s)*(1.-cloud));
+        if(night>.05){ vec2 q=v.xz/(v.y+.6)*60.; c+=night*(1.-cloud)*step(.9965,h(floor(q)))*step(.05,v.y)*.7; }
         // stackmoln i två platta toner, som på en målad bakgrund
         vec2 u=v.xz/(max(v.y,0.)+.23)*1.25+time*.0035;
-        float f=fbm(u*1.15), edge=.5+.12*smoothstep(.0,.5,v.y);
+        float f=fbm(u*1.15), edge=.5+.12*smoothstep(.0,.5,v.y)-cloud*.52;
         float cl=smoothstep(edge,edge+.018,f), body=smoothstep(edge+.035,edge+.06,fbm(u*1.15+sunDir.xz*.13+vec2(0.,.05)));
-        vec3 lit=mix(vec3(.98,.965,.93),warm*1.15,.32), shade=mix(low,top,.42)*.9+.1;
-        c=mix(c,mix(lit,shade,body*.75),cl*smoothstep(.0,.1,v.y)*.93);
+        vec3 lit=mix(vec3(.98,.965,.93),warm*1.15,.32), shade=mix(low,top,.42)*.9+.1; lit=mix(lit,low*1.12,cloud*.94); shade*=1.-cloud*.34; body=mix(body,smoothstep(.42,.6,fbm(u*1.9+3.)),cloud);
+        c=mix(c,mix(lit,shade,body*.75),cl*smoothstep(-.02,.1,v.y)*.93); c+=flash*vec3(.5,.52,.6)*(.5+.5*body);
         gl_FragColor=vec4(c,1.); }`,
   })
   const sky = new T.Mesh(new T.SphereGeometry(1400, 32, 20), mat); sky.frustumCulled = false; sky.renderOrder = -1
@@ -175,9 +175,11 @@ export function buildSky() {
     const deep = G.player && below(G.player.pos), D = deep && hallAt(G.player.pos.x, G.player.pos.z); sky.visible = !deep
     sun.color.lerpColors(a[4], b[4], t); sun.intensity = a[5] + (b[5] - a[5]) * t; hemi.intensity = a[6] + (b[6] - a[6]) * t
     G.scene.fog.color.lerpColors(a[7], b[7], t); u.night.value = a[8] + (b[8] - a[8]) * t
+    // moln och regn: gråare himmel, mjukare sol och kortare sikt
+    { const W = G.weather, c = W && !deep ? W.cloud : 0, r = W && !deep ? W.rain : 0; u.cloud.value = c; u.flash.value = W?.flash ?? 0; tmp.setRGB(.46, .52, .60).multiplyScalar((1 - .72 * u.night.value) * (1 - .34 * r)); u.top.value.lerp(tmp, c * .85); u.low.value.lerp(tmp, c * .74); u.warm.value.lerp(tmp, c * .7); G.scene.fog.color.lerp(tmp, c * .62); sun.intensity *= 1 - .62 * c; sun.color.lerp(tmp.setRGB(.8, .86, .95), c * .6); hemi.intensity *= 1 - .1 * c; hemi.intensity += (W?.flash ?? 0) * 2.6; G.haze = r }
     G.sea.sky.value.copy(u.low.value); G.sea.light.value = .45 + .55 * sun.intensity / 2.3; uniforms.dark.value = u.night.value; G.night = u.night.value
     // under jord finns varken sol eller himmel, bara facklor
-    if (deep && D && !D.calm) { const F = DUNGEONS[D.dungeon].theme; sun.intensity = .3; hemi.intensity = .98; G.scene.fog.color.set(F.fog); G.scene.fog.density = .021; uniforms.dark.value = 1 } else G.scene.fog.density = .0034
+    if (deep && D && !D.calm) { const F = DUNGEONS[D.dungeon].theme; sun.intensity = .3; hemi.intensity = .98; G.scene.fog.color.set(F.fog); G.scene.fog.density = .021; uniforms.dark.value = 1 } else G.scene.fog.density = .0034 + (G.haze ?? 0) * .0062
     // skuggans färg följer dagen: blå mitt på dagen, vinröd i solnedgången, djupblå på natten
     uniforms.shade.value.setRGB(.37, .37, .5).lerp(tmp.copy(b[3]).multiplyScalar(.52), clamp(1 - abs(G.day - .56) / .12) * .55).lerp(tmp.setRGB(.24, .27, .46), u.night.value * .8)
     if ((pickT -= dt) < 0 && G.player) { pickT = .4; const P = G.player.pos; near.length = 0; for (const l of lamps) { const q = l.pos ?? l, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k, l.tint ? Object.assign(q, { tint: l.tint }) : q, 1, l.tint]) } for (const f of fires) { const q = f.pos ?? f, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k - 40, q, 2]) } near.sort((a, b) => a[0] - b[0]) }

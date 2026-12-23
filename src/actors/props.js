@@ -50,7 +50,7 @@ export function props(rig, name, what) {
 // ---------- Armen som når fram ----------
 const S = new T.Vector3(), P = new T.Vector3(), D = new T.Vector3(), E = new T.Vector3(), pole = new T.Vector3(), X = new T.Vector3(), Y = new T.Vector3(), Z = new T.Vector3(), down = new T.Vector3(0, -1, 0), q0 = new T.Quaternion(), q1 = new T.Quaternion(), q2 = new T.Quaternion(), m = new T.Matrix4(), inv = new T.Matrix4()
 /** Böjer armen så att det handen håller hamnar i punkten to (i bröstets mått). dir = åt vilket håll föremålets topp pekar. */
-function reach(rig, n, to, dir, w, top) {
+export function reach(rig, n, to, dir, w, top) {
   const B = rig.bones, arm = B['arm' + n], fore = B['fore' + n], hand = B['hand' + n], s = n === 'R' ? -1 : 1, a = -fore.position.y, b = -hand.position.y, g = palm(n); S.copy(arm.position)
   // handleden ska sitta så att handflatan, inte handleden, når målet
   Z.copy(dir).normalize(); P.copy(to).addScaledVector(Z, -top)

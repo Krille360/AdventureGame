@@ -54,7 +54,7 @@ export class Townsman extends Creature {
   update(dt) {
     const d = G.near(this.pos)
     if (this.dead) { this.back -= dt; this.deadT += dt; this.rig.mat.userData.u.flash.value = max(0, this.rig.mat.userData.u.flash.value - dt * 8); if (d < 80 && this.active) this.anim.update(dt); if (this.deadT > 150 && d > 9 && this.active) this.show(false); return }
-    if (this.indoors) { if ((G.night ?? 0) > .35) { this.show(false); return } this.indoors = false; this.porch = null }
+    if (this.indoors) { if ((G.night ?? 0) > .35 || G.weather.rain > .3) { this.show(false); return } this.indoors = false; this.porch = null }
     if (this.away) { this.show(false); return } if (d > 88 && !(this.role === 'guard' && this.foe)) { this.show(false); if (this.walk && random() < dt * .1) this.stride(3, dt); else if (this.role === 'guard' && !this.walk && dist(this.pos, this.home) > 2 && G.near(this.home) > 70) { this.pos.set(this.home.x, height(this.home.x, this.home.z) + (this.up ?? 0), this.home.z); this.yaw = this.home2; this.nav = null } return } if (!this.active) this.show(true)
     const k = this.status(dt); if (this.dead) return; this.lineT = (this.lineT ?? 0) - dt; if (this.lineT < 0) this.line = null; if (this.reply && (this.reply.t -= dt) < 0) { const r = this.reply; this.reply = null; if (this.state === 'calm') r.fn() }
     if (this.hp < this.max && G.time - (this.lastHit ?? -99) > 12) this.hp = min(this.max, this.hp + this.max * .1 * dt)
@@ -64,7 +64,7 @@ export class Townsman extends Creature {
     else if (this.state === 'flee') { this.t -= dt; const o = this.threat?.pos ?? P; const g = o !== P && nearest(G.folk.filter(q => q.role === 'guard' && !q.dead && q.active), this.pos); y = g && dist(g.pos, this.pos) < 40 && dist(g.pos, o) > 3 ? steer(this, g.pos, dt) : feel(this.pos, heading(o, this.pos) + sin(G.time * 2 + this.home.x) * .5); v = 5.4; if (g && dist(g.pos, this.pos) < 4 && !this.told) { this.told = true; g.pause = 0; this.say(pick(['That one! There!', 'Guard! Over there!'])) } if (this.t < 0) { this.state = 'calm'; this.threat = null } }
     else if (!this.keeper && !this.named && !this.sit && G.law.panic(this.pos)) { this.state = 'cower'; if (this.anim.name !== 'cower') this.anim.play('cower'); this.t = 3 }
     else if (this.state === 'cower') { this.t -= dt; if (this.t < 0) { this.state = 'calm'; this.anim.stop() } }
-    else if (this.walk && (G.night ?? 0) > .55 && !this.owl) [v, y] = this.homeward(dt)
+    else if (this.walk && ((G.night ?? 0) > .55 && !this.owl || G.weather.rain > .4 && !this.rig.parasol)) [v, y] = this.homeward(dt)
     else if (this.walk) [v, y] = this.stroll(dt, near, P)
     else this.post(dt, near, P, n => { y = n })
     this.yaw = turn(this.yaw, y, dt * 6); if (v || this.push.lengthSq() > .01) { this.physics(dt, sin(this.yaw) * v * k, cos(this.yaw) * v * k); if (this.up) this.pos.y += this.up }

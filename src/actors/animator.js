@@ -8,6 +8,7 @@ import { flex } from './hands.js'
 import { props, serve, follow } from './props.js'
 import { holdClear, shieldClear } from './tangle.js'
 import { drape, slack } from './drape.js'
+import { carry } from '../systems/umbrella.js'
 import { sway, still as settle } from './hair.js'
 import { sin, cos, clamp, smooth, damp, abs, PI, lerp } from '../core/math.js'
 
@@ -115,7 +116,7 @@ const ZERO = [0, 0, 0]
 const OPEN = { bolt1: .1, bolt2: .05, raise: .08, slam: .1, channel: 0, wave: 0, clap: 0, clapping: 0, stretch: .1, cower: .15, roar: .9, hurt: .1, die: .15, die2: .2, cheer: 1.3, charge: 1.2, throw: .2, salute: 0, sitchair: .3, sit: .3, spin: .3, land: .15, flip: .8 }, HOLD = { draw: 1, shootbow: 1, pick: .9, gather: .7, chopwood: 1.1, mine: 1.1, sawing: .8, reel: 1.2, angle: 1.1, butcher: 1, smith: 1.2, stir: 1.25, write: 1.15, wipe: .35, toast: 1.2, lute: .7, ride: 1.25, look: .35 }
 const close0 = rig => rig.root.visible && (!G.camera || !rig.root.parent || G.camera.position.distanceToSquared(rig.root.position) < 900)
 /** Hur knutna händerna är, 0 öppen till 1.4 knuten. */
-function fingers(a, run) { const n = a.clip && a.name, talk = n === 'talk1' || n === 'talk2', k = talk ? .3 + sin(a.t * 5) * .22 : HOLD[n] ?? OPEN[n] ?? .42 + run * .65 + sin(G.time * .9 + a.phase0()) * .06; const g = a.rig.grab; return { R: g?.R?.curl ?? (a.rig.tool && !a.rig.tool.inFist ? 1.3 : k), L: g?.L?.curl ?? (a.rig.bones.shield ? 1.2 : k) } }
+function fingers(a, run) { const n = a.clip && a.name, talk = n === 'talk1' || n === 'talk2', k = talk ? .3 + sin(a.t * 5) * .22 : HOLD[n] ?? OPEN[n] ?? .42 + run * .65 + sin(G.time * .9 + a.phase0()) * .06; const g = a.rig.grab; if (a.rig.parasol) return { R: k, L: 1.25 }; return { R: g?.R?.curl ?? (a.rig.tool && !a.rig.tool.inFist ? 1.3 : k), L: g?.L?.curl ?? (a.rig.bones.shield ? 1.2 : k) } }
 export class Animator {
   constructor(rig, stance = 'none') { this.rig = rig; this.stance = stance; this.cur = {}; this.phase = Math.random() * 6; this.clip = null; this.y = 0; this.w = 0; this.blink = 2; this.mood = 0; this.moodT = 0; this.lean = 0 }
 
@@ -180,7 +181,7 @@ export class Animator {
     h.position.x = damp(h.position.x, rig.rest.hips[0] + sway_, 9, dt); h.position.y = rig.rest.hips[1] + this.y - abs(fall) * (rig.rest.hips[1] - .2); h.rotation.y += spin; h.rotation.x += flip - fall * 1.45
     if (flip) h.position.y += sin(clamp(this.t / .5) * PI) * .1
     // fingrarna: slappna, knyts när man springer, öppnas i trollformler och gester
-    if (rig.bones.handR && close0(rig)) { if (rig.kind === 'human') { props(rig, this.clip ? this.name : null, this.what); serve(rig, this.clip && this.name, this.t, k?.dur) } flex(rig, fingers(this, run), dt) }
+    if (rig.bones.handR && close0(rig)) { if (rig.kind === 'human') { props(rig, this.clip ? this.name : null, this.what); serve(rig, this.clip && this.name, this.t, k?.dur) } flex(rig, fingers(this, run), dt) } if (rig.parasol) carry(rig, dt)
     // axelplåtarna följer med en bit, skölden hålls upprätt
     const { padR, padL, armR, armL, foreL, shield } = rig.bones; if (padR) padR.rotation.set(armR.rotation.x * .3, armR.rotation.y * .3, armR.rotation.z * .45); if (padL) padL.rotation.set(armL.rotation.x * .3, armL.rotation.y * .3, armL.rotation.z * .45)
     if (shield) shield.rotation.set(-(armL.rotation.x + foreL.rotation.x) * .85, 0, 0)
