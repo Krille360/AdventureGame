@@ -1,6 +1,7 @@
 //! What some people have on their heads and behind them: horns, ears, manes, crowns, helmets and tails.
 
 use super::body::*;
+use super::outfit::Outfit;
 use super::person::Look;
 use super::rig::*;
 use ink::mesh::*;
@@ -34,22 +35,27 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
     let mut out = Vec::new();
     let mut h = Builder::new();
     let mut any = false;
+    // those who chose their fur have ears and tail of it
+    let fur = if l.wear.chosen { e.fur } else { l.hair };
     if e.horns > 0.0 {
         any = true;
-        let c = l.hair.lit(0.55).mix(hex(0x4a3038), 0.6);
+        let c = if l.wear.chosen { e.horn } else { l.hair.lit(0.55).mix(hex(0x4a3038), 0.6) };
         for s in [-1.0f32, 1.0] {
             let (p, d) = on(b, s * 0.62, 0.95, -0.006);
             // out and back, then up in a curve
             let mut a = p;
-            let len = 0.055 * e.horns;
-            for i in 0..9 {
-                let t = i as f32 / 9.0;
-                let dir = (v3(d.x * (1.5 - t * 2.2), 0.55 + t * 0.75, d.z * (0.6 - t * 1.4) - 0.35 * (1.0 - t))).norm();
-                let q = a + dir * len;
-                let r = |t: f32| 0.0205 * (1.0 - t).powf(0.75) * (0.7 + 0.3 * e.horns) + 0.002;
-                h.next().bar(a, q, r(t), r(t + 1.0 / 9.0), 10, c.mix(hex(0xe8d8c0), t * 0.55), mat::PLAIN);
-                a = q;
+            let len = 0.041 * e.horns.powf(0.8);
+            let mut line = Vec::new();
+            for i in 0..=18 {
+                let t = i as f32 / 18.0;
+                // rings of growth near the root
+                let r = 0.0215 * (1.0 - t).powf(0.75) * (0.7 + 0.3 * e.horns) + 0.0015;
+                line.push((a, r * (1.0 + 0.07 * (t * 60.0).sin() * (1.0 - t)), c.mix(hex(0xe8d8c0), (t - 0.3).max(0.0) * 0.6)));
+                // outwards and back first, then up with the tips forward
+                let dir = v3(d.x * (1.9 - t * 2.6), 0.42 + t * 0.95, -0.55 * (1.0 - t * 1.35)).norm();
+                a = a + dir * (len * 0.5);
             }
+            h.next().tube(&line, 14, mat::PLAIN);
         }
     }
     if (1..=6).contains(&e.kin) {
@@ -60,7 +66,7 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
             let (p, d) = on(b, s * 1.25, 1.35 - side * 0.8, -0.012);
             let up = (v3(d.x * 0.8, 1.2, -0.05)).norm();
             let x = v3(up.y, -up.x, 0.).norm();
-            for (k, col, fwd) in [(1.0, l.hair, 0.0f32), (0.68, l.hair.mix(hex(0xf6c8c0), 0.7), 0.014)] {
+            for (k, col, fwd) in [(1.0, fur, 0.0f32), (0.68, fur.mix(hex(0xf6c8c0), 0.7), 0.014)] {
                 let n = 9;
                 h.next();
                 for i in 0..n {
@@ -124,6 +130,84 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
             h.next().bar(p(k), p(k + 1.0 / 7.0), 0.012 + 0.018 * (k * PI).sin(), 0.012 + 0.018 * ((k + 1.0 / 7.0) * PI).sin(), 8, l.second, mat::CLOTH);
         }
     }
+    if e.glasses && !e.full {
+        any = true;
+        let gold = hex(0xdba544);
+        let g = b.girth();
+        let c = |s: f32| v3(s * (0.0345 + (b.b.gap - 0.5) * 0.006) * b.big * g, b.skull.y - b.at.head + (-0.0100 + (b.b.eye_y - 0.5) * 0.008) * b.big, b.skull.z + 0.1010 * b.big);
+        for s in [-1.0f32, 1.0] {
+            let (c, r) = (c(s), 0.0240 * b.big);
+            let p = |i: usize| {
+                let a = i as f32 / 24.0 * TAU;
+                c + v3(a.sin() * r, a.cos() * r, -(a.sin() * r * s).max(-0.004) * 0.35)
+            };
+            for i in 0..24 {
+                h.next().bar(p(i), p(i + 1), 0.0013, 0.0013, 5, gold, mat::METAL);
+            }
+            let temple = v3(s * 0.0800 * b.big * g, c.y + 0.004, b.skull.z + 0.010);
+            h.next().bar(p(if s > 0.0 { 6 } else { 18 }), temple, 0.0013, 0.0013, 5, gold, mat::METAL);
+        }
+        let k = 0.0240 * b.big;
+        h.next().bar(c(-1.0) + v3(k, 0.003, 0.), c(1.0) + v3(-k, 0.003, 0.), 0.0013, 0.0013, 5, gold, mat::METAL);
+    }
+    // hats sit on the hair
+    let top = |up: f32, out: f32| {
+        let (f, _) = on(b, 0.0, up, out);
+        let (s, _) = on(b, PI / 2.0, up, out);
+        let (k, _) = on(b, PI, up, out);
+        (v3(0., f.y, (f.z + k.z) * 0.5), s.x.abs().max((f.z - k.z) * 0.5))
+    };
+    let own = l.wear.chosen && l.wear.own == 0;
+    if l.wear.hat && !e.helm {
+        any = true;
+        let (cloth, edge) = (l.main, hex(0xdba544));
+        let (c, r) = top(0.62, 0.030);
+        let tilt = |p: Vec3| Mat4::trs(c, Quat::axis(v3(1., 0., 0.), -0.13), Vec3::ONE).point(p);
+        // (radius, height, how far back) from the brim to the tip, which bends over
+        let prof = [(r * 0.99, -0.004, 0.0), (r * 2.02, -0.026, 0.0), (r * 2.06, -0.018, 0.0), (r * 2.02, -0.012, 0.0), (r * 1.02, 0.014, 0.0), (r * 0.98, 0.060, 0.0), (r * 0.80, 0.130, -0.004), (r * 0.58, 0.195, -0.016), (r * 0.37, 0.250, -0.044), (r * 0.20, 0.285, -0.086), (r * 0.02, 0.292, -0.138)];
+        let n = 30;
+        let pt = |j: usize, i: usize| {
+            let (q, y, z) = prof[j];
+            let a = i as f32 / n as f32 * TAU;
+            // the brim waves, the crown has dents
+            let wave = if (1..4).contains(&j) { 0.013 * (a * 2.0 + 0.8).sin() + 0.006 * (a * 3.0).cos() } else { 0.0 };
+            let q = q * if j > 5 { 1.0 + 0.05 * (a * 3.0 + j as f32).sin() } else { 1.0 };
+            tilt(v3(a.sin() * q, y + wave, a.cos() * q + z))
+        };
+        h.next();
+        for j in 0..prof.len() - 1 {
+            for i in 0..n {
+                h.quad([pt(j, i), pt(j, i + 1), pt(j + 1, i + 1), pt(j + 1, i)], cloth, mat::CLOTH);
+            }
+        }
+        for i in 0..n {
+            let a = |i: usize| i as f32 / n as f32 * TAU;
+            let p = |i: usize, y: f32| tilt(v3(a(i).sin() * r * 1.02, y, a(i).cos() * r * 1.02));
+            h.next().quad([p(i, 0.018), p(i + 1, 0.018), p(i + 1, 0.046), p(i, 0.046)], edge, mat::CLOTH);
+        }
+        h.next().ball(tilt(v3(0., 0.032, r * 1.03)), v3(0.014, 0.019, 0.008), hex(crate::play::sheet::GEMS[(l.wear.tier as usize).clamp(1, 13)].0), mat::GLOW, 10);
+    }
+    if own && l.outfit == Outfit::Smith && !e.helm {
+        any = true;
+        let (c, r) = top(0.50, 0.034);
+        let red = l.wear.scarf.unwrap_or(hex(0xa93a3f));
+        ring(&mut h, c, [r * 0.98, r], 0.016, 0.0115, red, mat::CLOTH);
+        for s in [-1.0f32, 1.0] {
+            let p = c + v3(s * 0.006, 0.0, -r - 0.006);
+            h.next().bar(p, p + v3(s * 0.030, -0.085, -0.020), 0.011, 0.017, 6, red, mat::CLOTH);
+        }
+    }
+    if own && l.outfit == Outfit::Coat && !e.helm {
+        any = true;
+        let (c, r) = top(0.56, 0.034);
+        ring(&mut h, c, [r * 0.98, r], 0.0, 0.0085, hex(0x5a3a28), mat::WOOD);
+        for s in [-1.0f32, 1.0] {
+            let p = c + v3(s * 0.034, 0.004, r - 0.004);
+            let d = v3(s * 0.10, 0.22, 1.0).norm();
+            h.next().bar(p, p + d * 0.026, 0.027, 0.029, 16, hex(0xb08a4c), mat::METAL);
+            h.next().bar(p + d * 0.0262, p + d * 0.0285, 0.0225, 0.0200, 16, hex(0xf0b050), mat::GLOW);
+        }
+    }
     if e.beard {
         any = true;
         for i in 0..11 {
@@ -135,40 +219,102 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
     if any {
         out.push((HEAD, h.upload()));
     }
+    let hide = hex(0x3a1f2f);
     // tails, from the small of the back
     if matches!(e.kin, 1..=6) || l.build.race == Race::Demon {
         let mut t = Builder::new();
         let start = v3(0., 0.035, -0.095);
         let (len, r, tip, bend) = match e.kin {
-            1 => (0.72, 0.020, l.hair.lit(0.8), 0.9),
-            2 => (0.52, 0.055, l.hair.lit(1.25), 0.25),
+            1 => (0.72, 0.020, fur.lit(0.8), 0.9),
+            2 => (0.52, 0.055, fur.lit(1.25), 0.25),
             3 => (0.62, 0.075, hex(0xf6efe4), 0.35),
             4 => (0.07, 0.050, hex(0xf6efe4), 0.0),
-            5 => (0.06, 0.045, l.hair, 0.0),
-            6 => (0.78, 0.014, l.hair.lit(0.6), 0.9),
-            _ => (0.86, 0.013, l.hair.lit(0.5), 1.0),
+            5 => (0.06, 0.045, fur, 0.0),
+            6 => (0.78, 0.014, fur.lit(0.6), 0.9),
+            _ => (0.86, 0.016, hide, 1.0),
         };
         let n = 12;
-        let p = |k: f32| start + v3(0.05 * (k * 4.0).sin() * bend, -len * k * (0.85 - bend * 0.55 * k), -len * (0.55 * k + 0.12 * (k * PI).sin()));
+        // under a cape it hangs closer to the legs
+        let caped = if l.wear.chosen { l.wear.cape.is_some() || l.outfit == Outfit::Coat && l.wear.own == 0 } else { !matches!(l.outfit, Outfit::Villager | Outfit::Miss | Outfit::Smith | Outfit::Raider) };
+        // down inside skirt and cape first, then out behind the legs
+        let long = len > 0.4;
+        let behind = if caped { 0.02 } else { 0.46 };
+        let p = |k: f32| {
+            let late = (k - 0.42).max(0.0) / 0.58;
+            start + v3(0.05 * (k * 4.0).sin() * bend, if long { -len * (k * 0.86 - 0.30 * late * late * bend) } else { -len * k * 0.8 }, if long { -0.035 * k - len * behind * late.powf(1.4) } else { -len * 0.6 * k })
+        };
         let w = |k: f32| match e.kin {
-            2 | 3 => r * (0.35 + 1.1 * (k * 2.9 + 0.2).sin().max(0.0)) * if k > 0.95 { 0.3 } else { 1.0 },
+            2 | 3 => r * (0.35 + 1.1 * (k * 2.9 + 0.2).sin().max(0.0)) ,
             4 | 5 => r,
             _ => r * (1.0 - 0.45 * k),
         };
-        let skin = if e.kin == 0 { l.skin.lit(0.6).mix(hex(0x5a2030), 0.5) } else { l.hair };
-        for i in 0..n {
-            let (a, c) = (i as f32 / n as f32, (i + 1) as f32 / n as f32);
-            let col = if (2..=3).contains(&e.kin) && a > 0.62 { tip } else { skin };
-            t.bar(p(a), p(c), w(a).max(0.004), w(c).max(0.003), 10, col, mat::CLOTH);
-        }
+        let skin = if e.kin == 0 { l.skin.mix(hide, 0.55) } else { fur };
+        let line: Vec<(Vec3, f32, Rgb)> = (0..=n * 3).map(|i| {
+            let k = i as f32 / (n * 3) as f32;
+            // bushy ones have locks along them, and all end in a tip
+            let lock = if (2..=5).contains(&e.kin) { 1.0 + 0.10 * (k * 34.0).sin().abs() } else { 1.0 };
+            let end = ((1.0 - k) * 12.0).min(1.0).sqrt();
+            (p(k), (w(k) * lock * end).max(0.0015), if (2..=3).contains(&e.kin) && k > 0.68 { tip } else { skin })
+        }).collect();
+        t.tube(&line, 14, mat::CLOTH);
         if e.kin == 6 {
             t.next().ball(p(1.0), v3(0.035, 0.05, 0.035), tip, mat::CLOTH, 8);
         }
         if e.kin == 0 {
             let q = p(1.0);
-            t.next().bar(q, q + v3(0., -0.03, -0.06), 0.028, 0.002, 4, skin.lit(0.8), mat::CLOTH);
+            for s in [-1.0f32, 1.0] {
+                t.next().bar(q + v3(0., 0.01, 0.01), q + v3(s * 0.045, -0.020, -0.075), 0.020, 0.0015, 4, hide, mat::CLOTH);
+            }
         }
         out.push((HIPS, t.upload()));
     }
+    if e.wings > 0.0 {
+        out.push((CHEST, wings(b, e.wings, hide).upload()));
+    }
     out
+}
+/// Bat wings between the shoulder blades, half folded.
+fn wings(b: &Body, k: f32, hide: Rgb) -> Builder {
+    let mut w = Builder::new();
+    let y = b.at.shoulder.y - b.at.chest - 0.02;
+    let z = b.ring(b.at.shoulder.y - 0.06, PI, 0.0).z;
+    for s in [-1.0f32, 1.0] {
+        let root = v3(s * 0.045, y, z + 0.006);
+        let p = |x: f32, up: f32, d: f32| root + v3(s * x * k, up * k, d * (0.6 + 0.4 * k));
+        let wrist = p(0.27, 0.33, -0.15);
+        let tips = [p(0.62, 0.20, -0.26), p(0.64, -0.14, -0.28), p(0.47, -0.42, -0.25), p(0.20, -0.46, -0.16)];
+        // skin between the fingers, hanging in between them
+        let fan: Vec<Vec3> = std::iter::once(wrist).chain(tips).chain([root]).collect();
+        w.next();
+        for i in 1..fan.len() - 1 {
+            let (a, c) = (fan[i], fan[i + 1]);
+            const N: usize = 7;
+            const M: usize = 5;
+            let q = |i: usize, j: usize| {
+                let (u, v) = (i as f32 / N as f32, j as f32 / M as f32);
+                let edge = lerp3(a, c, u);
+                let sag = (u * PI).sin();
+                let e = edge + (wrist - edge) * (0.24 * sag);
+                lerp3(wrist, e, v) + v3(0., 0., 0.030 * sag * v)
+            };
+            for i in 0..N {
+                for j in 0..M {
+                    let f = [q(i, j), q(i + 1, j), q(i + 1, j + 1), q(i, j + 1)];
+                    w.quad(f, hide.lit(1.25), mat::CLOTH);
+                    // the other side of the same skin
+                    w.quad([f[3], f[2], f[1], f[0]].map(|p| p + v3(0., 0., -0.004)), hide, mat::CLOTH);
+                }
+            }
+        }
+        let bone = hide.lit(0.62);
+        w.next().bar(root, wrist, 0.020, 0.013, 8, bone, mat::PLAIN);
+        for t in tips {
+            w.next().bar(wrist, t, 0.0095, 0.0025, 6, bone, mat::PLAIN);
+        }
+        w.next().bar(wrist, wrist + v3(s * 0.010, 0.060, 0.012), 0.011, 0.001, 6, hex(0xe8dcc8), mat::PLAIN);
+    }
+    w
+}
+fn lerp3(a: Vec3, b: Vec3, t: f32) -> Vec3 {
+    a + (b - a) * t
 }

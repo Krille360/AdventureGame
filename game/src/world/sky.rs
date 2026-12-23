@@ -25,5 +25,5 @@ pub fn env(hour: f32, time: f32) -> Env {
     let day = (hour - 6.0) / 13.4;
     let a = if (0.0..1.0).contains(&day) { day * PI } else { ((hour + 24.0 - 19.4) % 24.0) / 10.6 * PI };
     let sun = v3(a.cos() * 0.85, a.sin().max(0.0) * 0.95 + 0.34, 0.42).norm();
-    Env { sun, sun_col: c(0) * lerp(1.06, 0.92, night), top: c(1), low: c(2), shade: c(3), night, fog: 0.00155, time, wind: [0.8, 0.45], wet: 0.0, hurt: 0.0, cloud: 0.0, flash: 0.0, speed: 0.0, dim: 0.0, lamps: Vec::new(), push: [0.0; 4], ink: 1.0, cut: [[0.0; 4]; 2] }
+    Env { sun, sun_col: c(0) * lerp(1.06, 0.92, night), top: c(1), low: c(2), shade: c(3), night, fog: 0.00155, time, wind: [0.8, 0.45], wet: 0.0, hurt: 0.0, cloud: 0.0, flash: 0.0, speed: 0.0, dim: 0.0, lamps: Vec::new(), push: [0.0; 4], ink: 1.0, cut: [[0.0; 4]; 2], show: [0.0; 4] }
 }

@@ -41,10 +41,12 @@ pub struct Build {
     pub mouth_y: f32,
     /// Slender or broad, on the whole.
     pub wide: f32,
+    /// The face of an animal.
+    pub muzzle: bool,
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5 }
+        Build { female: true, race: Race::Human, bust: 0.45, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, muzzle: false }
     }
 }
 
@@ -179,6 +181,14 @@ impl Body {
             _ if f => 1.09,
             _ => 1.10,
         };
+        // slender or broad: everything but the bones
+        let stout = 1.0 + (b.wide - 0.5) * if f { 0.20 } else { 0.24 };
+        let big = big * (1.0 + (b.head - 0.5) * 0.10);
+        let mut trunk = trunk;
+        trunk.v.iter_mut().for_each(|v| *v = [v[0] * (1.0 + (stout - 1.0) * 0.8), v[1] * stout, v[2] * stout]);
+        let (mut arm, mut leg) = (arm, leg);
+        arm.v.iter_mut().for_each(|v| v[0] *= stout);
+        leg.v.iter_mut().for_each(|v| v[0] *= 1.0 + (stout - 1.0) * 0.7);
         Body { b, at, trunk, arm, leg, bust, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), skull: v3(0., at.head + 0.098 * big, 0.006), big }
     }
     /// The arm seen from its shoulder: x outwards, y along it upwards.
@@ -340,6 +350,14 @@ impl Body {
     fn face(&self, p: Vec3) -> f32 {
         let q = (p - self.skull) * (1.0 / self.big);
         let b = &self.b;
+        // a wider head is wider everywhere, also where the ears sit
+        let wide = self.girth();
+        let q = v3(q.x / wide, q.y, q.z);
+        let long = (b.chin - 0.5) * 0.016;
+        let blunt = (0.5 - b.point) * 0.012;
+        let apart = (b.gap - 0.5) * 0.006;
+        let lift = (b.eye_y - 0.5) * 0.008;
+        let my = (b.mouth_y - 0.5) * 0.008 - long * 0.35;
         let f = b.female;
         let beast = matches!(b.race, Race::Orc | Race::Goblin);
         let j = (b.jaw - 0.5) * 0.010 + if beast { 0.010 } else { 0.0 };
@@ -349,16 +367,16 @@ impl Body {
         o = melt(o, egg(q, v3(0., -0.008, 0.026), v3(0.0685 + w, 0.0880, 0.0600)), 0.030);
         // jaw: from its corner under the ear forward to the chin
         let corner = v3(0.0385 + w * 2.6 + j * 0.6, -0.052 - w * 1.4, 0.004);
-        let chin = v3(0.0085 + w * 1.3 + j * 0.4, -0.1010 - w * 0.6, 0.0605 + w * 0.4);
+        let chin = v3((0.0085 + w * 1.3 + j * 0.4 + blunt).max(0.002), -0.1010 - w * 0.6 - long, 0.0605 + w * 0.4);
         o = melt(o, rod(corner, chin, 0.0215, 0.0135 + w * 0.8).dist(q), 0.030);
-        o = melt(o, egg(q, v3(0., -0.062, 0.034), v3(0.0385 + w + j * 0.5, 0.0420, 0.0440)), 0.024);
+        o = melt(o, egg(q, v3(0., -0.062, 0.034), v3(0.0385 + w + j * 0.5 + blunt * 0.5, 0.0420 + long * 0.4, 0.0440)), 0.024);
         // cheeks and cheekbones
         let c = (b.cheeks - 0.5) * 0.010;
         o = melt(o, egg(q, v3(0.0350, -0.0310, 0.0420), v3(0.0290 + c * 0.6, 0.0330, 0.0330 + c * 0.5)), 0.026);
         // brow, then the hollows the eyes lie in
         o = melt(o, rod(v3(0.010, 0.0165, 0.0830), v3(0.0520, 0.0150, 0.0620), if f { 0.0040 } else { 0.0062 }, 0.0040).dist(q), 0.018);
-        o = cut(o, -egg(q, v3(0.0335, -0.0090, 0.0990), v3(0.0235, 0.0170, 0.0185)), 0.016);
-        o = melt(o, egg(q, v3(0.0335, -0.0095, 0.0610), v3(0.0190, 0.0190, 0.0200)), 0.006);
+        o = cut(o, -egg(q, v3(0.0335 + apart, -0.0090 + lift, 0.0990), v3(0.0235, 0.0170, 0.0185)), 0.016);
+        o = melt(o, egg(q, v3(0.0335 + apart, -0.0095 + lift, 0.0610), v3(0.0190, 0.0190, 0.0200)), 0.006);
         // nose
         let n = (b.nose - 0.4) * 0.006 + if f { 0.0 } else { 0.0030 };
         let (root, tip) = (v3(0., 0.0060, 0.0815), v3(0., -0.0390 - n * 0.4, 0.0975 + n));
@@ -368,13 +386,24 @@ impl Body {
             o = melt(o, egg(q, v3(0., -0.036, 0.090), v3(0.017, 0.012, 0.016 + if b.race == Race::Goblin { 0.020 } else { 0.0 })), 0.016);
         }
         // lips and the point of the chin
-        o = melt(o, rod(v3(0., -0.0645, 0.0835), v3(0.0125, -0.0660, 0.0785), 0.0032, 0.0014).dist(q), 0.0070);
-        o = melt(o, rod(v3(0., -0.0715, 0.0818), v3(0.0095, -0.0705, 0.0785), 0.0040, 0.0018).dist(q), 0.0070);
-        o = melt(o, egg(q, v3(0., -0.1030 - w * 0.5, 0.0650 + w * 0.4), v3(0.0120 + w, 0.0105, 0.0100)), 0.014);
+        o = melt(o, rod(v3(0., -0.0645 + my, 0.0835), v3(0.0125, -0.0660 + my, 0.0785), 0.0032, 0.0014).dist(q), 0.0070);
+        o = melt(o, rod(v3(0., -0.0715 + my, 0.0818), v3(0.0095, -0.0705 + my, 0.0785), 0.0040, 0.0018).dist(q), 0.0070);
+        o = melt(o, egg(q, v3(0., -0.1030 - w * 0.5 - long, 0.0650 + w * 0.4), v3((0.0120 + w + blunt).max(0.006), 0.0105, 0.0100)), 0.014);
+        if b.muzzle {
+            // the short snout of an animal, with cheeks where the whiskers grow
+            o = melt(o, rod(v3(0., -0.044, 0.060), v3(0., -0.054, 0.112), 0.030, 0.019).dist(q), 0.020);
+            o = melt(o, egg(q, v3(0.0125, -0.057, 0.108), v3(0.0150, 0.0125, 0.0150)), 0.008);
+            o = melt(o, egg(q, v3(0., -0.078, 0.090), v3(0.0150, 0.0085, 0.0180)), 0.010);
+            o = melt(o, egg(q, v3(0., -0.038, 0.122), v3(0.0105, 0.0068, 0.0070)), 0.004);
+        }
         o * self.big
     }
+    /// How wide the head is, compared to the usual.
+    pub fn girth(&self) -> f32 {
+        1.0 + (self.b.width - 0.5) * 0.16
+    }
     fn ear(&self, p: Vec3) -> f32 {
-        let q = (p - self.skull) * (1.0 / self.big) - v3(0.0755, -0.0060, -0.0100);
+        let q = (p - self.skull) * (1.0 / self.big) - v3(0.0755 * self.girth(), -0.0060, -0.0100);
         let k = 0.85 + self.b.ears * 0.30;
         let q = q * (1.0 / k);
         // lean the ear out from the head
@@ -414,7 +443,8 @@ impl Body {
         if d > 0.12 {
             return d - 0.02;
         }
-        melt(melt(d, self.neck(q), 0.024), self.ear(q), 0.006)
+        let d = melt(d, self.neck(q), 0.024);
+        if self.b.muzzle { d } else { melt(d, self.ear(q), 0.006) }
     }
     /// The whole body. `snug` over zero is how cloth spans hollows instead of following them.
     pub fn skin(&self, p: Vec3, snug: f32) -> f32 {

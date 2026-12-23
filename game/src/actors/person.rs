@@ -74,6 +74,11 @@ pub struct Wear {
     /// Set for those who wear a cape or not by choice, unset for people whose clothes decide.
     pub chosen: bool,
 }
+impl Extra {
+    pub fn tail(&self) -> bool {
+        self.kin > 0
+    }
+}
 impl Default for Wear {
     fn default() -> Self {
         Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false }
@@ -108,6 +113,14 @@ impl Default for Look {
     }
 }
 impl Look {
+    /// Someone with the whole head of an animal has fur all over.
+    fn whole(mut self) -> Look {
+        if self.extra.full && self.extra.kin > 0 {
+            self.build.muzzle = true;
+            self.skin = self.extra.fur;
+        }
+        self
+    }
     pub fn scale(&self) -> f32 {
         let k = 1.06 + self.tall * 0.12;
         k * match self.build.race {
@@ -139,6 +152,7 @@ pub struct Draft {
 }
 impl Draft {
     pub fn new(look: Look, fine: f32) -> Draft {
+        let look = look.whole();
         let body = Body::new(look.build);
         let skin = Skin { colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
         let d = garments(&body, &look);
@@ -152,7 +166,7 @@ impl Draft {
         let body = Body::new(self.look.build);
         let rig = Rig::new(body.at);
         let l = &self.look;
-        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: false };
+        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 8.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
         Cast { worn: super::extras::worn(&body, l), mesh: self.model.upload(), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look }
     }
 }
@@ -255,7 +269,7 @@ impl Person {
         s.figures.push(Figure { mesh: if far { &self.cast.low } else { &self.cast.mesh }, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
         for (b, mesh) in &self.cast.worn {
             let mut m = self.m[*b];
-            if *b == HIPS {
+            if *b == HIPS && self.cast.look.extra.tail() {
                 // tails swing
                 m = m * Mat4::trs(Vec3::ZERO, Quat::axis(Vec3::Y, (time * 2.1 + self.cast.look.seed as f32).sin() * 0.16), Vec3::ONE);
             }

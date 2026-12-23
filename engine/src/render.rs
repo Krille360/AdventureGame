@@ -36,6 +36,8 @@ pub struct Env {
     pub ink: f32,
     /// Whatever lies on the wrong side of these planes is not drawn: a direction and how far along it. All zeros cut nothing.
     pub cut: [[f32; 4]; 2],
+    /// Leaves between the camera and this place step aside. The fourth is how wide, zero for not at all.
+    pub show: [f32; 4],
 }
 pub struct Camera {
     pub eye: Vec3,
@@ -228,7 +230,7 @@ impl Renderer {
     }
     fn light(p: &Program, e: &Env, eye: Vec3) {
         p.bind().float("uTime", e.time).float("uNight", e.night).vec3("uSun", e.sun).vec3("uSunCol", e.sun_col);
-        p.vec3("uSkyTop", e.top).vec3("uSkyLow", e.low).vec3("uShade", e.shade).vec3("uEye", eye).float("uFog", e.fog).float("uCloud", e.cloud).float("uBolt", e.flash).vec4("uCutA", e.cut[0]).vec4("uCutB", e.cut[1]);
+        p.vec3("uSkyTop", e.top).vec3("uSkyLow", e.low).vec3("uShade", e.shade).vec3("uEye", eye).float("uFog", e.fog).float("uCloud", e.cloud).float("uBolt", e.flash).vec4("uCutA", e.cut[0]).vec4("uCutB", e.cut[1]).vec4("uShow", e.show);
     }
     /// Everything that casts a shadow or has a colour, drawn with one of two sets of programs.
     fn solid(&self, s: &Scene, prog: [&Program; 3], view: &Mat4, e: &Env, shadow: bool) {

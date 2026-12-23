@@ -728,6 +728,38 @@ pub fn demo(script: &str) {
                 }
                 p.refit();
             }
+            "cast" => {
+                // a skill, how long to wait and where to put the picture
+                let p = a.play.as_mut().unwrap();
+                let c = p.men[0].cls.id;
+                let t = data::LIBRARY.iter().find(|t| t.id == w[1]).unwrap_or_else(|| panic!("no skill {}", w[1]));
+                p.s.set(&format!("learned.{}", t.id), 1.0);
+                let slot = if t.slots.contains(&"x") { "x" } else { t.slots[0] };
+                p.s.say(&format!("slot.{c}.{slot}"), t.id);
+                p.refit();
+                let h = &mut p.men[0];
+                h.cd.clear();
+                h.action = None;
+                (h.res, h.life, h.stun) = (h.pool, h.max, 0.0);
+                p.god = true;
+                let down = |on| match slot { "rmb" => Event::Button(1, on), "q" => Event::Key(key::Q, on), _ => Event::Key(key::X, on) };
+                a.blind = true;
+                for i in 0..(n(2) * 30.0) as usize {
+                    input.take(&match i { 0 => vec![down(true)], 8 => vec![down(false)], _ => vec![] });
+                    a.frame(1.0 / 30.0, &input);
+                }
+                a.blind = false;
+                input.take(&[down(false)]);
+                a.frame(0.01, &input);
+                a.frame(0.001, &input);
+                crate::lab::shot(w[3], a.size.0, a.size.1);
+                continue;
+            }
+            "clear" => {
+                let p = a.play.as_mut().unwrap();
+                p.foes.clear();
+                continue;
+            }
             "spawn" => {
                 let p = a.play.as_mut().unwrap();
                 let q = p.men[0].front(n(2), 0.0);

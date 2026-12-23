@@ -246,7 +246,20 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
 /// Two turns around the neck.
 fn scarf(b: &Body, c: Rgb, w: &mut Vec<Garment>) {
     let n = b.at.neck;
-    w.push(garment(c, 0.0, move |s| band(s.p.y + 0.10 * s.p.z.max(-0.06) + 0.012 * (s.round * 2.0 + 0.6).sin(), n + 0.004, 0.034).max(s.arm - 0.02)).loose(move |s| 0.016 + 0.010 * bump(s.p.y + 0.10 * s.p.z.max(-0.06), n + 0.004, 0.030) + 0.0030 * ((s.p.y * 190.0 + s.round * 3.0).sin())).snug(0.05));
+    let o = b.ring(n + 0.020, 0.0, 0.0);
+    let back = b.ring(n + 0.020, PI, 0.0);
+    let side = b.ring(n + 0.020, PI * 0.5, 0.0).x;
+    let (mid, deep) = ((o.z + back.z) * 0.5, (o.z - back.z) * 0.5);
+    for (y, out, thick, tilt) in [(0.002f32, 0.026f32, 0.025f32, 0.30f32), (0.032, 0.017, 0.021, 0.12)] {
+        w.push(garment(c.lit(if thick > 0.022 { 1.0 } else { 1.08 }), 0.0, |_| 1.0).with(move |_, x| {
+            let q = v3(x.x, x.y - n - y + tilt * (x.z - mid), x.z - mid);
+            let (a, d) = (side + out * 0.9, deep + out);
+            let r = (q.x / a).hypot(q.z / d);
+            let turn = q.x.atan2(q.z);
+            let fold = 0.0022 * (turn * 9.0 + q.y * 130.0).sin();
+            (((r - 1.0) * a.min(d)).hypot(q.y * 0.80) - thick - fold) * 0.72
+        }).detail(0.75));
+    }
 }
 fn scarf_end(b: &Body, c: Rgb) -> Drape {
     let at = b.at;
@@ -279,7 +292,7 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
                 cuffs(b, main, &mut w);
                 let vest = second;
                 w.push(garment(vest, 0.0105, move |s| (0.158 - s.y).max(s.y - 0.375 - 0.055 * ease(0.2, 1.2, s.round) + 0.030 * bump(s.p.x, 0.0, 0.03)).max(s.hole)).snug(0.05).of(mat::WOOD));
-                w.push(garment(GOLD, 0.0125, move |s| band(s.y, 0.372 + 0.055 * ease(0.2, 1.2, s.round) - 0.030 * bump(s.p.x, 0.0, 0.03), 0.0042).max(s.hole)).snug(0.05).trim());
+                w.push(garment(GOLD, 0.0146, move |s| band(s.y, 0.372 + 0.055 * ease(0.2, 1.2, s.round) - 0.030 * bump(s.p.x, 0.0, 0.03), 0.0042).max(s.hole)).snug(0.05).trim());
                 lacing(b, 0.190, 0.335, &mut w);
                 belt(0.168, &mut w, LEATHER.lit(0.8), b);
                 hang(&|| skirt(b, 0.168, 0.335, 0.108, 0.0150, main, Some(GOLD), 28, 100));
@@ -400,13 +413,14 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             w.push(garment(CREAM, 0.0, move |s| from(s, 0.03).max(neckline(s, 0.075 + deeper * if f { 1.4 } else { 2.6 }, 0.055)).max(s.arm - l + 0.012)).loose(move |s| 0.0050 + folds(s, at.upper)));
             // a waistcoat, and over it a long coat that stands open
             w.push(garment(second, 0.0100, move |s| (if f { 0.13 } else { 0.0 } - s.y).max(neckline(s, 0.215, 0.050)).max(s.hole)).snug(0.05));
-            w.push(garment(main, 0.0, move |s| from(s, -0.02).max(s.p.y - n - 0.020).max(s.arm - l + 0.035).max(if s.p.z > 0.0 { 0.052 + 0.03 * ease(0.1, 0.4, s.y) - s.p.x.abs() } else { -1.0 })).loose(move |s| 0.0165 + folds(s, at.upper)).snug(0.06));
+            let hem = if f { 0.138 } else { 0.080 };
+            w.push(garment(main, 0.0, move |s| from(s, hem).max(s.p.y - n - 0.020).max(s.arm - l + 0.035).max(if s.p.z > 0.0 { 0.052 + 0.03 * ease(0.1, 0.4, s.y) - s.p.x.abs() } else { -1.0 })).loose(move |s| 0.0165 + folds(s, at.upper)).snug(0.06));
             w.push(garment(GOLD, 0.0, move |s| band(s.arm, l - 0.045, 0.006).max(-s.hole)).loose(|_| 0.0185).trim());
             belt(waist - 0.03, &mut w, LEATHER.lit(0.7), b);
             if f {
-                hang(&|| skirt(b, 0.150, 0.270, 0.095, 0.016, second, Some(GOLD), 28, 100));
+                hang(&|| skirt(b, 0.150, 0.270, 0.050, 0.012, second, Some(GOLD), 28, 100));
             }
-            hang(&|| cape(b, 0.98, main, Some(GOLD), 110, BEHIND));
+            hang(&|| open_skirt(b, hem + 0.012, if f { 0.80 } else { 0.74 }, 0.150, 0.010, main, Some(GOLD), 24, 104, 0.70));
             boots(b, LEATHER.lit(0.75), if f { 0.38 } else { 0.32 }, Some(LEATHER.lit(1.2)), &mut w);
         }
         Outfit::Villager | Outfit::Miss => {
@@ -462,7 +476,7 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             } else {
                 w.push(legs(DARK, 0.16, at.thigh + at.shin - 0.1, 0.006));
                 if show < 3 {
-                    w.push(garment(pale, 0.0, move |s| from(s, 0.02).max(neckline(s, 0.02 + 0.10 * show as f32, 0.060)).max(s.hole)).loose(|_| 0.0060));
+                    w.push(garment(pale, 0.0, move |s| from(s, 0.02).max(neckline(s, 0.02 + 0.10 * show as f32, 0.060)).max(s.hole)).loose(|_| 0.0095));
                 } else {
                     strap(b, &mut w);
                 }
@@ -540,12 +554,13 @@ fn open_skirt(b: &Body, top: f32, len: f32, flare: f32, pleats: f32, colour: Rgb
     let turn = move |i: usize| lerp(gap, TAU - gap, i as f32 / 240.0);
     let pts: Vec<Vec3> = (0..=240).map(|i| b.ring(y0, turn(i), 0.0185)).collect();
     let hips: Vec<Vec3> = (0..=240).map(|i| b.ring(b.at.hip.y - 0.01, turn(i), 0.027)).collect();
+    let over = if part == 104 { 0.018 } else { 0.0 };
     Drape::new(Cut { kind: Kind::Skirt, cols, rows, closed: false, bone: HIPS, stiff: if len < 0.5 { 20.0 } else { 9.0 }, colour, trim, pleats, part }, |u, t| {
         let i = (u * 240.0).round() as usize;
         let (a, h) = (pts[i], hips[i]);
         let y = y0 - len * t;
         let k = ease(0.0, (top + 0.01).max(0.05), y0 - y);
-        let r = lerp(a.flat(), h.flat().max(a.flat()), k) + flare * (t * 0.75 + t * t * 0.25);
+        let r = lerp(a.flat(), h.flat().max(a.flat()), k) + flare * (t * 0.75 + t * t * 0.25) + over;
         let d = v3(a.x, 0., a.z).norm();
         v3(d.x * r, y - b.at.hip.y, d.z * r)
     })

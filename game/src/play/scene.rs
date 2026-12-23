@@ -166,6 +166,7 @@ impl Play {
             e.shade = e.shade.lerp(v3(0.93, 0.85, 0.78), 0.75);
         }
         e.push = [p.x, p.y, p.z, 0.9];
+        e.show = [p.x, p.y + 1.3, p.z, if inside || deep.is_some() { 0.0 } else { 1.25 }];
         let h = &self.men[0];
         let low = if h.alive && h.life < h.max * 0.25 { 0.5 + (self.time * 5.0).sin() * 0.15 } else { 0.0 };
         e.hurt = self.pain.max(low).min(1.0).max(if self.fallen > 0.0 { 1.0 } else { 0.0 });

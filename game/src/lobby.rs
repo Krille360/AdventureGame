@@ -223,12 +223,39 @@ impl Show {
         // mountains far behind, three rows deep
         let mut m = Builder::new();
         let mut r = Rng::new(7);
-        for (z, y, a, c) in [(-46.0f32, 1.6f32, 5.4f32, 0x7c93b0), (-36.0, 0.2, 3.6, 0x5f7a94), (-28.0, -1.4, 2.4, 0x47607a)] {
-            let pts: Vec<Vec3> = (0..=26).map(|i| v3((i as f32 - 13.0) * 4.6, y + r.range(0.0, a), z)).collect();
-            for w in pts.windows(2) {
-                let (p, q) = (w[0], w[1]);
-                m.next().quad([v3(p.x, -30.0, z), v3(q.x, -30.0, z), q, p], hex(c), mat::GLOW);
+        for (row, (z, y, a, c)) in [(-46.0f32, -1.6f32, 9.6f32, 0x9db4d2), (-38.0, -2.6, 6.4, 0x7f98bb), (-30.0, -3.4, 4.0, 0x5f7a94), (-24.0, -4.2, 2.6, 0x42604f)].into_iter().enumerate() {
+            // a ridge folded again and again, finer each time
+            let mut h: Vec<f32> = (0..=12).map(|_| r.f()).collect();
+            let mut k = 0.30;
+            for _ in 0..4 {
+                let mut n = Vec::new();
+                for w in h.windows(2) {
+                    n.push(w[0]);
+                    n.push((w[0] + w[1]) * 0.5 + (r.f() - 0.5) * k);
+                }
+                n.push(h[h.len() - 1]);
+                h = n;
+                k *= 0.56;
             }
+            let n = h.len() - 1;
+            let p = |i: usize| v3((i as f32 / n as f32 - 0.5) * 120.0, y + h[i].max(0.0) * a, z);
+            let haze = hex(0xd8c8bc);
+            for i in 0..n {
+                let (u, v) = (p(i), p(i + 1));
+                let base = hex(c);
+                let deep = if row < 2 { a * (0.16 + 0.16 * h[i]) } else { 0.0 };
+                let (cu, cv) = (u - v3(0., deep * (0.6 + 0.8 * ((i * 7 % 5) as f32 / 5.0)), 0.), v - v3(0., deep * (0.6 + 0.8 * (((i + 1) * 7 % 5) as f32 / 5.0)), 0.));
+                if deep > 0.0 {
+                    m.quad([cu, cv, v, u], if u.y < v.y { hex(0xf6f3f4) } else { hex(0xd3dcec) }, mat::GLOW);
+                }
+                for q in 0..4 {
+                    let f = |c: Vec3, q: usize| v3(c.x, lerp(c.y, y - 7.0, q as f32 / 4.0), z);
+                    m.quad([f(cu, q + 1), f(cv, q + 1), f(cv, q), f(cu, q)], base.mix(haze, 0.13 * q as f32 * if row < 3 { 1.0 } else { 0.0 }), mat::GLOW);
+                }
+                let (lu, lv) = (v3(u.x, y - 7.0, z), v3(v.x, y - 7.0, z));
+                m.quad([v3(u.x, -40.0, z), v3(v.x, -40.0, z), lv, lu], base.mix(haze, if row < 3 { 0.52 } else { 0.0 }), mat::GLOW);
+            }
+            m.next();
         }
         Show { meshes: vec![b.upload(), m.upload()] }
     }

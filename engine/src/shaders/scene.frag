@@ -11,7 +11,7 @@ uniform vec4 uFlash;
 uniform vec4 uLamp[8];
 uniform float uFog, uWet, uGlass;
 uniform vec4 uMood;
-uniform vec4 uCutA, uCutB;
+uniform vec4 uCutA, uCutB, uShow;
 float lit(vec3 n){
   vec4 s=uShadowMat*vec4(vPos+n*.05,1.); vec3 q=s.xyz*.5+.5;
   float e=max(abs(s.x),abs(s.y)); if(e>.98||q.z>1.) return 1.;
@@ -21,7 +21,10 @@ float lit(vec3 n){
 void main(){
   if(dot(vPos,uCutA.xyz)+uCutA.w<0.||dot(vPos,uCutB.xyz)+uCutB.w<0.) discard;
   // leaves right in front of the camera step aside
-  if(vMat==6.){ float q=length(vPos-uEye); if(q<2.6&&hash(gl_FragCoord.xy*.37)>smoothstep(1.2,2.6,q)) discard; }
+  if(vMat==6.){
+    float q=length(vPos-uEye); if(q<1.9+.5*noise(vPos.xz*5.+vPos.y*3.)) discard;
+    if(uShow.w>0.){ vec3 a=uShow.xyz-uEye; float l=length(a), t=dot(vPos-uEye,a)/(l*l); if(t<.93){ float r=length(vPos-uEye-a*t); if(r<uShow.w*(.35+.65*max(t,0.))*(.80+.45*noise(vPos.xz*4.+vPos.y*5.))) discard; } }
+  }
   if(vMat==19.){ vec2 q=vec2(vUv.x+vUv.y,vUv.x-vUv.y)*.5; vec2 f=abs(fract(q)-.5); if(max(f.x,f.y)<.40) discard; }
   vec3 n=normalize(vNorm); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
   float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart;

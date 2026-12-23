@@ -174,6 +174,33 @@ impl Builder {
         self.lathe(Vec3::ZERO, &[(0.0, 0.0), (r0, 0.0), (r1, l), (0.0, l)], sides, col, m);
         self.pop()
     }
+    /// A round shape that follows points in space: place, thickness and colour of each ring.
+    pub fn tube(&mut self, line: &[(Vec3, f32, Rgb)], sides: usize, m: u8) -> &mut Self {
+        let last = line.len() - 1;
+        let along = |i: usize| (line[(i + 1).min(last)].0 - line[i.saturating_sub(1)].0).norm();
+        let first = along(0);
+        let mut x = if first.y.abs() < 0.9 { Vec3::Y.cross(first).norm() } else { v3(1., 0., 0.) };
+        let mut rows: Vec<Vec<u32>> = Vec::new();
+        for (i, &(c, r, col)) in line.iter().enumerate() {
+            let d = along(i);
+            // carried along without twisting
+            x = (x - d * x.dot(d)).norm();
+            let y = d.cross(x);
+            let slope = (line[(i + 1).min(last)].1 - line[i.saturating_sub(1)].1) / (line[(i + 1).min(last)].0 - line[i.saturating_sub(1)].0).len().max(1e-5);
+            rows.push((0..=sides).map(|k| {
+                let (s, q) = (k as f32 / sides as f32 * TAU).sin_cos();
+                let o = x * q + y * s;
+                self.vertex(c + o * r, (o - d * slope).norm(), col, m)
+            }).collect());
+        }
+        for w in rows.windows(2) {
+            for k in 0..sides {
+                let (a, b, c, d) = (w[0][k], w[0][k + 1], w[1][k + 1], w[1][k]);
+                self.idx.extend([a, b, c, a, c, d]);
+            }
+        }
+        self
+    }
     pub fn append(&mut self, verts: &[Vert], idx: &[u32]) {
         let base = self.verts.len() as u32;
         let (top, part) = (self.top, self.part as i8);
