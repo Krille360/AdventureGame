@@ -258,7 +258,9 @@ pub fn road(x: f64, z: f64) -> f64 {
 }
 /// Distance to the nearest street in the capital. Below zero is on the stones.
 pub fn street(x: f32, z: f32) -> f32 {
-    STREETS.iter().fold((x - PLAZA[0]).hypot(z - PLAZA[1]) - PLAZA[2], |d, &[a, b, c, e, w]| {
+    // the cells of the gaol have a floor of stone too
+    let gaol = ((x - 34.0).abs() - 7.0).max((z + 62.0).abs() - 6.0);
+    STREETS.iter().fold(((x - PLAZA[0]).hypot(z - PLAZA[1]) - PLAZA[2]).min(gaol), |d, &[a, b, c, e, w]| {
         let (u, v) = (c - a, e - b);
         let t = (((x - a) * u + (z - b) * v) / (u * u + v * v)).clamp(0.0, 1.0);
         d.min((x - a - u * t).hypot(z - b - v * t) - w)

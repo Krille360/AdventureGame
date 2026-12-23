@@ -112,6 +112,12 @@ impl Play {
         if k(key::N9) {
             self.umbrella();
         }
+        if k(key::U) {
+            self.first = !self.first;
+            if !self.first {
+                self.view.far = self.view.far.max(4.0);
+            }
+        }
         if k(key::Y) {
             self.ride();
         }

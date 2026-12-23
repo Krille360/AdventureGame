@@ -68,7 +68,10 @@ void main(){
   vec3 dusk=mix(uShade,vec3(dot(uShade,vec3(.3,.5,.2))),.55*smoothstep(.62,.88,min(c.r,min(c.g,c.b))));
   vec3 amb=mix(dusk*.92,mix(dusk,uSkyTop,.25)+.06,up);
   vec3 light=mix(amb,uSunCol,sh);
-  for(int i=0;i<8;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=smoothstep(uLamp[i].w,0.,l); light+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
+  vec3 lamp=vec3(0.);
+  for(int i=0;i<8;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=smoothstep(uLamp[i].w,0.,l); lamp+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
+  // many lamps in one room add up, but not without end
+  light+=lamp/(1.+.36*max(lamp.r,0.));
   vec3 o=c*light;
   if(vMat==1.){ float nv=max(dot(n,v),0.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
   vec3 h=normalize(v+uSun);
@@ -76,6 +79,8 @@ void main(){
   if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-max(dot(n,v),0.),3.));
   float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:vMat==1.?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);
+  // the brightest parts bend over instead of burning out
+  o=mix(o,.80+.22*(1.-exp(-(o-.80)/.22)),step(.80,o));
   o=mix(o,c*1.12,glow);
   o=mix(o,uFlash.rgb,max(uFlash.a,0.));
   if(vMat==14.){ float s=noise(vec2(vPos.x*5.+vPos.z*7.,vPos.y*2.6+uTime*6.)),t=noise(vec2(vPos.x*9.-vPos.z*5.,vPos.y*1.5+uTime*8.)); o=mix(vec3(.55,.80,.88),vec3(1.),step(.55,s)*.6+.35*step(.62,t))*mix(uShade,uSunCol,.6); see=mix(.45,.85,step(.5,s)); if(s*.6+t*.5<.28) discard; }

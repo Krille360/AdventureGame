@@ -789,6 +789,10 @@ pub fn demo(script: &str) {
                 }
                 continue;
             }
+            "life" => {
+                a.play.as_mut().unwrap().men[0].life = n(1);
+                continue;
+            }
             "clear" => {
                 let p = a.play.as_mut().unwrap();
                 p.foes.clear();
