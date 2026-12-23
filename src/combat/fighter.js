@@ -28,7 +28,7 @@ export class Fighter {
 
   setClass(id) {
     const old = this.rig, c = this.cls = classes[id]; this.clsId = id
-    const g = this.ai ? { w: 1, a: 1 } : gearOf(id); this.rig = person({ hair: 'messy', hairColor: '#2a2434', ...this.look, ...c.look(this.look), wt: g.w, at: g.a }); this.slots = slotsFor(this); this.mount = null; this.anim = new Animator(this.rig, c.stance)
+    const g = this.ai ? { w: 1, a: 1 } : gearOf(id); this.rig = person({ fine: !this.ai, hair: 'messy', hairColor: '#2a2434', ...this.look, ...c.look(this.look), wt: g.w, at: g.a }); this.slots = slotsFor(this); this.mount = null; this.anim = new Animator(this.rig, c.stance)
     if (old) { G.scene.remove(old.root); this.trail?.remove() }
     this.rig.root.position.copy(this.pos); this.pos = this.rig.root.position; G.scene.add(this.rig.root)
     this.trail = new Trail(c.trail); this.res = c.res.start ?? c.res.max; this.cd = {}; this.guard = 0; this.action = null; this.held = {}; this.buffer = null; this.life = this.life == null ? this.max : clamp(this.life, 1, this.max)
@@ -104,8 +104,9 @@ export class Fighter {
     return 'hit'
   }
   down() {
-    this.life = 0; this.alive = false; this.action = null; this.guard = 0; this.anim.play('die'); this.downT = this === G.player ? 3.4 : 9; this.burn = this.sick = 0; this.dismount(); this.arrested = this.lastFoe?.role === 'guard'
-    if (this === G.player) { G.audio.play('death'); G.hud.fallen() } else if (!this.rogue) G.hud?.tell(this.name + ' is down! They will recover in a moment.')
+    this.life = 0; this.alive = false; this.action = null; this.guard = 0; this.anim.play('die'); this.burn = this.sick = 0; this.dismount(); this.arrested = this.lastFoe?.role === 'guard'; const ring = !!(G.duel || G.bout?.two.includes(this) || this.lastFoe?.sparring); this.downT = this !== G.player ? 9 : ring || this.arrested ? 1.9 : 3.4
+    // i ringen förlorar man, vakterna sätter en i finkan. Bara ute i världen dör man på riktigt.
+    if (this === G.player) { if (ring) G.hud.lost(); else if (this.arrested) { G.audio.play('deny'); G.hud.lost('Arrested') } else { G.audio.play('death'); G.hud.fallen() } } else if (!this.rogue) G.hud?.tell(this.name + ' is down! They will recover in a moment.')
   }
 
   /** want: önskad riktning {x,z} i världen, längd 0–1 */
@@ -140,14 +141,15 @@ export class Fighter {
     this.vy -= 25 * dt; const was = this.air; this.air = max(0, this.air + this.vy * dt); if (!this.air) { if (was > .4) { G.audio.play('land', this.pos); if (!this.busy && !this.mount && this.drop > 3) this.anim.play('land'); this.drop = 0; G.fx.puff(this.pos, '#cbb99c', { n: 5, size: .2 }) } this.vy = 0; this.jumps = 0 }
     this.pos.y = ground + this.air; this.speed = hypot(this.vx, this.vz); this.drop = Math.max(this.drop ?? 0, this.air)
     if (wade && this.speed > 1 && (this.splash = (this.splash ?? 0) - dt) < 0) { this.splash = .22; G.audio.play('splash', this.pos, .5); G.fx.spark({ x: this.pos.x, y: WATER + .1, z: this.pos.z }, '#cfe8ea', { n: 5, speed: 2.6, size: .05 }); G.fx.ground('ring', { x: this.pos.x, z: this.pos.z }, 1.2, '#dff0f0', { life: .5, flatY: WATER + .04 }) }
-    if (m > .05 && !(a && a.t < a.lock) && !this.guard && !this.held.draw) this.yaw = turn(this.yaw, atan2(want.x, want.z), dt * 13)
+    if (this.firstPerson && !(a && a.t < a.lock)) this.yaw = turn(this.yaw, this.aim.yaw, dt * 22)
+    else if (m > .05 && !(a && a.t < a.lock) && !this.guard && !this.held.draw) this.yaw = turn(this.yaw, atan2(want.x, want.z), dt * 13)
     else if (this.guard || this.held.draw) this.yaw = turn(this.yaw, this.aim.yaw, dt * 14)
     const spin = angle(this.yaw - (this.yaw0 ?? this.yaw)) / Math.max(dt, .001); this.yaw0 = this.yaw; this.leanZ = damp(this.leanZ ?? 0, clamp(-spin * .02 * this.speed / 7, -.22, .22), 9, dt); r.root.rotation.set(0, this.yaw, this.leanZ, 'YXZ')
     const big = this.buffs.giant ? 1.55 : 1, [bw, bh] = this.look.build ?? [1, 1]; if (abs(r.root.scale.y - big * bh) > .005) { const k = damp(r.root.scale.y / bh, big, 7, dt); r.root.scale.set(bw * k, bh * k, bw * k) } this.r = .4 * big; this.height = 2.2 * big
     if (this.mount) { const h = this.mount; h.root.position.copy(this.pos); h.root.rotation.set(0, this.yaw, this.leanZ * .6, 'YXZ'); h.animate(dt, { speed: this.speed, up: this.air > .2 ? 1 : 0 }); r.mesh.position.y = r.line.position.y = 1.18 + (this.speed > 3 ? abs(sin(G.time * this.speed * .62)) * .13 : 0); if (this.anim.name !== 'ride') this.anim.play('ride'); this.stepT += dt * this.speed / 9; if (this.stepT > .3 && !this.air) { this.stepT = 0; G.audio.play('hoof', this.pos); G.fx.puff(this.pos, '#cdbb98', { n: 2, size: .3 }) } }
     if (this.speed > 1.5 && !this.air && !this.mount) { this.stepT += dt * (this.speed / 7); if (this.stepT > .3) { this.stepT = 0; if (this === G.player) G.audio.step(c.sturdy, hallAt(this.pos.x, this.pos.z) ? 'wood' : wade ? 'water' : G.paved(this.pos) ? 'stone' : 'grass'); if (this.speed > 6) G.fx.puff({ x: this.pos.x, y: this.pos.y + .05, z: this.pos.z }, '#cdbb98', { n: 1, size: .15, speed: .6 }) } }
     c.tick?.(this, dt)
-    this.anim.update(dt, { speed: this.mount ? 0 : this.speed, idle: this.calm > 5 && !want, air: this.air > .25 && !this.mount, guard: this.guard ?? 0, still: a?.still, stride: c.sturdy ? .82 : 1 })
+    this.anim.update(dt, { speed: this.mount ? 0 : this.speed, idle: this.calm > 5 && !want, air: this.air > .25 && !this.mount, guard: this.guard ?? 0, still: a?.still, eyes: this.firstPerson, stride: c.sturdy ? .82 : 1 })
     if (this.rig.bones.wpn && c.blade) this.trail.update(dt, this.anim.trailing, this.rig.bones.wpn, ...c.blade)
     r.mesh.visible = true; if (r.line) r.line.visible = this.hidden <= 0 && !this.anim.far; r.mat.transparent = this.hidden > 0; r.mat.opacity = this.hidden > 0 ? .35 : 1
   }

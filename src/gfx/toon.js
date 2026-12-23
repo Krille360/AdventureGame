@@ -79,7 +79,7 @@ inkMaterial.onBeforeCompile = sh => {
     .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=inkNormal;')
     .replace('#include <project_vertex>', `#include <project_vertex>
       { vec3 n=-normalize(transformedNormal); // baksidor får vänd normal, vänd tillbaka
-        float w=.0042*clamp(gl_Position.w,2.2,11.);
+        float w=.0026*clamp(gl_Position.w,1.2,14.);
         w*=.72+.5*fract(sin(dot(floor(position*5.),vec3(12.9,78.2,37.7)))*4375.5);
         gl_Position=projectionMatrix*(mvPosition+vec4(n*w,0.)); }`)
 }

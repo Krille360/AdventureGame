@@ -8,6 +8,8 @@ import { max, min, hypot } from '../core/math.js'
 
 const V = () => new T.Vector3(), Q = () => new T.Quaternion(), p = V(), l = V(), w = V(), o = V(), lever = V(), turn = V(), hit = V(), q = Q(), h = Q(), ONE = Q()
 
+export const push = hit
+
 /** Provpunkter längs varje vapen, i vapnets egna mått: [x, y, z, radie]. */
 const row = (a, b, n, r) => Array.from({ length: n }, (_, i) => [0, a + (b - a) * i / (n - 1), 0, r])
 export const outline = {
@@ -24,7 +26,7 @@ export function body(rig, list) { rig.body = list.filter(c => rig.bones[c[0]]).m
 
 const ready = (rig, kind, skip) => { rig.bones.hips.updateWorldMatrix(false, true); const L = []; for (const c of rig.body) if (c.stops.includes(kind) && !skip?.(c)) { c.inv.copy(c.bone.matrixWorld).invert(); L.push(c) } return L }
 /** Hur långt in i kapseln punkten ligger. Vägen ut hamnar i hit, i världens riktningar. */
-function inside(c, x, y, z, r) {
+export function inside(c, x, y, z, r) {
   p.set(x, y, z).applyMatrix4(c.inv); const [sx, sy, sz] = c.s, { a, e } = c, px = p.x / sx, py = p.y / sy, pz = p.z / sz
   const ex = e[0] - a[0], ey = e[1] - a[1], ez = e[2] - a[2], L = ex * ex + ey * ey + ez * ez, t = L ? max(0, min(1, ((px - a[0] / sx) * ex + (py - a[1] / sy) * ey + (pz - a[2] / sz) * ez) / L)) : 0
   let nx = px - a[0] / sx - ex * t, ny = py - a[1] / sy - ey * t, nz = pz - a[2] / sz - ez * t; const d = hypot(nx, ny, nz), deep = c.r + r - d; if (deep <= .003) return 0

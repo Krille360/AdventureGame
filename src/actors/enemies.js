@@ -6,6 +6,7 @@ import { s } from '../core/state.js'
 import { Creature } from './creature.js'
 import { Animator, clips } from './animator.js'
 import { brute, golem, person } from './humanoid.js'
+import { orc as orcLook, frame } from './townsfolk.js'
 import { slime, quadruped } from './beasts.js'
 import { Trail } from '../gfx/fx.js'
 import { toon, flat } from '../gfx/toon.js'
@@ -32,15 +33,15 @@ export const types = {
     attacks: [{ clip: 'throw', speed: .7, range: 16, dmg: 17, cd: 2.8, ranged: 'flask' }, { clip: 'stab', range: 2, reach: 1.7, half: .8, dmg: 12, cd: 1.5, kb: 3 }] },
   golem: { name: 'Rune Warden', rank: 'C', make: golem, stance: 'none', max: 860, r: 1.3, speed: 2.5, sight: 15, xp: 95, gold: 26, voice: 'golem', blood: '#77707f', yields: [['rune', 1, 1]], weight: 3.2, armor: .15, stride: 1.4,
     attacks: [{ clip: 'slam', speed: .5, range: 4, reach: 5, half: 4, dmg: 39, cd: 2.6, kb: 10, warn: 'fill', shock: true, jumpable: true }, { clip: 'sweep', speed: .72, range: 3.4, reach: 3.8, half: 1.4, dmg: 32, cd: 2.2, kb: 9 }, { clip: 'hurl', speed: .7, range: 20, min: 8, dmg: 30, cd: 4.2, ranged: 'rock' }] },
-  orc: { name: 'Orc Warrior', rank: 'C', make: () => brute('orc'), stance: 'axe', max: 420, r: .9, speed: 4.6, sight: 17, xp: 72, gold: 24, voice: 'orc', blood: '#74302f', yields: [['orc', 1, 1]], weight: 1.7, circle: 5.5, blade: [.5, 1.1], stride: 1.15,
+  orc: { name: 'Orc Warrior', rank: 'C', make: () => warrior('orc'), stance: 'axe', max: 420, r: .9, speed: 4.6, sight: 17, xp: 72, gold: 24, voice: 'orc', blood: '#74302f', yields: [['orc', 1, 1]], weight: 1.7, circle: 5.5, blade: [.5, 1.1], stride: 1.15,
     attacks: [{ clip: 'chop', range: 3.2, reach: 2.9, half: .65, dmg: 34, cd: 2, kb: 6, lunge: 1.1, shock: 1.4 }, { clip: 'sweep', range: 2.9, reach: 2.8, half: 1.35, dmg: 28, cd: 2, kb: 7, lunge: .5 }] },
-  orcspear: { name: 'Orc Spearthrower', rank: 'C', make: () => brute('orcspear'), stance: 'spear', max: 300, r: .85, speed: 4.4, sight: 23, xp: 66, gold: 22, voice: 'orc', blood: '#74302f', yields: [['orc', 1, 1]], weight: 1.5, keep: 12, blade: [1.2, 1.8], stride: 1.15,
+  orcspear: { name: 'Orc Spearthrower', rank: 'C', make: () => warrior('orcspear'), stance: 'spear', max: 300, r: .85, speed: 4.4, sight: 23, xp: 66, gold: 22, voice: 'orc', blood: '#74302f', yields: [['orc', 1, 1]], weight: 1.5, keep: 12, blade: [1.2, 1.8], stride: 1.15,
     attacks: [{ clip: 'hurl', range: 22, min: 5, dmg: 29, cd: 3.1, ranged: 'spear' }, { clip: 'stab', speed: .8, range: 3.6, reach: 3.5, half: .5, dmg: 25, cd: 1.8, kb: 5, lunge: .6 }] },
-  bandit: { name: 'Redscarf Bandit', rank: 'D', make: () => person({ hair: pick(['messy', 'short', 'tail']), hairColor: pick(['#2a2434', '#6b4538', '#8a4a30']), outfit: 'swordsman', weapon: 'sword', wt: 0, at: 0, coat: pick(['#5b4a3d', '#4d5548', '#5a4450']), scarf: '#c0453f', eyes: '#7a5a3a' }), stance: 'sword', max: 175, r: .5, speed: 6.4, sight: 18, xp: 52, gold: 34, voice: 'human', yields: null, circle: 4.4, blade: [.25, 1.28],
+  bandit: { name: 'Redscarf Bandit', rank: 'D', make: () => rogue(false), stance: 'sword', max: 175, r: .5, speed: 6.4, sight: 18, xp: 52, gold: 34, voice: 'human', yields: null, circle: 4.4, blade: [.25, 1.28],
     attacks: [{ clip: 'slash1', speed: .55, range: 2.6, reach: 2.4, half: 1.1, dmg: 18, cd: 1.1, kb: 3, lunge: .8, chain: 'slash2' }, { clip: 'slash2', speed: .6, range: 2.6, reach: 2.4, half: 1.1, dmg: 18, cd: 1.3, kb: 3, lunge: .6 }, { clip: 'lunge', speed: .42, range: 6, min: 3, reach: 2.6, half: .5, dmg: 25, cd: 4, kb: 6, lunge: 3.4 }] },
-  banditarcher: { name: 'Redscarf Archer', rank: 'D', make: () => person({ hair: 'tail', hairColor: pick(['#2a2434', '#8a4a30']), outfit: 'hunter', weapon: 'bow', wt: 0, at: 0, coat: '#5b4a3d', scarf: '#c0453f', soft: true }), stance: 'bow', max: 130, r: .5, speed: 6, sight: 26, xp: 50, gold: 32, voice: 'human', yields: null, keep: 13,
+  banditarcher: { name: 'Redscarf Archer', rank: 'D', make: () => rogue(true), stance: 'bow', max: 130, r: .5, speed: 6, sight: 26, xp: 50, gold: 32, voice: 'human', yields: null, keep: 13,
     attacks: [{ clip: 'shootbow', range: 26, dmg: 20, cd: 1.9, ranged: 'arrow' }, { clip: 'bash', speed: .8, range: 2, reach: 1.9, half: .9, dmg: 10, cd: 2, kb: 7 }] },
-  banditking: { name: 'Bandit Queen', rank: 'B', boss: true, make: () => { const r = person({ hair: 'long', hairColor: '#b0403d', outfit: 'swordsman', weapon: 'sword', wt: 4, at: 3, coat: '#7c2f38', cape: '#2f2a3d', scarf: '#c0453f', soft: true, eyes: '#d9a441' }); r.root.scale.setScalar(1.18); return r }, stance: 'sword', max: 3600, r: .6, speed: 7.6, sight: 22, xp: 640, gold: 420, voice: 'human', yields: null, weight: 2.2, blade: [.25, 1.35], leader: true,
+  banditking: { name: 'Bandit Queen', rank: 'B', boss: true, make: () => { const r = person({ sex: 'f', bust: .75, show: 3, muscle: .4, makeup: '#7c2f38', hair: 'wavy', hairColor: '#b0403d', outfit: 'swordsman', weapon: 'sword', wt: 4, at: 3, coat: '#7c2f38', cape: '#2f2a3d', scarf: '#c0453f', soft: true, eyes: '#d9a441' }); r.root.scale.setScalar(1.18); return r }, stance: 'sword', max: 3600, r: .6, speed: 7.6, sight: 22, xp: 640, gold: 420, voice: 'human', yields: null, weight: 2.2, blade: [.25, 1.35], leader: true,
     attacks: [{ clip: 'slash1', speed: .8, range: 2.9, reach: 2.8, half: 1.2, dmg: 27, cd: .6, kb: 3, lunge: 1.2, chain: 'slash2' }, { clip: 'slash2', speed: .8, range: 2.9, reach: 2.8, half: 1.2, dmg: 27, cd: .8, kb: 3, lunge: 1, chain: 'slash3' }, { clip: 'slash3', speed: .8, range: 3, reach: 3, half: .8, dmg: 40, cd: 1.6, kb: 8, lunge: 1, shock: 2 }, { clip: 'lunge', speed: .5, range: 11, min: 4, reach: 2.8, half: .6, dmg: 42, cd: 3.4, kb: 8, lunge: 7.5 }, { clip: 'spin', speed: .85, range: 3.4, reach: 3.4, half: 4, dmg: 24, cd: 7, kb: 5, whirl: true, warn: 'fill' }] },
   chief: { name: 'Goblin Chief', rank: 'B', boss: true, make: () => brute('chief'), stance: 'axe', max: 3800, r: 1.1, speed: 5.4, sight: 20, xp: 420, gold: 180, voice: 'goblin', size: 1.6, blood: '#5f7a35', yields: [['goblin', 2, 3], ['hide', 2, 2]], weight: 2.6, blade: [.5, 1.15], stride: 1.3, leader: true,
     attacks: [{ clip: 'sweep', speed: 1.25, range: 3.6, reach: 3.6, half: 1.4, dmg: 32, cd: 1.1, kb: 7, lunge: 1, chain: 'chop' }, { clip: 'chop', speed: 1.25, range: 3.6, reach: 3.6, half: .7, dmg: 39, cd: 1.3, kb: 7, lunge: 1.3, shock: 2 }, { clip: 'leapslam', range: 13, min: 5, reach: 4, half: 4, dmg: 48, cd: 5, kb: 10, leap: true, warn: 'fill', shock: 5, jumpable: true }] },
@@ -48,6 +49,15 @@ export const types = {
     attacks: [{ clip: 'sweep', speed: .92, range: 5.2, reach: 5.6, half: 1.5, dmg: 53, cd: .9, kb: 11, lunge: 1.6, chain: 'chop' }, { clip: 'chop', speed: .85, range: 5.4, reach: 5.6, half: .6, dmg: 69, cd: 1.7, kb: 10, lunge: 1.8, shock: 3.4 }, { clip: 'leapslam', speed: .92, range: 20, min: 7, reach: 6.5, half: 4, dmg: 80, cd: 7, kb: 14, leap: true, warn: 'fill', shock: 8, jumpable: true }, { clip: 'spin', speed: .8, range: 4.5, reach: 5.2, half: 4, dmg: 39, cd: 6, kb: 9, whirl: true, warn: 'fill' }] },
 }
 clips.slam.hit ??= .36
+/** Orcher i alla sorter: en del är grova bestar, andra vackra krigare av båda könen. Ett fast antal, så att modellerna delas. */
+const warband = {}
+function warrior(kind) {
+  if (random() < .3) return brute(kind)
+  const L = warband[kind] ??= (() => { const R = rng(kind.length * 991 + 7); return Array.from({ length: 7 }, (_, i) => orcLook(R, { sex: i % 2 ? 'm' : 'f', rough: i > 4, outfit: i % 3 ? 'swordsman' : 'hunter', weapon: kind === 'orc' ? 'axe' : 'spear', wt: 1, build: undefined })) })()
+  const o = pick(L), r = person(o), k = o.sex === 'f' ? 1.16 : 1.24; r.root.scale.setScalar(k); r.scale = k; r.height *= k; return r
+}
+const redscarf = {}
+const rogue = archer => { const L = redscarf[archer] ??= (() => { const R = rng(archer ? 311 : 77); return Array.from({ length: 6 }, (_, i) => ({ ...frame(R, { sex: i % 2 ? 'f' : 'm' }), show: 1 + i % 3, hairColor: R.pick(['#2a2434', '#6b4538', '#8a4a30', '#c98a5a']), outfit: archer ? 'hunter' : 'swordsman', weapon: archer ? 'bow' : 'sword', wt: 0, at: 0, coat: R.pick(['#5b4a3d', '#4d5548', '#5a4450']), scarf: '#c0453f', eyes: R.pick(['#7a5a3a', '#5a8a5a', '#8a8790']), scar: i % 3 === 0 || undefined })) })(); return person(pick(L)) }
 /** Hur klipska de är, 0 till 5. Styr om de spärrar av, skenanfaller, blockerar, dricker och väljer offer. */
 const wits = { slime: 0, golem: 1, wolf: 2, goblin: 2, orc: 2, orcspear: 3, goblinthrower: 3, bandit: 4, banditarcher: 4, chief: 4, general: 4, banditking: 5 }
 

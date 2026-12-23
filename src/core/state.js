@@ -1,7 +1,7 @@
 /** Sparfil och utveckling. */
 import { floor } from './math.js'
 import { weaponPower } from './gear.js'
-const fresh = () => ({ cls: null, hero: { name: 'Kai', look: {}, people: 'human' }, stats: { str: 0, agi: 0, vit: 0, int: 0, sen: 0 }, title: null, exp: 0, gold: 60, life: 100, boots: false, vigor: 0, quest: 0, kills: 0, run: 0, win: false, found: [0], loot: [], contracts: {}, accepted: [], base: {}, bounties: [], done: 0, track: null, totals: {}, slain: {}, observed: [], team: [], bag: { potion: 3 }, quick: ['potion', 'mana', null, null], eaten: 0, camps: {}, dead: {}, learned: {}, slots: {}, mastery: {}, craft: {}, gear: {}, horses: [], horse: null, debts: {}, met: [], passes: {}, arena: 0, pvp: true, tips: {}, sens: .0032, volume: .8, music: .7, quality: 'high' })
+const fresh = () => ({ cls: null, hero: { name: 'Kai', look: {}, people: 'human' }, stats: { str: 0, agi: 0, vit: 0, int: 0, sen: 0 }, title: null, exp: 0, gold: 60, life: 100, boots: false, vigor: 0, quest: 0, kills: 0, run: 0, win: false, found: [0], loot: [], contracts: {}, accepted: [], base: {}, bounties: [], done: 0, track: null, totals: {}, slain: {}, observed: [], team: [], bag: { potion: 3 }, quick: ['potion', 'mana', null, null], eaten: 0, camps: {}, dead: {}, learned: {}, slots: {}, mastery: {}, craft: {}, gear: {}, horses: [], horse: null, debts: {}, met: [], passes: {}, arena: 0, pvp: true, tips: {}, sens: .0032, volume: .8, music: .7, quality: 'high', first: false, autoGfx: false })
 export const s = fresh()
 let key = null, onSave = null
 /** Fyller spelet med en hjältes framsteg. key = var de ska sparas, null = ingenstans. */

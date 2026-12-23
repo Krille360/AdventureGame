@@ -4,16 +4,17 @@
  * bagare är samma bagare i morgon. Bara det som ändrats sparas.
  */
 import { G } from '../core/game.js'
+import { sexOf } from '../actors/humanoid.js'
 import { s } from '../core/state.js'
 import { topics, firstNames, quirks, hello } from './opinions.js'
 import { rng, pick, clamp, dist, random, range, heading, abs, round } from '../core/math.js'
 
 export const TOPICS = Object.keys(topics)
-const folkOf = n => n.look?.elf ? 'elf' : n.look?.beast ? 'beast' : 'human'
-export const kinTopic = { human: 'humans', elf: 'elves', beast: 'beastfolk' }
+const folkOf = n => n.look?.elf ? 'elf' : n.look?.beast ? 'beast' : n.look?.orc ? 'orc' : 'human'
+export const kinTopic = { human: 'humans', elf: 'elves', beast: 'beastfolk', orc: 'orcs' }
 const hash = t => { let h = 7; for (const c of t) h = (h * 31 + c.charCodeAt(0)) % 2147483647; return h || 1 }
 /** Hur folken i stort ser på varandra: [medel, spridning]. De enskilda avviker rejält. */
-const bias = { elf: { humans: [-.42, .78], beastfolk: [-.12, .5], elves: [.5, .4] }, beast: { humans: [-.38, .8], elves: [-.2, .5], beastfolk: [.6, .3] }, human: { elves: [.12, .55], beastfolk: [.02, .55], humans: [.3, .4] } }
+const bias = { elf: { humans: [-.42, .78], beastfolk: [-.12, .5], elves: [.5, .4] }, beast: { humans: [-.38, .8], elves: [-.2, .5], beastfolk: [.6, .3] }, human: { elves: [.12, .55], beastfolk: [.02, .55], humans: [.3, .4], orcs: [-.35, .6] }, orc: { orcs: [.4, .5], humans: [-.1, .7], elves: [-.35, .5], beastfolk: [.2, .5] } }
 const minds = new Map()
 export function mindOf(n) {
   if (n.mind) return n.mind
@@ -21,7 +22,7 @@ export function mindOf(n) {
   const R = rng(hash(key)), kin = folkOf(n), views = {}, lean = () => (R() + R() + R() - 1.5) / 1.5
   for (const t of TOPICS) { const [a, b] = bias[kin][t] ?? [.05, .8]; views[t] = clamp(a + lean() * b * 1.5, -1, 1) }
   if (n.role === 'guard') views.ruler = Math.max(views.ruler, .1); if (kin === 'elf') views.magic = Math.max(views.magic, -.1)
-  const plain = !n.named && !n.keeper; m = { key, kin, first: plain ? R.pick(firstNames[kin]) : n.name, job: plain ? n.name : n.title, plain, views, warm: R(), bold: R(), wit: R(), greed: R(), open: R(), quirk: R.pick(quirks), age: kin === 'elf' ? Math.round(R.range(90, 700)) : Math.round(R.range(19, 74)), fond: {} }
+  const plain = !n.named && !n.keeper; m = { key, kin, first: plain ? R.pick(firstNames[kin].filter((_, i) => i % 2 === (sexOf(n.look ?? {}) === 'f' ? 1 : 0))) : n.name, job: plain ? n.name : n.title, plain, views, warm: R(), bold: R(), wit: R(), greed: R(), open: R(), quirk: R.pick(quirks), age: kin === 'elf' ? Math.round(R.range(90, 700)) : Math.round(R.range(19, 74)), fond: {} }
   const old = s.minds?.[key]; if (old?.v) Object.assign(m.views, old.v); minds.set(key, m); return n.mind = m
 }
 /** Det sparade minnet av hjälten. Skapas först när något händer. */

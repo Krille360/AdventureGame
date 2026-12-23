@@ -70,6 +70,7 @@ export const flowers = (x, y, z, w) => { box(wood, x, y, z, w, .3, .4); for (let
 
 /** Bostadshus. Dörren vetter mot +z. */
 export function house(w, d, h, roof, wall, seed) {
+  h = Math.max(h, 6.3) // övervåningen börjar ovanför dörren
   const gable = seed % 2 === 0, up = h * .52, jut = seed % 3 === 0 ? .35 : 0
   box('#9b9088', 0, .25, 0, w + .3, .9, d + .3); box(wall, 0, up / 2 + .2, 0, w, up, d); box(wall, 0, up + (h - up) / 2, jut / 2, w + jut, h - up, d + jut); solid(0, 0, w / 2 + jut / 2, d / 2 + jut / 2, h + 2)
   for (const y of [up, h]) box(wood, 0, y, jut / 2, w + jut + .16, .22, d + jut + .16)
@@ -78,7 +79,7 @@ export function house(w, d, h, roof, wall, seed) {
   const win = (x, y, z, ry) => { const s = sin(ry), c = cos(ry), P = (k, dx, dy, dz, ...r) => part('box', k, x + c * dx + s * dz, y + dy, z - s * dx + c * dz, ...r); P(wood, 0, 0, 0, 1.3, 1.35, .14, 0, ry); P('#f0c274', 0, 0, .06, 1.02, 1.08, .1, 0, ry, 0, true); P(wood, 0, 0, .12, .08, 1.1, .06, 0, ry); P(wood, 0, 0, .12, 1.04, .08, .06, 0, ry); if (seed % 3 !== 1) { P(shade(roof, -.05), -.92, 0, .05, .5, 1.25, .08, 0, ry); P(shade(roof, -.05), .92, 0, .05, .5, 1.25, .08, 0, ry) } }
   win(-w * .3, 1.75, d / 2 + .04, 0); win(w * .3, 1.75, d / 2 + .04, 0); win(-w * .27, up + 1.3, d / 2 + jut + .06, 0); win(w * .27, up + 1.3, d / 2 + jut + .06, 0); for (const s of [-1, 1]) win(s * (w / 2 + .04), up + 1.3, 0, s * Q)
   if (seed % 2) flowers(w * .27, up + .45, d / 2 + jut + .3, 1.3)
-  box(wood, 0, 1.4, d / 2 + .06, 1.7, 2.8, .2); box(R.pick(['#8a5842', '#5e7a6a', '#7d4a4a', '#5b6a88']), 0, 1.32, d / 2 + .16, 1.3, 2.5, .1); part('ball', gold, .45, 1.3, d / 2 + .26, .12, .12, .12); box(stone2, 0, .12, d / 2 + .7, 1.9, .24, 1)
+  box(wood, 0, 1.6, d / 2 + .06, 1.9, 3.2, .2); box(R.pick(['#8a5842', '#5e7a6a', '#7d4a4a', '#5b6a88']), 0, 1.52, d / 2 + .16, 1.5, 2.9, .1); part('ball', gold, .55, 1.4, d / 2 + .26, .12, .12, .12); box(stone2, 0, .12, d / 2 + .7, 1.9, .24, 1)
   porches.push(world(0, d / 2 + 1.5)); // tak
   const span = (gable ? w : d) + jut + 1.1, len = (gable ? d : w) + jut + 1, rise = span * .36, slope = Math.atan2(rise, span / 2), side = hypot(rise, span / 2) + .3
   const O = (k, c, a, y, b, lw, th, ld, r, ...x) => gable ? part(k, c, a, y, b + jut / 2, lw, th, ld, 0, 0, -r, ...x) : part(k, c, b, y, a + jut / 2, ld, th, lw, r, 0, 0, ...x)

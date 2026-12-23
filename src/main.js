@@ -52,7 +52,7 @@ import * as UI from './ui/panels.js'
 import { sin, cos, damp, hypot, dist, max, min, random, abs, angle, heading, nearest } from './core/math.js'
 
 const $ = q => document.querySelector(q), next = () => new Promise(r => setTimeout(r, 16)), say = t => { $('#loading').textContent = t; return next() }
-G.quality = { grass: true, shadows: true, ink: true, scale: 1.5 }
+G.quality = { grass: true, shadows: true, ink: true, scale: 1.5, cap: 2.6e6 }
 
 async function boot() {
   const canvas = $('#view')
@@ -67,7 +67,7 @@ async function boot() {
   const p = G.player = new Fighter({ name: s.hero.name, cls: s.cls, look: s.hero.look }); G.fighters.push(p); p.life = s.life > 0 && s.x != null ? min(s.life, p.max) : p.max; const here = s.x != null && isFinite(s.x) && !worldMap.blocked(s.x, s.z, .3); here ? p.place(s.x, s.z) : p.place(0, 88); p.yaw = Math.PI; G.hud = new HUD(); G.input = new Input(); G.input.yaw = s.yaw ?? 0
   gather(); dummies = new Dummies(); populate(); awaken(); stockWildlife(); moodFx = new Mood(); redraw()
 
-  G.applyQuality = () => { const q = s.quality; Object.assign(G.quality, { high: { grass: true, shadows: true, ink: true, scale: 1.5 }, medium: { grass: true, shadows: true, ink: true, scale: 1 }, low: { grass: false, shadows: false, ink: false, scale: .75 } }[q]); G.sun.castShadow = G.quality.shadows; G.post.u.ink.value = G.quality.ink ? 1 : 0; G.post.u.rich.value = q === 'high' ? 1 : 0; resize() }
+  G.applyQuality = () => { const q = s.quality; Object.assign(G.quality, { ultra: { grass: true, shadows: true, ink: true, scale: 2.5, cap: 9e6 }, high: { grass: true, shadows: true, ink: true, scale: 1.5, cap: 2.6e6 }, medium: { grass: true, shadows: true, ink: true, scale: 1, cap: 2.6e6 }, low: { grass: false, shadows: false, ink: false, scale: .75, cap: 2.6e6 } }[q] ?? {}); G.sun.castShadow = G.quality.shadows; G.post.u.ink.value = G.quality.ink ? 1 : 0; G.post.u.rich.value = q === 'high' || q === 'ultra' ? 1 : 0; resize() }
   G.time = 0; G.applyQuality(); for (let i = 0; i < 2; i++) { step(1 / 60, sky) } G.arrive(); camera(1); draw(); await next(); curtain()
   $('#loading').hidden = true
   const go = () => { G.audio.start(); G.running = true; $('#title').classList.add('go'); $('#hud').hidden = false; setTimeout(() => $('#title')?.remove(), 800); G.input.resume(); G.input.lockBtn.hidden = false; G.input.grab(); if (!s.exp && !s.quest) G.hud.tell('Follow the yellow marker to the Adventure Guild. The door is open.'); persist() }
@@ -75,8 +75,8 @@ async function boot() {
   addEventListener('pagehide', persist); let last = performance.now(), saveT = 6
   let slow = 0
   const loop = now => { requestAnimationFrame(loop); const raw = min(.05, (now - last) / 1000); last = now; if (G.manual) return
-    // hackar det i flera sekunder sänks kvaliteten ett steg
-    if (G.running && !G.paused && !document.hidden) { slow = raw > .031 ? slow + raw : max(0, slow - raw * 2); if (slow > 5 && s.quality !== 'low') { slow = -8; s.quality = s.quality === 'high' ? 'medium' : 'low'; G.applyQuality(); G.hud.tell(`Graphics lowered to ${s.quality} to keep things smooth. Change it in the menu.`) } }
+    // grafiken sänks bara om spelaren själv slagit på det i menyn
+    if (s.autoGfx && G.running && !G.paused && !document.hidden) { slow = raw > .031 ? slow + raw : max(0, slow - raw * 2); if (slow > 5 && s.quality !== 'low') { slow = -8; s.quality = { ultra: 'high', high: 'medium' }[s.quality] ?? 'low'; G.applyQuality(); G.hud.tell(`Graphics lowered to ${s.quality} to keep things smooth. Change it in the menu.`) } }
     G.music.update(mood()); if (G.running && !G.paused) { step(raw, sky); if ((saveT -= raw) < 0) { saveT = 6; persist() } } camera(raw); draw() }
   G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue, figures: { person, brute, dressed, classes, Animator, clips, tangled }, arena: { spar, challenge, watch, versus, tournament, recs, ladder, partners }, brain: { duelist, snapshot, forget, verdict }, Fighter, updateCombat, clearCombat, habits, minds }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
   requestAnimationFrame(loop)
@@ -88,7 +88,7 @@ G.near = p => G.buddy ? min(dist(p, G.player.pos), dist(p, G.buddy.pos)) : dist(
 G.paved = p => inCity(p.x, p.z) && street(p.x, p.z) < 0
 G.refit = () => { G.player.slots = slotsFor(G.player); G.hud.refreshSkills(); save() }
 const persist = () => { if (G.player.alive) save({ x: G.player.pos.x, z: G.player.pos.z, yaw: G.input.yaw, life: G.player.life }) }
-function resize() { const w = innerWidth, h = innerHeight, q = G.quality.scale, d = min(devicePixelRatio || 1, q) * (q < 1 ? q : 1), k = min(d, Math.sqrt(2.6e6 / (w * h))); G.camera.aspect = w / h * (G.split ? .5 : 1); G.camera.updateProjectionMatrix(); G.cam2.aspect = w / h / 2; G.cam2.updateProjectionMatrix(); G.renderer.setPixelRatio(k); G.renderer.setSize(w, h, false); G.post.resize(Math.round(w * k), Math.round(h * k)) }
+function resize() { const w = innerWidth, h = innerHeight, q = G.quality.scale, d = min(devicePixelRatio || 1, q) * (q < 1 ? q : 1), k = min(d, Math.sqrt(G.quality.cap / (w * h))); G.camera.aspect = w / h * (G.split ? .5 : 1); G.camera.updateProjectionMatrix(); G.cam2.aspect = w / h / 2; G.cam2.updateProjectionMatrix(); G.renderer.setPixelRatio(k); G.renderer.setSize(w, h, false); G.post.resize(Math.round(w * k), Math.round(h * k)) }
 const mood = () => G.boss?.dragon ? 'dragon' : G.boss || law.wanted.size ? 'battle' : ['guild', 'inn'].includes(hallAt(G.player.pos.x, G.player.pos.z)?.id) ? 'guild' : peaks.some(p => dist(p, G.player.pos) < p.flat + 45) ? 'peak' : law.here !== 'empire' ? { elf: 'elf', beast: 'beast', human: 'coast' }[law.here] : isSafe(G.player.pos) ? 'town' : G.day > .66 && G.day < .92 ? 'night' : 'wild'
 
 function step(raw, sky) {
@@ -125,8 +125,17 @@ function follow(dt, c, R, p, yaw, pitch, want, solo) {
   // andning och steg ger kameran lite liv
   c.position.y += sin(G.time * 1.1) * .012 + (p.speed > 6 && !p.air ? abs(sin(p.anim.phase)) * .03 : 0); const fov = (G.split ? 64 : 56) + (G.fx?.speed ?? 0) * 9 + (p.mount && p.speed > 13 ? 8 : p === G.player && p.sprint && p.speed > 7 ? 4 : 0); if (abs(c.fov - fov) > .05) { c.fov = damp(c.fov, fov, 9, dt); c.updateProjectionMatrix() } c.updateMatrixWorld(); return R.d
 }
+/** Förstaperson: kameran sitter i ögonhöjd, huvudet göms men händer, vapen och kropp syns. */
+function eyes(dt, c, p, yaw, pitch) {
+  const r = p.rig, k = r.root.scale.y; r.bones.head.updateWorldMatrix(true, false); eye.setFromMatrixPosition(r.bones.head.matrixWorld); const y = eye.y + .13 * k; headY.y = abs(headY.y - y) > .6 ? y : damp(headY.y, y, 26, dt)
+  eye.set(p.pos.x - sin(yaw) * .13, headY.y, p.pos.z - cos(yaw) * .13); dir.set(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)); const q = G.shake * G.shake * .4 + G.shake * .05
+  c.position.copy(eye); look.copy(eye).sub(dir); c.lookAt(look); c.rotation.z += (random() - .5) * q * .06; c.position.y += (random() - .5) * q; const fov = 74 + (p.sprint && p.speed > 7 ? 5 : 0) - (p.held.draw != null ? 14 : 0); if (abs(c.fov - fov) > .05) { c.fov = damp(c.fov, fov, 9, dt); c.updateProjectionMatrix() } c.updateMatrixWorld()
+}
+const headY = { y: 0 }
 function camera(dt) {
-  const p = G.player, I = G.input, want = I.zoom + (G.boss?.dragon ? 6 : G.boss ? 2 : 0) + (p.mount ? 1.6 : 0) - (p.held.draw != null ? 2.2 : 0), solo = !G.buddy || G.split
+  const p = G.player, I = G.input, first = p.firstPerson = !!s.first && !G.split && !G.buddy && !p.buffs.giant; if (p.rig.mask) p.rig.mask.visible = !first; if (p.rig.wasFirst !== first) { p.rig.wasFirst = first; p.rig.bones.head.scale.setScalar(first ? .001 : 1) }
+  if (first) { eyes(dt, G.camera, p, I.yaw, I.pitch); p.rig.root.visible = true; return }
+  const want = I.zoom + (G.boss?.dragon ? 6 : G.boss ? 2 : 0) + (p.mount ? 1.6 : 0) - (p.held.draw != null ? 2.2 : 0), solo = !G.buddy || G.split
   const d = follow(dt, G.camera, rigs[0], p, I.yaw, I.pitch, want, solo); p.rig.root.visible = G.split || d > 1.2; if (G.split) follow(dt, G.cam2, rigs[1], G.buddy, G.buddy.camYaw, .22, 6.6, true)
 }
 function aim(p) {

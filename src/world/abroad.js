@@ -24,7 +24,7 @@ function lantern(x, z, h = 3.2) { part('cyl', ivory2, x, h / 2, z, .14, h, .14);
 function elfHouse(w, h, c, two) {
   part('cyl', '#b9c0bf', 0, .25, 0, w + .5, .8, w + .5); part('cyl', ivory, 0, h / 2 + .3, 0, w, h, w); part('cyl', ivory2, 0, h + .2, 0, w + .3, .3, w + .3); steeple(0, h + .3, 0, w * 1.42, w * 1.05, c)
   if (two) { part('cyl', ivory, w * .42, h * .8 + .6, -w * .2, w * .5, h * 1.6, w * .5); steeple(w * .42, h * 1.6 + .6, -w * .2, w * .78, w * 1, shade(c, .05)) }
-  box(wood2, 0, 1.4, w / 2 - .04, 1.5, 2.7, .3); part('cyl', wood2, 0, 2.7, w / 2 - .04, 1.5, .3, 1.5, Q); part('orb', gold, .4, 1.4, w / 2 + .16, .13, .13, .13)
+  box(wood2, 0, 1.5, w / 2 - .04, 1.6, 3, .3); part('cyl', wood2, 0, 3, w / 2 - .04, 1.6, .3, 1.6, Q); part('orb', gold, .4, 1.4, w / 2 + .16, .13, .13, .13)
   for (const a of [-1.15, 1.15, 2.4, -2.4]) { part('cyl', '#f3e6a8', sin(a) * w * .485, h * .62, cos(a) * w * .485, 1.05, .3, 1.05, Q, 0, -a, true); part('ring', gold, sin(a) * w * .5, h * .62, cos(a) * w * .5, 1.2, 1.2, 2, 0, a) }
   for (let i = 0; i < 7; i++) { const a = R() * TAU; part('ball', R.pick(['#6fb09c', '#8fd0bd', '#d8f5ff']), sin(a) * w * .5, .6 + R() * h * .9, cos(a) * w * .5, .7, .55, .7) }
   porches.push(world(0, w / 2 + 1)); post(0, 0, w / 2 + .1, h)
@@ -33,7 +33,7 @@ function elfHouse(w, h, c, two) {
 function pavilion(name, sub, c, fill) {
   part('cyl', '#c5ccca', 0, .08, 0, 9.4, .22, 9.4); around(6, 4, (x, z) => { part('cyl', ivory, x, 1.9, z, .4, 3.8, .4); part('orb', gold, x, 3.8, z, .55, .3, .55); post(x, z, .25, 4) }, PI / 6)
   part('cyl', ivory2, 0, 4, 0, 9.2, .3, 9.2); steeple(0, 4.1, 0, 10.6, 5.2, c); box(ivory, 0, .6, .6, 4.6, 1.1, .8); box(gold, 0, 1.18, .6, 4.9, .1, 1); solid(0, .6, 2.4, .55, 1.2)
-  sign(name, sub, 0, 3.3, 4.2, 4.8, 1.05); for (let i = 0; i < 9; i++) fill((i - 4) * .5, 1.24, .6, i); box(wood2, 0, 1.2, -3, 3.4, 2.4, .5); for (let r = 0; r < 3; r++) for (let i = 0; i < 8; i++) fill((i - 3.5) * .4, .55 + r * .8, -2.65, i + r); solid(0, -3, 1.8, .4, 3)
+  sign(name, sub, 0, 3.45, 4.2, 4.8, 1.05); for (let i = 0; i < 9; i++) fill((i - 4) * .5, 1.24, .6, i); box(wood2, 0, 1.2, -3, 3.4, 2.4, .5); for (let r = 0; r < 3; r++) for (let i = 0; i < 8; i++) fill((i - 3.5) * .4, .55 + r * .8, -2.65, i + r); solid(0, -3, 1.8, .4, 3)
   return stand(0, -.7)
 }
 const vial = (x, y, z) => { const c = R.pick(['#8fe6e0', '#b9a6ff', '#7fd08a', '#ffd8f0']); part('orb', c, x, y + .14, z, .2, .26, .2, 0, 0, 0, true); part('cyl', gold, x, y + .32, z, .08, .12, .08) }
@@ -69,15 +69,15 @@ const min4 = a => { const k = ((a % Q) + Q) % Q; return Math.min(k, Q - k) }
 // ---------- Djurfolk ----------
 function totem(x, z, s = 1) { const c = [rust, bone, hide2, '#5f7a4c', gold]; for (let i = 0; i < 4; i++) { part('cyl', c[(i + 1) % 5], x, (.9 + i * 1.5) * s, z, 1.2 * s, 1.5 * s, 1.2 * s); box(c[i], x, (1 + i * 1.5) * s, z + .55 * s, .9 * s, .5 * s, .4 * s); for (const k of [-1, 1]) { part('orb', ink, x + k * .28 * s, (1.35 + i * 1.5) * s, z + .55 * s, .2 * s, .2 * s, .16 * s); if (i % 2) part('cone', bone, x + k * .8 * s, (1.5 + i * 1.5) * s, z, .35 * s, 1.1 * s, .35 * s, 0, 0, -k * 1.1) } } for (const k of [-1, 1]) part('cone', bone, x + k * .4 * s, 6.9 * s, z, .3 * s, 1.4 * s, .3 * s, 0, 0, -k * .4); post(x, z, .7 * s, 6) }
 function hut(w, c, seed) {
-  part('cyl', '#b98f62', 0, 1.25, 0, w, 2.5, w); part('cyl', wood, 0, 2.3, 0, w + .2, .2, w + .2); around(9, w * .5, (x, z) => part('cyl', wood, x, 1.3, z, .22, 2.7, .22))
-  part('cone', c, 0, 3.9, 0, w * 1.55, 3.4, w * 1.55); part('cone', shade(c, .06), 0, 4.9, 0, w * 1.05, 3, w * 1.05); part('cone', shade(c, -.05), 0, 6, 0, w * .5, 1.8, w * .5); for (const s of [-1, 1]) part('cyl', wood, s * .25, 7, 0, .12, 2, .12, 0, 0, s * .4)
-  box('#3a2d33', 0, 1.1, w / 2 - .1, 1.5, 2.2, .3); box(R.pick([rust, '#5f7a4c', '#8a5a7a']), -.45, 1.2, w / 2 + .1, .55, 2, .06); for (const s of [-1, 1]) part('cone', bone, s * .95, 2.3, w / 2 + .1, .24, .9, .24, 0, 0, s * .5)
+  part('cyl', '#b98f62', 0, 1.6, 0, w, 3.2, w); part('cyl', wood, 0, 3, 0, w + .2, .2, w + .2); around(9, w * .5, (x, z) => part('cyl', wood, x, 1.65, z, .22, 3.4, .22))
+  part('cone', c, 0, 4.7, 0, w * 1.5, 3.2, w * 1.5); part('cone', shade(c, .06), 0, 5.6, 0, w * 1.05, 3, w * 1.05); part('cone', shade(c, -.05), 0, 6.7, 0, w * .5, 1.8, w * .5); for (const s of [-1, 1]) part('cyl', wood, s * .25, 7.7, 0, .12, 2, .12, 0, 0, s * .4)
+  box('#3a2d33', 0, 1.45, w / 2 - .1, 1.6, 2.8, .3); box(R.pick([rust, '#5f7a4c', '#8a5a7a']), -.45, 1.55, w / 2 + .1, .55, 2.6, .06); for (const s of [-1, 1]) part('cone', bone, s * 1, 2.9, w / 2 + .1, .24, .9, .24, 0, 0, s * .5)
   if (seed % 3 === 0) { for (const s of [-1, 1]) part('cyl', wood, w * .5 + 1.2, 1, s, .1, 2, .1); box(hide, w * .5 + 1.2, 1.2, 0, .06, 1.4, 1.7) } if (seed % 3 === 1) { part('cyl', '#b06a42', -w * .5 - .5, .45, w * .3, .8, .9, .8); part('cyl', '#9a5a38', -w * .5 - 1.1, .3, w * .05, .6, .6, .6) }
   porches.push(world(0, w / 2 + 1)); post(0, 0, w / 2 + .1, 4)
 }
 function awning(name, sub, c, fill) {
-  for (const i of [-1, 1]) for (const j of [-1, 1]) { part('cyl', wood, i * 3.2, 1.7 + (j < 0 ? .3 : 0), j * 2, .22, 3.4 + (j < 0 ? .6 : 0), .22); post(i * 3.2, j * 2, .2, 3) } for (let k = -4; k <= 4; k++) box(k % 2 ? hide : c, k * .78, 3.55, 0, .78, .1, 5, .13)
-  box(wood2, 0, .5, .7, 5, 1, .9); box(hide2, 0, 1.03, .7, 5.3, .1, 1.1); solid(0, .7, 2.6, .55, 1.1); for (let i = 0; i < 9; i++) fill((i - 4) * .54, 1.08, .7, i); box(wood, 0, 1.6, -2.1, 5.6, 2.4, .16); for (let i = 0; i < 8; i++) fill((i - 3.5) * .6, 1.4 + (i % 2) * .5, -1.95, i); sign(name, sub, 0, 3.15, 2.2, 4.6, 1); solid(0, -2.1, 2.8, .3, 3); barrel(3.9, 1); crate(-3.9, .4); return stand(0, -.7)
+  for (const i of [-1, 1]) for (const j of [-1, 1]) { part('cyl', wood, i * 3.2, 2 + (j < 0 ? .3 : 0), j * 2, .22, 4 + (j < 0 ? .6 : 0), .22); post(i * 3.2, j * 2, .2, 3) } for (let k = -4; k <= 4; k++) box(k % 2 ? hide : c, k * .78, 4.2, 0, .78, .1, 5, .13)
+  box(wood2, 0, .5, .7, 5, 1, .9); box(hide2, 0, 1.03, .7, 5.3, .1, 1.1); solid(0, .7, 2.6, .55, 1.1); for (let i = 0; i < 9; i++) fill((i - 4) * .54, 1.08, .7, i); box(wood, 0, 1.6, -2.1, 5.6, 2.4, .16); for (let i = 0; i < 8; i++) fill((i - 3.5) * .6, 1.4 + (i % 2) * .5, -1.95, i); sign(name, sub, 0, 3.7, 2.2, 4.6, 1); solid(0, -2.1, 2.8, .3, 3); barrel(3.9, 1); crate(-3.9, .4); return stand(0, -.7)
 }
 const fang = (x, y, z, i) => i % 2 ? part('cone', bone, x, y + .3, z, .16, .7, .16, .2) : part('box', '#aab4c0', x, y + .25, z, .12, .8, .05, .2), gourd = (x, y, z) => { part('orb', R.pick([rust, '#c9a05a', '#7f8a3a']), x, y + .16, z, .3, .34, .3); part('cyl', wood, x, y + .38, z, .07, .16, .07) }, pelt = (x, y, z, i) => box([hide, rust, '#5b4a42', '#d8c49a'][i % 4], x, y + .1, z, .48, .16 + (i % 3) * .1, .7)
 function thornfang(c) {
@@ -99,7 +99,7 @@ function thornfang(c) {
 }
 
 /** Öppet stånd med skylt och disk. */
-const shed = (c, x, z, ry, name, sub, col) => { let p; frame(c.x + x, c.z + z, ry, () => { for (const i of [-1, 1]) for (const j of [-1, 1]) { part('cyl', wood, i * 2.6, 1.5, j * 1.7, .2, 3, .2); post(i * 2.6, j * 1.7, .2, 3) } for (const s of [-1, 1]) box(shade(col, s * .03), 0, 3.4, s * 1.1, 6.2, .2, 2.7, s * .45); box(wood2, 0, .5, .6, 4.4, 1, .9); solid(0, .6, 2.3, .55, 1.1); sign(name, sub, 0, 2.75, 1.9, 4.2, .95); for (let i = 0; i < 6; i++) gourd((i - 2.5) * .66, 1, .6); p = stand(0, -.8) }); return p }
+const shed = (c, x, z, ry, name, sub, col) => { let p; frame(c.x + x, c.z + z, ry, () => { for (const i of [-1, 1]) for (const j of [-1, 1]) { part('cyl', wood, i * 2.6, 1.85, j * 1.7, .2, 3.7, .2); post(i * 2.6, j * 1.7, .2, 3) } for (const s of [-1, 1]) box(shade(col, s * .03), 0, 4.15, s * 1.1, 6.2, .2, 2.7, s * .45); box(wood2, 0, .5, .6, 4.4, 1, .9); solid(0, .6, 2.3, .55, 1.1); sign(name, sub, 0, 3.3, 1.96, 4.2, .95); for (let i = 0; i < 6; i++) gourd((i - 2.5) * .66, 1, .6); p = stand(0, -.8) }); return p }
 /** Lägger något längs hela stadsmuren utom vid portarna. Norr är alltid stängt bakom slottet. */
 function wallRing(c, n, fn, r = 2.2) { around(n, c.r, (x, z, a, i) => { if (z > -c.r * .5 && min4(a) * c.r < 6.2) return; fn(x, z, a, i); post(x, z, r, 4) }) }
 // ---------- Lastlight, vid världens ände ----------

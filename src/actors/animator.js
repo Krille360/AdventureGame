@@ -5,8 +5,9 @@
  */
 import { G } from '../core/game.js'
 import { flex } from './hands.js'
-import { props } from './props.js'
+import { props, serve, follow } from './props.js'
 import { holdClear, hangClear, shieldClear } from './tangle.js'
+import { sway, still as settle } from './hair.js'
 import { sin, cos, clamp, smooth, damp, abs, PI, lerp } from '../core/math.js'
 
 const snap = t => 1 - (1 - t) ** 4      // fart direkt, sedan bromsa in
@@ -43,6 +44,16 @@ export const clips = {
   clap: { dur: 1.1, hit: .5, keys: [[0, {}], [.35, { chest: [-.15, 0, 0], armR: [-1.4, 0, -1.2], armL: [-1.4, 0, 1.2] }], [.46, { chest: [.1, 0, 0], armR: [-1.45, .5, .1], foreR: [-.5, 0, 0], armL: [-1.45, -.5, -.1], foreL: [-.5, 0, 0] }, snap], [.62, { armR: [-1.4, .5, .1], foreR: [-.5, 0, 0], armL: [-1.4, -.5, -.1], foreL: [-.5, 0, 0] }], [.72, { chest: [.6, 0, 0], armR: [-.9, 0, 0], armL: [-.9, 0, 0], _y: -.3, legL: [-1.1, 0, 0], shinL: [1.4, 0, 0], shinR: [1.1, 0, 0] }, snap], [1.1, {}]] },
   // --- övrigt ---
   eat: { dur: 1.3, hit: .8, keys: [[0, {}], [.25, { head: [.12, 0, 0], armL: [-1.5, 0, -.35], foreL: [-1.75, 0, 0] }], [.45, { head: [.25, 0, 0], armL: [-1.6, 0, -.35], foreL: [-1.95, 0, 0] }], [.62, { head: [.05, 0, 0], armL: [-1.45, 0, -.35], foreL: [-1.75, 0, 0] }], [.8, { head: [.25, 0, 0], armL: [-1.6, 0, -.35], foreL: [-1.95, 0, 0] }], [1.05, { head: [-.1, 0, 0], armL: [-1.2, 0, -.2], foreL: [-1.5, 0, 0] }], [1.3, {}]] },
+  drink: { dur: 1.5, hit: .9, keys: [[0, {}], [.35, { chest: [-.04, 0, 0], head: [-.06, 0, 0] }], [.6, { chest: [-.1, 0, 0], head: [-.3, 0, 0] }], [1.15, { chest: [-.12, 0, 0], head: [-.36, 0, 0] }], [1.5, {}]] },
+  // --- arbete i det fria ---
+  chopwood: { dur: 1.05, loop: true, hit: .52, keys: [[0, { chest: [.1, -.3, 0], armR: [-1, -.3, -.4], foreR: [-.9, 0, 0], wpn: [1.7, 0, 0] }], [.34, { chest: [-.05, -.95, 0], armR: [-1.5, -1.1, -.5], foreR: [-1, 0, 0], wpn: [2.1, 0, 0], armL: [-1.1, .3, .2], foreL: [-1, 0, 0], legR: [.3, 0, 0], legL: [-.3, 0, 0] }, pull], [.52, { chest: [.2, .55, 0], armR: [-1.35, .9, -.2], foreR: [-.2, 0, 0], wpn: [2.5, 0, 0], armL: [-1, .2, .2], foreL: [-.8, 0, 0], legR: [-.2, 0, 0], legL: [.3, 0, 0], _y: -.08 }, snap], [.7, { chest: [.18, .5, 0], armR: [-1.3, .85, -.2], foreR: [-.25, 0, 0], wpn: [2.45, 0, 0], _y: -.07 }], [1.05, { chest: [.1, -.3, 0], armR: [-1, -.3, -.4], foreR: [-.9, 0, 0], wpn: [1.7, 0, 0] }]] },
+  sawing: { dur: .7, loop: true, hit: .35, keys: [0, .35, .7].map((t, i) => [t, { chest: [.45, i % 2 ? .2 : -.2, 0], head: [.1, 0, 0], armR: [i % 2 ? -1.35 : -.7, .1, 0], foreR: [i % 2 ? -.3 : -1.3, 0, 0], wpn: [2.7, 0, 0], armL: [-1.2, 0, 0], foreL: [-.5, 0, 0], _y: -.18, legL: [-.7, 0, 0], shinL: [.9, 0, 0], legR: [.3, 0, 0], shinR: [.5, 0, 0] }]) },
+  mine: { dur: 1.1, loop: true, hit: .55, keys: [[0, { chest: [.2, 0, 0], armR: [-1, 0, 0], foreR: [-.8, 0, 0], wpn: [1.6, 0, 0], armL: [-1, 0, -.1], foreL: [-.8, 0, 0] }], [.36, { chest: [-.3, -.1, 0], armR: [-2.7, 0, -.1], foreR: [-.9, 0, 0], wpn: [2, 0, 0], armL: [-2.5, 0, -.1], foreL: [-1, 0, 0] }, pull], [.55, { chest: [.6, .1, 0], armR: [-1, 0, 0], foreR: [-.2, 0, 0], wpn: [2.4, 0, 0], armL: [-1, 0, -.1], foreL: [-.4, 0, 0], _y: -.16, legL: [-.5, 0, 0], shinL: [.7, 0, 0], legR: [.3, 0, 0], shinR: [.4, 0, 0] }, snap], [1.1, { chest: [.2, 0, 0], armR: [-1, 0, 0], foreR: [-.8, 0, 0], wpn: [1.6, 0, 0], armL: [-1, 0, -.1], foreL: [-.8, 0, 0] }]] },
+  pick: { dur: 1.3, hit: .7, keys: [[0, {}], [.4, { chest: [-.05, .3, 0], head: [-.3, .2, 0], armL: [-2.6, 0, .15], foreL: [-.3, 0, 0] }], [.7, { chest: [.1, .1, 0], head: [-.1, .2, 0], armL: [-1.7, 0, .1], foreL: [-1.2, 0, 0] }], [1.3, {}]] },
+  gather: { dur: 1.1, hit: .6, keys: [[0, {}], [.4, { chest: [.8, 0, 0], head: [.2, 0, 0], armL: [-1.2, 0, 0], foreL: [-.2, 0, 0], armR: [.2, 0, -.3], _y: -.42, legL: [-1.4, 0, 0], shinL: [1.7, 0, 0], legR: [.1, 0, 0], shinR: [1.6, 0, 0] }], [.65, { chest: [.8, .1, 0], head: [.2, 0, 0], armL: [-1.3, .2, 0], foreL: [-.3, 0, 0], armR: [.2, 0, -.3], _y: -.42, legL: [-1.4, 0, 0], shinL: [1.7, 0, 0], legR: [.1, 0, 0], shinR: [1.6, 0, 0] }], [1.1, {}]] },
+  cast: { dur: 1, hit: .5, keys: [[0, {}], [.35, { chest: [-.12, -.3, 0], armR: [-2.5, 0, -.2], foreR: [-1.2, 0, 0], wpn: [1.2, 0, 0] }, pull], [.55, { chest: [.2, .15, 0], armR: [-1.3, 0, 0], foreR: [-.2, 0, 0], wpn: [2.35, 0, 0] }, snap], [1, { armR: [-.95, 0, 0], foreR: [-.75, 0, 0], wpn: [2.35, 0, 0], armL: [-.8, 0, -.25], foreL: [-1, 0, 0] }]] },
+  angle: { dur: 3, loop: true, keys: [0, 1.5, 3].map((t, i) => [t, { chest: [.05, 0, 0], head: [.12, 0, 0], armR: [-.95 - (i % 2) * .04, 0, 0], foreR: [-.75, 0, 0], wpn: [2.35, 0, 0], armL: [-.8, 0, -.25], foreL: [-1, 0, 0] }]) },
+  reel: { dur: .5, loop: true, keys: [0, .25, .5].map((t, i) => [t, { chest: [-.22, i % 2 ? .1 : -.05, 0], head: [.05, 0, 0], armR: [-1.45, 0, 0], foreR: [-1, 0, 0], wpn: [1.75, 0, 0], armL: [-1.05, 0, -.25], foreL: [-1.15 - (i % 2) * .3, 0, 0], _y: -.1, legL: [-.4, 0, 0], shinL: [.5, 0, 0], legR: [.3, 0, 0], shinR: [.3, 0, 0] }]) },
   butcher: { dur: 1.5, hit: 1.2, keys: [[0, {}], ...[0, 1, 2].flatMap(i => [[.25 + i * .36, { chest: [.75, -.25, 0], head: [.2, 0, 0], armR: [-1.5, 0, -.1], foreR: [-1.1, 0, 0], wpn: [2.6, 0, 0], armL: [-.9, 0, 0], _y: -.42, legL: [-1.5, 0, 0], shinL: [1.7, 0, 0], legR: [.1, 0, 0], shinR: [1.7, 0, 0] }], [.4 + i * .36, { chest: [.85, .25, 0], head: [.2, 0, 0], armR: [-.8, .2, 0], foreR: [-.3, 0, 0], wpn: [2.6, 0, 0], armL: [-.9, 0, 0], _y: -.42, legL: [-1.5, 0, 0], shinL: [1.7, 0, 0], legR: [.1, 0, 0], shinR: [1.7, 0, 0] }, snap]]), [1.5, {}]] },
   roll: { dur: .5, flip: 1, keys: [[0, {}], [.08, { chest: [.9, 0, 0], head: [.6, 0, 0], armR: [-1.3, 0, .3], foreR: [-1.5, 0, 0], armL: [-1.3, 0, -.3], foreL: [-1.5, 0, 0], legL: [-1.7, 0, 0], shinL: [2, 0, 0], legR: [-1.7, 0, 0], shinR: [2, 0, 0], _y: -.45 }, snap], [.4, { chest: [.9, 0, 0], head: [.6, 0, 0], armR: [-1.3, 0, .3], foreR: [-1.5, 0, 0], armL: [-1.3, 0, -.3], foreL: [-1.5, 0, 0], legL: [-1.7, 0, 0], shinL: [2, 0, 0], legR: [-1.7, 0, 0], shinR: [2, 0, 0], _y: -.45 }], [.5, {}]] },
   hurt: { dur: .32, keys: [[0, {}], [.06, { chest: [-.4, .35, 0], head: [-.35, .2, .2], armR: [-.5, 0, -.7], armL: [-.4, 0, .8], legL: [-.3, 0, 0], shinL: [.4, 0, 0], _y: -.06 }, snap], [.32, {}]] },
@@ -84,6 +95,9 @@ export const clips = {
   sit: { dur: 9, hold: true, keys: [[0, {}], [.4, { chest: [.25, 0, 0], armR: [-.8, 0, -.1], foreR: [-.7, 0, 0], armL: [-.8, 0, .1], foreL: [-.7, 0, 0], legL: [-1.6, 0, .2], shinL: [1.5, 0, 0], legR: [-1.6, 0, -.2], shinR: [1.5, 0, 0], _y: -.55 }]] },
 }
 
+/** Samma rörelse med andra handen, för den som håller en båge i vänstern. */
+const flipped = {}; for (const n of ['eat', 'drink', 'pick']) flipped[n] = { ...clips[n], keys: clips[n].keys.map(([t, p, e]) => [t, Object.fromEntries(Object.entries(p).map(([b, r]) => [/^(arm|fore|leg|shin)[LR]$/.test(b) ? b.slice(0, -1) + (b.at(-1) === 'L' ? 'R' : 'L') : b, Array.isArray(r) ? [r[0], -r[1], -r[2]] : r])), e]) }
+
 /** Hur vapnet vilar i handen. */
 const stances = {
   sword: { armR: [-.2, 0, -.2], foreR: [-.45, 0, 0], wpn: [1.95, 0, .15], armL: [.05, 0, .16], foreL: [-.3, 0, 0] },
@@ -97,20 +111,20 @@ const stances = {
 }
 
 const ZERO = [0, 0, 0]
-const OPEN = { bolt1: .1, bolt2: .05, raise: .08, slam: .1, channel: 0, wave: 0, clap: 0, clapping: 0, stretch: .1, cower: .15, roar: .9, hurt: .1, die: .15, die2: .2, cheer: 1.3, charge: 1.2, throw: .2, salute: 0, sitchair: .3, sit: .3, spin: .3, land: .15, flip: .8 }, HOLD = { draw: 1, shootbow: 1, eat: 1.1, butcher: 1, smith: 1.2, stir: 1.25, write: 1.15, wipe: .35, toast: 1.2, lute: .7, ride: 1.25, look: .35 }
+const OPEN = { bolt1: .1, bolt2: .05, raise: .08, slam: .1, channel: 0, wave: 0, clap: 0, clapping: 0, stretch: .1, cower: .15, roar: .9, hurt: .1, die: .15, die2: .2, cheer: 1.3, charge: 1.2, throw: .2, salute: 0, sitchair: .3, sit: .3, spin: .3, land: .15, flip: .8 }, HOLD = { draw: 1, shootbow: 1, pick: .9, gather: .7, chopwood: 1.1, mine: 1.1, sawing: .8, reel: 1.2, angle: 1.1, butcher: 1, smith: 1.2, stir: 1.25, write: 1.15, wipe: .35, toast: 1.2, lute: .7, ride: 1.25, look: .35 }
 const close0 = rig => rig.root.visible && (!G.camera || !rig.root.parent || G.camera.position.distanceToSquared(rig.root.position) < 900)
 /** Hur knutna händerna är, 0 öppen till 1.4 knuten. */
-function fingers(a, run) { const n = a.clip && a.name, talk = n === 'talk1' || n === 'talk2', k = talk ? .3 + sin(a.t * 5) * .22 : HOLD[n] ?? OPEN[n] ?? .42 + run * .65 + sin(G.time * .9 + a.phase0()) * .06; return { R: k, L: a.rig.bones.shield ? 1.2 : k } }
+function fingers(a, run) { const n = a.clip && a.name, talk = n === 'talk1' || n === 'talk2', k = talk ? .3 + sin(a.t * 5) * .22 : HOLD[n] ?? OPEN[n] ?? .42 + run * .65 + sin(G.time * .9 + a.phase0()) * .06; const g = a.rig.grab; return { R: g?.R?.curl ?? (a.rig.tool && !a.rig.tool.inFist ? 1.3 : k), L: g?.L?.curl ?? (a.rig.bones.shield ? 1.2 : k) } }
 export class Animator {
   constructor(rig, stance = 'none') { this.rig = rig; this.stance = stance; this.cur = {}; this.phase = Math.random() * 6; this.clip = null; this.y = 0; this.w = 0; this.blink = 2; this.mood = 0; this.moodT = 0; this.lean = 0 }
 
-  play(name, { speed = 1 } = {}) { this.clip = clips[name]; this.name = name; this.t = 0; this.speed = speed; this.out = 0; return this.clip }
+  play(name, { speed = 1 } = {}) { this.clip = this.stance === 'bow' && flipped[name] || clips[name]; this.name = name; this.t = 0; this.speed = speed; this.out = 0; return this.clip }
   stop() { if (this.clip) { this.fade = this.pose; this.clip = null } }
   get trailing() { const c = this.clip; return !!c?.trail && this.t > c.trail[0] && this.t < c.trail[1] }
   express(i, time = .5) { this.mood = i; this.moodT = time }
 
   /** speed = fart i m/s, stride = steglängd, air = i luften, run = framåtlutning */
-  update(dt, { speed = 0, air = false, stride = 1, guard = 0, still = false, idle = false } = {}) {
+  update(dt, { speed = 0, air = false, stride = 1, guard = 0, still = false, idle = false, eyes = false } = {}) {
     // små egenheter när inget händer
     if (idle && !this.clip && speed < .2 && !air && !guard) { this.bored = (this.bored ?? 4 + Math.random() * 6) - dt; if (this.bored < 0) { this.bored = 7 + Math.random() * 10; const L = { sword: ['twirl', 'inspect', 'look', 'stretch'], hammer: ['look', 'stretch', 'nod'], bow: ['look', 'stretch'], staff: ['look', 'inspect', 'stretch'], flask: ['look', 'inspect', 'talk2'], axe: ['look', 'laugh', 'twirl'], spear: ['look', 'nod'], none: ['look', 'stretch'] }[this.stance]; this.play(L[Math.floor(Math.random() * L.length)]) } } else if (this.clip && speed > .8 && ['twirl', 'inspect', 'look', 'stretch', 'nod', 'talk1', 'talk2', 'wave', 'laugh'].includes(this.name)) this.stop()
     const { rig, cur } = this, m = clamp(speed / (5 * stride)), run = clamp((speed / stride - 4) / 4)
@@ -126,6 +140,7 @@ export class Animator {
     if (air) { T.legR = [-.75, 0, 0]; T.shinR = [1.1, 0, 0]; T.legL = [.25, 0, 0]; T.shinL = [.75, 0, 0]; add('armL', -.4, 0, .9); add('armR', .1, 0, -.6) }
     if (guard) { add('armL', -.95 * guard, 0, -.28 * guard); add('foreL', -.35 * guard); add('chest', .16 * guard, .55 * guard); y -= .1 * guard; add('legL', -.4 * guard); add('shinL', .45 * guard); add('legR', .35 * guard) }
 
+    if (eyes && this.stance !== 'none') { add('armR', -.42, 0, .05); add('foreR', -.35); if (this.stance === 'bow') { add('armL', -.5); add('foreL', -.2) } } // i förstaperson hålls vapnet där man ser det
     let rate = 16, spin = 0, flip = 0, fall = 0, string = 0
     const k = this.clip
     if (k) {
@@ -150,7 +165,7 @@ export class Animator {
     }
     for (const n in rig.bones) {
       const b = rig.bones[n]
-      if (n.startsWith('scarf') || n.startsWith('cape') || n.startsWith('tail') || n.startsWith('pad') || n.startsWith('hem') || n.startsWith('fing') || n.startsWith('tip') || n.startsWith('grip') || n === 'shield') continue
+      if (n.startsWith('scarf') || n.startsWith('cape') || n.startsWith('tail') || n.startsWith('pad') || n.startsWith('hem') || n.startsWith('fing') || n.startsWith('tip') || n.startsWith('grip') || n === 'shield' || /^h[sbpt]([RL]?\d)/.test(n)) continue
       const to = T[n] ?? ZERO, o = cur[n] ??= [...to], r = n === 'wpn' || n.startsWith('arm') ? rate * 1.2 : rate
       for (let j = 0; j < 3; j++) o[j] = damp(o[j], to[j], r, dt)
       b.rotation.set(o[0], o[1], o[2])
@@ -161,7 +176,7 @@ export class Animator {
     h.position.y = rig.rest.hips[1] + this.y - abs(fall) * (rig.rest.hips[1] - .2); h.rotation.y += spin; h.rotation.x += flip - fall * 1.45
     if (flip) h.position.y += sin(clamp(this.t / .5) * PI) * .1
     // fingrarna: slappna, knyts när man springer, öppnas i trollformler och gester
-    if (rig.bones.handR && close0(rig)) { flex(rig, fingers(this, run), dt); if (rig.kind === 'human') props(rig, this.clip ? this.name : null) }
+    if (rig.bones.handR && close0(rig)) { if (rig.kind === 'human') { props(rig, this.clip ? this.name : null, this.what); serve(rig, this.clip && this.name, this.t, k?.dur) } flex(rig, fingers(this, run), dt) }
     // axelplåtarna följer med en bit, skölden hålls upprätt
     const { padR, padL, armR, armL, foreL, shield } = rig.bones; if (padR) padR.rotation.set(armR.rotation.x * .3, armR.rotation.y * .3, armR.rotation.z * .45); if (padL) padL.rotation.set(armL.rotation.x * .3, armL.rotation.y * .3, armL.rotation.z * .45)
     // rockens framsida faller över knäna när låret lyfts
@@ -170,8 +185,10 @@ export class Animator {
     const close = rig.root.visible && (!G.camera || !rig.root.parent || G.camera.position.distanceToSquared(rig.root.position) < 1000)
     // på håll räcker kanterna från bildens tuschfilter: hälften så många trianglar
     if (rig.line && rig.root.parent && G.camera) { const far = G.camera.position.distanceToSquared(rig.root.position) > 1000; if (far !== this.far) { this.far = far; rig.line.visible = !far; rig.mesh.castShadow = !far } }
-    if (close) { shieldClear(rig, dt); if (string < .05 || this.stance !== 'bow') holdClear(rig, dt) }
+    if (close) { shieldClear(rig, dt); if (!rig.tool && (string < .05 || this.stance !== 'bow')) holdClear(rig, dt) } follow(rig)
     this.cloth(dt, m, run, spin, close)
+    // håret svänger på riktigt för dem man ser på nära håll
+    if (rig.hair && !eyes) { const near = rig.root.visible && (!G.camera || !rig.root.parent || rig.fresh || G.camera.position.distanceToSquared(rig.root.position) < 260); if (near) sway(rig, dt, G.time, G.wind ?? [.8, .5]); else settle(rig) }
     // ansikte
     if (rig.face) { this.moodT -= dt; this.blink -= dt; if (this.blink < -.12) this.blink = 1.5 + Math.random() * 4; const n = this.clip && this.name, chat = n === 'talk1' || n === 'talk2' || this.speaking > G.time, merry = n === 'cheer' || n === 'laugh' || n === 'wave' || n === 'toast' || n === 'clapping'; rig.face(fall ? 1 : this.moodT > 0 ? this.mood : this.blink < 0 ? 1 : chat && sin(G.time * 13 + this.phase0() * 3) > .1 ? 5 : merry ? 4 : n === 'cower' ? 6 : this.humour ?? 0) }
   }

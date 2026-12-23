@@ -1,0 +1,119 @@
+/**
+ * Hår: frisyrer av kluster som följer skallen, och en liten fysikmotor som låter
+ * dem svänga. Varje fritt hängande del sitter i en kedja av ben. Kedjan har
+ * tröghet, tyngd och vind, och trycks alltid ut ur kropp, armar och rygg.
+ */
+import * as T from 'three'
+import { skull, HEAD } from './face.js'
+import { ease } from './body.js'
+import { inside, push } from './tangle.js'
+import { sin, cos, PI, TAU, abs, max, min, hypot } from '../core/math.js'
+
+export const STYLES = {
+  f: [['long', 'Long'], ['hime', 'Princess cut'], ['wavy', 'Wavy'], ['tail', 'Ponytail'], ['side', 'Side tail'], ['twin', 'Twin tails'], ['braid', 'Braid'], ['bob', 'Bob'], ['bun', 'Bun'], ['wolf', 'Wolf cut'], ['short', 'Short'], ['messy', 'Messy'], ['spiky', 'Spiky'], ['bald', 'None']],
+  m: [['messy', 'Messy'], ['short', 'Short'], ['spiky', 'Spiky'], ['wolf', 'Wolf cut'], ['slick', 'Swept back'], ['long', 'Long'], ['tail', 'Ponytail'], ['wavy', 'Wavy'], ['braid', 'Braid'], ['bun', 'Topknot'], ['bald', 'None']],
+}
+const lerp = (a, b, t) => a + (b - a) * t
+
+/** Bygger frisyren. hy = huvudets mitt över huvudbenet. chains fylls med det som ska röra sig. */
+export function hairdo(k, style, color, hy, kind, { hat, helm, fine = 1, trim = '#c99a45' } = {}) {
+  const chains = [], f = kind === 'f' || kind === 'hag'; if (style === 'bald') return chains
+  const at = (a, y, out = .012) => { if (y > -.55) { const p = skull(a, y, kind, out); return [p[0], p[1] + hy, p[2]] } const p = skull(a, -.3, kind, out); return [p[0], y * HEAD.y + hy, p[2]] } // nedanför skallen hänger det rakt
+  const chain = (name, from, dir, n, len, o = {}) => { const L = len / n; let parent = 'head'; const p = from; for (let i = 0; i < n; i++) { k.bone(name + i, parent, ...(i ? dir.map(v => v * L) : p)); parent = name + i } chains.push({ name, n, L, dir, ...o }); return { name, n, L, from, dir } }
+  /** Vikter för en punkt en bit u (meter) ned i en kedja. */
+  const along = (c, u) => { if (u <= 0) return { head: 1 }; const v = u / c.L, i = min(c.n - 1, Math.floor(v)), w = v - i, e = w * w * .5, b = (1 - w) ** 2 * .5; if (i === 0) return { [c.name + 0]: 1 - e * (c.n > 1 ? 1 : 0), ...(c.n > 1 ? { [c.name + 1]: e } : {}) }; return { [c.name + (i - 1)]: b * .5, [c.name + i]: 1 - b * .5 - (i < c.n - 1 ? e : 0), ...(i < c.n - 1 ? { [c.name + (i + 1)]: e } : {}) } }
+  /** En hårslinga längs en bana. w = bredd, flat = tjocklek. bind(t, punkt) ger vikter. */
+  const strand = (pts, w, { flat = .42, bind, col = color, root = .6, tip = 1, steps = 8, twist = 0 } = {}) => {
+    const C = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p))), n = max(4, Math.round(steps * fine)), side = new T.Vector3(), out = new T.Vector3(), tan = new T.Vector3(), q = new T.Vector3()
+    k.band = .5; k.cloth('head', n + 1, 6, (i, j) => {
+      const t = i / n, a = j / 6 * TAU + PI / 6; C.getPoint(t, q); C.getTangent(t, tan); out.set(q.x, (q.y - hy) * .35, q.z + .01).normalize(); side.crossVectors(tan, out).normalize(); out.crossVectors(side, tan).normalize(); if (twist) side.applyAxisAngle(tan, twist * t)
+      const r = w * .5 * (t < .35 ? lerp(root, 1, ease(0, .35, t)) : (1 - ((t - .35) / .65) ** 2.1) * (1 - tip) + tip * (1 - ((t - .35) / .65) ** 1.7)), x = cos(a) * r, z = sin(a) * r * flat; return [q.x + side.x * x + out.x * z, q.y + side.y * x + out.y * z, q.z + side.z * x + out.z * z, bind?.(t, q) ?? { head: 1 }]
+    }, col, true); k.band = 0
+  }
+  // hätta: täcker skallen från hårfästet och bakåt
+  const back = style === 'short' || style === 'spiky' || style === 'slick' || style === 'messy' && !f || style === 'bun' || style === 'tail' ? -.62 : -.7
+  const edge = a => { const s = abs(Math.atan2(sin(a), cos(a))); return s < .95 ? lerp(f ? .5 : .56, .42, ease(.2, .95, s)) : s < 1.5 ? lerp(.42, -.16, ease(.95, 1.5, s)) : s < 1.95 ? lerp(-.16, -.02, ease(1.5, 1.7, s)) : lerp(-.02, back, ease(1.95, 2.6, s)) }
+  const R = Math.round(9 * fine) + 3, Cn = Math.round(26 * fine) + 6; k.band = .5; k.cloth('head', R, Cn, (i, j) => { const a = j / Cn * TAU, t = i / (R - 1), y = lerp(.995, edge(a), t ** .8), p = skull(a, y, kind, helm ? .004 : hat ? .008 : .012 + .015 * sin((.25 + t * .75) * PI)); return [p[0], p[1] + hy, p[2], { head: 1 }] }, color, true); k.band = 0
+  if (helm) return chains
+  const S = (a, ys, w, o = {}) => strand(ys.map(([y, u, da = 0]) => at(a + da, y, u)), w, o)
+
+  // ---------- Lugg ----------
+  const part = { slick: 0, hime: 0, side: -.35, long: .18, wavy: -.28 }[style] ?? .22, low = hat ? .02 : 0
+  if (style === 'hime') for (let i = -4; i <= 4; i++) S(i * .19, [[hat ? .55 : .9, .012], [.55, .024], [.2, .024], [-.02 - (i % 2 ? .035 : 0), .016]], .05, { tip: .55, flat: .3 })
+  else if (style === 'slick') { for (let i = -5; i <= 5; i++) { const a = i * .24; strand([at(a * .85, .47, .004), at(a * .95, .72, .04), [at(a, .8, .02)[0] * 1.05, hy + HEAD.y * 1.13, .0], [at(a, .8, .02)[0], hy + HEAD.y * .72, -HEAD.z * .98], at(PI - i * .2, -.1, .012)], .07, { tip: .6, root: .8, steps: 12, flat: .5 }) } }
+  else {
+    const n = f ? 7 : 6, len = { short: -.02, bun: .05, tail: 0, spiky: .06, messy: -.05, wolf: -.12 }[style] ?? -.06
+    for (let i = 0; i < n; i++) { const u = i / (n - 1) * 2 - 1, a = part * .5 + u * .82, away = u - part, L = len - .34 * abs(away) ** 1.5 + (i % 2 ? .07 : -.03), sweep = away * (f ? .34 : .28) + (style === 'spiky' || style === 'messy' ? sin(i * 2.3) * .16 : 0)
+      S(part * .55 + u * .3, [[hat ? .52 : .97, .012], [.72, .034 + low, sweep * .7], [.38, .03, sweep * 1.3 + u * .22], [L, .016, sweep * 1.75 + u * .36]], f ? .058 : .056, { tip: .95, flat: .42 }); void a }
+    if (f && ['messy', 'twin', 'bob', 'wolf', 'side'].includes(style) && !hat) strand([[0, hy + HEAD.y * 1.02, .01], [.008, hy + HEAD.y * 1.3, .018], [.03, hy + HEAD.y * 1.38, .05], [.045, hy + HEAD.y * 1.27, .075]], .014, { tip: 1, flat: .7 }) // ett ostyrigt strå
+  }
+  // ---------- Sidolockar ----------
+  const lock = { long: 1.35, hime: .62, wavy: 1.3, twin: .75, tail: .72, side: .8, braid: .75, bun: .72, bob: .5, wolf: .55, short: .3, messy: f ? .55 : .22, spiky: .22, slick: 0 }[style] ?? .3
+  if (lock) for (const [s, n] of [[-1, 'R'], [1, 'L']]) {
+    const top = at(s * 1.12, .3, .02), len = HEAD.y * (.35 + lock * 1.35), c = lock > .4 ? chain('hs' + n, at(s * 1.18, -.05, .02), [0, -1, 0], lock > 1 ? 3 : 2, len) : null, bind = c && ((t, q) => along(c, c.from[1] - q.y)), end = -.05 - len / HEAD.y, wave = style === 'wavy' ? .014 : 0
+    strand([at(s * .55, .8, .014), top, at(s * 1.2, -.12, .022), at(s * 1.18, lerp(-.12, end, .55), .02 + wave), at(s * 1.12, end, .008 - wave)], style === 'hime' ? .066 : .05, { bind, tip: style === 'hime' ? .5 : .95, steps: 10 }); strand([at(s * 1.05, .7, .012), at(s * 1.42, .2, .026), at(s * 1.5, -.18, .02), at(s * 1.5, lerp(-.2, end, .75), .012)], .055, { bind, steps: 9 })
+  }
+  // ---------- Bakhår ----------
+  const spread = f ? 1.32 : 1.2, fall = { long: f ? .52 : .3, hime: .6, wavy: .5, wolf: .2 }[style]
+  if (fall) {
+    const cols = [-1, 0, 1].map((s, i) => chain('hb' + i, at(PI + s * .85, -.35, .016), [0, -1, 0], fall > .3 ? 4 : 2, fall)), n = 13
+    for (let layer = 0; layer < 2; layer++) for (let i = 0; i < n - layer; i++) {
+      const u = (i + layer * .5) / (n - 1) * 2 - 1, a = PI - u * spread, L = fall * (1 - .16 * abs(u) ** 2 - (i % 2 ? .07 : 0) - layer * (style === 'wolf' ? .3 : .12)), end = -.35 - L / HEAD.y, o = .02 - layer * .009, g = (u + 1), ci = min(1, Math.floor(g)), cw = g - ci, wv = style === 'wavy' ? (t => sin(t * 9 + i) * .016) : () => 0
+      const bind = (t, q) => { const d = cols[1].from[1] - q.y, A = along(cols[ci], d), B = along(cols[ci + 1], d), W = {}; for (const b in A) W[b] = (W[b] ?? 0) + A[b] * (1 - cw); for (const b in B) W[b] = (W[b] ?? 0) + B[b] * cw; return W }
+      strand([at(a, layer ? .5 : .88, .002 + o), at(a, .2, .02 + o), at(a, -.35, .014 + o), ...[.3, .6, .85].map(t => at(a, lerp(-.35, end, t), .012 + o + wv(t))), at(a + (style === 'wolf' ? u * .3 : 0), end, style === 'wolf' ? .05 : .004 + wv(1))], style === 'hime' ? .078 : .074, { bind, tip: style === 'hime' ? .45 : .92, steps: 12, flat: .34 })
+    }
+  }
+  if (style === 'bob') for (let l = 0; l < 2; l++) for (let i = 0; i < 12; i++) { const a = PI + ((i + l * .5) / 11 * 2 - 1) * 1.6; S(a, [[l ? .5 : .9, .014], [.3, .034], [-.3, .036], [-.86, .012]], .07, { tip: .6 }) }
+  if (['short', 'messy', 'spiky', 'tail', 'side', 'twin', 'braid', 'bun'].includes(style)) {
+    const wild = style === 'spiky' ? 1 : style === 'messy' ? .45 : 0, n = wild ? 10 : 11
+    for (let l = 0; l < (wild ? 3 : 2); l++) for (let i = 0; i < n; i++) { const a = PI + ((i + l * .5) / (n - 1) * 2 - 1) * 1.75, y0 = [.97, .55, .1][l], y1 = y0 - (wild ? .62 : .85); if (wild) { const j = sin(i * 3.1 + l * 2.3), r = .042 + wild * .034 + j * .012; strand([at(a, y0, .01), at(a + j * .05, y0 - .24, .026 + wild * .008), at(a + j * .12, y0 - .5 + wild * .1 * (2 - l), r), at(a + j * .16, y0 - .72 + wild * .22 * (2 - l), r + .03 * wild + .004)], wild > .8 ? .1 : .104, { tip: .95, root: .95, steps: 7, flat: .4 }) } else if (['tail', 'side', 'twin', 'braid', 'bun'].includes(style)) { if (l) continue; const kx = style === 'side' ? 1.9 : PI; strand([at(a, back + .02, .004), at(a, .0, .014), at(lerp(a, kx, .8), style === 'braid' ? -.25 : .48, .02)], .098, { tip: .35, root: .95, steps: 7, flat: .16 }) } else strand([at(a, y0, .012), at(a, (y0 + y1) / 2, .028), at(a, y1, .01)], .068, { tip: .9, steps: 6 }) }
+    if (wild) for (let i = 0; i < 10; i++) { const a = i / 10 * TAU + .3, r = .62, up = .1 + .2 * wild + .06 * sin(i * 2.7), b = at(a, .72, .012); strand([b, [b[0] * .96, b[1] + HEAD.y * .24, b[2] * .96], [sin(a) * HEAD.x * r * (.95 + .3 * wild), hy + HEAD.y * (1.03 + up * .7), cos(a) * HEAD.z * r - .012], [sin(a) * HEAD.x * r * (1.05 + .6 * wild), hy + HEAD.y * (1.04 + up * 1.25), cos(a) * HEAD.z * r - .04]], .11, { steps: 7, flat: .42, root: .95 }) }
+  }
+  // ---------- Uppsatt ----------
+  const tail = (name, p, dir, len, w, n = 5) => { const c = chain(name, p, dir, n, len); k.add('head', 'ball', trim, p, .05); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU, u = [cos(a) * w * .5, 0, sin(a) * w * .5], P = t => [p[0] + dir[0] * len * t + u[0] * sin(min(1, t * 1.5 + .12) * PI) ** .8 * (1 - t * .5), p[1] + dir[1] * len * t, p[2] + dir[2] * len * t + u[2] * sin(min(1, t * 1.5 + .12) * PI) ** .8 * (1 - t * .5)]; const L = 1 - (i % 3) * .07; strand([p, P(.12), P(.34), P(.62), P(.84), P(L)], w * 1.05, { bind: (t, q) => along(c, hypot(q.x - p[0], q.y - p[1], q.z - p[2])), steps: 12, tip: 1, flat: .7 }) } }
+  if (style === 'tail') tail('hp', hat ? at(PI, -.1, .03) : at(PI, .5, .035), [0, -.94, -.34], f ? .56 : .36, .085)
+  if (style === 'side') tail('hp', at(1.9, .2, .035), [.2, -.97, -.05], .5, .08)
+  if (style === 'twin') for (const [s, n] of [[-1, 'R'], [1, 'L']]) tail('ht' + n, at(s * 1.85, hat ? .1 : .5, .03), [s * .3, -.95, -.08], .58, .078)
+  if (style === 'braid') { const p = at(PI, -.25, .03), len = .52, c = chain('hp', p, [0, -.99, -.12], 5, len); k.band = .4; for (let i = 0; i < 9; i++) { const t = i / 9, r = .034 * (1 - t * .4); for (const s of [-1, 1]) k.add('head', 'orb', color, [p[0] + s * .014 * (i % 2 ? 1 : .6), p[1] - len * t, p[2] - len * .12 * t], [r * 1.9, r * 2.3, r * 1.7], [0, 0, s * .5], 0, along(c, len * t)) } k.band = 0; k.add('head', 'ball', trim, [p[0], p[1] - len * .97, p[2] - .06], .045, [0, 0, 0], 0, along(c, len * .97)); strand([[p[0], p[1] - len * .96, p[2] - .06], [p[0], p[1] - len * 1.06, p[2] - .065], [p[0], p[1] - len * 1.16, p[2] - .07]], .05, { bind: () => along(c, len), steps: 5 }) }
+  if (style === 'bun') { const p = f ? at(PI, .62, .03) : at(PI, .8, .03); k.band = .5; k.add('head', 'orb', color, [p[0], p[1] + .03, p[2] - .012], [.11, .095, .1]); k.band = 0; k.add('head', 'cyl', trim, [p[0], p[1] + .004, p[2] + .004], [.075, .022, .075], [-.8, 0, 0]); for (let i = 0; i < 5; i++) { const a = i * 1.26; strand([[p[0] + cos(a) * .02, p[1] + .05, p[2] + sin(a) * .02], [p[0] + cos(a) * .058, p[1] + .045, p[2] - .01 + sin(a) * .052], [p[0] + cos(a + .9) * .05, p[1] - .002, p[2] - .012 + sin(a + .9) * .046]], .045, { steps: 5 }) } }
+  return chains
+}
+
+/** Djurfolkets och skäggens lösa tofsar byggs med samma slingor. */
+export function beard(k, color, hy, kind, long) {
+  const tuft = (P, w, n = 7) => { const C = new T.CatmullRomCurve3(P.map(p => new T.Vector3(...p))), q = new T.Vector3(); k.cloth('head', n + 1, 6, (i, j) => { const t = i / n, a = j / 6 * TAU, r = w * (.35 + .65 * sin(min(1, t * 1.6 + .25) * PI * .5)) * (1 - t ** 2.4) + .0008; C.getPoint(t, q); return [q.x + cos(a) * r, q.y, q.z + sin(a) * r * .5, { head: 1 }] }, color, true) }, at = (a, y, o) => { const p = skull(a, y, kind, o); return [p[0], p[1] + hy, p[2]] }
+  for (let i = -5; i <= 5; i++) { const a = i * .26, u = abs(i) / 5, y0 = -.8 + .62 * u ** 1.5, L = (long ? .14 : .05) * (1 - u * .75), e = at(a * .82, min(y0 - .12, -.88 + .3 * u), .012); tuft([at(a, y0, .003), at(a * .95, y0 - .1, .013), e, [e[0] * .85, e[1] - L, e[2] + .012]], .026) }
+  for (const s of [-1, 1]) tuft([at(s * .02, -.565, .004), at(s * .16, -.585, .009), at(s * .32, -.66, .007), at(s * .42, -.76, .004)], .011)
+}
+
+// ---------- Fysiken ----------
+const root = new T.Vector3(), want = new T.Vector3(), v = new T.Vector3(), d = new T.Vector3(), r0 = new T.Vector3(), q = new T.Quaternion(), pq = new T.Quaternion(), hq = new T.Quaternion(), iq = new T.Quaternion()
+/** Kopplar kedjorna till en levande figur. */
+export function attachHair(rig, chains) { rig.hair = chains.filter(c => rig.bones[c.name + 0]).map(c => ({ ...c, b: Array.from({ length: c.n }, (_, i) => rig.bones[c.name + i]), dir: new T.Vector3(...c.dir).normalize(), p: Array.from({ length: c.n + 1 }, () => new T.Vector3()), o: Array.from({ length: c.n + 1 }, () => new T.Vector3()), live: false })) }
+/** Ett steg. wind = [x, z] i världen. */
+export function sway(rig, dt, time, wind = [0, 0]) {
+  const H = rig.hair; if (!H?.length || dt <= 0) return
+  const head = rig.bones.head; rig.root.updateWorldMatrix(true, false); rig.bones.hips.updateWorldMatrix(false, true); head.getWorldQuaternion(hq); const scale = rig.root.scale.y, L = []; for (const c of rig.body ?? []) if (c.stops.includes('h')) { c.inv.copy(c.bone.matrixWorld).invert(); L.push(c) }
+  dt = min(dt, .034)
+  for (const c of H) {
+    c.b[0].getWorldPosition(root); if (!c.live || c.p[0].distanceToSquared(root) > 1.4) { d.copy(c.dir).applyQuaternion(hq); for (let i = 0; i <= c.n; i++) { c.p[i].copy(root).addScaledVector(d, c.L * scale * i); c.o[i].copy(c.p[i]) } c.live = true }
+    c.p[0].copy(root); const seg = c.L * scale, keep = Math.exp(-3.4 * dt), stiff = c.stiff ?? 1
+    for (let i = 1; i <= c.n; i++) {
+      const p = c.p[i], o = c.o[i], gust = sin(time * 2.3 + p.x * .7 + p.z * .9 + i * .5) * .5 + .6; v.subVectors(p, o).multiplyScalar(keep); o.copy(p); p.add(v); p.y -= 9.8 * dt * dt * .82; p.x += wind[0] * gust * dt * dt; p.z += wind[1] * gust * dt * dt
+      // håret vill tillbaka till sin form, mest vid roten
+      d.copy(c.dir).applyQuaternion(hq); want.copy(c.p[i - 1]).addScaledVector(d, seg); p.lerp(want, (1 - Math.exp(-dt * (i === 1 ? 15 : 7 / i))) * stiff)
+      for (let it = 0; it < 2; it++) { for (const s of L) if (inside(s, p.x, p.y, p.z, .022 * scale)) p.add(push); v.subVectors(p, c.p[i - 1]); const l = v.length() || 1e-5; p.copy(c.p[i - 1]).addScaledVector(v, seg / l) }
+    }
+  }
+  // bakhårets tre kedjor hålls ihop, så att håret rör sig som ett sjok
+  const mid = H.find(c => c.name === 'hb1'); if (mid) for (const c of H) if (c.name === 'hb0' || c.name === 'hb2') { const m = c.p[0].distanceTo(mid.p[0]) * 1.12; for (let i = 1; i <= c.n; i++) { v.subVectors(c.p[i], mid.p[i]); const l = v.length(); if (l > m) { v.multiplyScalar((l - m) / l * .5); c.p[i].sub(v); mid.p[i].add(v.multiplyScalar(.5)) } } }
+  // vrid benen så att de pekar längs kedjan
+  for (const c of H) {
+    pq.copy(hq); for (let i = 0; i < c.n; i++) { v.subVectors(c.p[i + 1], c.p[i]).normalize().applyQuaternion(iq.copy(pq).invert()); q.setFromUnitVectors(c.dir, v); c.b[i].quaternion.copy(q); pq.multiply(q) }
+  }
+  void r0
+}
+/** På håll hänger håret stilla. */
+export function still(rig) { for (const c of rig.hair ?? []) if (c.live) { c.live = false; for (const b of c.b) b.quaternion.identity() } }
+/** Hur djupt håret ligger inne i kroppen just nu. Används av testet. */
+export function hairClash(rig) { let deep = 0, at = ''; for (const c of rig.hair ?? []) for (let i = 1; i <= c.n; i++) for (const s of rig.body) if (s.stops.includes('h')) { const e = inside(s, c.p[i].x, c.p[i].y, c.p[i].z, 0); if (e > deep) { deep = e; at = c.name + '>' + s.name } } return { deep, at } }

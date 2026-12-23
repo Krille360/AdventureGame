@@ -172,10 +172,11 @@ export function buildSky() {
   // Dygnet: morgon, dag, solnedgång och en ljus sommarnatt
   const keys = [
     [0, '#3f83bd', '#c5e0df', '#ffe2b0', '#fff2dc', 2.3, 1.75, '#c3dcdf', 0],
-    [.45, '#4079b6', '#cfe0d6', '#ffdca4', '#ffedcf', 2.25, 1.7, '#c8dbd8', 0],
-    [.62, '#51548f', '#efb18a', '#ffa066', '#ffc391', 2.0, 1.5, '#dba993', 0],
-    [.75, '#27315f', '#7a6f9b', '#e78d7e', '#aab0ea', 1.0, 1.12, '#585a86', .9],
-    [.88, '#2f4577', '#a58fae', '#ffb48f', '#d5c4ea', 1.3, 1.3, '#8d85a8', .5],
+    [.46, '#4079b6', '#cfe0d6', '#ffdca4', '#ffedcf', 2.25, 1.7, '#c8dbd8', 0],
+    [.56, '#51548f', '#efb18a', '#ffa066', '#ffc391', 2.0, 1.5, '#dba993', .05],
+    [.66, '#141c40', '#39406e', '#6d5a86', '#8f9ce0', .62, .74, '#2c3358', 1],
+    [.86, '#141c40', '#39406e', '#6d5a86', '#8f9ce0', .62, .74, '#2c3358', 1],
+    [.94, '#3a5488', '#d9a8a4', '#ffb48f', '#f0cdd0', 1.6, 1.4, '#b39fb0', .25],
     [1, '#3f83bd', '#c5e0df', '#ffe2b0', '#fff2dc', 2.3, 1.75, '#c3dcdf', 0],
   ].map(k => k.map((v, i) => typeof v === 'string' ? new T.Color(v) : v))
   const dir = new T.Vector3(), tmp = new T.Color(), near = []
@@ -183,7 +184,7 @@ export function buildSky() {
   /** Skuggorna följer den som kameran tittar på, även i delad skärm. */
   G.lightFor = (P, cam) => { const s = 92 / 2048 * 8; sun.target.position.set(Math.round(P.x / s) * s, P.y, Math.round(P.z / s) * s); sun.position.copy(sun.target.position).addScaledVector(dir, 130); sun.target.updateMatrixWorld(); sky.position.copy(cam.position) }
   return dt => {
-    G.day = (G.day + dt / 900) % 1
+    { const d = G.day + dt / 1080; if (d >= 1) G.dawn?.(); G.day = d % 1 }
     let i = 0; while (keys[i + 1][0] < G.day) i++
     const a = keys[i], b = keys[i + 1], t = smooth((G.day - a[0]) / (b[0] - a[0])), u = mat.uniforms
     u.top.value.lerpColors(a[1], b[1], t); u.low.value.lerpColors(a[2], b[2], t); u.warm.value.lerpColors(a[3], b[3], t)
@@ -191,7 +192,7 @@ export function buildSky() {
     G.scene.fog.color.lerpColors(a[7], b[7], t); u.night.value = a[8] + (b[8] - a[8]) * t
     G.sea.sky.value.copy(u.low.value); G.sea.light.value = .45 + .55 * sun.intensity / 2.3; uniforms.dark.value = u.night.value; G.night = u.night.value
     // skuggans färg följer dagen: blå mitt på dagen, vinröd i solnedgången, djupblå på natten
-    uniforms.shade.value.setRGB(.37, .37, .5).lerp(tmp.copy(b[3]).multiplyScalar(.52), clamp(1 - abs(G.day - .62) / .14) * .55).lerp(tmp.setRGB(.24, .27, .46), u.night.value * .8)
+    uniforms.shade.value.setRGB(.37, .37, .5).lerp(tmp.copy(b[3]).multiplyScalar(.52), clamp(1 - abs(G.day - .56) / .12) * .55).lerp(tmp.setRGB(.24, .27, .46), u.night.value * .8)
     if ((pickT -= dt) < 0 && G.player) { pickT = .4; const P = G.player.pos; near.length = 0; for (const l of lamps) { const q = l.pos ?? l, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k, q, 1]) } for (const f of fires) { const q = f.pos ?? f, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k - 40, q, 2]) } near.sort((a, b) => a[0] - b[0]) }
     glows.forEach((l, i) => { const n = near[i], hall = G.player && hallAt(G.player.pos.x, G.player.pos.z), on = n ? (n[2] > 1 ? .35 + .65 * u.night.value : u.night.value) + (hall ? .3 : 0) : 0; if (n && l.n !== n[1]) { l.n = n[1]; l.intensity = 0; l.position.set(n[1].x, (n[1].y ?? soil(n[1].x, n[1].z)) + (n[2] > 1 ? 1.4 : n[1].y == null ? 3.5 : 0), n[1].z); l.color.copy(G.law?.here === 'elf' && n[2] < 2 ? cool : warm) } l.intensity += (on * (n?.[2] > 1 ? 15 : 13) * (.93 + .07 * sin(G.time * 9 + i * 2) * sin(G.time * 5.3)) - l.intensity) * Math.min(1, dt * 5) })
     const rise = .52 + .26 * cos(G.day * TAU), az = -.9 + sin(G.day * TAU) * .5

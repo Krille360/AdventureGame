@@ -50,7 +50,9 @@ export class HUD {
   loot(it, n) { const d = document.createElement('div'); d.textContent = `+${n} ${it.name ?? it}`; const g = $('#gains'); g.append(d); while (g.children.length > 6) g.firstChild.remove(); setTimeout(() => d.remove(), 3000) }
   pain(k) { G.post.u.hurt.value = max(G.post.u.hurt.value, k) }
   dim(t) { this.gloom = t }
-  fallen() { $('#fallen').classList.add('on') } risen() { $('#fallen').classList.remove('on') }
+  /** Döden är på riktigt. En förlust i ringen är bara en förlust: den visas en stund och är glömd. */
+  fallen() { const e = $('#fallen'); clearTimeout(this.lostT); e.className = 'on'; e.textContent = 'You have fallen' } risen() { if (!$('#fallen').classList.contains('lost')) $('#fallen').className = '' }
+  lost(t = 'You have lost') { const e = $('#fallen'); e.textContent = t; e.className = 'on lost'; clearTimeout(this.lostT); this.lostT = setTimeout(() => { e.className = 'lost' }, 2600) }
 
   /** Text fäst vid en punkt i världen. */
   #label(pos, y, html, cls = '') {
@@ -88,7 +90,7 @@ export class HUD {
     const boss = G.enemies.filter(e => e.boss && e.active && !e.dead && (e.dragon ? e.state !== 'sleep' && e.state !== 'parley' : e.state === 'fight') && dist(e.pos, P) < 75).sort((a, b) => dist(a.pos, P) - dist(b.pos, P))[0] ?? (G.duel?.alive ? Object.assign(G.duel, { hp: G.duel.life }) : null), B = $('#boss'); G.boss = boss; B.classList.toggle('on', !!boss)
     if (boss) { B.children[0].textContent = boss.name; B.children[1].textContent = boss.rank; set('#boss .fill', boss.hp / boss.max); set('#boss .lag', boss.hp / boss.max); $('#boss .poise').hidden = !boss.dragon; if (boss.dragon) set('#boss .poise i', boss.poise / (100 + boss.phase * 25)) }
     const land = law.here, z = zoneName(P); if (land !== this.land) { const first = this.land === undefined; this.land = land; if (!first) { const r = realms[land], e = $('#zone'); this.zone = z; e.innerHTML = `<span style="color:${r.pale}">${r.name}</span><small>${r.sub ?? 'Welcome back across the border'}</small>`; e.style.opacity = 1; this.t['#zone'] = 4; G.audio.play('horn', null, .35) } } else if (z !== this.zone) { this.zone = z; const c = camps.find(c => c.name === z), e = $('#zone'); e.innerHTML = z + (c && !c.leader?.dead ? `<small>Enemy camp · Rank ${c.leader?.rank ?? c.rank ?? 'A'}</small>` : isSafe(P) ? '<small>Safe ground</small>' : ''); e.style.opacity = 1; this.t['#zone'] = 2.6 }
-    const hh = (G.day * 24 + 9) % 24; $('#clock').textContent = `${String(Math.floor(hh)).padStart(2, '0')}:${String(Math.floor(hh % 1 * 6) * 10).padStart(2, '0')} · ${z}`
+    const hh = (G.day * 24 + 7) % 24; $('#clock').textContent = `${String(Math.floor(hh)).padStart(2, '0')}:${String(Math.floor(hh % 1 * 6) * 10).padStart(2, '0')} · ${z}`
     drawRadar(this.radar)
   }
   #quick() { const h = s.quick.map((id, i) => `<div class="${id && have(id) ? '' : 'out'}">${id ? itemIcon(items[id]) : ''}<kbd>${i + 1}</kbd><b>${id ? have(id) : ''}</b></div>`).join('') + `<div class="util" title="Eat">${icon('meat')}<kbd>5</kbd></div><div class="util" title="Make camp">${icon('tent')}<kbd>6</kbd></div>`; if (h !== this.qh) { this.qh = h; $('#quick').innerHTML = h; [...$('#quick').children].forEach((d, i) => { d.onpointerdown = e => { e.preventDefault(); i < 4 ? G.quick(i) : i === 4 ? eatBest() : makeCamp() } }) } }
