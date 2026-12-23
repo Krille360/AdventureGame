@@ -37,7 +37,7 @@ export const law = G.law = {
   },
   pay() { const id = law.here, n = law.owed(id); if (s.gold < n) return false; s.gold -= n; delete s.debts[id]; wanted.clear(); save(); return true },
   update(dt) {
-    law.watch(dt)
+    law.watch(dt); G.patrol?.(dt)
     if (scene) scene.t -= dt
     for (const [f, t] of wanted) {
       const seen = f.alive && !(f.hidden > 0) && G.folk.some(g => g.role === 'guard' && g.realm === law.where && !g.dead && dist(g.pos, f.pos) < 34) && cityAt(f.pos.x, f.pos.z, 18) === law.where; wanted.set(f, seen ? Math.max(t, 22) : t - dt); if (t - dt <= 0 || !f.alive && f.downT < .3) { wanted.delete(f); if (!wanted.size) G.hud.tell(law.owed(law.where) ? `The guards have lost you. You still owe ${realms[law.where].short} ${law.owed(law.where)} gold.` : 'The guards stand down.') }
@@ -54,5 +54,5 @@ G.onAssault = (src, victim, n) => {
   if (victim.kind === 'fighter' && victim.ai && !victim.rogue && !src.ai) { victim.anger += n / victim.max; victim.foe = null; if (victim.anger > .22 && !victim.warned) { victim.warned = true; G.hud.shout(victim.name, { Yuna: '“That was my good arm!”', Iris: '“I can stop healing you, you know.”', Bryn: '“Do that again. I dare you.”' }[victim.name] ?? '“Hey!”') } if (victim.anger > .6) { victim.rogue = src; G.hud.shout(victim.name, '“That is it. We are DONE.”') } }
 }
 /** I Lightholm vaknar man i fängelset, i de andra länderna blir man utkastad genom porten. */
-G.jail = f => { const c = seatOf(law.where), p = law.where === 'empire' ? spots.gaol : { x: c.x, z: c.z + c.r + 12 }; f.place(p.x, p.z); wanted.delete(f) }
+G.jail = f => { const c = seatOf(law.where), p = law.where === 'empire' && !G.outcast ? spots.gaol : { x: c.x, z: c.z + c.r + 12 }; f.place(p.x, p.z); wanted.delete(f) }
 export const outlaw = () => wanted.has(G.player)

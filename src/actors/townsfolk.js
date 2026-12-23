@@ -58,6 +58,7 @@ export class Townsman extends Creature {
     if (this.away) { this.show(false); return } if (d > 88 && !(this.role === 'guard' && this.foe)) { this.show(false); if (this.walk && random() < dt * .1) this.stride(3, dt); else if (this.role === 'guard' && !this.walk && dist(this.pos, this.home) > 2 && G.near(this.home) > 70) { this.pos.set(this.home.x, height(this.home.x, this.home.z) + (this.up ?? 0), this.home.z); this.yaw = this.home2; this.nav = null } return } if (!this.active) this.show(true)
     const k = this.status(dt); if (this.dead) return; this.lineT = (this.lineT ?? 0) - dt; if (this.lineT < 0) this.line = null; if (this.reply && (this.reply.t -= dt) < 0) { const r = this.reply; this.reply = null; if (this.state === 'calm') r.fn() }
     if (this.hp < this.max && G.time - (this.lastHit ?? -99) > 12) this.hp = min(this.max, this.hp + this.max * .1 * dt)
+    if (G.outcast && this.state === 'calm' && (this.eyeT = (this.eyeT ?? random()) - dt) < 0) { this.eyeT = .35; G.dread(this, dist(G.player.pos, this.pos)) }
     let v = 0, y = this.yaw; const P = nearest(G.fighters.filter(f => !f.minion && !f.ai), this.pos)?.pos ?? G.player.pos, near = dist(P, this.pos)
     if (!k) v = 0
     else if (this.role === 'guard') [v, y] = this.duty(dt)

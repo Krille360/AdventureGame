@@ -4,7 +4,7 @@ import { G } from '../core/game.js'
 import { shapes } from '../gfx/kit.js'
 import { toon } from '../gfx/toon.js'
 import { fountain, buildWaters } from '../gfx/water.js'
-import { height, block, seats, stops, camps, peaks, road, street, streets, halls, CITY, PLAZA, YARD, ARENA, STABLE, GAOL, MARKET, CHAPEL, PARK, chests, enclose, deck, caves, DEPTH } from './map.js'
+import { height, block, seats, stops, camps, HOLLOW, peaks, road, street, streets, halls, CITY, PLAZA, YARD, ARENA, STABLE, GAOL, MARKET, CHAPEL, PARK, chests, enclose, deck, caves, DEPTH } from './map.js'
 import { R, Q, gold, ink, wood, wood2, cream, red, blue, stone, stone2, mills, doors, lamps, chimneys, cityTrees, spots, frame, world, part, box, solid, shade, shift, banner, sign, picture, hangSign, tower, lamp, barrel, crate, flowers, house, fire, tent, fence, turnY, finish, chandelier, counter, shelf, bottle, book, table, rug, hearth } from './build.js'
 import { still } from './stream.js'
 import { buildAbroad, hamlet, raiseSpires } from './abroad.js'
@@ -200,6 +200,20 @@ function camp(c) {
   if (orc) frame(c.x, c.z, 0, () => { for (const s of [-1, 1]) part('cyl', wood, s * 2.3, 1.1, 0, .2, 2.4, .2); part('cyl', '#4d4a55', 0, 2.2, 0, .12, 5, .12, 0, 0, Q); part('orb', '#9b5a43', 0, 2.2, 0, 2, .85, .85); part('orb', '#874a38', 1.15, 2.3, 0, .7, .6, .6) })
   for (let i = 0; i < (orc ? 14 : 8); i++) { const a = R() * TAU, r2 = c.r * (.35 + R() * .45), t = R(); frame(c.x + sin(a) * r2, c.z + cos(a) * r2, 0, () => { if (t < .4) box('#7d5845', 0, .4, 0, .9, .9, .9, 0, R() * 3); else if (t < .7) part('cyl', '#6f4c3c', 0, .55, 0, .8, 1.1, .8); else for (let k = -1; k < 2; k++) { part('cyl', wood, k * .3, .9, 0, .07, 1.9, .07, .25); part('gem', '#8f939c', k * .3, 1.9, .25, .24, .5, .08) } }) }
 }
+/** De utstöttas läger: lappade tält kring en eld, några disklösa handelsmän och en tavla med lappar ingen annan vill ha. */
+function hollow() {
+  const { x, z, r } = HOLLOW, seat = (a, d) => ({ x: x + sin(a) * d, z: z + cos(a) * d, yaw: a + PI }), rag = ['#7c2f38', '#4a4377', '#7a5a3d', '#3f6b48', '#5b3a4a', '#c08a3a']; let best = 0, bd = 1e9; for (let i = 0; i < 24; i++) { const a = i / 24 * TAU, d = road(x + sin(a) * 30, z + cos(a) * 30); if (d < bd) { bd = d; best = a } }
+  for (let i = 0; i < 7; i++) { const a = best + (i + 1) / 8 * TAU; tent(x + sin(a) * (r - 3), z + cos(a) * (r - 3), a, rag[i % 6], 1.25 + (i % 3) * .15) }
+  for (let i = 0; i < 30; i++) { const a = best + (i + .5) / 30 * TAU, off = Math.min(i + .5, 29.5 - i); if (off < 2.4 || i % 7 === 3) continue; const X = x + sin(a) * (r + 1.6), Z = z + cos(a) * (r + 1.6), h = 1.5 + R() * 1.5; frame(X, Z, a, () => { part('cyl', '#5f463a', 0, h / 2 - .1, 0, .3, h, .3, (R() - .5) * .3, 0, (R() - .5) * .3); part('cone', '#a98058', 0, h, 0, .3, .5, .3) }) }
+  for (const s of [-1, 1]) { const a = best + s * .24; frame(x + sin(a) * (r + 1.4), z + cos(a) * (r + 1.4), best, () => { part('cyl', '#4a3830', 0, 2, 0, .34, 4, .34); lock2(s); banner(0, 0, 0, s < 0 ? '#7c2f38' : '#4a4377', .8) }) }
+  fire(x, z, .95); const H = spots.hollow = { ...HOLLOW, gate: seat(best, r - 4), spawn: { ...seat(best + .4, 5), yaw: best + PI }, posts: {} }
+  // tre stånd av drivved och lappat tyg, en kittel och tavlan
+  ;[['potions', .22, '#5b3a4a', ['orb', '#c8504a', '#5b8fc4', '#7fae58']], ['weapons', .40, '#7c2f38', ['gem', '#aab4c0', '#8b93a0', '#c99a45']], ['armour', .60, '#4a4377', ['box', '#7a5a3d', '#5b6a88', '#c9a45a']], ['greens', .78, '#3f6b48', ['ball', '#c04a3f', '#d9a441', '#7fa356']]].forEach(([id, t, c, goods]) => { const a = best + t * TAU, p = seat(a, r - 7.4); stall(p.x, p.z, a + PI, c, goods); H.posts[id] = seat(a, r - 6) })
+  H.posts.lessons = seat(best + 1.0, 6.4); H.posts.broker = seat(best - .98, 7.2); H.board = seat(best - 1.22, 7.6); frame(H.board.x, H.board.z, H.board.yaw, () => { for (const s of [-1, 1]) part('cyl', wood, s * 1.05, 1.1, 0, .16, 2.4, .16); box('#8d6748', 0, 1.45, 0, 2.2, 1.35, .12); for (let i = 0; i < 8; i++) box(R.pick(['#f3ead6', '#e6d3a8', '#efe0c8']), -.82 + (i % 4) * .54, 1.75 - Math.floor(i / 4) * .6, .08, .4, .48, .02, 0, 0, (R() - .5) * .2); box('#5f463a', 0, 2.24, 0, 2.6, .12, .5, .2); solid(0, 0, 1.1, .2, 2) })
+  frame(x + 2.6, z - 1.4, 0, () => { for (const s of [-1, 1]) part('cyl', wood, s * .7, .8, 0, .1, 1.7, .1, 0, 0, s * .2); part('orb', '#3a3540', 0, .7, 0, .9, .75, .9); part('cyl', '#7fae58', 0, .98, 0, .62, .04, .62); solid(0, 0, .6, .6, 1) }); for (let i = 0; i < 9; i++) { const a = best + .5 + i * .66, q = seat(a, 3.1); if (i % 2) frame(q.x, q.z, a, () => { part('cyl', '#6f4c3c', 0, .28, 0, .5, 1.7, .5, 0, 0, Q) }); else { const c = seat(a + .2, r - 5.2); frame(c.x, c.z, 0, () => R() < .5 ? crate(0, 0) : barrel(0, 0)) } }
+}
+/** En krans av horn på grindstolpen. */
+const lock2 = s => { for (const q of [-1, 1]) part('cone', '#e6dcc4', q * .34, 4.05, 0, .16, .8, .16, 0, 0, -q * .9); part('gem', '#ff8a4a', 0, 4.2, 0, .3, .5, .3, 0, 0, 0, true); void s }
 /** Ruiner längs vägarna, så att den större världen har något att hitta. */
 function ruin(x, z, i) { frame(x, z, i * .7, () => { for (let k = 0; k < 7; k++) { const a = k / 7 * TAU, h = 1 + R() * 4.5, X = sin(a) * 6, Z = cos(a) * 6; if (k === 2) continue; part('cyl', '#a59c92', X, h / 2, Z, 1.1, h, 1.1); part('cyl', '#8f867d', X, .2, Z, 1.6, .4, 1.6); if (h > 3.4) box('#a59c92', X, h + .15, Z, 1.6, .35, 1.6); const p = world(X, Z); block(p.x, p.z, .55, .55, h) } for (let k = 0; k < 6; k++) box('#988f86', (R() - .5) * 11, .2, (R() - .5) * 11, 1.4, .5, .8, R() * .3, R() * 3); part('ball', '#6f8a4c', 1, .1, 1, 5, .3, 4) }) }
 
@@ -207,8 +221,8 @@ export function buildTowns() {
   royalCastle(); cityWall(); plaza(); for (const h of halls) frame(h.x, h.z, h.ry, () => hall(h), CITY.h)
   office(); grounds(); const fruit = ['ball', '#c04a3f', '#d9a441', '#7fa356'], fish = ['orb', '#8fa6b5', '#6d8a9c', '#c9a07a'], cloths = ['box', red, blue, '#4d7a5a', '#b7a0d0'], pots = ['bell', '#a8643c', '#8a6a3c', '#5b6a88']
   stall(-12.500, 3, Q, red, fruit); stall(-11.500, 17, Q * 1, '#c08a3a', pots); stall(12.5, 3, -Q, blue, fish); stall(12.5, 15, -Q, '#4d7a5a', cloths); stall(8, 25.500, PI, '#7a5276', fruit); const n = district(); quarters()
-  mill(196, 132); mill(-196, 58); mill(-78, 204); stops.forEach((p, i) => p.realm === 'elf' || p.realm === 'beast' ? hamlet(p[0], p[1], p.realm) : village(p[0], p[1], i, p.realm === 'human')); camps.forEach(camp); buildAbroad(ruin)
-  for (let i = 0, k = 0; i < 400 && k < 16; i++) { const a = R() * TAU, r = R.range(240, 540), x = sin(a) * r, z = cos(a) * r, d = road(x, z), h = height(x, z); if (d > 12 && d < 40 && h > -1 && h < 20 && !camps.some(c => hypot(c.x - x, c.z - z) < c.r + 16) && !stops.some(([p, q]) => hypot(p - x, q - z) < 36)) { ruin(x, z, i); k++ } }
+  mill(196, 132); mill(-196, 58); mill(-78, 204); stops.forEach((p, i) => p.realm === 'elf' || p.realm === 'beast' ? hamlet(p[0], p[1], p.realm) : village(p[0], p[1], i, p.realm === 'human')); camps.forEach(camp); hollow(); buildAbroad(ruin)
+  for (let i = 0, k = 0; i < 400 && k < 16; i++) { const a = R() * TAU, r = R.range(240, 540), x = sin(a) * r, z = cos(a) * r, d = road(x, z), h = height(x, z); if (d > 12 && d < 40 && h > -1 && h < 20 && !camps.some(c => hypot(c.x - x, c.z - z) < c.r + 16) && !stops.some(([p, q]) => hypot(p - x, q - z) < 36) && hypot(HOLLOW.x - x, HOLLOW.z - z) > 50) { ruin(x, z, i); k++ } }
   // ruiner runt Ash Mountains krön, kristaller på de andra topparna
   peaks.forEach((p, n) => {
     if (n === 4) for (const q of [-1, 1]) frame(p.x + q * 9, p.z - 13, 0, () => { box('#efe3c8', 0, 2.4, 0, 1.7, 4.8, 1.7); box(gold, 0, 5, 0, 2.2, .5, 2.2); part('gem', gold, 0, 6.2, 0, .9, 1.7, .9, 0, 0, 0, true); banner(1.5, 0, 0, q < 0 ? red : blue, 1.5); solid(0, 0, 1, 1, 5) })
@@ -219,7 +233,7 @@ export function buildTowns() {
   frame(210, -130, 0, () => { for (let i = 0; i < 11; i++) { const a = i * .571; block(210 + sin(a) * 10, -130 + cos(a) * 10, .9, .9, 4).round = true; part('gem', '#6fb7bd', sin(a) * 10, 1, cos(a) * 10, 1.3, 4 + (i % 3) * 1.4, 1.3, .2, a, 0, true) } })
 for (let i = 0; i < 190; i++) { const a = R() * TAU, r = 2060 + R() * 260, h = 70 + R() * 140, w = 80 + R() * 130; frame(r * sin(a), r * cos(a), 0, () => part('cone', R.pick(['#6f8ba3', '#7b97a6', '#8597ad']), 0, h * .5 - 8, 0, w, h, w), 0) }
 
-  spots.wells = [{ x: PLAZA.x, z: PLAZA.z, r: 4.6 }, { x: MARKET.x, z: MARKET.z, r: 2.2 }, { x: PARK.x, z: PARK.z, r: 5.4 }, ...[[24, 48], [-46, 44], [-118, -70], [118, 84], [120, -66], [-120, 84]].map(([x, z]) => ({ x, z, r: 1.1 })), ...seats.map(c => c.id === 'beast' ? { x: c.x + 5.5, z: c.z + 14, r: 1 } : { x: c.x, z: c.z, r: 2.8 }), ...stops.map(p => ({ x: p[0] + 7.5, z: p[1] + 1.5, r: 1 }))]
+  spots.wells = [{ x: PLAZA.x, z: PLAZA.z, r: 4.6 }, { x: MARKET.x, z: MARKET.z, r: 2.2 }, { x: PARK.x, z: PARK.z, r: 5.4 }, ...[[24, 48], [-46, 44], [-118, -70], [118, 84], [120, -66], [-120, 84]].map(([x, z]) => ({ x, z, r: 1.1 })), ...seats.map(c => c.id === 'beast' ? { x: c.x + 5.5, z: c.z + 14, r: 1 } : { x: c.x, z: c.z, r: 2.8 }), ...stops.map(p => ({ x: p[0] + 7.5, z: p[1] + 1.5, r: 1 })), { x: HOLLOW.x - 3.4, z: HOLLOW.z + 6.6, r: 1 }]
   for (const w of spots.wells.slice(9)) if (w.r < 1.05) frame(w.x, w.z, 0, () => { part('cyl', stone2, 0, .45, 0, 1.9, .9, 1.9); fountain(world(0, 0), { R: .75, level: .915, foam: 0 }); for (const s of [-1, 1]) box(wood, s * .86, 1.35, 0, .14, 2.1, .14); part('cone', '#9c5a3d', 0, 2.75, 0, 2.6, .9, 2.6); solid(0, 0, .9, .9, 1.4) })
   buildGates(); raiseSpires(); finish(); buildWaters()
   return n

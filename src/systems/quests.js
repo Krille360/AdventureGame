@@ -90,17 +90,17 @@ const P = a => a && (a.pos ?? { x: a.x, z: a.z }), wild = t => lairs.nearest(r =
 /** Målpilen. Står man under jord och målet ligger ovan jord pekar den mot trappan upp. */
 export function goal() { const t = target(); return t && G.player.pos.x > 2600 && t.x < 2600 ? depths.here?.up ?? t : t }
 function target() {
-  const c = active(), me = G.player.pos, desk = spots.guild.desk, mira = G.npcs.mira.pos, chest = () => P(nearest(chests.filter((_, i) => !s.loot.includes(i)).map(([x, z]) => ({ x, z })), me))
+  const c = active(), me = G.player.pos, desk = G.outcast ? spots.hollow.posts.broker : spots.guild.desk, mira = G.outcast ? desk : G.npcs.mira.pos, chest = () => P(nearest(chests.filter((_, i) => !s.loot.includes(i)).map(([x, z]) => ({ x, z })), me))
   if (c) {
     if (ready(c)) return desk; if (c.key === 'gates') return P(nearest(shrines.filter((_, i) => !s.found.includes(i)).map(([, x, z]) => ({ x: x + 3, z })), me)); if (c.key === 'chests') return chest(); if (c.key === 'arena') return spots.arenaKeeper
     if (c.key === 'animals') return herds.nearest(a => ['Hare', 'Fox', 'Deer'].includes(a.name) && !s.observed.includes(a.name), me); if (c.key === 'eaten') return herds.nearest(() => true, me); if (c.key === 'rulers') return P(nearest(seats.filter(q => q.capital && !s.met.includes(q.id)).map(q => spots.courts[q.id][s.passes[q.id] ? 'ruler' : 'steward']), me)); if (/^d\d$/.test(c.key)) return P(dragonAt(+c.key[1])); const k = camps.find(q => q.id === c.key); if (k) return k
     if (/^(ore|boss):/.test(c.key)) return depths.goal(c.key)
     return wild(c.key)
   }
-  const q = s.quest; if (q === 1 && s.kills < 3) return wild('slime'); if (q === 2 && !s.run) return wild('golem'); if (q === 3 && !s.win) return P(dragonAt(3)); if (q === 4) return chest(); return q < 2 ? mira : G.npcs.leon.pos
+  const q = s.quest; if (q === 1 && s.kills < 3) return wild('slime'); if (q === 2 && !s.run) return wild('golem'); if (q === 3 && !s.win) return P(dragonAt(3)); if (q === 4) return chest(); return q < 2 || G.outcast ? mira : G.npcs.leon.pos
 }
 export function tracker() {
-  const c = active(); if (c) return [c.title, ready(c) ? 'Collect your reward from Elsie at the Guild' : `${c.action}  ${count(c)} / ${c.n}`]
-  const q = s.quest; return [['A Zero at the Guild', 'Three Stolen Crowns', 'The Knight’s Secret', 'Wrath of the Dragon', 'Hero of Eldoria'][q], ['Find Mira inside the Adventure Guild', s.kills < 3 ? `Defeat crowned slimes  ${s.kills} / 3` : 'Report back to Mira', s.run ? 'Bring the rune to Sir Leon at the castle' : 'Defeat a Rune Warden', s.win ? 'Return to Sir Leon' : 'Face Vesper on Ash Mountain · SSS', s.loot.length >= chests.length ? 'Every chest found' : `Find chests  ${s.loot.length} / ${chests.length}`][q]]
+  const c = active(); if (c) return [c.title, ready(c) ? G.outcast ? 'Collect your reward from Rook in Cinderhollow' : 'Collect your reward from Elsie at the Guild' : `${c.action}  ${count(c)} / ${c.n}`]
+  const q = s.quest; return [['A Zero at the Guild', 'Three Stolen Crowns', 'The Knight’s Secret', 'Wrath of the Dragon', 'Hero of Eldoria'][q], [G.outcast ? 'Talk to Rook in Cinderhollow' : 'Find Mira inside the Adventure Guild', s.kills < 3 ? `Defeat crowned slimes  ${s.kills} / 3` : G.outcast ? 'Tell Rook it is done' : 'Report back to Mira', s.run ? 'Bring the rune to Sir Leon at the castle' : 'Defeat a Rune Warden', s.win ? 'Return to Sir Leon' : 'Face Vesper on Ash Mountain · SSS', s.loot.length >= chests.length ? 'Every chest found' : `Find chests  ${s.loot.length} / ${chests.length}`][q]]
 }
 export function advance(q, gold) { s.quest = q; s.gold += gold; save(); G.audio.play('quest'); G.hud.tell(`+${gold} gold`) }

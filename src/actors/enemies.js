@@ -113,7 +113,7 @@ export class Enemy extends Creature {
     if (d.stance) this.anim = new Animator(this.rig, d.stance); if (d.blade) this.trail = new Trail(d.boss ? '#f3b59a' : '#e8dccb', 12)
   }
   interrupt() { if (this.atk && !(this.boss)) { this.atk = null; this.anim?.stop(); this.wait = .5 } }
-  hurtBy(src) { if (src?.pos && this.state !== 'flee') { this.alert(src); if (this.anim && !this.atk && !this.boss && this.hp > 0) this.anim.play('hurt') } }
+  hurtBy(src) { if (G.kindred?.(this, src)) { (this.grudge ??= new Set()).add(src); if (this.camp) this.camp.grudge = G.time + 240; for (const e of G.enemies) if (!e.dragon && !e.dead && dist(e.pos, this.pos) < 26) (e.grudge ??= new Set()).add(src) } if (src?.pos && this.state !== 'flee') { this.alert(src); if (this.anim && !this.atk && !this.boss && this.hp > 0) this.anim.play('hurt') } }
   alert(src, quiet) {
     if (this.dead || this.state === 'fight' || this.state === 'flee' || this.state === 'return' && !quiet && !this.camp) return
     if (src?.pos && isSafe(src.pos)) return; this.state = 'fight'; this.lost = 0; this.wait = range(.2, .9); if (this.anim?.name === 'sit') this.anim.stop()
@@ -121,7 +121,7 @@ export class Enemy extends Creature {
   }
   target() {
     if (this.tauntBy?.alive) return this.tauntBy
-    let best = null, k = 1e9; for (const f of G.fighters) { if (!f.alive || f.hidden > 0 || isSafe(f.pos)) continue; const d = dist(f.pos, this.pos) - (f === this.focus ? 2.5 : 0) + (f.ai ? 2 : 0) - (this.wit > 2 ? (1 - f.life / f.max) * 5 + (['mage', 'alchemist'].includes(f.clsId) ? 2.5 : 0) + (f.anim?.name === 'eat' ? 4 : 0) : 0); if (d < k) { k = d; best = f } }
+    let best = null, k = 1e9; for (const f of G.fighters) { if (!f.alive || f.hidden > 0 || isSafe(f.pos) || G.kindred?.(this, f)) continue; const d = dist(f.pos, this.pos) - (f === this.focus ? 2.5 : 0) + (f.ai ? 2 : 0) - (this.wit > 2 ? (1 - f.life / f.max) * 5 + (['mage', 'alchemist'].includes(f.clsId) ? 2.5 : 0) + (f.anim?.name === 'eat' ? 4 : 0) : 0); if (d < k) { k = d; best = f } }
     return (this.focus = best)
   }
 

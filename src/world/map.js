@@ -73,6 +73,8 @@ export const roads = (() => {
     for (const g of used) L.push([c.x + sin(g) * R, c.z + cos(g) * R, c.x + sin(g) * c.core * .9, c.z + cos(g) * c.core * .9]); delete c.ends }
   return L
 })()
+/** De utstöttas läger, långt från vägar och murar. Här börjar demoner och orcher. */
+export const HOLLOW = { x: -430, z: 110, r: 17, name: 'Cinderhollow' }
 export const camps = [
   { id: 'krigslager', name: 'Bloodtusk Warcamp', kind: 'orc', x: 120, z: 240, r: 25, count: 30, boss: 'general', bossName: 'General Bloodtusk' },
   { id: 'askhuggare', name: 'Ashcleaver Camp', kind: 'orc', x: -296, z: 96, r: 23, count: 22, boss: 'general', bossName: 'General Ashcleaver' },
@@ -84,7 +86,7 @@ export const camps = [
 ]
 export const shrines = [['Lightholm', 11, 25], ['Westwood', -192, 24], ['Sun Coast', 212, 98], ['Crystal Grove', 210, -118], ['Windmeadow', -204, 186], ['King’s Castle', 12, -138], ['Ash Ruins', -206, -72],
   ['Frostcrest', -486, -1478], ['Ember Mountain', 1376, 852], ['Orc Pass', -420, -34], ['Sunfield', 224, 328], ['Pine Heath', 2, 374], ['East Camp', 362, 108], ['Moon Mountain', 786, -1082], ['Trollwood', -264, -274], ['Saltwharf', 150, 474], ['Fernhollow', -250, -404], ['Amberford', 482, 178],
-  ...seats.map(c => [c.name, c.x + 9, c.z + 9]), ...towns.map(t => { const g = grown(t.name); return [t.name, t.x + (g ? 8 : 0), t.z + (g ? 8 : 0)] }), ...wilds, ['The King’s Shoulder', 66, -340], ['Saltscale Rock', 1436, 540], ['The Black Mire', -482, 606], ['Stormhorn', -1214, 582]]
+  ...seats.map(c => [c.name, c.x + 9, c.z + 9]), ...towns.map(t => { const g = grown(t.name); return [t.name, t.x + (g ? 8 : 0), t.z + (g ? 8 : 0)] }), ...wilds, ['The King’s Shoulder', 66, -340], ['Saltscale Rock', 1436, 540], ['The Black Mire', -482, 606], ['Stormhorn', -1214, 582], [HOLLOW.name, HOLLOW.x + 11, HOLLOW.z + 6]]
 export const chests = [[-190,152],[214,70],[228,-142],[0,-255.5],[-254,-150],[72,72],[-124,-28],[-21,49],[14,206],[126,140],[302,-358],[72,-428],[-378,260],[-234,-282],[420,-148],[344,136],[-422,-72],[-160,356],[256,320],[4,456],[168,490],[-262,-420],[492,166],[312,-36],[-432,-210],[-200,488],[506,-60],[-504,120],[330,346],[-90,-508], ...newChests]
 
 /** Vägavstånd ligger förberäknat i ett rutnät, det slås upp tusentals gånger. Längre bort än FAR räknas som långt. */
@@ -100,7 +102,7 @@ export function road(x, z) {
 }
 
 // Marken jämnas ut under läger, byar och städer
-const flats = [...camps.map(c => ({ x: c.x, z: c.z, r: c.r + 2, camp: c })), ...stops.map(p => ({ x: p[0], z: p[1], r: 16, stop: p })), ...seats.map(c => ({ x: c.x, z: c.z, r: c.r + 6, seat: c }))]
+const flats = [...camps.map(c => ({ x: c.x, z: c.z, r: c.r + 2, camp: c })), ...stops.map(p => ({ x: p[0], z: p[1], r: 16, stop: p })), { x: HOLLOW.x, z: HOLLOW.z, r: HOLLOW.r + 2, camp: HOLLOW }, ...seats.map(c => ({ x: c.x, z: c.z, r: c.r + 6, seat: c }))]
 flats.forEach(f => { f.h = max(1.4, rolling(f.x, f.z)) })
 const cityBlend = (x, z) => { if (abs(x) > 200 || z < -315 || z > 205) return 0; const dx = max(CITY.x0 - 8 - x, 0, x - CITY.x1 - 8), dz = max(CITY.back - 6 - z, 0, z - CITY.z1 - 8); return 1 - smooth(hypot(dx, dz) / 34) }
 /** Vad som formar marken i varje ruta om 64 m, så att höjden går fort att räkna ut. */
@@ -143,13 +145,14 @@ export const wet = (x, z) => height(x, z) < WATER + .1
 
 // ---------- Fredade zoner ----------
 /** Avstånd till närmaste stad eller by. Negativt innebär att man är innanför. */
+const havens = [...stops, [HOLLOW.x, HOLLOW.z]]
 export function sanctuary(x, z) {
   if (x > 2600) return { d: 99, nx: 1, nz: 0 }
   const m = 6, dx = max(CITY.x0 - m - x, x - CITY.x1 - m), dz = max(CITY.back - m - z, z - CITY.z1 - m)
   let d, nx, nz
   if (dx <= 0 && dz <= 0) { d = max(dx, dz); dx > dz ? (nx = Math.sign(x), nz = 0) : (nx = 0, nz = z > -30 ? 1 : -1) }
   else { const a = max(dx, 0) * Math.sign(x), b = max(dz, 0) * (z > -30 ? 1 : -1); d = hypot(a, b); nx = a / d; nz = b / d }
-  for (const [a, b] of stops) { if (abs(x - a) > 25 + d || abs(z - b) > 25 + d) continue; const l = hypot(x - a, z - b); if (l - 25 < d) { d = l - 25; nx = (x - a) / (l || 1); nz = (z - b) / (l || 1) } }
+  for (const [a, b] of havens) { if (abs(x - a) > 25 + d || abs(z - b) > 25 + d) continue; const l = hypot(x - a, z - b); if (l - 25 < d) { d = l - 25; nx = (x - a) / (l || 1); nz = (z - b) / (l || 1) } }
   for (const c of seats) { if (abs(x - c.x) > c.r + 5 + d || abs(z - c.z) > c.r + 5 + d) continue; const l = hypot(x - c.x, z - c.z); if (l - c.r - 5 < d) { d = l - c.r - 5; nx = (x - c.x) / (l || 1); nz = (z - c.z) / (l || 1) } }
   return { d, nx, nz }
 }
@@ -174,7 +177,7 @@ export function biome(x, z) {
 const wildNames = { snow: 'The Northern Snows', deep: 'The Deepwood', meadow: 'The Open Meadows', mint: 'The Blossom Downs', wheat: 'The Golden Fields', autumn: 'The Amber Hills', elven: 'The Silver Forest', savanna: 'The Rukhara Plains', coast: 'Lastlight Heath' }
 export function zoneName(p) {
   const { x, z } = p; if (x > DEPTH) return hallAt(x, z)?.name ?? 'The Deep'; const camp = camps.find(c => hypot(x - c.x, z - c.z) < c.r + 6)
-  if (camp) return camp.name
+  if (camp) return camp.name; if (hypot(x - HOLLOW.x, z - HOLLOW.z) < HOLLOW.r + 8) return HOLLOW.name
   if (inCity(x, z)) return hypot(x - ARENA.x, z - ARENA.z) < ARENA.r ? 'The Arena' : abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b ? 'Training Yard' : z < -152 ? rooms.find(q => q.court === 'empire' && x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1)?.name ?? 'King’s Castle' : 'Lightholm'
   const c = seats.find(c => hypot(x - c.x, z - c.z) < c.r + 6); if (c) return hallAt(x, z)?.name ?? c.name
   if (hypot(x - peaks[3].x, z - peaks[3].z) < 70) return 'Ash Mountain'

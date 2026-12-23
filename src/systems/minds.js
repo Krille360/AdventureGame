@@ -10,11 +10,11 @@ import { topics, firstNames, quirks, hello } from './opinions.js'
 import { rng, pick, clamp, dist, random, range, heading, abs, round } from '../core/math.js'
 
 export const TOPICS = Object.keys(topics)
-const folkOf = n => n.look?.elf ? 'elf' : n.look?.beast ? 'beast' : n.look?.orc ? 'orc' : 'human'
-export const kinTopic = { human: 'humans', elf: 'elves', beast: 'beastfolk', orc: 'orcs' }
+const folkOf = n => n.look?.elf ? 'elf' : n.look?.beast ? 'beast' : n.look?.demon ? 'demon' : n.look?.orc ? 'orc' : 'human'
+export const kinTopic = { human: 'humans', elf: 'elves', beast: 'beastfolk', orc: 'orcs', demon: 'demons' }
 const hash = t => { let h = 7; for (const c of t) h = (h * 31 + c.charCodeAt(0)) % 2147483647; return h || 1 }
 /** Hur folken i stort ser på varandra: [medel, spridning]. De enskilda avviker rejält. */
-const bias = { elf: { humans: [-.42, .78], beastfolk: [-.12, .5], elves: [.5, .4] }, beast: { humans: [-.38, .8], elves: [-.2, .5], beastfolk: [.6, .3] }, human: { elves: [.12, .55], beastfolk: [.02, .55], humans: [.3, .4], orcs: [-.35, .6] }, orc: { orcs: [.4, .5], humans: [-.1, .7], elves: [-.35, .5], beastfolk: [.2, .5] } }
+const bias = { elf: { humans: [-.42, .78], beastfolk: [-.12, .5], elves: [.5, .4], orcs: [-.74, .3], demons: [-.92, .22] }, beast: { humans: [-.38, .8], elves: [-.2, .5], beastfolk: [.6, .3], orcs: [-.55, .42], demons: [-.82, .28] }, human: { elves: [.12, .55], beastfolk: [.02, .55], humans: [.3, .4], orcs: [-.72, .34], demons: [-.88, .26] }, demon: { demons: [.5, .3], orcs: [.35, .3], humans: [-.2, .5], elves: [-.35, .5], beastfolk: [0, .5] }, orc: { orcs: [.4, .5], humans: [-.1, .7], elves: [-.35, .5], beastfolk: [.2, .5], demons: [.3, .4] } }
 const minds = new Map()
 export function mindOf(n) {
   if (n.mind) return n.mind
@@ -35,6 +35,7 @@ export function fame(realm, d) { const R = s.repute ??= {}; R[realm] = clamp((R[
 /** Vad personen tycker om hjälten just nu, -100 till 100. Fördomar tynar när man lär känna varandra. */
 export function regard(n) {
   const m = mindOf(n), M = memory(m), known = Math.min(1, (M?.n ?? 0) / 8), bad = G.law?.owed(n.realm ?? 'empire') ? 25 : 0
+  if (n.hollow) return clamp((['orc', 'demon'].includes(people()) ? 30 : -4) + (m.warm - .4) * 26 + (M?.r ?? 0), -100, 100) // bland de utstötta är alla redan utstötta
   return clamp(m.views[kinTopic[people()]] * 62 * (1 - known * .6) + (m.warm - .4) * 26 + repute(n.realm ?? 'empire') * .45 + (M?.r ?? 0) - bad, -100, 100)
 }
 export const mood = r => r < -45 ? 'hate' : r < -12 ? 'cold' : r < 38 ? 'even' : 'warm'
