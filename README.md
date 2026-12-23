@@ -1,6 +1,6 @@
-# AdventureGame: Eldoria 7.0
+# AdventureGame: Eldoria 8.0
 
-A hand-inked 3D adventure RPG in the browser. You arrive in the capital with a bad weapon and one skill. Everything else is bought, learned or practised. Beyond the walls lies a continent of four countries.
+A hand-inked 3D adventure RPG in the browser. You arrive in the capital with a bad weapon and one skill. Everything else is bought, learned, practised, brewed, forged or cooked. Beyond the walls lies a continent of four countries, and you only get one life in it.
 
 ![Lightholm, the capital](docs/lightholm.jpg)
 
@@ -19,11 +19,31 @@ npm run preview  # try the build
 
 ## Accounts and heroes
 
-The title page asks you to sign in or create an account. Each account holds up to four heroes. The creator sets people (human, elf or one of six beastfolk kin), height, build, face, hair, colours, clothes and class. A save from an earlier version shows up as "Your earlier adventure" and can be brought in.
+The title page asks you to sign in or create an account. Each account holds up to four heroes. The creator sets woman or man, people (human, elf, orc or one of six beastfolk kin), height, build, muscles, bust, hips, bottom, face, hair, colours and class. Clothes come from the class, a set of regalia, or a wardrobe of 11 tops, 12 bottoms, stockings and shoes, with a setting for how much skin they show. All characters are adults. A class is for life. A save from an earlier version shows up as "Your earlier adventure" and can be brought in.
 
 Accounts are stored in the browser on that device. There is no server, so an account does not follow you to another computer, and clearing site data removes it. The password keeps siblings out of each other's saves. It is not real online security.
 
 ![The hero creator](docs/creator.jpg)
+
+![Human, elf, fox kin, orc, demon and a man in a short jacket](docs/characters.jpg)
+
+## One life
+
+- **Death is final.** When a hero dies the hero is buried, and you create a new one. A Phoenix Tear brings you back once, if you are carrying one.
+- The arena and sparring never kill. Losing shows "You have lost" for a few seconds. Guards take you to the gaol.
+- **Townsfolk die too.** They are buried, and after a while an heir takes over the house or the shop.
+- **Inborn gifts.** A crystal reads up to three gifts at birth, rank F to S. Each rank above D is a hundred times rarer than the one before: C 1 in 10, B 1 in 1,000, A 1 in 100,000 and S 1 in 10,000,000.
+- **Food, water and warmth** all run down. Eat, fill a waterskin at a well, fountain or lake, and keep warm.
+
+## Out in the wild
+
+Nights are cold and more dangerous. Pick leaves and bark, chop or saw down trees, collect stones and take hides from what you hunt. Build a campfire and a tent with `6`. Knives, axes, saws, pickaxes and waterskins come from the blacksmith.
+
+Fishing rods cost from 350 to 38,000,000 gold, and better rods reach rarer fish. Water ripples around whoever wades in it.
+
+### Cooking
+
+Any fire roasts raw meat and fish and cooks eight simple dishes, such as skewers, baked potatoes and camp broth. A stove cooks all 21 dishes. The inn rents its kitchen for 5 gold, and you can put a stove in your own shop. Every dish has an effect: noodles set your sword on fire, pancakes make you light, and curry makes you fast. Each country's shops sell their own specialities.
 
 ## The world
 
@@ -52,15 +72,33 @@ Every service has a building you walk into.
 
 | Place | What it does |
 | --- | --- |
-| Adventure Guild | Quest board on the wall, Mira at the reception desk (class, rank, party) |
+| Adventure Guild | Quest board, Elsie at the reception desk (rank, party, selling loot), Mira the deputy, a backroom, and the guildmaster's office upstairs for those who are invited |
 | Tome shop | New spells and techniques |
-| Potion shop | Healing, resource recovery, strength, speed, antidotes, Phoenix Tears |
-| Weaponsmith, armourer | Seven tiers of each for every class. The last tier needs dragon scales |
+| Potion shop | 24 kinds of potion in four qualities, from healing to shrinking, walking on water and dyeing your hair |
+| Weaponsmith, armourer | Fourteen tiers for every class, up to 50,000,000 gold. The last tiers need dragon scales |
 | Inn, stable | Rest and food, horses |
 | Training yard | Dummies, still and moving targets, spell crystals, a quintain that hits back, five sparring partners |
 | Arena | Six champions, a ranked ladder, a cup, bets, and best of three against player two |
 
 ![The quest board inside the Adventure Guild](docs/guild.jpg)
+
+## Work and trade
+
+Shops have limited stock and a limited till. NPC hunters and alchemists supply them slowly and with thinner goods, so your own potions, meals and forged gear sell well. The Guild buys everything adventurers carry home. It has to earn the money back by selling on to the shops, so it can run out.
+
+- **Alchemists** brew at a fire or a bench. Skill, tools and luck decide between Watery and Masterwork.
+- **Blacksmiths** forge weapons and armour from ore, coal, logs and hides.
+- **Anyone** can rent an empty shop in a city, furnish it, set prices and stock the shelves. Customers come by themselves.
+
+## The Guild
+
+Quests pay by rank: F up to 300 gold, E 2,000, D 10,000, C 50,000, B 100,000, A 175,000, and S and above 250,000. You may take quests up to one rank above your own. Rank S cannot be earned from quests. The guildmaster grants it herself, and her conditions are extreme.
+
+## Dungeons
+
+Three dungeons have their entrances above ground: The Hollow Cellars (3 floors), The Sleepless Crypt (4) and The Sunken Labyrinth (5). Each floor has torches, coffers, ore from copper to orichalcum and tougher monsters than the last. A guardian seals the stairs down until you defeat it. The map draws itself as you explore.
+
+![Inside the Hollow Cellars](docs/dungeon.jpg)
 
 ## Castles
 
@@ -94,8 +132,9 @@ Walk in without it and the guards give you a few seconds to turn around. Then th
 | Swordsman | Spirit, built by hitting | Fast combos. A well-timed parry staggers and guarantees a critical |
 | Heavy Knight | Resolve, built by taking blows | Tower shield, slow hammer, taunts. Breaks a dragon's poise fastest |
 | Hunter | Focus | Draw longer for more damage, headshots, traps. Tracks prey and carves double meat |
-| Mage | Mana | Fire, frost and lightning. Frozen enemies shatter when burned |
+| Mage | Mana | 28 spells. Fire, frost and lightning, healing and support, enhancement magic (elemental weapons, stoneskin, giant growth, overload), and trickery such as mirror images, bubbles, swapping places and stopping time |
 | Alchemist | Reagents | Leaves pools that react: fire on acid explodes, frost on acid crystallises. Brews in the field |
+| Blacksmith | Heat | Hammer, anvil and molten metal. Tempers armour for the whole party |
 
 ### Practice
 
@@ -118,9 +157,11 @@ Most elves and beastfolk distrust humans. Some do not mind them, and a few like 
 
 ## Dragons
 
-All four dragons can talk. Each has its own taste, so one dragon may welcome your hero and attack another's. Offer gifts, answer riddles, ask for a blessing or spar with them. Strike first and they remember it.
+Eight dragons, at least one in every country, ranked S to SSS. The greatest, Aurelion, guards Lightholm from the mountain behind the castle because of a promise to the first king. Attack her and the pact is broken: she raids villages until she is dead or the crown is paid.
 
-![Lumi, willing to talk](docs/dragon-talk.jpg)
+All of them can talk. Each has its own taste, so one dragon may welcome your hero and attack another's. Offer gifts, answer riddles, ask for a blessing or spar with them. Strike first and they remember it.
+
+![Aurelion, willing to talk](docs/dragon-talk.jpg)
 
 ## Adventurers who learn
 
@@ -144,14 +185,17 @@ Nobody is teleported to the party. Companions run or ride to catch up, and two l
 | Left mouse, right mouse | Attack, second skill |
 | Z, X, C, R, G, V, T | Learned skills. T also takes a second ultimate |
 | Q | Ultimate |
-| E | Talk, read, enter, carve, cook, open |
+| E | Talk, read, enter, carve, cook, gather, open |
+| O (8 with two players) | Second choice: chop, fish, turn furniture |
 | 1 to 4, H | Quick slots, healing potion |
-| 5, 6 | Eat, make camp |
+| 5, 6, 7 | Eat, make camp, drink from the waterskin |
 | Y, N | Horse, friendly fire |
 | I, K, B, J, P, M | Stats, skills, bag, journal, party, map. Tabs jump between them |
 | Esc | Close the open menu, or open the main menu |
 | Backspace | Back one step in a menu |
 | L | Free mouse mode |
+
+First person is an option in the main menu. Graphics are never lowered automatically unless you turn that on.
 
 Two players on one keyboard: open Party (P). Sora uses the arrow keys, K, L, O, U and I. Touch controls appear on phones and tablets.
 
@@ -166,7 +210,7 @@ src/
   gfx/       cel shading, model builder, effects, ink post-processing
   actors/    models, animation, pathfinding, monster and dragon AI, townsfolk, wildlife
   combat/    hits, projectiles, fighters, classes, skill library, the learning duel brain
-  systems/   quests, party, adventurers, minds and opinions, dragons' tempers, solid bodies, law, horses, potions, cooking
+  systems/   quests, party, adventurers, minds and opinions, dragons' tempers, solid bodies, law, horses, trade, crafts, needs, wilderness, rented shops, gifts, life and death
   audio/     synthesised sound effects, ambience and generative music
   ui/        title page, hero creator, HUD, menus, map
 ```
@@ -175,6 +219,11 @@ Open the game with `#debug` at the end of the address to skip the title page. `w
 
 - **New opinion or line:** `src/systems/opinions.js`.
 - **New skill:** `src/combat/classes.js`. Place it in the learning order in `src/combat/book.js`.
+- **New enhancement or trick spell:** `src/combat/arcana.js`.
+- **New potion:** `src/systems/goods.js`, with odd effects in `src/systems/draughts.js` and the recipe in `src/systems/craft.js`.
+- **New dish:** `src/systems/goods.js` and `DISHES` in `src/systems/craft.js`.
+- **New dungeon floor:** `DUNGEONS` in `src/world/depths.js`.
+- **New garment:** the `own` outfit in `src/actors/humanoid.js`. Fabrics are drawn in `src/gfx/textiles.js`.
 - **New gear:** `src/core/gear.js`.
 - **New monster:** add an entry to `types` in `src/actors/enemies.js`.
 - **New country shape, town or road:** change `src/world/realms.js` and `scripts/chart.mjs`, then run `npm run chart`. It rewrites `src/world/lands.js`.
@@ -183,11 +232,11 @@ Open the game with `#debug` at the end of the address to skip the title page. `w
 
 All models, sounds and music are generated in code. The only image files are the pictures in `src/assets`.
 
-`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, visits every city, walks to every throne, and checks the guards, castle permits, conversations, dragons, sparring, the arena, that nobody walks through anybody, that no weapon, shield or cape cuts into the body in any movement, sprinting, the arena, split screen, and that no road runs under water.
+`npm run lint` checks the code. `npm run build && npm test` uses every skill in Chrome, opens every menu and shop, visits every city, walks to every throne, drinks every potion, cooks every dish, clears every dungeon floor, rents a shop, and checks the guards, castle permits, conversations, dragons, sparring, the arena, that boulders are solid, that nobody walks through anybody, that no weapon, shield or cape cuts into the body in any movement, sprinting, the arena, split screen, and that no road runs under water.
 
 ## Not included
 
-Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 7.0 has local two-player only.
+Version 2.3 had online co-op through a Cloudflare server. That server code is not in this repository, so 8.0 has local two-player only.
 
 ## Licences
 
