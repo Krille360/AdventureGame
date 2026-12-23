@@ -5,7 +5,7 @@ uniform vec2 uPx;
 uniform float uNear, uFar, uInk, uHurt;
 float lin(vec2 p){ float z=texture(uDepth,p).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 void main(){
-  vec3 c=texture(uCol,vUv).rgb; float d=lin(vUv); vec4 n=texture(uNorm,vUv);
+  vec4 c4=texture(uCol,vUv); vec3 c=c4.rgb; float d=lin(vUv); vec4 n=texture(uNorm,vUv);
   // ink where the depth jumps, the surface folds or one part meets another
   float w=mix(1.25,.7,smoothstep(8.,70.,d))*uInk, e=0., g=0., id=0.;
   bool leaf=n.a>0.&&n.a<.016;
@@ -15,7 +15,7 @@ void main(){
     g=max(g,1.-dot(n.xyz*2.-1.,m.xyz*2.-1.)); if(m.a>0.&&n.a>0.) id=max(id,step(.004,abs(m.a-n.a))); }
   e=smoothstep(.008,.022,abs(slope)/max(near,.3)/(1.+near*.03));
   float ink=max(e,max(smoothstep(.75,1.1,g)*.7,id*.85))*(1.-smoothstep(60.,170.,near));
-  if(n.a==0.) ink=0.;
+  if(n.a==0.) ink=0.; ink*=c4.a;
   vec3 dark=c*.22+vec3(.035,.022,.05);
   c=mix(c,dark,ink*.88);
   float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=c*(1.+c*.12)/(1.+c*.10);

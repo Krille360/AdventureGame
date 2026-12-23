@@ -73,23 +73,29 @@ fn skirt(b: &Body, top: f32, len: f32, flare: f32, pleats: f32, colour: Rgb, tri
         v3(d.x * r, y - b.at.hip.y, d.z * r)
     })
 }
-fn cape(b: &Body, len: f32, colour: Rgb, trim: Option<Rgb>, part: u8) -> Drape {
+/// How far forward around the neck a cape begins: over the shoulders, or behind the plates of a knight.
+const OVER: f32 = 0.86;
+const BEHIND: f32 = 2.02;
+fn pin(b: &Body, a: f32) -> Vec3 {
+    let at = b.at;
+    let y = at.shoulder.y + 0.040 + 0.026 * (1.0 - a.sin().abs()) * if a.cos() < 0.0 { 1.0 } else { 0.2 };
+    let (s, c) = a.sin_cos();
+    let mut r = 0.22;
+    for _ in 0..16 {
+        r -= (b.skin(v3(s * r, y, c * r - 0.02), 0.03) - 0.018) * 0.7;
+    }
+    v3(s * r, y, c * r - 0.02)
+}
+fn cape(b: &Body, len: f32, colour: Rgb, trim: Option<Rgb>, part: u8, from: f32) -> Drape {
     let at = b.at;
     let rows = ((len / 0.085) as usize).clamp(6, 13);
     let pins: Vec<Vec3> = (0..=60)
         .map(|i| {
-            // along the shoulders from the left collarbone around the back
-            let a = lerp(0.86, TAU - 0.86, i as f32 / 60.0);
-            let y = at.shoulder.y + 0.040 + 0.026 * (1.0 - a.sin().abs()) * if a.cos() < 0.0 { 1.0 } else { 0.2 };
-            let (s, c) = a.sin_cos();
-            let mut r = 0.22;
-            for _ in 0..16 {
-                r -= (b.skin(v3(s * r, y, c * r - 0.02), 0.03) - 0.018) * 0.7;
-            }
-            v3(s * r, y - at.chest, c * r - 0.02)
+            // along the shoulders from the left around the back
+            pin(b, lerp(from, TAU - from, i as f32 / 60.0)) - v3(0., at.chest, 0.)
         })
         .collect();
-    let w = at.shoulder.x + 0.075;
+    let w = at.shoulder.x + if from > 1.5 { 0.045 } else { 0.075 };
     Drape::new(Cut { kind: Kind::Cape, cols: 15, rows, closed: false, bone: CHEST, stiff: 3.0, colour, trim, pleats: 0.004, part }, move |u, t| {
         let p = pins[(u * 60.0).round() as usize];
         let x = lerp(1.0, -1.0, u);
@@ -153,7 +159,7 @@ fn belt(y: f32, wear: &mut Vec<Garment>, colour: Rgb, b: &Body) {
 }
 /// The two flaps and the point of a collar.
 fn collar(colour: Rgb, n: f32, wear: &mut Vec<Garment>) {
-    wear.push(garment(colour, 0.0, move |s| band(s.p.y - 0.020 * (s.p.z * 14.0).clamp(-1.0, 1.0) * -1.0, n + 0.012, 0.024).max(s.hole)).loose(move |s| 0.010 + 0.10 * (s.p.y - n + 0.004).max(0.0)).snug(0.03).trim());
+    wear.push(garment(colour, 0.0, move |s| band(s.p.y + 0.020 * (s.p.z * 14.0).clamp(-1.0, 1.0), n + 0.012, 0.024).max(s.hole)).loose(move |s| 0.010 + 0.10 * (s.p.y - n + 0.004).max(0.0)).snug(0.03).trim());
 }
 fn pauldrons(b: &Body, colour: Rgb, edge: Rgb, wear: &mut Vec<Garment>) {
     let a = b.at.shoulder;
@@ -203,11 +209,8 @@ pub fn dress_only(b: &Body, o: Outfit, main: Rgb, second: Rgb) -> Vec<Garment> {
 pub fn dress(b: &Body, o: Outfit, main: Rgb, second: Rgb) -> Dressed {
     let mut d: Vec<Drape> = Vec::new();
     let wear = make(b, o, main, second, &mut |f| d.push(f()));
-    // the cape hangs outside the skirt
-    let cone = d.iter().find(|q| q.kind == Kind::Skirt).map(|q| q.cone(b.at.chest - b.at.hip.y));
-    if let Some(c) = cone {
-        d.iter_mut().filter(|q| q.kind == Kind::Cape).for_each(|q| q.over.push(c));
-    }
+    // skirts first, so that a cape knows what it lies on
+    d.sort_by_key(|q| q.kind == Kind::Cape);
     Dressed { wear, drapes: d }
 }
 type Hang<'a> = &'a mut dyn FnMut(&dyn Fn() -> Drape);
@@ -247,8 +250,8 @@ fn make(b: &Body, o: Outfit, main: Rgb, second: Rgb, hang: Hang) -> Vec<Garment>
                 bracers(b, LEATHER, LEATHER.lit(0.7), mat::WOOD, &mut w);
                 boots(b, LEATHER, 0.330, Some(LEATHER.lit(1.35)), &mut w);
             }
-            hang(&|| cape(b, 0.62, second.lit(0.9), Some(GOLD), 110));
-            clasp(b, &mut w);
+            hang(&|| cape(b, 0.62, second.lit(0.9), Some(GOLD), 110, OVER));
+            clasp(b, &mut w, OVER);
         }
         Outfit::Knight | Outfit::Guard => {
             let guard = o == Outfit::Guard;
@@ -269,8 +272,8 @@ fn make(b: &Body, o: Outfit, main: Rgb, second: Rgb, hang: Hang) -> Vec<Garment>
                 }
             }
             if !guard {
-                hang(&|| cape(b, 1.02, second, Some(GOLD), 110));
-                clasp(b, &mut w);
+                hang(&|| cape(b, 1.02, second, Some(GOLD), 110, BEHIND));
+                clasp(b, &mut w, BEHIND);
             }
         }
         Outfit::Mage => {
@@ -286,8 +289,8 @@ fn make(b: &Body, o: Outfit, main: Rgb, second: Rgb, hang: Hang) -> Vec<Garment>
             w.push(if f { stockings(DARK, 0.180) } else { legs(DARK, 0.10, at.thigh + at.shin - 0.1, 0.005) });
             hang(&|| skirt(b, 0.135, 0.80, 0.155, 0.020, main, Some(GOLD), 34, 100));
             boots(b, LEATHER.lit(0.75), 0.30, None, &mut w);
-            hang(&|| cape(b, 1.02, second, Some(GOLD), 110));
-            clasp(b, &mut w);
+            hang(&|| cape(b, 1.02, second, Some(GOLD), 110, OVER));
+            clasp(b, &mut w, OVER);
         }
         Outfit::Ranger => {
             w.push(legs(LEATHER.lit(0.72), 0.16, at.thigh + at.shin - 0.1, 0.005));
@@ -298,8 +301,8 @@ fn make(b: &Body, o: Outfit, main: Rgb, second: Rgb, hang: Hang) -> Vec<Garment>
             belt(waist - 0.05, &mut w, LEATHER.lit(0.7), b);
             hang(&|| skirt(b, waist - 0.05, 0.25, 0.045, 0.008, main.lit(0.92), Some(second), 24, 100));
             boots(b, LEATHER.lit(0.85), 0.40, Some(LEATHER.lit(1.2)), &mut w);
-            hang(&|| cape(b, 0.82, second, None, 110));
-            clasp(b, &mut w);
+            hang(&|| cape(b, 0.82, second, None, 110, OVER));
+            clasp(b, &mut w, OVER);
         }
         Outfit::Gown => {
             w.push(under(main.lit(0.7)));
@@ -366,24 +369,17 @@ fn make(b: &Body, o: Outfit, main: Rgb, second: Rgb, hang: Hang) -> Vec<Garment>
     }
     w
 }
-/// A brooch at the throat with a cord to each side, holding the cape.
-fn clasp(b: &Body, w: &mut Vec<Garment>) {
-    let a = b.at.shoulder;
-    let y = a.y + 0.028;
-    let z = |x: f32| {
-        let mut z = 0.18;
-        for _ in 0..14 {
-            z -= (b.skin(v3(x, y, z), 0.03) - 0.016) * 0.8;
-        }
-        z
-    };
-    let (x0, x1) = (0.078, 0.112);
-    let (z0, z1) = (z(x0), z(x1));
+/// A round brooch at each end of the cape.
+fn clasp(b: &Body, w: &mut Vec<Garment>, from: f32) {
+    let p = pin(b, from);
+    let out = v3(p.x, 0., p.z).norm();
+    let c = p + out * 0.004;
     w.push(
         garment(GOLD, 0.0, |_| 1.0)
             .with(move |_, p| {
-                let q = v3(p.x.abs(), p.y, p.z);
-                egg(q, v3(x0 + 0.004, y, z0 + 0.002), v3(0.019, 0.019, 0.009)).min(rod(v3(x0, y, z0), v3(x1, y + 0.008, z1), 0.006, 0.006).dist(q))
+                let q = v3(p.x.abs(), p.y, p.z) - c;
+                let d = q.dot(out);
+                egg(v3(q.dot(v3(out.z, 0., -out.x)), q.y, d), Vec3::ZERO, v3(0.021, 0.021, 0.010))
             })
             .of(mat::METAL)
             .trim()
@@ -394,7 +390,7 @@ fn clasp(b: &Body, w: &mut Vec<Garment>) {
 fn strap(b: &Body, w: &mut Vec<Garment>) {
     let sh = b.at.shoulder.y - b.at.hip.y;
     w.push(garment(LEATHER.lit(0.6), 0.0205, move |s| {
-        let x = s.p.x * s.side * if s.p.z > 0.0 { 1.0 } else { 1.0 };
+        let x = s.p.x * s.side;
         (((x * 0.80 - (s.y - 0.30) * 0.60).abs()) - 0.017).max(s.y - sh - 0.03).max(0.06 - s.y).max(s.hole - 0.01)
     }).snug(0.06).of(mat::WOOD).trim());
 }

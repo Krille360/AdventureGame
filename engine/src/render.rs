@@ -63,6 +63,8 @@ pub struct Scene<'a> {
     pub crowds: Vec<Crowd<'a>>,
     pub water: Vec<&'a Mesh>,
     pub sprites: Vec<Inst>,
+    /// Things one can see through: the fourth number of each normal says how much there is of them.
+    pub glass: Vec<Fixed<'a>>,
     /// Middle of the shadows, usually the hero.
     pub focus: Vec3,
 }
@@ -85,6 +87,8 @@ pub struct Renderer {
     size: (u32, u32),
     pub scale: f32,
     pub view: Mat4,
+    /// Triangles in the last picture, shadows included.
+    pub count: std::cell::Cell<usize>,
 }
 /// The six planes that bound what the camera sees.
 fn planes(m: &Mat4) -> [[f32; 4]; 6] {
@@ -129,6 +133,7 @@ impl Renderer {
             size: (w, h),
             scale: 1.0,
             view: Mat4::ID,
+            count: Default::default(),
         }
     }
     fn targets(w: u32, h: u32) -> (Target, Target) {
@@ -158,6 +163,7 @@ impl Renderer {
             if !shadow {
                 fixed.vec4("uFlash", f.flash);
             }
+            self.count.set(self.count.get() + f.mesh.count / 3);
             f.mesh.draw();
         }
         crowd.bind().mat("uView", view).vec2("uWind", e.wind[0], e.wind[1]).float("uClock", e.time).vec4("uPush", e.push);
@@ -166,10 +172,11 @@ impl Renderer {
         }
         gl::disable(gl::CULL);
         for c in s.crowds.iter().filter(|c| !shadow || c.shadow) {
+            self.count.set(self.count.get() + c.mesh.count / 3 * c.count);
             c.mesh.draw_many(c.count);
         }
         figure.bind().mat("uView", view);
-        for f in s.figures.iter().filter(|f| seen(&pl, f.centre, 3.0)) {
+        for f in s.figures.iter().filter(|f| seen(&pl, f.centre, 3.0) && (!shadow || (f.centre - s.focus).flat() < 30.0)) {
             figure.mats("uBones", &f.bones);
             if !shadow {
                 figure.vec4("uFlash", f.flash).vec4("uMood", f.mood);
@@ -177,11 +184,13 @@ impl Renderer {
                     t.bind(1);
                 }
             }
+            self.count.set(self.count.get() + f.mesh.count / 3);
             f.mesh.draw();
         }
         gl::enable(gl::CULL);
     }
     pub fn frame(&mut self, cam: &Camera, e: &Env, s: &Scene) {
+        self.count.set(0);
         let (w, h) = (self.scene.w, self.scene.h);
         let view = Mat4::perspective(cam.fov, w as f32 / h as f32, NEAR, FAR) * Mat4::look(cam.eye, cam.to);
         self.view = view;
@@ -223,12 +232,21 @@ impl Renderer {
         self.sky.mat("uInv", &view.inverse());
         self.full();
         gl::enable(gl::BLEND);
-        gl::blend_func(0x0302, 0x0303);
+        // the opacity left behind tells how much ink still shows through
+        gl::blend_separate(0x0302, 0x0303, 0, 0x0303);
         gl::color_mask_i(1, 0, 0, 0, 0);
         if !s.water.is_empty() {
             Self::light(&self.water, e, cam.eye);
             self.water.mat("uView", &view).mat("uModel", &Mat4::ID);
             s.water.iter().for_each(|m| m.draw());
+        }
+        if !s.glass.is_empty() {
+            self.fixed.bind().float("uGlass", 0.85).vec4("uFlash", [0.0; 4]);
+            for g in &s.glass {
+                self.fixed.mat("uModel", &g.model);
+                g.mesh.draw();
+            }
+            self.fixed.float("uGlass", 0.0);
         }
         if !s.sprites.is_empty() {
             let f = (cam.to - cam.eye).norm();

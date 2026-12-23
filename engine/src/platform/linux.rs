@@ -43,6 +43,8 @@ type Atom = c_ulong;
 table!(X11 {
     XOpenDisplay: fn(*const c_char) -> Dpy,
     XDefaultScreen: fn(Dpy) -> c_int,
+    XDisplayWidth: fn(Dpy, c_int) -> c_int,
+    XDisplayHeight: fn(Dpy, c_int) -> c_int,
     XRootWindow: fn(Dpy, c_int) -> Xid,
     XCreateColormap: fn(Dpy, Xid, *mut c_void, c_int) -> Xid,
     XCreateWindow: fn(Dpy, Xid, c_int, c_int, c_uint, c_uint, c_uint, c_int, c_uint, *mut c_void, c_ulong, *mut Attrs) -> Xid,
@@ -141,6 +143,7 @@ impl Window {
             }
             let screen = (x.XDefaultScreen)(dpy);
             let root = (x.XRootWindow)(dpy, screen);
+            let (w, h) = super::fit(w, h, (x.XDisplayWidth)(dpy, screen), (x.XDisplayHeight)(dpy, screen));
             // RGBA8, 24 bit depth, double buffered, true colour
             let want = [0x8012, 1, 0x8010, 1, 0x8011, 1, 0x22, 0x8002, 8, 8, 9, 8, 10, 8, 12, 24, 5, 1, 0];
             let mut n = 0;

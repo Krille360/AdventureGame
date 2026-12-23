@@ -67,6 +67,8 @@ pub struct Cast {
     pub body: Body,
     pub rig: Rig,
     pub mesh: gl::Mesh,
+    /// The same figure with far fewer corners, for a distance.
+    pub low: gl::Mesh,
     pub face: gl::Texture,
     strands: Vec<Vec<Vec3>>,
 }
@@ -74,6 +76,7 @@ pub struct Cast {
 pub struct Draft {
     pub look: Look,
     model: Model,
+    low: Model,
     strands: Vec<Vec<Vec3>>,
 }
 impl Draft {
@@ -83,14 +86,16 @@ impl Draft {
         let d = garments(&body, &look);
         let mut model = sculpt(&body, &skin, &d, fine);
         let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine);
-        Draft { look, model, strands: chains.points }
+        let mut low = sculpt(&body, &skin, &d, 3.4);
+        hair::grow(&mut low, &body, look.style, look.hair, look.seed, 3.0);
+        Draft { look, model, low, strands: chains.points }
     }
     pub fn finish(self, face_px: usize) -> Cast {
         let body = Body::new(self.look.build);
         let rig = Rig::new(body.at);
         let l = &self.look;
         let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: false };
-        Cast { mesh: self.model.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look }
+        Cast { mesh: self.model.upload(), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -156,8 +161,12 @@ impl Person {
         let body = limbs(&self.cast.body, &m);
         let floor = self.pos.y / self.scale;
         if near {
+            let mut under = None;
             for d in &mut self.drapes {
-                d.step(dt, &m, &body, wind, floor);
+                d.step(dt, &m, &body, wind, floor, under.as_ref());
+                if d.kind == Kind::Skirt {
+                    under = Some(d.shell(&m));
+                }
             }
             if let Some(s) = &mut self.strands {
                 s.step(dt, &m[HEAD], &body, wind, &mut self.loose);
@@ -177,14 +186,15 @@ impl Person {
     pub fn hold(&self, bone: usize) -> Mat4 {
         Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale) * self.m[bone]
     }
-    pub fn draw<'a>(&'a self, s: &mut Scene<'a>, time: f32) {
+    pub fn draw<'a>(&'a self, s: &mut Scene<'a>, time: f32, eye: Vec3) {
         let k = Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale);
         let rig = &self.cast.rig;
         let mut bones: Vec<Mat4> = self.m.iter().zip(&rig.inv).map(|(m, i)| k * *m * *i).collect();
         bones.extend(self.loose.iter().map(|m| k * *m * rig.inv[HEAD]));
         bones.resize(BONES, Mat4::ID);
         let centre = self.pos + v3(0., 1.0, 0.);
-        s.figures.push(Figure { mesh: &self.cast.mesh, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre });
+        let far = (centre - eye).len() > 15.0;
+        s.figures.push(Figure { mesh: if far { &self.cast.low } else { &self.cast.mesh }, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre });
         for d in &self.drapes {
             s.fixed.push(Fixed { mesh: &d.mesh, model: k, centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
         }

@@ -222,7 +222,7 @@ impl Canvas {
     pub fn stroke(&mut self, path: &[Seg], width: f32, ends: f32, fill: Fill) {
         let mut pts: Vec<(f32, f32)> = Vec::new();
         let k = self.scale[0].abs().max(1e-6);
-        flatten(&path.to_vec(), |x, y| (x * k, y * k), |a, b| {
+        flatten(path, |x, y| (x * k, y * k), |a, b| {
             if pts.is_empty() {
                 pts.push(a);
             }

@@ -9,7 +9,7 @@ uniform sampler2D uFace;
 uniform mat4 uShadowMat;
 uniform vec4 uFlash;
 uniform vec4 uLamp[8];
-uniform float uFog, uWet;
+uniform float uFog, uWet, uGlass;
 uniform vec4 uMood;
 float lit(vec3 n){
   vec4 s=uShadowMat*vec4(vPos+n*.05,1.); vec3 q=s.xyz*.5+.5;
@@ -18,6 +18,8 @@ float lit(vec3 n){
   return mix(o/9.,1.,smoothstep(.85,.98,e));
 }
 void main(){
+  // leaves right in front of the camera step aside
+  if(vMat==6.){ float q=length(vPos-uEye); if(q<2.6&&hash(gl_FragCoord.xy*.37)>smoothstep(1.2,2.6,q)) discard; }
   vec3 n=normalize(vNorm); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
   vec3 c=vCol.rgb; float gloss=0., glow=0., part=vPart;
   if(vMat==1.){
@@ -50,11 +52,11 @@ void main(){
   float up=n.y*.5+.5;
   vec3 amb=mix(uShade*.92,mix(uShade,uSkyTop,.25)+.06,up);
   vec3 light=mix(amb,uSunCol,sh);
-  for(int i=0;i<8;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=smoothstep(uLamp[i].w,0.,l); light+=vec3(1.,.66,.34)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
+  for(int i=0;i<8;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=smoothstep(uLamp[i].w,0.,l); light+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
   vec3 o=c*light;
   if(vMat==1.){ float nv=max(dot(n,v),0.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
   vec3 h=normalize(v+uSun);
-  if(vMat==3.){ float r=n.y+(noise(vec2(atan(n.x,n.z)*14.,vPos.y*3.))-.5)*.35; o+=c*1.1*smoothstep(.12,.05,abs(r-.42))*sh+.05*smoothstep(.12,.05,abs(r-.42)); }
+  if(vMat==3.){ float r=n.y+(noise(vec2(atan(n.x,n.z)*14.,vPos.y*3.))-.5)*.35; o+=(c*.62+.06)*smoothstep(.12,.04,abs(r-.42))*sh+.05*smoothstep(.12,.05,abs(r-.42)); }
   if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-max(dot(n,v),0.),3.));
   float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat==6.?0.:vMat==1.?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);
@@ -63,6 +65,6 @@ void main(){
   float d=length(vPos-uEye); float f=1.-exp(-pow(d*uFog,1.6));
   vec3 fd=normalize(vPos-uEye); fd.y=max(fd.y,.0)*.5+.02;
   o=mix(o,sky(normalize(fd)),clamp(f,0.,1.));
-  oCol=vec4(o,1.);
+  oCol=vec4(o,uGlass>0.?clamp(vCol.a,0.,1.)*uGlass:1.);
   oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+vMat*.137));
 }

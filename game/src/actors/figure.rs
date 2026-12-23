@@ -199,8 +199,7 @@ mod tests {
                 }
             }
             let open: Vec<Vec3> = edges.iter().filter(|e| *e.1 == 1).map(|e| s.pos[e.0 .0 as usize]).collect();
-            let off = s.pos.iter().map(|p| f(*p).abs()).fold(0.0, f32::max);
-            eprintln!("garment {i}: {} corners, {} open edges, {off} off, {:?}", s.pos.len(), open.len(), open.first());
+            assert!(open.is_empty(), "garment {i} is open at {:?}", open.first());
         }
     }
 }

@@ -29,6 +29,7 @@ functions! {
     depth_mask: "glDepthMask" fn(on: u8);
     depth_func: "glDepthFunc" fn(f: u32);
     blend_func: "glBlendFunc" fn(a: u32, b: u32);
+    blend_separate: "glBlendFuncSeparate" fn(a: u32, b: u32, c: u32, d: u32);
     polygon_offset: "glPolygonOffset" fn(f: f32, u: f32);
     color_mask_i: "glColorMaski" fn(i: u32, r: u8, g: u8, b: u8, a: u8);
     gen_buffers: "glGenBuffers" fn(n: c_int, o: *mut u32);

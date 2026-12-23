@@ -65,6 +65,11 @@ pub enum Event {
     Close,
 }
 
+/// A window that leaves room for its frame and the taskbar, whatever the screen.
+fn fit(w: u32, h: u32, sw: i32, sh: i32) -> (u32, u32) {
+    let k = (sw as f32 * 0.94 / w as f32).min(sh as f32 * 0.86 / h as f32).clamp(0.3, 1.0);
+    ((w as f32 * k) as u32, (h as f32 * k) as u32)
+}
 /// The folder where saves live.
 pub fn data_dir() -> std::path::PathBuf {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);

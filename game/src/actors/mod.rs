@@ -1,9 +1,11 @@
 pub mod anim;
+pub mod beasts;
 pub mod body;
 pub mod clips;
 pub mod cloth;
 pub mod face;
 pub mod figure;
+pub mod gear;
 pub mod hair;
 pub mod outfit;
 pub mod person;

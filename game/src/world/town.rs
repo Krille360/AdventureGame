@@ -198,6 +198,7 @@ fn hall(k: &mut Kit, h: &Hall, r: &mut Rng, spots: &mut Spots) {
     let (wall, roof) = (hex(h.wall), hex(h.roof));
     let gap = 1.5;
     k.frame(h.x, h.z, h.yaw(), CITY.h, |k| {
+        k.cube(0., -0.02, 0., w, 0.14, d, hex(0x5a3d30), mat::WOOD);
         let n = (w / 0.8) as usize;
         for i in 0..n {
             k.b().cube(v3(-w * 0.5 + (i as f32 + 0.5) * w / n as f32, 0.0, 0.), v3(w / n as f32 - 0.02, 0.14, d), hex(if i % 2 == 0 { 0x9a6f52 } else { 0xa5785a }), mat::WOOD);
@@ -741,7 +742,7 @@ fn camp(k: &mut Kit, c: &Camp, i: usize, spots: &mut Spots) {
                 b.next().bar(v3(x, s * 1.35, z), v3(x + g.sin() * 0.35, s * 1.85, z + g.cos() * 0.35), 0.05, 0.03, 5, WOOD, mat::WOOD);
             }
             b.next().block(v3(x - a.sin() * s * 0.80, 0.75, z - a.cos() * s * 0.80), v3(0.95, 1.5, 0.5), v3(0., a, 0.), hex(0x2a2028), mat::PLAIN);
-            k.post(x, z, s * 0.9, 2.5);
+            k.post(x, z, s * 0.9, s * 1.4);
         }
         for j in 0..(rad * 2.2) as usize {
             let a = j as f32 / (rad * 2.2) * TAU;

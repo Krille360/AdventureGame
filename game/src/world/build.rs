@@ -41,7 +41,7 @@ impl Kit {
         (self.o, self.yaw, self.y, self.key) = old;
     }
     pub fn b(&mut self) -> &mut Builder {
-        self.cells.entry(self.key).or_insert_with(Builder::new)
+        self.cells.entry(self.key).or_default()
     }
     /// A place in the world from one in the frame.
     pub fn at(&self, x: f32, y: f32, z: f32) -> Vec3 {

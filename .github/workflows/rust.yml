@@ -1,0 +1,30 @@
+name: Eldoria in Rust
+
+on:
+  push:
+    branches: [rust]
+  pull_request:
+    paths: ['engine/**', 'game/**', 'Cargo.*', '.github/workflows/rust.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: eldoria.exe, name: Eldoria-Windows }
+          - { os: ubuntu-22.04, file: eldoria, name: Eldoria-Linux }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --release
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: target/release/${{ matrix.file }}

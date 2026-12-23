@@ -75,6 +75,9 @@ impl Audio {
             v.gain = [g; 2];
         }
     }
+    pub fn stop(&self, id: u32) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).voices.retain(|v| v.id != id);
+    }
     pub fn volume(&self, v: f32) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).volume = v;
     }

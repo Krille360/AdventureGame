@@ -56,7 +56,7 @@ pub fn run(args: &[String]) {
             p.pos = v3(((i * yaws.len() + j) as f32 - (n - 1) as f32 * 0.5) * gap, 0., 0.);
             p.yaw = *y;
             if let Some(m) = get("mood") {
-                p.anim.mood = m.parse().unwrap();
+                p.anim.humour = m.parse().unwrap();
             }
             if let Some(c) = get("clip") {
                 let c = match c.as_str() {
@@ -88,7 +88,7 @@ pub fn run(args: &[String]) {
     eprintln!("a moment for everyone takes {:?}", t.elapsed() / k);
     let mut s = Scene { fixed: vec![Fixed { mesh: &ground, model: Mat4::ID, centre: Vec3::ZERO, radius: 60., shadow: true, two_sided: false, flash: [0.; 4] }], ..Default::default() };
     for p in &people {
-        p.draw(&mut s, time);
+        p.draw(&mut s, time, v3(0., 1., 3.));
     }
     let b = &casts[0].body;
     let k = casts[0].look.scale();

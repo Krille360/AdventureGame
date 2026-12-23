@@ -84,6 +84,7 @@ extern "system" {
     fn GetDC(w: Handle) -> Handle;
     fn GetClientRect(w: Handle, r: *mut Rect) -> c_int;
     fn GetWindowRect(w: Handle, r: *mut Rect) -> c_int;
+    fn GetSystemMetrics(i: c_int) -> c_int;
     fn AdjustWindowRect(r: *mut Rect, style: u32, menu: c_int) -> c_int;
     fn ShowCursor(on: c_int) -> c_int;
     fn ClipCursor(r: *const Rect) -> c_int;
@@ -201,6 +202,7 @@ impl Window {
     pub fn open(title: &str, w: u32, h: u32) -> Result<Window, String> {
         unsafe {
             SetProcessDPIAware();
+            let (w, h) = super::fit(w, h, GetSystemMetrics(0), GetSystemMetrics(1));
             let inst = GetModuleHandleW(null());
             let (class, name) = (wide("eldoria"), wide(title));
             let c = Class {

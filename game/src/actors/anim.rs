@@ -65,8 +65,11 @@ pub struct Anim {
     sway: f32,
     drop: f32,
     blink: f32,
+    /// An expression that passes, and how long it has left.
     pub mood: usize,
     pub mood_for: f32,
+    /// The one it goes back to.
+    pub humour: usize,
     pub talking: f32,
     /// Where to look, in radians away from straight ahead.
     pub look: [f32; 2],
@@ -78,7 +81,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         self.clip = Some(c);
@@ -107,7 +110,7 @@ impl Anim {
         if self.talking > 0.0 && (time * 12.0 + self.own).sin() > 0.0 {
             return TALK;
         }
-        self.mood
+        self.humour
     }
     /// Moves everything on and gives turns for each bone, a shift of the hips and a turn of the whole.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait) -> ([Quat; LOOSE], Vec3, Quat) {

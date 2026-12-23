@@ -49,7 +49,39 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
         o.push(Limb { a: m[arm].pos(), b: m[arm + 1].pos(), r0: b.arm_at(0.03) + 0.006, r1: b.arm_at(at.upper) + 0.006 });
     }
     o.push(Limb { a: m[ARM_L].point(v3(-0.02, 0.0, 0.0)), b: m[ARM_R].point(v3(0.02, 0.0, 0.0)), r0: if f { 0.066 } else { 0.082 }, r1: if f { 0.066 } else { 0.082 } });
+    for arm in [ARM_L, ARM_R] {
+        // sleeves and bracers are wider than the arm
+        o.push(Limb { a: m[arm + 1].pos(), b: m[arm + 2].point(v3(0., -0.06, 0.)), r0: b.arm_at(at.upper) + 0.016, r1: 0.045 });
+    }
     o
+}
+
+/// The outside of a skirt, row by row: height above the hips, and how far each column reaches.
+pub struct Shell {
+    c: Vec3,
+    up: Vec3,
+    rows: Vec<(f32, Vec<Vec3>)>,
+}
+impl Shell {
+    fn push(&self, p: Vec3, gap: f32) -> Vec3 {
+        let q = p - self.c;
+        let h = q.dot(self.up);
+        let last = self.rows.len() - 1;
+        if h > self.rows[0].0 || h < self.rows[last].0 - 0.05 {
+            return p;
+        }
+        let flat = q - self.up * h;
+        let l = flat.len().max(1e-4);
+        let d = flat * (1.0 / l);
+        let i = self.rows.iter().position(|r| r.0 < h).unwrap_or(last);
+        let reach = |r: usize| self.rows[r].1.iter().filter(|s| s.dot(d) > s.len() * 0.94).map(|s| s.len()).fold(0.0, f32::max);
+        let r = reach(i).max(reach(i.saturating_sub(1))) + gap;
+        if l < r {
+            p + d * (r - l)
+        } else {
+            p
+        }
+    }
 }
 
 /// A skirt, a cape or a scarf: columns of points hanging from a line on the body.
@@ -73,8 +105,6 @@ pub struct Drape {
     pleats: f32,
     fresh: bool,
     pub part: u8,
-    /// Other clothes that this one lies on top of, in its bone.
-    pub over: Vec<Limb>,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -99,7 +129,7 @@ impl Drape {
         let across = if c.closed { c.cols } else { c.cols - 1 };
         let rest: Vec<Vec3> = (0..c.rows).flat_map(|r| (0..c.cols).map(move |q| (q, r))).map(|(q, r)| f(q as f32 / across as f32, r as f32 / (c.rows - 1) as f32)).collect();
         // front, back and hem, with a finer weave than the threads
-        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: gl::Mesh::new::<Vert>(&[], &[], &STATIC), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, fresh: true, part: c.part, over: Vec::new() };
+        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: gl::Mesh::new::<Vert>(&[], &[], &STATIC), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, fresh: true, part: c.part };
         let idx = d.indices();
         d.weave();
         let v = std::mem::take(&mut d.verts);
@@ -107,11 +137,18 @@ impl Drape {
         d.verts = v;
         d
     }
-    /// The room a skirt takes up, seen from a bone `up` metres above its own.
-    pub fn cone(&self, up: f32) -> Limb {
-        let last = self.rest[self.rest.len() - 1];
-        let back = (0..self.cols).map(|c| self.rest[(self.rows - 1) * self.cols + c]).fold(0.0f32, |a, p| a.max(-p.z));
-        Limb { a: v3(0., -up + 0.05, 0.), b: v3(0., last.y - up, 0.), r0: 0.120, r1: back + 0.012 }
+    /// The skirt as it hangs just now, for whatever lies on top of it.
+    pub fn shell(&self, bones: &[Mat4; LOOSE]) -> Shell {
+        let m = &bones[self.bone];
+        let (c, up) = (m.point(Vec3::ZERO), m.dir(Vec3::Y));
+        let rows = (0..self.rows)
+            .map(|r| {
+                let row = &self.p[r * self.cols..(r + 1) * self.cols];
+                let h = row.iter().map(|p| (*p - c).dot(up)).sum::<f32>() / self.cols as f32;
+                (h, row.iter().map(|p| *p - c - up * (*p - c).dot(up)).collect())
+            })
+            .collect();
+        Shell { c, up, rows }
     }
     /// How wide the hem is, for keeping the hands clear of it.
     pub fn width(&self) -> (f32, f32) {
@@ -163,7 +200,7 @@ impl Drape {
         }
         o
     }
-    pub fn step(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32) {
+    pub fn step(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32, under: Option<&Shell>) {
         let m = &bones[self.bone];
         let (w, h) = (self.cols, self.rows);
         let far = self.p[0] - m.point(self.pins[0]);
@@ -241,10 +278,10 @@ impl Drape {
                         p += to * (reach - r);
                     } else {
                         for s in solid {
-                            p = s.push(p, 0.026);
+                            p = s.push(p, 0.036);
                         }
-                        for s in &self.over {
-                            p = Limb { a: m.point(s.a), b: m.point(s.b), ..*s }.push(p, 0.022);
+                        if let Some(u) = under {
+                            p = u.push(p, 0.035);
                         }
                     }
                     p.y = p.y.max(floor + 0.02);

@@ -1,10 +1,9 @@
 [package]
 name = "eldoria"
+description = "Eldoria, a hand-inked adventure"
 version.workspace = true
 edition.workspace = true
-
-
-
+rust-version.workspace = true
 
 [dependencies]
 ink = { path = "../engine" }

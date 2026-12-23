@@ -114,7 +114,7 @@ impl Hair<'_> {
         self.m.verts.len() as u32 - 1
     }
     fn lock(&mut self, l: &Lock) {
-        let n = ((l.len / 0.016 / self.fine.min(1.6)) as usize).clamp(6, 26);
+        let n = ((l.len / 0.016 / self.fine) as usize).clamp(4, 26);
         let ds = l.len / n as f32;
         let mut p = l.root;
         let mut d = l.dir.norm();
@@ -138,6 +138,11 @@ impl Hair<'_> {
             }
             d = d.lerp(want.norm(), 0.55).norm();
             p += d * ds;
+            // combed hair keeps to the head all the way
+            let loose = scalp(p) - h;
+            if l.curl == [0.0, 0.0] && !l.free && loose > 0.0 && l.keep < 1.0 {
+                p -= out(p) * loose * 0.8;
+            }
             for _ in 0..2 {
                 let e = h - scalp(p);
                 if e > 0.0 {
@@ -152,7 +157,8 @@ impl Hair<'_> {
             }
         }
         self.part = (self.part + 29) & 127;
-        const K: usize = 8;
+        #[allow(non_snake_case)]
+        let K: usize = if self.fine > 2.0 { 4 } else { 8 };
         let tone = self.colour.lit(1.0 + (self.seed.f() - 0.5) * 0.10);
         let first = self.m.verts.len() as u32;
         let mut side = Vec3::ZERO;
@@ -242,7 +248,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             chains.points.push(string(v3(0., -0.030, -0.105), v3(0., -0.44, -0.130)));
         }
         Style::Ponytail => chains.points.push(string(v3(0., 0.055, -0.135), v3(0., -0.33, -0.175))),
-        Style::Braid => chains.points.push(string(v3(0.060, -0.070, 0.020), v3(0.066, -0.34, 0.085))),
+        Style::Braid => chains.points.push(string(v3(0.060, -0.070, 0.020), v3(0.070, -0.34, 0.135))),
         _ => {}
     }
     if style == Style::Bald {
@@ -336,10 +342,10 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
                 let t = i as f32 / 8.0 * 2.0 - 1.0;
                 let root = h.on_scalp(t * 1.12, 0.60 - 0.22 * t * t);
                 let k = h.seed.range(0.9, 1.1);
-                h.lock(&Lock { root, dir: v3(t * 0.35, 0.10, -1.0), keep: 0.15, len: 0.215 * k, width: 0.0210, thick: 0.0100, lift: [0.013, 0.021], curl: [0.05, 0.0], free: false });
+                h.lock(&Lock { root, dir: v3(t * 0.10, 0.60, -0.90), keep: 0.17, len: 0.265 * k, width: 0.0225, thick: 0.0095, lift: [0.012, 0.0165], curl: [0.0, 0.0], free: false });
             }
-            h.skirt(7, 1.25, 3.05, 0.60, 0.135, 0.0230, [0.013, 0.018], 0.12, false);
-            h.skirt(4, 2.00, 3.05, 1.10, 0.200, 0.0240, [0.016, 0.023], 0.18, false);
+            h.skirt(7, 1.30, 3.05, 0.55, 0.115, 0.0220, [0.012, 0.015], 0.0, false);
+            h.skirt(4, 1.90, 3.05, 1.10, 0.185, 0.0235, [0.0145, 0.018], 0.0, false);
         }
         Style::Wild => {
             h.cap(0.0110, soft);
