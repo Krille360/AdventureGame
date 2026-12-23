@@ -19,7 +19,7 @@ await page.waitForFunction(() => window.eldoria && !document.querySelector('#sta
 const report = await page.evaluate(async () => {
   const { G, s, UI, step, library, learn, duel, toggleBuddy, law, map, lairs, nav, catalogue } = window.eldoria, p = G.player, lines = [], bad = []
   G.manual = true; document.querySelector('#start button').click(); s.exp = 30000; s.gold = 1e5
-  for (const cls of ['swordsman', 'knight', 'hunter', 'mage', 'alchemist']) {
+  for (const cls of ['swordsman', 'knight', 'hunter', 'mage', 'alchemist', 'smith']) {
     document.querySelector('#veil').hidden = true; G.paused = false; s.cls = cls; for (const e of library[cls]) if (!(s.learned[cls] ??= []).includes(e.id)) learn(e); p.setClass(cls); G.hud.refreshSkills(); G.god = true
     const foes = [...new Set(lairs.list.map(r => r.type)), 'dragon']
     library[cls].filter(e => e.slots.length).concat({ id: cls + '.lmb', slots: ['lmb'] }).forEach((e, i) => {
