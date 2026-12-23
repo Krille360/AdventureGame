@@ -56,7 +56,7 @@ const m4 = new T.Matrix4(), m3 = new T.Matrix3(), q = new T.Quaternion(), e = ne
  * skinn. Trettio orcher blir då sextio ritanrop i stället för tusentals.
  */
 export class Kit {
-  bones = []; index = {}; pos = []; nor = []; col = []; glow = []; si = []; sw = []; tri = []; part = []; n = 0; band = 0; fab = []
+  bones = []; index = {}; pos = []; nor = []; col = []; glow = []; si = []; sw = []; tri = []; part = []; n = 0; band = 0; fab = []; /** Punkter i en skarv mellan två delar som smält ihop: där ritas ingen tuschlinje. */ mute = new Set()
   /** Tyget som nästa delar ritas i: { l: lager, u: upprepningar runt om, v: upprepningar på längden }. */
   fabric = null
   cloak(l, u = 1, v = 1) { this.fabric = l ? { l: LAYER[l], u, v } : null; return this }
@@ -82,12 +82,12 @@ export class Kit {
   mix(f) { const e = Object.entries(f).filter(q => q[1] > .001).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = e.reduce((a, q) => a + q[1], 0), at = i => e[i] ? this.index[e[i][0]] : 0, w = i => e[i] ? e[i][1] / sum : 0; return [at(0), at(1), w(0), w(1), at(2), at(3), w(2), w(3)] }
 
   /** Tyg: ett rutnät av punkter mätta från ett ben, där varje punkt kan följa flera ben. point(i, j) ger [x, y, z, vikter]. */
-  cloth(bone, rows, cols, point, color, loop = false) {
-    const o = this.bones[this.index[bone]].w, pos = [], idx = [], bind = [], F = this.fabric, uv = F ? [] : null; let tint = null
+  cloth(bone, rows, cols, point, color, loop = false, tune) {
+    const o = this.bones[this.index[bone]].w, pos = [], idx = [], bind = [], F = this.fabric, uv = F ? [] : null; let tint = null, fix = null
     // med mönster får sömmen en egen kolumn, annars dras hela rutan ihop i skarven
     if (F && loop) { const C = cols, P = point; cols = C + 1; loop = false; point = (i, j) => P(i, j % C); var seam = C }
-    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const [x, y, z, f, w, t] = point(i, j); if (t) (tint ??= []).push(t[0], t[1]); pos.push(o[0] + x, o[1] + y, o[2] + z); bind.push(this.mix(f)); if (uv) uv.push(seam && j === seam ? 1 : w?.[0] ?? j / (seam ?? cols - 1), w?.[1] ?? i / (rows - 1)); if (i && (j || loop)) { const a = (i - 1) * cols + (j || cols) - 1, b = (i - 1) * cols + j, c = a + cols, d = b + cols; idx.push(a, c, b, b, c, d) } }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); if (seam) { const N = g.attributes.normal; for (let i = 0; i < rows; i++) { const a = i * cols, b = a + seam; v.fromBufferAttribute(N, a); q3.fromBufferAttribute(N, b); v.add(q3).normalize(); N.setXYZ(a, v.x, v.y, v.z); N.setXYZ(b, v.x, v.y, v.z) } } this.#push(g, color, 0, m4.identity(), i => bind[i], false, tint); return this
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const P0 = point(i, j), [x, y, z, f, w, t] = P0; if (P0.mute) this.mute.add(this.n + i * cols + j); if (P0.nrm) (fix ??= []).push([i * cols + j, P0.nrm]); if (t) (tint ??= []).push(t[0], t[1]); pos.push(o[0] + x, o[1] + y, o[2] + z); bind.push(this.mix(f)); if (uv) uv.push(seam && j === seam ? 1 : w?.[0] ?? j / (seam ?? cols - 1), w?.[1] ?? i / (rows - 1)); if (i && (j || loop)) { const a = (i - 1) * cols + (j || cols) - 1, b = (i - 1) * cols + j, c = a + cols, d = b + cols; idx.push(a, c, b, b, c, d) } }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); if (fix) for (const [n, q] of fix) g.attributes.normal.setXYZ(n, ...q); tune?.(g); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); if (seam) { const N = g.attributes.normal; for (let i = 0; i < rows; i++) { const a = i * cols, b = a + seam; v.fromBufferAttribute(N, a); q3.fromBufferAttribute(N, b); v.add(q3).normalize(); N.setXYZ(a, v.x, v.y, v.z); N.setXYZ(b, v.x, v.y, v.z) } } this.#push(g, color, 0, m4.identity(), i => bind[i], false, tint); return this
   }
 
   /** Mjuk slang som följer en kedja av ben, för halsar, svansar och kroppar. */
@@ -154,7 +154,7 @@ export class Kit {
     const sum = new Map(), key = i => this.part[i] + '|' + [0, 1, 2].map(k => Math.round(this.pos[i * 3 + k] * 500)).join()
     for (let i = 0; i < this.n; i++) { const k = key(i), s = sum.get(k) ?? [0, 0, 0]; for (let j = 0; j < 3; j++) s[j] += this.nor[i * 3 + j]; sum.set(k, s) }
     const ink = []
-    for (let i = 0; i < this.n; i++) { const s = sum.get(key(i)), l = Math.hypot(...s) || 1; ink.push(s[0] / l, s[1] / l, s[2] / l) }
+    for (let i = 0; i < this.n; i++) { if (this.mute.has(i)) { ink.push(0, 0, 0); continue } const s = sum.get(key(i)), l = Math.hypot(...s) || 1; ink.push(s[0] / l, s[1] / l, s[2] / l) }
     pack('inkNormal', ink, 3)
     const model = { geometry: g, bones: this.bones, radius }
     this.fab = this.pos = this.nor = this.col = this.si = this.sw = this.tri = null

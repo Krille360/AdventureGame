@@ -50,7 +50,7 @@ export function paint(mat, { wind = 0, glow = false, flash = false, grass = fals
           float w=(pn(vW.xz*3.1+vW.y*2.7)-.5)*.16+(pn(vW.zx*9.+vW.y*7.)-.5)*.07;
           float d=dot(n,l)*.5+.5+w*.8;
           // kall skugga, varm övergång som genom hud och tyg, ljus med mjuk kant
-          ${fabric ? `float sk=vFab.z<.5?skinny(vColor.rgb):0.; w*=1.-sk; d=dot(n,l)*.5+.5+w*.5;
+          ${fabric ? `float sk=vFab.z<.5?skinny(vColor.rgb):0.; w*=1.-sk; d=dot(n,l)*.5+.5+w*.12;
           vec3 lo=mix(mix(uShade,vec3(.62,.56,.72),.35),vec3(.80,.56,.55),sk*(1.-.55*uDark)), mi=mix(vec3(.80,.68,.70),vec3(.94,.76,.71),sk);
           vec3 c=mix(lo,mi,smoothstep(mix(.36,.30,sk),mix(.47,.46,sk),d)); return mix(c,vec3(1.,.985,.96),smoothstep(mix(.49,.44,sk),mix(.62,.66,sk),d));}` : `
           ${skin ? 'd=dot(n,l)*.5+.5; vec3 s0=mix(mix(uShade,vec3(.62,.56,.72),.35),vec3(.80,.56,.55),1.-.55*uDark); return mix(mix(s0,vec3(.94,.76,.71),smoothstep(.30,.46,d)),vec3(1.,.985,.96),smoothstep(.44,.66,d));' : ''}
@@ -62,7 +62,7 @@ export function paint(mat, { wind = 0, glow = false, flash = false, grass = fals
           base=mix(base,base*.3+vec3(.68,.66,.64),fb.b); base=mix(base,vec3(.80,.52,.17),fb.g); diffuseColor.rgb=base*mix(vec3(k*k*.35+k*.65),vec3(k),.5); if(k<1.) diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.93,.92,1.1),1.-k); vGloss=fb.a; }` : ''}
         diffuseColor.rgb*=uTint;
         { vec2 cp=vW.xz*.011+uTime*.006; float cs=pn(cp)*.6+pn(cp*2.3+3.)*.4; diffuseColor.rgb*=1.-.17*smoothstep(.55,.62,cs)*(1.-uDark); }
-        ${ground ? '' : 'diffuseColor.rgb*=.95+.09*step(.52,pn(vW.xz*vec2(1.9,1.1)+vW.y*1.7));'}`)
+        ${ground || fabric ? '' : 'diffuseColor.rgb*=.95+.09*step(.52,pn(vW.xz*vec2(1.9,1.1)+vW.y*1.7));'}`)
       .replace('#include <normal_fragment_begin>', wind ? '#include <normal_fragment_begin>\n normal=normalize(vNormal); // blad ska lysas lika från båda håll' : '#include <normal_fragment_begin>')
       .replace('#include <opaque_fragment>', `
         ${lit ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*1.35,.25+.7*uDark);' : ''}

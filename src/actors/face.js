@@ -18,17 +18,18 @@ const line_ = P => y => { const n = P.length; if (y <= P[0][0]) return P[0][1]; 
 const upper = [[.0, .995], [.2, 1], [.4, .955], [.6, .84], [.78, .655], [.9, .45], [.97, .25], [1, 0]]
 /** Ansiktets kontur rakt framifrån: halva bredden på varje höjd, från hakspets till hjässa. */
 const wide = {
-  f: line_([[-1, .115], [-.985, .165], [-.95, .25], [-.88, .375], [-.78, .525], [-.66, .685], [-.52, .825], [-.36, .92], [-.18, .972], ...upper]),
-  m: line_([[-1, .19], [-.985, .245], [-.95, .33], [-.88, .455], [-.78, .605], [-.66, .745], [-.52, .865], [-.36, .935], [-.18, .975], ...upper]),
+  f: line_([[-1, .09], [-.985, .17], [-.95, .30], [-.88, .465], [-.78, .625], [-.66, .762], [-.52, .868], [-.36, .938], [-.18, .972], ...upper]),
+  m: line_([[-1, .15], [-.985, .245], [-.95, .365], [-.88, .505], [-.78, .65], [-.66, .775], [-.52, .875], [-.36, .935], [-.18, .975], ...upper]),
   o: line_([[-1, .26], [-.97, .36], [-.9, .5], [-.8, .65], [-.66, .81], [-.52, .92], [-.36, .97], [-.18, .985], ...upper]),
 }
 /** Profilen: hur långt fram pannan, kinderna och hakan når, och hur långt bak nacken går. */
 const fore = line_([[-1, .74], [-.965, .83], [-.9, .885], [-.8, .9], [-.7, .905], [-.6, .915], [-.45, .93], [-.3, .945], [-.1, .955], [.1, .985], [.3, 1], [.5, .955], [.7, .83], [.85, .63], [.95, .39], [1, 0]])
 const rear = line_([[-1, .34], [-.7, .46], [-.5, .6], [-.3, .8], [-.1, .96], [.1, 1], [.4, .985], [.7, .8], [.9, .5], [1, 0]])
 /** Käklinjen: vid hakan ligger den längst ned, vid käkvinkeln högre, och under örat går den över i nacken. */
-const jawline = a => -1 + .46 * ease(.35, 1.45, abs(a))
-const jawAt = y => { const e = min(1, max(0, (y + 1) / .46)); let lo = 0, hi = 1; for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; m * m * (3 - 2 * m) < e ? lo = m : hi = m } return .35 + 1.1 * lo }
-const spread = {}; for (const k in wide) spread[k] = line_(Array.from({ length: 41 }, (_, i) => { const y = -1 + i / 20; return [y, wide[k](y) / (y < -.54 ? max(.3, sin(min(PI / 2, jawAt(y)))) : 1)] }))
+const jawCurve = line_([[0, -1], [.25, -.995], [.5, -.965], [.8, -.9], [1.05, -.815], [1.25, -.725], [1.42, -.62], [1.58, -.53], [1.8, -.47], [2.2, -.45], [PI, -.46]])
+export const jawline = a => jawCurve(abs(a))
+const jawAt = y => { let lo = 0, hi = 1.8; for (let i = 0; i < 16; i++) { const m = (lo + hi) / 2; jawCurve(m) < y ? lo = m : hi = m } return lo }
+const spread = {}; for (const k in wide) spread[k] = line_(Array.from({ length: 41 }, (_, i) => { const y = -1 + i / 20; return [y, wide[k](y) / (y < -.53 ? max(.3, sin(min(PI / 2, jawAt(y)))) : 1)] }))
 const bump = (v, c, s) => Math.exp(-(((v - c) / s) ** 2))
 /** Reglagen i skaparen, alla från -1 till 1. */
 export const PLAIN = { width: 0, jaw: 0, chin: 0, point: 0, cheeks: 0, nose: 0, eyes: 0, gap: 0, eyeY: 0, tilt: 0, mouth: 0, mouthY: 0, brows: 0, ears: 0, head: 0 }
@@ -45,12 +46,13 @@ export function skull(a, y, kind = 'f', out = 0, P = PLAIN) {
   if (c < 0) { const n = -c; w *= 1 - .34 * ease(-.12, -.62, y) * n } // nacken går in ovanför halsen
   let x = s * w, z = c > 0 ? c * fore(y) : c * rear(y)
   if (c > 0) {
-    const full = bump(y, -.36, .24) * sin(2 * abs(a)) ** 2; x *= 1 + .022 * full; z *= 1 + .05 * full // kindernas rundning snett fram
+    const full = bump(y, -.36, .24) * sin(2 * abs(a)) ** 2; x *= 1 + .022 * full; z *= 1 + .075 * full // kindernas rundning snett fram
     const X = abs(x)
     z += (o ? .09 : (f ? .052 : .078) * (1 + .5 * P.nose)) * Math.exp(-((x / (o ? .2 : f ? .1 : .115)) ** 2)) * (y > -.53 ? Math.exp(-(((y + .53) / .2) ** 2)) : Math.exp(-(((y + .53) / .055) ** 2))) // näsan
-    z -= .022 * bump(y, -.22, .12) * bump(X, .42, .22) + .018 * bump(y, -.12, .09) * bump(X, 0, .12) // ögonhålor och näsrot
+    z -= .034 * bump(y, -.17, .13) * bump(X, .46, .24) + .022 * bump(y, -.12, .09) * bump(X, 0, .13); x *= 1 - .018 * bump(y, -.12, .13) * bump(X, .85, .3) // ögonhålor och näsrot
     z += (f ? .02 : .014) * bump(y, -.695, .05) * bump(X, 0, .16) - .022 * bump(y, -.79, .045) * bump(X, 0, .2) + (f ? .018 : .03) * bump(y, -.9, .07) * bump(X, 0, .2) // läppar, gropen under och hakan
   }
+  { const r = max(0, 1 - (y - yj) / .1), q = 1 - .05 * r * r * (1 - bump(a, 0, .5) * .4); x *= q; z *= q } // käkens underkant är rundad, inte vass
   const drop = y < -.25 ? (y + .25) * HEAD.y * .2 * P.chin : 0, g = o ? 1.05 : 1
   return [x * HEAD.x * g + s * out, y * HEAD.y + drop + (y > .5 ? out * (y - .5) * 1.6 : 0), z * HEAD.z * (o ? 1.03 : 1) + c * out]
 }
@@ -58,7 +60,7 @@ const geos = {}
 /** Hela huvudet, och hinnan som ansiktet målas på. */
 export function headGeo(kind, fine, P = PLAIN) {
   const K = Object.keys(geos); if (K.length > 120) for (const k of K.slice(0, 60)) { geos[k].head.dispose(); geos[k].face.dispose(); delete geos[k] }
-  return geos[kind + (fine ? '+' : '') + Object.values(P).join()] ??= (() => { const q = fine ? 1.9 : 1.15, n = v => Math.round(v * q)
+  return geos[kind + (fine ? '+' : '') + Object.values(P).join()] ??= (() => { const q = fine ? 2.2 : 1.4, n = v => Math.round(v * q)
     const make = (cols, rows, at, uv, calm) => { const g = new T.BufferGeometry(), V = [], U = [], I = []; for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) { const p = at(i / rows, j / cols); V.push(...p); if (uv) U.push(...uv(p)); if (i && j) { const a = (i - 1) * (cols + 1) + j - 1, b = a + 1, c = a + cols + 1, d = c + 1; I.push(a, c, b, b, c, d) } } g.setAttribute('position', new T.Float32BufferAttribute(V, 3)); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals()
       // lugna normaler i ansiktet så att skuggan ligger som i en tecknad bild, men käken får behålla sin kant
       const N = g.attributes.normal, v = new T.Vector3(), q = new T.Vector3(), W = cols + 1; if (!uv) for (let i = 0; i <= rows; i++) { v.fromBufferAttribute(N, i * W); q.fromBufferAttribute(N, i * W + cols); v.add(q).normalize(); for (const k of [i * W, i * W + cols]) N.setXYZ(k, v.x, v.y, v.z) }
@@ -66,6 +68,24 @@ export function headGeo(kind, fine, P = PLAIN) {
     const turn = (t, a) => { const yj = jawline(a), u = .83; return t < u ? cos(t / u * Math.acos(yj)) : yj - .34 * (t - u) / (1 - u) }
     return { head: make(n(38), n(30), (t, u) => { const a = (u - .5) * TAU + PI; return skull(a, turn(t, Math.atan2(sin(a), cos(a))), kind, 0, P) }, null, t => t > .8 ? .2 : .66), face: make(n(26), n(28), (t, u) => { const a = (u - .5) * 2.74; return skull(a, .56 + (jawline(a) + .012 - .56) * t, kind, .0011, P) }, ([x, y]) => [x / (HEAD.x * 2.1) + .5, (y + HEAD.y * .2) / (HEAD.x * 2.1) + .5], () => .66) }
   })()
+}
+
+/**
+ * Huvudet och halsen som ett enda skinn. Ytan går från hjässan ned till käklinjen,
+ * viker in under hakan och bakhuvudet i en mjuk båge och följer halsen ned till
+ * kragen, så att det aldrig finns någon skarv mellan huvud och kropp. F = figuren.
+ */
+export function headAndNeck(k, F, kind, skin, hy, P = PLAIN, fine = 1) {
+  const cols = Math.round(60 * fine), A = Math.round(40 * fine), B = Math.round(15 * fine), D = Math.round(7 * fine), rows = A + B + D + 1, dz = .006, y0 = F.neckY, top = Array.from({ length: cols }, (_, j) => {
+    const a = j / cols * TAU, w = Math.atan2(sin(a), cos(a)), c = cos(a), yj = jawline(w), J = skull(w, yj, kind, 0, P), H = [J[0], J[1] + hy, J[2]], low = y0 + (c > 0 ? lerp(.02, -.012, c) : lerp(.02, -.004, -c)), N = q => { const p = F.torso(q, w, .0009); return [p[0], q - y0, p[2] - dz] }
+    // hörnet under käken: inåt till strupen fram, en mjuk urgröpning i nacken bak
+    const n = N(low), lift = c > 0 ? lerp(.026, .03, c) : lerp(.026, .02, -c), C = [n[0] * 1.02, max(n[1] + lift, H[1] - (c > 0 ? .012 : .055)), n[2] * 1.02], E = [H[0] + (C[0] - H[0]) * .34, H[1] + (c > 0 ? -.005 : -.022) * (1 - .4 * abs(c)) - .002, H[2] + (C[2] - H[2]) * .34]
+    return { w, yj, H, E, C, n, N, low }
+  })
+  const rests = [], at = (i, j) => { const q = top[j % cols]; if (i <= A) { const p = skull(q.w, cos(i / A * Math.acos(q.yj)), kind, 0, P); return [p[0], p[1] + hy, p[2]] } if (i <= A + B) { const t = (i - A) / B, u = 1 - t; return [0, 1, 2].map(m => u * u * u * q.H[m] + 3 * u * u * t * q.E[m] + 3 * u * t * t * q.C[m] + t * t * t * q.n[m]) } return q.N(q.low - (q.low - y0 + .055) * (i - A - B) / D) }
+  k.cloth('head', rows, cols, (i, j) => { const p = at(i, j), h = i <= A ? 1 : ease(-.045, .062, p[1]), t = (i - A) / B, front = max(0, cos(top[j].w)), shade = i <= A ? 0 : i <= A + B ? .5 * sin(min(1, t * 1.15) * PI) ** .8 * (.45 + .55 * front) + .2 * t * front : .2 * front * (1 - (i - A - B) / D); rests.push(p); return [...p, { head: h, chest: 1 - h }, undefined, [shade, i > A ? .12 : .04]] }, skin, true, g => {
+    const N = g.attributes.normal, v = new T.Vector3(), q = new T.Vector3(); for (let n = 0; n < N.count; n++) { const i = Math.floor(n / cols), m = i <= A ? .6 * (1 - ease(.8, 1, i / A)) : 0; if (!m) continue; const p = rests[n]; q.set(p[0] / HEAD.x, (p[1] - hy) / HEAD.y * .3, p[2] / HEAD.z).normalize(); v.fromBufferAttribute(N, n).lerp(q, m).normalize(); N.setXYZ(n, v.x, v.y, v.z) }
+  })
 }
 
 /**

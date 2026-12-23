@@ -5,7 +5,7 @@
  * halsringning, bar midja och bara axlar är bara andra kanter på samma tyg.
  */
 import { weave } from './drape.js'
-import { sin, cos, PI, TAU, abs, max, min, sqrt, hypot } from '../core/math.js'
+import { sin, cos, PI, TAU, abs, max, min, sqrt, hypot, lerp } from '../core/math.js'
 
 export const ease = (a, b, v) => { const t = min(1, max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
 /** Mjukt största värde, så att två former smälter ihop. */
@@ -25,34 +25,58 @@ function curve(P) {
  */
 export function figure({ sex = 'm', bust = .45, muscle = .4, hips = .5, butt = .5, orc = false } = {}) {
   const f = sex === 'f', m = min(1.3, muscle + (orc ? .22 : 0)), h = hips - .5, bt = f ? butt : butt * .55 + m * .12
-  const S = f ? { leg: 1.03, torso: .7, shoulder: .182 + m * .022, arm: .7, hipW: .092 + h * .012 } : { leg: 1.04, torso: .77, shoulder: .222 + m * .055, arm: .77, hipW: .086 + m * .008 }
-  const chestY = S.torso * .45, armY = S.torso * .87, neckY = S.torso * 1.07
+  const S = f ? { leg: 1.03, torso: .7, shoulder: .182 + m * .022, arm: .7, up: .398, hipW: .092 + h * .012 } : { leg: 1.04, torso: .77, shoulder: .222 + m * .055, arm: .77, up: .405, hipW: .086 + m * .008 }
+  const chestY = S.torso * .45, armY = S.torso * (.45 + S.up), neckY = S.torso * 1.07
   // [höjd, halv bredd, djup fram, djup bak]
   const T = f
-    ? curve([[-.1, .06, .045, .05], [-.035, .178 + h * .04 + bt * .012, .09, .108 + h * .03], [.045, .178 + h * .048 + bt * .013, .094, .118 + h * .03], [.13, .149 + h * .026 + bt * .006, .088, .086 + h * .008], [.225, .108 + m * .012, .074, .068], [.31, .114 + m * .012, .08, .072], [.4, .136 + m * .014, .09, .086 + m * .008], [.5, .152 + m * .018, .092, .094 + m * .01], [.575, .163 + m * .02, .078, .088 + m * .01], [.615, .171 + m * .02, .062, .072 + m * .006], [.638, .148 + m * .018, .052, .062], [.66, .1 + m * .012, .048, .055], [.682, .062 + m * .006, .045, .049], [.705, .047 + m * .004, .044, .047], [.8, .042 + m * .004, .043, .042]])
+    ? curve([[-.1, .06, .045, .05], [-.035, .17 + h * .038 + bt * .01, .09, .108 + h * .03], [.045, .175 + h * .046 + bt * .013, .094, .118 + h * .03], [.13, .149 + h * .026 + bt * .006, .088, .086 + h * .008], [.225, .108 + m * .012, .074, .068], [.31, .114 + m * .012, .08, .072], [.4, .136 + m * .014, .09, .086 + m * .008], [.5, .152 + m * .018, .092, .094 + m * .01], [.565, .162 + m * .02, .079, .089 + m * .01], [.594, .154 + m * .02, .067, .078 + m * .006], [.618, .128 + m * .018, .057, .069], [.64, .1 + m * .014, .051, .062], [.662, .077 + m * .01, .048, .055], [.688, .059 + m * .006, .045, .05], [.72, .048 + m * .004, .044, .046], [.8, .042 + m * .004, .043, .042]])
     : curve([[-.1, .06, .05, .05], [-.035, .148 + m * .014, .092, .106], [.05, .146 + m * .012, .093, .11], [.15, .134 + m * .01, .09, .092], [.25, .126 + m * .01, .088 + m * .004, .082 + m * .004], [.36, .143 + m * .024, .096 + m * .01, .092 + m * .012], [.47, .166 + m * .042, .102 + m * .018, .1 + m * .024], [.565, .18 + m * .044, .098 + m * .018, .1 + m * .024], [.645, .196 + m * .048, .076 + m * .012, .088 + m * .018], [.682, .194 + m * .046, .064, .076 + m * .012], [.712, .15 + m * .034, .056, .064 + m * .006], [.74, .096 + m * .02, .052, .057], [.772, .058 + m * .012, .05, .052], [.88, .05 + m * .01, .049, .049]])
   // byst eller bröstmuskler: två former som smälter ihop med bålen
   const B = f ? { x: .067 + bust * .017, y: .474 - bust * .02, z: .05 + bust * .028, r: .048 + bust * .054, up: 1.5, down: 1.0 - bust * .03, deep: 1.04 + bust * .17 } : { x: .08 + m * .012, y: .535, z: .046 + m * .012, r: .078 + m * .012, up: .72, down: .62, deep: .62 + m * .2 }
   // rumpan: två former baktill, på samma sätt
   const G = { x: .07 + bt * .012 + h * .012, y: -.016 - bt * .012, z: -.044 - bt * .015, r: (f ? .08 : .066) + bt * .026, up: 1.45, down: 1.12, deep: .98 + bt * .1 }
+  let graze = 0 // hur djupt strålen går genom formen: tangerar den bara ska sammansmältningen vara noll, annars blir det ett hack
+  const soft = () => ease(0, .6, graze), meet = (r, e, k) => { const q = ease(0, .34, graze); return blend(r, e > r ? r + (e - r) * q : e, .001 + k * soft()) }
   const swell = (y, a, B) => { // var strålen från ryggraden lämnar formen
-    let best = 0; const sx = sin(a), cz = cos(a), v = (y - B.y) / (B.r * (y > B.y ? B.up : B.down)); if (abs(v) >= 1) return 0; const rr = sqrt(1 - v * v)
-    for (const s of [-1, 1]) { const A = B.r * rr, D = B.r * B.deep * rr, ox = -s * B.x / A, oz = -B.z / D, dx = sx / A, dz = cz / D, a2 = dx * dx + dz * dz, b2 = ox * dx + oz * dz, c2 = ox * ox + oz * oz - 1, d = b2 * b2 - a2 * c2; if (d > 0) best = max(best, (-b2 + sqrt(d)) / a2) } return best
+    let best = 0; graze = 0; const sx = sin(a), cz = cos(a), v = (y - B.y) / (B.r * (y > B.y ? B.up : B.down)); if (abs(v) >= 1) return 0; const rr = sqrt(1 - v * v), q = v * v, kz = B.up ? v > 0 ? 1 - .74 * q : 1 - .34 * q * q : 1, kx = v > 0 ? 1 - .24 * q : 1 // formen reser sig mjukt ur bålen upptill i stället för som en hylla
+    for (const s of [-1, 1]) { const A = B.r * rr, D = B.r * B.deep * rr, ox = -s * B.x * kx / A, oz = -B.z * kz / D, dx = sx / A, dz = cz / D, a2 = dx * dx + dz * dz, b2 = ox * dx + oz * dz, c2 = ox * ox + oz * oz - 1, d = b2 * b2 - a2 * c2; if (d > 0) { const q = (-b2 + sqrt(d)) / a2; if (q > best) best = q; graze = max(graze, sqrt(d) / a2 / B.r) } } return best
   }
   /** Avståndet från ryggraden till huden på höjd y åt håll a (0 = rakt fram). snug: tyg spänner över dalen mellan brösten. */
   const rad = (y, a, snug = .014) => {
-    const [w, df, db] = T(y), p = 2.25, s = abs(sin(a)), c = abs(cos(a)), r = 1 / ((s / w) ** p + (c / (cos(a) > 0 ? df : db)) ** p) ** (1 / p); if (cos(a) < -.1) { const e = y < .12 ? swell(y, a, G) : 0; return e ? blend(r, e, .03 + ease(.0, .1, y) * .03 + (snug - .014) * .8) : r }
-    const e = swell(y, a, B); let q = e ? blend(r, e, snug) : r
+    const [w, df, db] = T(y), p = 2.25, s = abs(sin(a)), c = abs(cos(a)), r = 1 / ((s / w) ** p + (c / (cos(a) > 0 ? df : db)) ** p) ** (1 / p); if (cos(a) < -.1) { const e = y < .12 ? swell(y, a, G) : 0; return e ? meet(r, e, .03 + ease(.0, .1, y) * .03 + (snug - .014) * .8) : r }
+    const e = swell(y, a, B), top = f ? ease(.15, .95, (y - B.y) / (B.r * B.up)) * (.02 + bust * .035) : 0; let q = e ? meet(r, e, snug + top) : r
     if (!f && m > .3 && cos(a) > .6) q -= .0045 * m * (Math.exp(-((sin(a) * r / .012) ** 2)) * ease(.08, .16, y) * (1 - ease(.44, .5, y)) + [.2, .275, .35].reduce((t, k) => t + Math.exp(-(((y - k) / .009) ** 2)) * (abs(sin(a) * r) < .075 ? 1 : 0), 0) * .8)
     return q
   }
-  const torso = (y, a, out = 0, snug) => { const r = rad(y, a, snug) + out; return [sin(a) * r, y, cos(a) * r] }
+  /**
+   * Axeln: bål och arm smälter ihop till en enda form. Båda ytorna flyttas ut till samma
+   * mjuka sammansmältning, och båda får samma vikter, så att det aldrig syns någon skarv.
+   */
+  const armY_ = S.torso * (.45 + S.up), capD = f ? .05 : .055, capV = f ? .044 + m * .008 : .056 + m * .016
+  const sdT = (x, y, z) => { const a = Math.atan2(x, z), r = rad(y, a), g = (rad(y + .008, a) - rad(y - .008, a)) / .016; return (hypot(x, z) - r) / sqrt(1 + g * g) }
+  const sdA = (x, y, z) => { const dx = abs(x) - S.shoulder, d = armY_ - y, R = armR(max(d, capD))[0]; return d > capD ? hypot(dx, z) - R : hypot(dx, z, (capD - d) * R / capV) - R }
+  const melt = (p, out) => {
+    let [x, y, z] = p; const K = (f ? .078 : .084) * ease(armY_ - .15, armY_ - .055, p[1]) * ease(.075, .12, abs(x)); if (K < .004) return p; const u = (x, y, z) => { const a = sdT(x, y, z), b = sdA(x, y, z), h = max(K - abs(a - b), 0) / K; return min(a, b) - h * h * K * .25 }
+    const a0 = sdT(x, y, z) - out, b0 = sdA(x, y, z) - out; if (abs(a0 - b0) > K || min(a0, b0) < -.02) return p
+    for (let i = 0; i < 4; i++) { const v = u(x, y, z) - out; if (abs(v) < .0004) break; const e = .0015, gx = u(x + e, y, z) - v - out, gy = u(x, y + e, z) - v - out, gz = u(x, y, z + e) - v - out, l = hypot(gx, gy, gz) || 1, t = max(-.02, min(.02, v)); x -= gx / l * t; y -= gy / l * t; z -= gz / l * t } { const e = .002, n = [u(x + e, y, z) - u(x - e, y, z), u(x, y + e, z) - u(x, y - e, z), u(x, y, z + e) - u(x, y, z - e)], l = hypot(...n) || 1; p.nrm = n.map(v => v / l); p.mute = max(a0, b0) < .02 } p[0] = x; p[1] = y; p[2] = z; return p
+  }
+  /** Hur mycket en punkt följer armen, 0 bål till 1 arm. */
+  const armW = (x, y) => { const t = ease(armY_ - .07, armY_ - .16, y); return ease(S.shoulder - .044 + .026 * t, S.shoulder + .046 - .026 * t, abs(x)) }
+  const torso = (y, a, out = 0, snug) => {
+    const r = rad(y, a, snug) + out, sx = sin(a), cz = cos(a), p = [sx * r, y, cz * r]; if (y > armY_ - .17 && abs(p[0]) > .07 && y < armY_ + .08) melt(p, out)
+    // ytans verkliga lutning i stället för trianglarnas: bysten och rumpan blir helt släta hur ljuset än faller
+    if (!p.nrm) { const E = snug === undefined ? .009 : .016, da = E / r, ga = (rad(y, a + da, snug) - rad(y, a - da, snug)) / (2 * da * r), gy = (rad(y + E, a, snug) - rad(y - E, a, snug)) / (2 * E), l = hypot(1, ga, gy); p.nrm = [(sx - ga * cz) / l, -gy / l, (cz + ga * sx) / l] }
+    return p
+  }
+  /** Höftens sida följer med låret, och lårets topp med höften, så att det inte blir ett veck emellan när man går. */
+  const hipW = (x, y) => ease(.1, -.06, y) * ease(.05, .15, abs(x)) * .75
+  const spineAt = (y, x = 0) => { const w = spine(y), g = y < .1 ? hipW(x, y) : 0; if (g > .01) { w.hips -= g; w[x > 0 ? 'legL' : 'legR'] = g; return w } const k = armW(x, y) * ease(armY_ - .17, armY_ - .11, y); if (k > .001) { for (const b in w) w[b] *= 1 - k; w[x > 0 ? 'armL' : 'armR'] = k } return w }
   const spine = y => { const t = ease(chestY - .16, chestY + .06, y), n = ease(neckY - .03, neckY + .09, y) * .55; return { hips: 1 - t, chest: t * (1 - n), head: t * n } }
   // armar och ben: radie längs lemmen, tyngdpunkt framåt eller bakåt, bredd mot djup
   const aL = S.arm * .97, half = S.arm * .5, lL = S.leg * .965, knee = S.leg * .48
   const armR = f ? curve([[-.05, .02, 0, 1], [-.03, .041 + m * .008, 0, 1], [.02, .05 + m * .01, 0, 1], [.12, .044 + m * .013, .003, 1], [half - .06, .035 + m * .007, 0, 1], [half, .0335 + m * .004, 0, 1], [half + .09, .037 + m * .008, 0, .96], [aL - .1, .026 + m * .003, 0, .9], [aL, .0225, 0, .8]])
     : curve([[-.05, .018, 0, 1], [-.034, .038 + m * .014, 0, 1], [-.004, .054 + m * .02, 0, 1], [.05, .062 + m * .026, 0, 1], [.14, .056 + m * .026, .006, 1], [half - .06, .045 + m * .012, .002, 1], [half, .043 + m * .009, 0, 1], [half + .09, .049 + m * .016, 0, .96], [aL - .1, .034 + m * .006, 0, .88], [aL, .03 + m * .003, 0, .78]])
-  const legR = f ? curve([[-.05, .07 + h * .012, -.004, 1], [.02, .098 + h * .02 + bt * .009, -.006 - bt * .008, 1], [.07, .1 + h * .023 + bt * .011, -.005 - bt * .008, 1], [.14, .097 + h * .023 + bt * .011 + m * .006, -.001 - bt * .004, 1], [.25, .083 + h * .017 + bt * .008 + m * .008, .005, 1], [knee - .07, .061 + h * .006 + bt * .003 + m * .004, .006, 1], [knee - .01, .0545 + m * .003, .007, 1], [knee + .05, .0495 + m * .003, -.002, 1], [knee + .14, .0565 + m * .009, -.013, 1], [knee + .3, .041 + m * .003, -.007, 1], [lL - .04, .03, 0, 1], [lL, .031, .002, 1.05]])
+  const legR = f ? curve([[-.05, .07 + h * .012, -.004, 1], [.02, .103 + h * .022 + bt * .009, -.006 - bt * .008, 1], [.07, .106 + h * .025 + bt * .011, -.005 - bt * .008, 1], [.14, .1 + h * .024 + bt * .011 + m * .006, -.001 - bt * .004, 1], [.25, .083 + h * .017 + bt * .008 + m * .008, .005, 1], [knee - .07, .061 + h * .006 + bt * .003 + m * .004, .006, 1], [knee - .01, .0545 + m * .003, .007, 1], [knee + .05, .0495 + m * .003, -.002, 1], [knee + .14, .0565 + m * .009, -.013, 1], [knee + .3, .041 + m * .003, -.007, 1], [lL - .04, .03, 0, 1], [lL, .031, .002, 1.05]])
     : curve([[-.05, .07, 0, 1], [.02, .086 + m * .012, 0, 1], [.1, .088 + m * .02, .002, 1], [.25, .082 + m * .02, .006, 1], [knee - .06, .067 + m * .008, .006, 1], [knee, .062 + m * .006, .004, 1], [knee + .06, .058 + m * .006, -.004, 1], [knee + .15, .064 + m * .016, -.012, 1], [knee + .3, .05 + m * .006, -.006, 1], [lL - .04, .037, 0, 1], [lL, .037, .002, 1.05]])
   const limb = (R, d, a, out) => { const [r, z, k] = R(d); return [sin(a) * (r * k + out), d < 0 ? -d * (S.arm < .75 ? .66 : .72) : -d, cos(a) * (r + out) + z] }
   /** Benet, med skinkan som smälter in i lårets baksida så att höft, rumpa och ben är en och samma linje. n = sida, -1 höger. */
@@ -84,7 +108,12 @@ export function figure({ sex = 'm', bust = .45, muscle = .4, hips = .5, butt = .
   }
   return {
     hue, limbHue, S, f, m, bust, armY, chestY, neckY, aL, lL, half, knee, B, rad, torso, spine, soft: f,
-    arm: (d, a, out = 0) => limb(armR, d, a, out), leg: (d, a, out = 0, n = 0) => thigh(d, a, out, n), armAt: d => armR(d)[0], legAt: d => legR(d)[0],
+    arm: (d, a, out = 0, n = 0) => { const p = limb(armR, d, a, out); if (!n || d > .16) return p; const q = melt([p[0] + n * S.shoulder, p[1] + armY_, p[2]], out); const r = [q[0] - n * S.shoulder, q[1] - armY_, q[2]]; r.nrm = q.nrm; r.mute = q.mute; return r },
+    /** Vikterna för en punkt på armen, i armens mått: axeln följer delvis med bålen. */
+    armSkin: (d, x, y, n) => { const k = max(ease(.1, .19, d), armW(x + n * S.shoulder, y + armY_)); return k }, spineAt, leg: (d, a, out = 0, n = 0) => {
+      const p = thigh(d, a, out, n); if (!n || d > .3) return p; const E = .05, D = .008, a0 = thigh(d, a - E, out, n), a1 = thigh(d, a + E, out, n), b0 = thigh(d - D, a, out, n), b1 = thigh(d + D, a, out, n), u = a1.map((v, i) => v - a0[i]), v = b1.map((q, i) => q - b0[i])
+      const N = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = (hypot(...N) || 1) * (N[0] * sin(a) + N[2] * cos(a) < 0 ? -1 : 1); p.nrm = N.map(q => q / l); return p
+    }, armAt: d => armR(d)[0], legAt: d => legR(d)[0],
     elbow: d => { const w = ease(half - .06, half + .06, d); return [1 - w, w] }, G, butt: bt, bend: d => { const w = ease(knee - .07, knee + .07, d); return [1 - w, w] },
     /** Hur mycket höften syns utanför linjen, för kjolar. */
     hip: a => rad(.03, a), waistY: f ? .19 : .16,
@@ -103,26 +132,36 @@ export class Tailor {
    */
   wrap(color, lo, hi, { out = .008, arc, snug, rows, puff = 0, lift, f = 'bodice' } = {}) {
     this.cut(color, f, { bodice: 1, corset: 2, metal: 2, lace: 5, brocade: 3, scale: 4, knit: 3, leather: 2 }[f] ?? 2, { lace: 3, brocade: 2, scale: 4, silk: 1 }[f] ?? 1)
-    const { k, F } = this, L = typeof lo === 'function' ? lo : () => lo, H = typeof hi === 'function' ? hi : () => hi, C = this.n(42), step = .023 / this.q, put = (y, A, t) => { const p = F.torso(y, A, out + (puff ? puff * sin(t * PI) : 0) + (lift ? lift(y, A) : 0), snug); p.push(F.spine(y)); if (color === this.bare) p[5] = F.hue(y, A); const v = (H(A) - y) / (H(A) - L(A) || 1); if (this.k.fabric) p.push([A / TAU, min(1, max(0, v))]); return p }
+    if (out && out < .03 && (typeof hi === 'function' || hi > .5)) this.thick = max(this.thick ?? 0, out) // hur tjocka kläderna är över bröstet, för det som läggs utanpå
+    const { k, F } = this, L = typeof lo === 'function' ? lo : () => lo, H = typeof hi === 'function' ? hi : () => hi, C = this.n(72), put = (y, A, t) => { const p = F.torso(y, A, out + (puff ? puff * sin(t * PI) : 0) + (lift ? lift(y, A) : 0), snug); p.push(F.spineAt(y, p[0])); if (color === this.bare) p[5] = F.hue(y, A); const v = (H(A) - y) / (H(A) - L(A) || 1); if (this.k.fabric) p.push([A / TAU, min(1, max(0, v))]); return p }
     // alla plagg delar samma rutnät, så att lager på lager aldrig skär genom varandra
-    const g0 = arc ? Math.floor(arc[0] / TAU * C) : 0, n = arc ? Math.ceil(arc[1] / TAU * C) - g0 + 1 : C, a = j => arc ? min(arc[1], max(arc[0], (g0 + j) / C * TAU)) : j / C * TAU
+    const w = j => { const u = j / C * TAU; return u - .17 * sin(u * 2) } // tätare fram och bak, där det buktar
+    let g0 = 0, n = C; if (arc) { g0 = Math.floor(arc[0] / TAU * C) + 3; while (w(g0) > arc[0]) g0--; let g1 = g0 + 1; while (w(g1) < arc[1]) g1++; n = g1 - g0 + 1 } const a = j => arc ? min(arc[1], max(arc[0], w(g0 + j))) : w(j)
     if (rows) k.cloth('hips', rows, n, (i, j) => { const A = a(j), t = i / (rows - 1), y = H(A) + (L(A) - H(A)) * t; return put(y, A, t) }, color, !arc)
-    else { let top = -9, bot = 9; for (let j = 0; j < n; j++) { top = max(top, H(a(j))); bot = min(bot, L(a(j))) } const r0 = Math.ceil(top / step), R = r0 - Math.floor(bot / step) + 1; k.cloth('hips', R, n, (i, j) => { const A = a(j), h = H(A), l = min(h, L(A)); return put(min(h, max(l, (r0 - i) * step)), A, i / (R - 1)) }, color, !arc) } this.k.cloak(null); return this
+    else { let top = -9, bot = 9; for (let j = 0; j < n; j++) { top = max(top, H(a(j))); bot = min(bot, L(a(j))) } const Y = this.levels(), r0 = Y.findIndex(y => y <= top + 1e-6), up = max(0, r0 < 1 ? 0 : r0 - (Y[r0] < top - 1e-6 ? 1 : 0)); let R = 1; while (Y[up + R - 1] > bot && up + R < Y.length) R++; R = max(2, R); k.cloth('hips', R, n, (i, j) => { const A = a(j), h = H(A), l = min(h, L(A)); return put(min(h, max(l, Y[up + i])), A, i / (R - 1)) }, color, !arc) } this.k.cloak(null); return this
+  }
+  /** Höjderna för tygets rader, uppifrån och ned: tätare där bysten eller rumpan buktar ut, så att trianglarna blir lika stora överallt. */
+  levels() {
+    if (this.lv) return this.lv; const { F } = this, step = .0135 / this.q, Y = [], A = [0, .25, .5, .8, 1.15, 1.6, 2.2, 2.7, 3]; let y = F.neckY + .12
+    while (y > -.32) { Y.push(y); let g = 0; for (const a of A) g = max(g, abs(F.rad(y - .004, a, .02) - F.rad(y + .001, a, .02)) / .005, abs(F.rad(y - .012, a, .02) - F.rad(y - .006, a, .02)) / .006); y -= max(step * .26, step / sqrt(1 + g * g)) } return this.lv = Y
   }
   /** Smal kant längs en linje på bålen. */
-  trim(color, at, w = .012, { out = .012, arc, snug, f: m = 'metal' } = {}) { if (typeof at === 'function') { const [a0, a1] = arc ?? [-PI, PI], n = this.n(34 * (a1 - a0) / TAU, 6) * 2; return this.strap(color, Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [at(a), a] }), w, { out: out + .0015, snug, steps: n / this.q * 1.3, f: m === 'metal' ? 'metal' : m, long: arc ? 2 : 6 }) }
+  trim(color, at, w = .012, { out = .012, arc, snug, f: m = 'metal' } = {}) { if (typeof at === 'function') { const [a0, a1] = arc ?? [-PI, PI], n = this.n(34 * (a1 - a0) / TAU, 6) * 2; return this.strap(color, Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n, e = (a1 - a0) / n; return [(at(a) * 2 + at(a - e) + at(a + e) + at(a - e * 2) * .5 + at(a + e * 2) * .5) / 5, a] }), w, { out: out + .0015, snug, steps: n / this.q * 1.3, f: m === 'metal' ? 'metal' : m, long: arc ? 2 : 6 }) }
     const f = () => at; return this.wrap(color, a => f(a) - w / 2, a => f(a) + w / 2, { out, arc, snug, rows: 2, f: m === 'metal' ? ['metal', 6, 1] : m }) }
   /** Rem eller snöre längs punkter [höjd, riktning] på bålen. */
   strap(color, pts, w = .02, { out = .012, snug, steps = 12, f, long } = {}) {
     this.cut(color, f, 1, 1)
-    const { k, F } = this, n = this.n(steps, 5), at = t => { const u = t * (pts.length - 1), i = min(pts.length - 2, Math.floor(u)), f = u - i, a = pts[i], b = pts[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f] }
-    k.cloth('hips', n, 2, (i, j) => { const t = i / (n - 1), [y, a] = at(t), [y2, a2] = at(min(1, t + .02)), [y1, a1] = at(max(0, t - .02)), r = F.rad(y, a), dy = y2 - y1, da = (a2 - a1) * r, l = hypot(dy, da) || 1, s = (j - .5) * w, Y = y + da / l * s, A = a - dy / l * s / r, p = F.torso(Y, A, out, snug); p.push(F.spine(Y)); if (f) p.push([t * (long ?? pts.length), j]); return p }, color); this.k.cloak(null); return this
+    const { k, F } = this, n = this.n(steps, 5), raw = t => { const u = t * (pts.length - 1), i = min(pts.length - 2, Math.floor(u)), f = u - i, a = pts[i], b = pts[i + 1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f] }
+    // lika långa bitar längs den verkliga ytan, även upp och ned över en byst
+    const N = max(24, n * 3), len = [0]; { let q; for (let i = 0; i <= N; i++) { const [y, a] = raw(i / N), r = F.rad(y, a, snug), p = [sin(a) * r, y, cos(a) * r]; if (q) len.push(len[i - 1] + hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])); q = p } }
+    const at = t => { const s = t * len[N]; let i = 0, j = N; while (j - i > 1) { const m = (i + j) >> 1; if (len[m] <= s) i = m; else j = m } return raw((i + (s - len[i]) / (len[j] - len[i] || 1)) / N) }
+    k.cloth('hips', n, 2, (i, j) => { const t = i / (n - 1), [y, a] = at(t), [y2, a2] = at(min(1, t + .02)), [y1, a1] = at(max(0, t - .02)), r = F.rad(y, a), dy = y2 - y1, da = (a2 - a1) * r, l = hypot(dy, da) || 1, s = (j - .5) * w, Y = y + da / l * s, A = a - dy / l * s / r, p = F.torso(Y, A, out, snug); p.push(F.spineAt(Y, p[0])); if (f) p.push([t * (long ?? pts.length), j]); return p }, color); this.k.cloak(null); return this
   }
   /** Tyg eller hud runt en arm eller ett ben, från d0 till d1 längs lemmen. */
   tube(kind, n, color, d0, d1, { out = 0, flare = 0, rows = 14, cols = 12, puff = 0, cap = false, edge, f } = {}) {
     this.cut(color, f ?? (rows <= 3 ? ['metal', 3, 1] : kind === 'arm' ? 'sleeve' : 'stocking'), kind === 'arm' ? 1 : 2, 1)
-    const { k, F } = this, leg = kind === 'leg', A = kind + n, B = (leg ? 'shin' : 'fore') + n, R = this.n(rows, 3), C = this.n(cols, 7), lim = leg ? F.leg : F.arm, w = leg ? F.bend : F.elbow
-    k.cloth(A, R + (cap ? 1 : 0), C, (i, j) => { const q = cap ? max(0, i - 1) : i, a = j / C * TAU, t = cap ? (q / (R - 1)) ** 1.5 : q / (R - 1), e = edge && i === R - 1 + (cap ? 1 : 0) ? edge(a) : 0, d = d0 + (d1 - d0) * t + e, o = out + flare * t * t + puff * sin(min(1, t * 1.15) * PI) ** .8, up = cap ? out * 1.5 * max(0, 1 - (d + .05) / .09) : 0, p = lim(d, a, cap && i === 0 ? -.8 * lim(d, 0, 0)[2] : o, leg ? n === 'L' ? 1 : -1 : 0), [u, v] = w(d); p[1] += up; p.push({ [A]: u, [B]: v }); if (color === this.bare) p[5] = F.limbHue(leg, d, a, n === 'L' ? 1 : -1); return p }, color, true); this.k.cloak(null); return this
+    const { k, F } = this, leg = kind === 'leg', A = kind + n, B = (leg ? 'shin' : 'fore') + n, R = this.n(rows > 4 ? rows * 1.35 : rows, 3), C = this.n(cols * 1.4, 9), lim = leg ? F.leg : F.arm, w = leg ? F.bend : F.elbow
+    k.cloth(A, R + (cap ? 1 : 0), C, (i, j) => { const q = cap ? max(0, i - 1) : i, a = j / C * TAU, t = cap ? (q / (R - 1)) ** 1.5 : q / (R - 1), e = edge && i === R - 1 + (cap ? 1 : 0) ? edge(a) : 0, d = d0 + (d1 - d0) * t + e, o = out + flare * t * t + puff * sin(min(1, t * 1.15) * PI) ** .8, up = 0, p = lim(d, a, cap && i === 0 ? -.8 * lim(d, 0, 0)[2] : o, leg ? n === 'L' ? 1 : -1 : 0), [u, v] = w(d); p[1] += up; if (leg && d < .1) { const g = lerp(ease(-.03, .1, d), 1, .75 * ease(.0, .08, p[0] * (n === 'L' ? 1 : -1))); p.push({ [A]: g, hips: 1 - g }) } else if (leg || d > .19) p.push({ [A]: u, [B]: v }); else { const g = F.armSkin(d, p[0], p[1], n === 'L' ? 1 : -1); p.push({ [A]: u * g, [B]: v * g, chest: 1 - g }) } if (color === this.bare) p[5] = F.limbHue(leg, d, a, n === 'L' ? 1 : -1); return p }, color, true); this.k.cloak(null); return this
   }
   both(kind, color, d0, d1, o) { for (const n of 'RL') this.tube(kind, n, color, d0, d1, o); return this }
   /** Kant runt en lem. */

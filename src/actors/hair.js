@@ -29,7 +29,7 @@ export function hairdo(k, style, color, hy, kind, { hat, helm, fine = 1, trim = 
   const along = (c, u) => { if (u <= 0) return { head: 1 }; const v = u / c.L, i = min(c.n - 1, Math.floor(v)), w = v - i, e = w * w * .5, b = (1 - w) ** 2 * .5; if (i === 0) return { [c.name + 0]: 1 - e * (c.n > 1 ? 1 : 0), ...(c.n > 1 ? { [c.name + 1]: e } : {}) }; return { [c.name + (i - 1)]: b * .5, [c.name + i]: 1 - b * .5 - (i < c.n - 1 ? e : 0), ...(i < c.n - 1 ? { [c.name + (i + 1)]: e } : {}) } }
   /** En hårslinga längs en bana. w = bredd, flat = tjocklek. bind(t, punkt) ger vikter. */
   const strand = (pts, w, { flat = .42, bind, col = color, root = .6, tip = 1, steps = 8, twist = 0, taper = 1.45 } = {}) => {
-    const C = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p))), n = max(4, Math.round(steps * fine * (fine < 1 ? 1 : 1.5))), X = fine < 1 ? 6 : 8, side = new T.Vector3(), out = new T.Vector3(), tan = new T.Vector3(), q = new T.Vector3()
+    const C = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p))), n = max(4, Math.round(steps * fine * (fine < 1 ? 1.15 : 2.1))), X = fine < 1 ? 7 : 10, side = new T.Vector3(), out = new T.Vector3(), tan = new T.Vector3(), q = new T.Vector3()
     k.band = .42; k.cloak('hair', 1, 1); k.cloth('head', n + 1, X, (i, j) => {
       const t = i / n, a = j / X * TAU + PI / X; C.getPoint(t, q); C.getTangent(t, tan); out.set(q.x, (q.y - hy) * .35, q.z + .01).normalize(); side.crossVectors(tan, out).normalize(); out.crossVectors(side, tan).normalize(); if (twist) side.applyAxisAngle(tan, twist * t)
       const r = w * .5 * (t < .35 ? lerp(root, 1, ease(0, .35, t)) : (1 - ((t - .35) / .65) ** 2.1) * (1 - tip) + tip * (1 - ((t - .35) / .65) ** taper)), x = cos(a) * r, z = sin(a) * r * flat; return [q.x + side.x * x + out.x * z, q.y + side.y * x + out.y * z, q.z + side.z * x + out.z * z, bind?.(t, q) ?? { head: 1 }]
@@ -37,8 +37,8 @@ export function hairdo(k, style, color, hy, kind, { hat, helm, fine = 1, trim = 
   }
   // hätta: täcker skallen från hårfästet och bakåt
   const back = style === 'short' || style === 'spiky' || style === 'slick' || style === 'messy' && !f || ['bun', 'tail', 'chignon', 'lowtwin'].includes(style) ? -.5 : -.56
-  const edge = a => { const s = abs(Math.atan2(sin(a), cos(a))); return s < .95 ? lerp(f ? .5 : .56, .42, ease(.2, .95, s)) : s < 1.5 ? lerp(.42, -.16, ease(.95, 1.5, s)) : s < 1.95 ? lerp(-.16, -.02, ease(1.5, 1.7, s)) : lerp(-.02, back, ease(1.72, 2.2, s)) }
-  const R = Math.round(18 * fine) + 3, Cn = Math.round(56 * fine) + 8; k.band = .42; k.cloak('hair', 6, 1); k.cloth('head', R, Cn, (i, j) => { const a = j / Cn * TAU, t = i / (R - 1), y = lerp(.995, edge(a), t ** .8), p = skull(a, y, kind, helm ? .004 : hat ? .008 : .012 + .015 * sin((.25 + t * .75) * PI), P); return [p[0], p[1] + hy + loft(y), p[2], { head: 1 }] }, color, true); k.band = 0; k.cloak(null)
+  const edge = a => { const s = abs(Math.atan2(sin(a), cos(a))); return s < .95 ? lerp(f ? .5 : .56, .42, ease(.2, .95, s)) : s < 1.5 ? lerp(.42, -.12, ease(.95, 1.5, s)) : s < 1.95 ? lerp(-.12, -.03, ease(1.5, 1.75, s)) : lerp(-.02, back, ease(1.72, 2.2, s)) }
+  const R = Math.round(27 * fine) + 3, Cn = Math.round(78 * fine) + 8; k.band = .42; k.cloak('hair', 6, 1); k.cloth('head', R, Cn, (i, j) => { const a = j / Cn * TAU, t = i / (R - 1), y = lerp(.995, edge(a), t ** .8), p = skull(a, y, kind, helm ? .004 : hat ? .008 : .012 + .015 * sin((.25 + t * .75) * PI), P); return [p[0], p[1] + hy + loft(y), p[2], { head: 1 }] }, color, true); k.band = 0; k.cloak(null)
   if (helm) return chains
   const S = (a, ys, w, o = {}) => strand(ys.map(([y, u, da = 0]) => at(a + da, y, u)), w, o)
 
