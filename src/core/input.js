@@ -5,7 +5,6 @@ import * as UI from '../ui/panels.js'
 import { drink, eatBest, quick } from '../systems/larder.js'
 import { fishing, tug, sip } from '../systems/wilds.js'
 import { camp } from '../ui/market.js'
-import { letGo } from '../systems/premises.js'
 import { ride } from '../systems/ride.js'
 import { toggle as umbrella } from '../systems/umbrella.js'
 import { clamp, hypot } from './math.js'
@@ -55,7 +54,6 @@ export class Input {
   clear() { this.keys.clear(); this.edge = 0; this.reeling = false; if (G.player) for (const k in { ...G.player.held }) G.player.release(k) }
   #down(e) {
     if (!G.running || e.target.tagName === 'INPUT' && e.code !== 'Escape') return; const c = e.code; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c)) e.preventDefault(); if (e.repeat) return; G.audio.start()
-    if (c === 'Escape' && !UI.isOpen() && letGo()) { e.preventDefault(); return }
     if (c === 'Escape') { e.preventDefault(); if (UI.isOpen()) { if (!UI.locked) UI.close(true) } else if (performance.now() - this.closed > 300) UI.menu(); return }
     if (c === 'Backspace' && UI.isOpen()) { e.preventDefault(); return UI.back() }
     const P = { KeyM: 'map', KeyB: 'bag', KeyJ: 'journal', KeyP: 'party', KeyI: 'stats', KeyK: 'character' }; if (UI.isOpen()) { if (!UI.locked && (P[c] || c === 'KeyE')) P[c] && UI.tab && UI.tab !== P[c] ? UI.jump(P[c]) : UI.close(); return }

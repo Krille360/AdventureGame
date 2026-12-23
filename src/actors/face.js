@@ -5,6 +5,7 @@
  */
 import * as T from 'three'
 import { ramp, paint } from '../gfx/toon.js'
+import { Pool } from '../gfx/kit.js'
 import { ease } from './body.js'
 import { sin, cos, PI, TAU, abs, max, min, lerp } from '../core/math.js'
 
@@ -56,6 +57,7 @@ export function skull(a, y, kind = 'f', out = 0, P = PLAIN) {
 const geos = {}
 /** Hela huvudet, och hinnan som ansiktet målas på. */
 export function headGeo(kind, fine, P = PLAIN) {
+  const K = Object.keys(geos); if (K.length > 120) for (const k of K.slice(0, 60)) { geos[k].head.dispose(); geos[k].face.dispose(); delete geos[k] }
   return geos[kind + (fine ? '+' : '') + Object.values(P).join()] ??= (() => { const q = fine ? 1.9 : 1.15, n = v => Math.round(v * q)
     const make = (cols, rows, at, uv, calm) => { const g = new T.BufferGeometry(), V = [], U = [], I = []; for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) { const p = at(i / rows, j / cols); V.push(...p); if (uv) U.push(...uv(p)); if (i && j) { const a = (i - 1) * (cols + 1) + j - 1, b = a + 1, c = a + cols + 1, d = c + 1; I.push(a, c, b, b, c, d) } } g.setAttribute('position', new T.Float32BufferAttribute(V, 3)); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals()
       // lugna normaler i ansiktet så att skuggan ligger som i en tecknad bild, men käken får behålla sin kant
@@ -84,11 +86,11 @@ export function ear(k, s, skin, hy, { long = 0, kind = 'f', P = PLAIN, tilt = 0,
 export function earring(k, [x, y, z], metal, stone, drop = .022) { k.add('head', new T.TorusGeometry(.0075, .0018, 6, 14), metal, [x, y - .004, z], 1, [0, PI / 2, 0]).add('head', 'cyl', metal, [x, y - .011 - drop * .3, z], [.0026, drop * .6, .0026]).add('head', 'gem', stone, [x, y - .013 - drop, z], [.014, drop * 1.3, .014], [0, 0, 0], .15) }
 
 const shade = (hex, k) => '#' + new T.Color(hex).multiplyScalar(k).getHexString(), mix = (a, b, t) => '#' + new T.Color(a).lerp(new T.Color(b), t).getHexString()
-const INK = '#221a2b', faces = {}
+const INK = '#221a2b', faces = new Pool(8, t => { t.dispose(); t.image.width = t.image.height = 1 })
 /** Åtta miner sida vid sida. fine = dubbel upplösning för hjälten och den man pratar med. */
 function faceTexture({ iris = '#4f86b8', brow = INK, skin = '#f2c7a0', kind = 'f', makeup, scar, mark, slit, fine, open, face: P = PLAIN }) {
   const S = fine ? 1024 : 384
-  return faces[[iris, brow, skin, kind, makeup, scar, mark, slit, S, P.eyes, P.gap, P.eyeY, P.tilt, P.mouth, P.mouthY, P.brows, open]] ??= (() => {
+  return faces.take([iris, brow, skin, kind, makeup, scar, mark, slit, S, P.eyes, P.gap, P.eyeY, P.tilt, P.mouth, P.mouthY, P.brows, open].join('|'), () => {
     const c = document.createElement('canvas'); c.width = S * 4; c.height = S * 2; const g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round'
     const f = kind === 'f', hag = kind === 'hag', low = mix(skin, '#8a3a3a', .46), warm = mix(skin, '#f0605f', .55), lash = mix(brow, INK, .8)
     const line = (w, col, fn) => { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); fn(); g.stroke() }, fill = (col, fn) => { g.fillStyle = col; g.beginPath(); fn(); g.fill() }
@@ -159,10 +161,10 @@ function faceTexture({ iris = '#4f86b8', brow = INK, skin = '#f2c7a0', kind = 'f
     }
     function wrinkles() { for (const s of [-1, 1]) { line(4, low, () => { g.moveTo(s * 44, 96); g.quadraticCurveTo(s * 74, 130, s * 66, 160) }); line(4, low, () => { g.moveTo(s * 70, 42); g.quadraticCurveTo(s * 100, 56, s * 134, 40) }) } for (let i = 0; i < 3; i++) line(4, low + 'aa', () => { g.moveTo(-60, -96 - i * 16); g.quadraticCurveTo(0, -86 - i * 16, 60, -96 - i * 16) }); for (const [x, y] of [[96, 118], [-60, 116], [30, -76]]) { fill(mix(skin, '#5a3a2a', .5), () => g.arc(x, y, 8, 0, TAU)); fill(mix(skin, '#fff', .3), () => g.arc(x - 2, y - 3, 3, 0, TAU)) } }
     const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.repeat.set(.25, .5); t.anisotropy = 4; return t
-  })()
+  })
 }
 /** Sätter ansiktet på huvudet. rig.face(i) byter min. */
 export function attachFace(rig, look, size = 1) {
-  const map = faceTexture(look).clone(); map.needsUpdate = true; const m = new T.Mesh(headGeo(look.kind, look.fine, look.face).face, paint(new T.MeshToonMaterial({ map, gradientMap: ramp, transparent: true, alphaTest: .04, polygonOffset: true, polygonOffsetFactor: -2 }), { skin: true }))
+  const [tex, drop] = faceTexture(look), map = tex.clone(); (rig.drops ??= []).push(drop); map.needsUpdate = true; const m = new T.Mesh(headGeo(look.kind, look.fine, look.face).face, paint(new T.MeshToonMaterial({ map, gradientMap: ramp, transparent: true, alphaTest: .04, polygonOffset: true, polygonOffsetFactor: -2 }), { skin: true }))
   Array.isArray(size) ? m.scale.set(...size) : m.scale.setScalar(size); m.position.copy(rig.headAt); m.receiveShadow = true; m.renderOrder = 1; rig.bones.head.add(m); rig.mask = m; rig.face = i => { map.offset.set(i % 4 * .25, i < 4 ? .5 : 0) }; rig.face(0)
 }

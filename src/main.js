@@ -42,6 +42,8 @@ import * as nav from './actors/nav.js'
 import { person, brute } from './actors/humanoid.js'
 import { Animator, clips } from './actors/animator.js'
 import { tangled } from './actors/tangle.js'
+import { netClash } from './actors/drape.js'
+import { hairClash } from './actors/hair.js'
 import { dressed } from './ui/portrait.js'
 import { classes } from './combat/classes.js'
 import { law } from './systems/law.js'
@@ -100,7 +102,7 @@ async function boot() {
     // grafiken sänks bara om spelaren själv slagit på det i menyn
     if (s.autoGfx && G.running && !G.paused && !document.hidden) { slow = raw > .031 ? slow + raw : max(0, slow - raw * 2); if (slow > 5 && s.quality !== 'low') { slow = -8; s.quality = { ultra: 'high', high: 'medium' }[s.quality] ?? 'low'; G.applyQuality(); G.hud.tell(`Graphics lowered to ${s.quality} to keep things smooth. Change it in the menu.`) } }
     G.music.update(mood()); if (G.running && !G.paused) { step(raw, sky); if ((saveT -= raw) < 0) { saveT = 6; persist() } } camera(raw); draw() }
-  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue, figures: { person, brute, dressed, classes, Animator, clips, tangled }, arena: { spar, challenge, watch, versus, tournament, recs, ladder, partners }, brain: { duelist, snapshot, forget, verdict }, Fighter, updateCombat, clearCombat, habits, minds, sys: { wilds, flora, trade, craft, life, guild, goods, premises, gifts, depths, market, larder, weather, umbrella, outcast } }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
+  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue, figures: { person, brute, dressed, classes, Animator, clips, tangled, netClash, hairClash }, arena: { spar, challenge, watch, versus, tournament, recs, ladder, partners }, brain: { duelist, snapshot, forget, verdict }, Fighter, updateCombat, clearCombat, habits, minds, sys: { wilds, flora, trade, craft, life, guild, goods, premises, gifts, depths, market, larder, weather, umbrella, outcast } }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
   requestAnimationFrame(loop)
 }
 let ambience, dummies, moodFx
@@ -160,6 +162,7 @@ function eyes(dt, c, p, yaw, pitch) {
 }
 const headY = { y: 0 }
 function camera(dt) {
+  if (G.decor) { G.decor.camera(G.camera, dt); G.decor?.tick(dt); return } if (G.camera.view?.enabled) { G.camera.clearViewOffset(); G.camera.near = .12 }
   const p = G.player, I = G.input, first = p.firstPerson = !!s.first && !G.split && !G.buddy && !p.buffs.giant; if (p.rig.mask) p.rig.mask.visible = !first; if (p.rig.wasFirst !== first) { p.rig.wasFirst = first; p.rig.bones.head.scale.setScalar(first ? .001 : p.rig.headSize ?? 1) }
   if (first) { eyes(dt, G.camera, p, I.yaw, I.pitch); p.rig.root.visible = true; return }
   const want = I.zoom + (G.boss?.dragon ? 6 : G.boss ? 2 : 0) + (p.mount ? 1.6 : 0) - (p.held.draw != null ? 2.2 : 0), solo = !G.buddy || G.split
@@ -176,7 +179,7 @@ function aim(p) {
 function prompt() {
   const p = G.player; let d0 = 9, text, fn, t2, f2; if (fishing()) return G.hud.prompt(null); const offer = (pos, r, t, f, alt) => { const d = dist(pos, p.pos); if (alt) { if (d < r && !f2) { t2 = t; f2 = f } } else if (d < r && d < d0) { d0 = d; text = t; fn = f } }
   if (p.alive) {
-    if (p.calm > 1.5) chances(offer); if (premises.lots().length) options(offer, market.shopUi); if (G.premises.ghost) return G.hud.prompt(text, fn, t2, f2); depths.options(offer, { mine: dig, loot: openCoffer, gate: market.gateway }); const up = n => !n.dead && n.state !== 'flee', B = G.questBoard
+    if (p.calm > 1.5) chances(offer); if (premises.lots().length) options(offer, market.shopUi); depths.options(offer, { mine: dig, loot: openCoffer, gate: market.gateway }); const up = n => !n.dead && n.state !== 'flee', B = G.questBoard
     if (up(G.npcs.mira)) offer(G.npcs.mira.pos, 3.4, 'Talk to Mira', UI.story); if (up(G.npcs.leon)) offer(G.npcs.leon.pos, 4, 'Talk to Sir Leon', UI.knight); offer(B.pos, 3.2, 'Read the quest board', UI.questBoard); offer(spots.hollow.board, 2.8, 'Read the notes', UI.questBoard); for (const v of villagers) if (up(v)) offer(v.pos, v.ruler || v.queen ? 5 : 3.5, `Talk to ${v.name}`, () => UI.talk(v)); for (const r of resting) if (!r.away && up(r)) offer(r.pos, 2.4, `Talk to ${r.name}`, UI.party)
     { const S = spots.guild, O = spots.office, W = G.npcs.master; if (p.pos.x > 2600) { if (hallAt(p.pos.x, p.pos.z)?.id === 'office') { offer(O.door, 2.2, 'Go downstairs', () => G.climb(false)); if (up(W)) offer(W.pos, 4.4, `Talk to ${W.name}`, UI.guildmaster) } } else { offer(S.stairs, 1.8, s.upstairs === 'open' ? 'Go up to the guildmaster' : 'The stairs', UI.upstairs); offer(S.bunk, 1.7, 'Rest on a bunk', () => market.rest('inn')) } }
     for (const k of keepers) if (up(k) && k.shop) offer(k.pos, 3.9, `${k.name}, ${k.title}`, () => UI.shop(k.shop, k)); if (law.owed() && !law.wanted.has(p)) for (const g of G.folk) if (g.role === 'guard' && g.realm === law.here && g.active && up(g)) offer(g.pos, 3, 'Pay your fine', UI.guard); if (law.wanted.has(p) && p.calm > 1.5) for (const g of G.folk) if (g.role === 'guard' && g.active && up(g)) offer(g.pos, 5, 'Surrender', UI.guard)

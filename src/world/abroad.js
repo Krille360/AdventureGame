@@ -5,8 +5,8 @@ import { toon } from '../gfx/toon.js'
 import { fountain } from '../gfx/water.js'
 import { crown, leafTexture } from '../gfx/leaves.js'
 import { lathe } from '../gfx/kit.js'
-import { height, road, roads, seats, realms, realmAt, shore, block, newRuins } from './map.js'
-import { R, Q, gold, ink, wood, wood2, cream, spots, lamps, frame, world, part, box, post, solid, shade, porches, banner, sign, tower, lamp, barrel, crate, house, fire, turnY } from './build.js'
+import { height, road, roads, seats, realms, realmAt, shore, block, bare, newRuins } from './map.js'
+import { R, Q, gold, ink, wood, wood2, cream, spots, lamps, frame, world, part, box, post, solid, shade, porches, banner, sign, tower, lamp, barrel, crate, house, flowers, fire, turnY } from './build.js'
 import { still } from './stream.js'
 import { lordHall } from './palace.js'
 import { sin, cos, PI, TAU, abs, hypot } from '../core/math.js'
@@ -102,7 +102,23 @@ function thornfang(c) {
 /** Öppet stånd med skylt och disk. */
 const shed = (c, x, z, ry, name, sub, col) => { let p; frame(c.x + x, c.z + z, ry, () => { for (const i of [-1, 1]) for (const j of [-1, 1]) { part('cyl', wood, i * 2.6, 1.85, j * 1.7, .2, 3.7, .2); post(i * 2.6, j * 1.7, .2, 3) } for (const s of [-1, 1]) box(shade(col, s * .03), 0, 4.15, s * 1.1, 6.2, .2, 2.7, s * .45); box(wood2, 0, .5, .6, 4.4, 1, .9); solid(0, .6, 2.3, .55, 1.1); sign(name, sub, 0, 3.3, 1.96, 4.2, .95); for (let i = 0; i < 6; i++) gourd((i - 2.5) * .66, 1, .6); p = stand(0, -.8) }); return p }
 /** Tom butikslokal att hyra: golv, tre väggar, tak och öppen framsida. */
-function vacant(c, x, z, ry, wall, roof) { frame(x, z, ry, () => { const w = 9, d = 7; box('#8a6349', 0, .06, 0, w, .16, d); for (const [a, b, l, e] of [[0, -d / 2, w, .3], [-w / 2, 0, .3, d], [w / 2, 0, .3, d]]) { box(wall, a, 1.9, b, l, 3.8, e); box(wood, a, 3.7, b, l + .1, .2, e + .1); solid(a, b, l / 2, e / 2, 4) } for (const s of [-1, 1]) { part('cyl', wood, s * w * .46, 1.9, d / 2, .24, 3.8, .24); post(s * w * .46, d / 2, .2, 3) } for (const s of [-1, 1]) box(shade(roof, s * .03), 0, 4.75, s * d * .27, w + 1, .22, d * .66, s * .5); sign('Vacant Shop', 'To let', 0, 3.5, d / 2 + .16, 4.6, 1); lamps.push({ pos: world(0, 0, 3), street: true }); (spots.lots ??= []).push({ id: 'lot-' + c.id, city: c.id, x, z, ry, a: w / 2 - .4, b: d / 2 - .4, y: height(x, z), door: world(0, d / 2 - .8), out: world(0, d / 2 + 2), rent: 110, deposit: 1100 }) }) ; return c.let = true }
+function vacant(c, x, z, ry, wall, roof) {
+  const w = 9, d = 7, H = 3.7, over = .85, tilt = .56, half = d / 2 + over, ridge = H + Math.tan(tilt) * d / 2, trim = '#e9dcc0'
+  frame(x, z, ry, () => {
+    box('#8f8478', 0, .02, 0, w + .5, .2, d + .5); box('#8a6349', 0, .07, 0, w, .18, d); for (let i = -4; i <= 4; i++) box('#6b4a36', i, .164, 0, .03, .006, d - .2)
+    // korsvirke: stenfot, putsade fält och stolpar. Framsidan har dörr i mitten och ett fönster på var sida
+    const side = (cx, cz, len, along) => { const X = l => along ? cx + l : cx, Z = l => along ? cz : cz + l; box('#9b9088', cx, .45, cz, along ? len : .36, .8, along ? .36 : len); box(wall, cx, H / 2 + .35, cz, along ? len : .24, H - .7, along ? .24 : len); const n = Math.max(1, Math.round(len / 1.5)); for (let i = 0; i <= n; i++) box(wood, X(-len / 2 + len * i / n), H / 2, Z(-len / 2 + len * i / n), .22, H, .32 * 1.0, 0, along ? 0 : PI / 2); box(wood, cx, H - .1, cz, along ? len + .2 : .32, .22, along ? .32 : len + .2); box(wood, cx, .9, cz, along ? len : .3, .14, along ? .3 : len) }
+    side(0, -d / 2, w, true); side(-w / 2, 0, d, false); side(w / 2, 0, d, false); for (const s of [-1, 1]) { side(s * 2.85, d / 2, 3.3, true); box(wood, s * 2.85, 1.95, d / 2 + .13, 1.7, 1.5, .1); box('#ffd98a', s * 2.85, 1.95, d / 2 + .18, 1.5, 1.3, .04, 0, 0, 0, true); for (const q of [-.25, .25]) box(wood, s * 2.85 + q * 1.5, 1.95, d / 2 + .21, .07, 1.3, .04); box(wood, s * 2.85, 1.95, d / 2 + .21, 1.5, .07, .04); box('#7a5140', s * 2.85, 1.06, d / 2 + .34, 1.8, .26, .34); flowers(s * 2.85, 1.2, d / 2 + .36, 1.5) }
+    box(wall, 0, H - .5, d / 2, 2.4, .9, .24); box(wood, 0, 2.62, d / 2, 2.6, .2, .36); box(wood, 0, H - .1, d / 2, w + .2, .22, .32); box('#a59c92', 0, .06, d / 2 + .7, 2.6, .24, 1.2)
+    // gavlarna fylls hela vägen upp till taket
+    for (const s of [-1, 1]) { const N = 9; for (let i = 0; i < N; i++) { const y = H + (ridge - H) * (i + .5) / N, l = d * (1 - (i + .5) / N) + .1; box(wall, s * w / 2, y, 0, .22, (ridge - H) / N + .02, l) } box(wood, s * w / 2, H + (ridge - H) / 2, 0, .3, ridge - H, .2); for (const q of [-1, 1]) box(wood, s * w / 2, H + (ridge - H) * .5, q * d / 4, .3, .18, d / 2 / Math.cos(tilt), q * tilt) }
+    for (const s of [-1, 1]) { const L = half / Math.cos(tilt); box(shade(roof, s * .03), 0, ridge + .13 - Math.tan(tilt) * half / 2, s * half / 2, w + 1.5, .24, L, s * tilt); for (let i = 1; i < 5; i++) { const q = half * i / 5; box(shade(roof, -.06), 0, ridge + .29 - Math.tan(tilt) * q, s * q, w + 1.52, .06, .1, s * tilt) } for (const e of [-1, 1]) box(trim, e * (w / 2 + .76), ridge + .1 - Math.tan(tilt) * half / 2, s * half / 2, .1, .34, L, s * tilt) } box(shade(roof, -.08), 0, ridge + .24, 0, w + 1.56, .22, .36)
+    box('#8e837c', w * .3, ridge + .1, -d * .22, .8, 2.2, .8)
+    // skylten hänger på dörrbjälken, under takfoten och framför väggen
+    sign('Vacant Shop', 'To let', 0, 3.02, d / 2 + .3, 3.1, .74); for (const s of [-1, 1]) { box(wood, s * 1.3, 3.02, d / 2 + .2, .08, .1, .2); lamps.push({ pos: world(s * 1.75, d / 2 + .5, 2.6), street: true }); box(ink, s * 1.62, 2.6, d / 2 + .3, .05, .05, .4); box('#ffe2a0', s * 1.62, 2.4, d / 2 + .46, .2, .3, .2, 0, 0, 0, true) }
+    for (let k = -8; k <= 8; k++) { post(k * w / 16, -d / 2, .34, 4); if (Math.abs(k) > 2) post(k * w / 16, d / 2, .34, 4) } for (let k = -6; k <= 6; k++) for (const s of [-1, 1]) post(s * w / 2, k * d / 12, .34, 4)
+    bare.push({ x, z, r: 5.4 }); (spots.lots ??= []).push({ id: 'lot-' + c.id, city: c.id, x, z, ry, a: w / 2 - .4, b: d / 2 - .4, y: height(x, z), door: world(0, d / 2 - .8), out: world(0, d / 2 + 2), rent: 110, deposit: 1100 })
+  }); return c.let = true }
 /** Lägger något längs hela stadsmuren utom vid portarna. Norr är alltid stängt bakom slottet. */
 function wallRing(c, n, fn, r = 2.2) { around(n, c.r, (x, z, a, i) => { if (z > -c.r * .5 && min4(a) * c.r < 6.2) return; fn(x, z, a, i); post(x, z, r, 4) }) }
 // ---------- Lastlight, vid världens ände ----------

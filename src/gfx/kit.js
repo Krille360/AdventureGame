@@ -145,15 +145,17 @@ export class Kit {
   /** Bakar geometrin. Resultatet delas av alla figurer av samma sort. */
   bake(radius = 2) {
     const g = new T.BufferGeometry(), f = (n, a, s) => g.setAttribute(n, new T.Float32BufferAttribute(a, s))
-    f('position', this.pos, 3); f('normal', this.nor, 3); f('color', this.col, 3); f('glow', this.glow, 1); f('fab', this.fab, 3)
-    g.setAttribute('skinIndex', new T.Uint16BufferAttribute(this.si, 4)); f('skinWeight', this.sw, 4)
+    // packade tal: hälften så mycket minne per figur, utan att det syns
+    const pack = (n, a, s) => { const q = new Int16Array(a.length); for (let i = 0; i < q.length; i++) q[i] = Math.round(a[i] * 32767); g.setAttribute(n, new T.BufferAttribute(q, s, true)) }, half = (n, a, s) => { const q = new Uint16Array(a.length); for (let i = 0; i < q.length; i++) q[i] = T.DataUtils.toHalfFloat(a[i]); g.setAttribute(n, new T.Float16BufferAttribute(q, s)) }
+    f('position', this.pos, 3); pack('normal', this.nor, 3); half('color', this.col, 3); half('glow', this.glow, 1); f('fab', this.fab, 3)
+    g.setAttribute('skinIndex', new (this.bones.length < 256 ? T.Uint8BufferAttribute : T.Uint16BufferAttribute)(this.si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(Uint16Array.from(this.sw, v => Math.round(v * 65535)), 4, true))
     g.setIndex(this.tri)
     // hopvägda normaler så att tuschlinjen inte spricker i hörnen
     const sum = new Map(), key = i => this.part[i] + '|' + [0, 1, 2].map(k => Math.round(this.pos[i * 3 + k] * 500)).join()
     for (let i = 0; i < this.n; i++) { const k = key(i), s = sum.get(k) ?? [0, 0, 0]; for (let j = 0; j < 3; j++) s[j] += this.nor[i * 3 + j]; sum.set(k, s) }
     const ink = []
     for (let i = 0; i < this.n; i++) { const s = sum.get(key(i)), l = Math.hypot(...s) || 1; ink.push(s[0] / l, s[1] / l, s[2] / l) }
-    f('inkNormal', ink, 3)
+    pack('inkNormal', ink, 3)
     const model = { geometry: g, bones: this.bones, radius }
     this.fab = this.pos = this.nor = this.col = this.si = this.sw = this.tri = null
     return model
@@ -178,4 +180,12 @@ export function spawn(model, { ink = true, material } = {}) {
 }
 
 /** Släpper det som hör till en enda figur. Den bakade modellen delas och ligger kvar. */
-export function discard(rig) { rig.root.removeFromParent(); rig.root.traverse(o => { o.skeleton?.dispose(); if (o.isMesh && o.material !== inkMaterial) { o.material.map?.dispose(); o.material.dispose() } }) }
+/** Gemensamma saker som bara behövs så länge någon använder dem. De som blivit över kastas, äldst först. */
+export class Pool {
+  map = new Map()
+  constructor(spare, drop) { this.spare = spare; this.drop = drop }
+  /** Hämtar eller skapar, och räknar upp användarna. Svaret är [saken, släpp]. */
+  take(key, make) { let e = this.map.get(key); if (e) this.map.delete(key); else e = { v: make(), n: 0 }; this.map.set(key, e); e.n++; let done = false; this.tidy(); return [e.v, () => { if (done) return; done = true; e.n--; this.tidy() }] }
+  tidy() { let idle = 0; for (const e of this.map.values()) if (!e.n) idle++; if (idle > this.spare) for (const [k, e] of this.map) { if (e.n) continue; this.map.delete(k); this.drop(e.v); if (--idle <= this.spare) break } }
+}
+export function discard(rig) { for (const f of rig.drops ?? []) f(); rig.root.removeFromParent(); rig.root.traverse(o => { o.skeleton?.dispose(); if (o.isMesh && o.material !== inkMaterial) { o.material.map?.dispose(); o.material.dispose() } }) }

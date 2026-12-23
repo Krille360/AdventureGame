@@ -1,4 +1,5 @@
 /** En kämpe: spelaren, Sora, följeslagarna. Yrket avgör allt den kan göra. */
+import { discard } from '../gfx/kit.js'
 import { G } from '../core/game.js'
 import { s, level, power, mastery, gearOf, perk, craft, hone } from '../core/state.js'
 import { person } from '../actors/humanoid.js'
@@ -33,7 +34,7 @@ export class Fighter {
   setClass(id) {
     const old = this.rig, c = this.cls = classes[id]; this.clsId = id
     const g = this.ai ? { w: 1, a: 1 } : gearOf(id); this.rig = person({ fine: !this.ai, hair: 'messy', hairColor: '#2a2434', ...this.look, ...c.look(this.look), wt: g.w, at: g.a }); this.slots = slotsFor(this); this.mount = null; this.anim = new Animator(this.rig, c.stance)
-    if (old) { G.scene.remove(old.root); this.trail?.remove() }
+    if (old) { old.parasol?.g.removeFromParent(); discard(old); this.trail?.remove() }
     this.rig.root.position.copy(this.pos); this.pos = this.rig.root.position; G.scene.add(this.rig.root)
     this.trail = new Trail(c.trail); this.res = c.res.start ?? this.pool; this.cd = {}; this.guard = 0; this.action = null; this.held = {}; this.buffer = null; this.life = this.life == null ? this.max : clamp(this.life, 1, this.max)
   }

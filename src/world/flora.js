@@ -3,7 +3,7 @@ import * as T from 'three'
 import { G } from '../core/game.js'
 import { toon } from '../gfx/toon.js'
 import { crown, leafTexture, trunk } from '../gfx/leaves.js'
-import { height as floorAt, soil as height, road, block, blocked, peaks, shrines, chests, inCity, street, shore, shape, biome, frontier, WATER, YARD, ARENA, CITY, hallAt, MARKET, PARK } from './map.js'
+import { bare, height as floorAt, soil as height, road, block, blocked, peaks, shrines, chests, inCity, street, shore, shape, biome, frontier, WATER, YARD, ARENA, CITY, hallAt, MARKET, PARK } from './map.js'
 import { cityTrees } from './town.js'
 import { groundColor, seatPaving, paved } from './ground.js'
 import { stream, KEY } from './stream.js'
@@ -132,7 +132,7 @@ function buildGrass() {
         const x = (i + r()) * CELL, z = (j + r()) * CELL; if (road(x, z) < 3.4 || shore(x, z) < 12) continue
         if (inCity(x, z, 3)) { if (r() < .45 || z < CITY.z0 && abs(x) < 64 || hallAt(x, z) || street(x, z) < .9 || hypot(x - MARKET.x, z - MARKET.z) < MARKET.r + .5 || hypot(x - PARK.x, (z - PARK.z) * 1.15) < 7 || hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 3 || abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b) continue }
         const h = height(x, z); if (h > 34 || h < WATER + .55 || hypot(x - peaks[3].x, z - peaks[3].z) < 66) continue
-        if (shape(x, z).flats.some(f => { const l = hypot(x - f.x, z - f.z); return f.camp ? l < f.camp.r : f.stop ? l < 10 : seatPaving(f.seat, x, z) || l < f.seat.r && hallAt(x, z) || l < f.seat.r && r() < .5 })) continue
+        if (shape(x, z).flats.some(f => { const l = hypot(x - f.x, z - f.z); return bare.some(b => abs(b.x - x) < b.r && abs(b.z - z) < b.r) || f.camp ? l < (f.camp ? f.camp.r : 99) : f.stop ? l < 10 : seatPaving(f.seat, x, z) || l < f.seat.r && hallAt(x, z) || l < f.seat.r && r() < .5 })) continue
         const t = r(), b = biome(x, z); if (b === 'snow' && t > .3 || blocked(x, z, .15) || floored(x, z, shape(x, z).flats)) continue
         const sc = (.75 + r() * .8) * (b === 'wheat' ? 1.55 : b === 'savanna' ? 1.4 : 1); items.push([x, h - .04, z, sc, t]); if (t < (b === 'elven' ? .09 : .035)) fl.push([x, h, z, sc, r(), b])
       }

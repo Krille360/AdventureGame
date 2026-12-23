@@ -133,6 +133,8 @@ export function soil(x, z) {
  * Golv, trappor och podier ovanpå marken. Med `to` blir ytan en ramp längs z,
  * från h vid z0 till `to` vid z1.
  */
+/** Runda fläckar där inget gräs får växa, som golven i husen. */
+export const bare = []
 export const decks = []
 const deckCells = new Map()
 export function deck(d) { decks.push(d); for (let i = Math.floor(d.x0 / 32); i <= Math.floor(d.x1 / 32); i++) for (let j = Math.floor(d.z0 / 32); j <= Math.floor(d.z1 / 32); j++) { const k = KEY(i, j); deckCells.has(k) ? deckCells.get(k).push(d) : deckCells.set(k, [d]) } }

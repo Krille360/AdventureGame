@@ -6,7 +6,7 @@
  * hud kläderna visar, från höghalsat till vågat.
  */
 import * as T from 'three'
-import { Kit, limb, lock, lathe, sheet, spawn } from '../gfx/kit.js'
+import { Kit, Pool, limb, lock, lathe, sheet, spawn } from '../gfx/kit.js'
 import { openHand, fist } from './hands.js'
 import { LOOK } from '../core/gear.js'
 import { body, outline } from './tangle.js'
@@ -305,7 +305,8 @@ function clothe(k, W, F, o, c) {
   void bare
 }
 
-const looks = {}
+const molds = {}
+const looks = new Pool(36, M => { M.geometry.dispose(); M.gone = true })
 /** Stod för figurer som inte har något eget kön angivet. */
 export const sexOf = o => o.sex ?? (o.soft ? 'f' : 'm')
 /**
@@ -317,7 +318,7 @@ export function person(o) {
   const key = JSON.stringify({ ...o, build: undefined }) // längden är bara en skala, samma modell duger
   const sex = sexOf(o), kind = o.orc ? o.rough ? 'hag' : sex === 'f' ? 'f' : 'orc' : o.rough ? 'hag' : sex, show = o.show ?? 1, outfit = o.outfit ?? 'plain', heavy = outfit === 'knight'
   const F = figure({ sex, bust: o.bust ?? .42, muscle: o.muscle ?? (sex === 'f' ? .15 : .4), hips: o.hips ?? .5, butt: o.butt ?? o.hips ?? .5, orc: o.orc }), skinOf = o.beast && o.full ? o.fur : o.orc ? mix(o.skin ?? '#7f9a5c', '#e6f0c8', .16) : fair(o.skin ?? SKIN), hy = HY, P = o.face ? { ...PLAIN, ...o.face } : PLAIN
-  const model = looks[key] ??= (() => {
+  const [model, let_] = looks.take(key, () => {
     const at = o.at ?? 1, k = new Kit(), skin = skinOf, coat = o.coat ?? '#2d4468', trim = o.trim ?? (at === 1 ? GOLD : LOOK[at].trim), fine = o.fine ? 1.6 : 1, W = new Tailor(k, F, fine, skin), hide = o.boots ?? LEATHER
     skeleton(k, F.S); clothe(k, W, F, o, { skin, coat, trim, at, show, outfit, hide, under: o.under ?? '#e9e0cf', dark: o.dark ?? shade(coat, .5), trousers: o.trousers ?? '#3a3547', metal: at ? LOOK[at].metal : '#8a7f78', gem: LOOK[max(1, at)].gem })
     const palm = heavy ? shade(STEEL, .55) : outfit === 'alchemist' || outfit === 'smith' ? shade(hide, .8) : o.glove ?? (o.beast ? o.fur ?? '#8a6a4c' : skin), nails = o.beast ? '#efe6d2' : undefined, big = (F.f ? .82 : 1 + F.m * .08) * (heavy ? 1.1 : 1)
@@ -349,9 +350,10 @@ export function person(o) {
       const sh = (e, z) => sheet([[-.36 * w - e, .62 * h + e, z - .1], [0, .74 * h + e, z], [.36 * w + e, .62 * h + e, z - .1], [.38 * w + e, -.3 * h, z - .1], [0, -.82 * h - e, z - .02], [-.38 * w - e, -.3 * h, z - .1], [0, -.1, z + .06]], [[0, 6, 1], [1, 6, 2], [2, 6, 3], [3, 6, 4], [4, 6, 5], [5, 6, 0]])
       k.add('shield', sh(.05, .06), trim, [0, low, 0], 1, [0, PI / 2, 0]).add('shield', sh(0, .1), c, [0, low, 0], 1, [0, PI / 2, 0]).add('shield', 'gem', trim, [.19, low, 0], [.08, .34, .24])
     }
-    const M = k.bake(2.2); M.chains = chains; M.nets = k.nets ?? []; M.palm = { color: palm, big }; return M
-  })()
-  const rig = spawn(model); rig.headAt = new T.Vector3(0, hy, 0); rig.kind = 'human'; rig.palm = model.palm; rig.muzzle = o.beast && o.full; rig.height = 2.12; rig.eye = F.S.leg + F.S.torso * 1.07 + hy - .036; rig.sex = sex; if (o.build) { rig.root.scale.set(o.build[0], o.build[1], o.build[0]); rig.height *= o.build[1]; rig.eye *= o.build[1] }
+    const M = k.bake(2.2); M.chains = chains; M.nets = k.nets ?? []; M.palm = { color: palm, big }; for (const a of [M.geometry.index, ...Object.values(M.geometry.attributes)]) a.onUpload(function () { this.array = null }) // ligger nu på grafikkortet, kopian behövs inte
+    return M
+  })
+  const rig = spawn(model); (rig.drops ??= []).push(let_); rig.headAt = new T.Vector3(0, hy, 0); rig.kind = 'human'; rig.palm = model.palm; rig.muzzle = o.beast && o.full; rig.height = 2.12; rig.eye = F.S.leg + F.S.torso * 1.07 + hy - .036; rig.sex = sex; if (o.build) { rig.root.scale.set(o.build[0], o.build[1], o.build[0]); rig.height *= o.build[1]; rig.eye *= o.build[1] }
   solids(rig, o, F, heavy, { swordsman: .4, hunter: .3, mage: .86, alchemist: .7, guild: .6, plain: .6, knight: .3, smith: .3, regalia: .8, own: { long: .8, trousers: .1, shorts: .1 }[o.bottom] ?? .3 }[outfit] ?? 0); hang(rig, model.nets); rig.spread = model.nets[0]?.name === 'sk' ? max(0, min(.16, (model.nets[0].grid[Math.round(model.nets[0].C / 4)][1][0] - .2) * 1.2)) : 0; rig.headSize = 1 + .1 * P.head; rig.bones.head.scale.setScalar(rig.headSize); attachHair(rig, model.chains)
   if (o.weapon === 'bow') { // bågsträngen följer dragarhanden
     const g = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, .72, -.33, 0, 0, -.33, 0, -.72, -.33], 3))
@@ -363,7 +365,7 @@ export function person(o) {
 
 // ---------- Orcher och gobliner ----------
 export function brute(kind) {
-  const model = looks[kind] ??= (() => {
+  const model = molds[kind] ??= (() => {
     const k = new Kit(), gob = kind.startsWith('goblin') || kind === 'chief', boss = kind === 'general', chief = kind === 'chief'
     const skin = gob ? '#8ea347' : boss ? '#5c7a48' : '#6b8a4f', dark = gob ? '#75893b' : boss ? '#4b663f' : '#587544', hide = gob ? '#6d4a37' : '#6a4a41', iron = boss ? '#4a4652' : '#5b5d68', cloth = gob ? '#7f8f3a' : '#8c2f35'
     const S = gob ? { leg: .56, torso: .62, shoulder: .24, arm: .74, hipW: .13, cape: true } : { leg: .82, torso: 1.02, shoulder: .5, arm: 1.06, hipW: .21, cape: true }
@@ -410,7 +412,7 @@ export function brute(kind) {
 /** Runväktare: samma skelett som orcherna, byggd av sten som hålls ihop av en runa. */
 const rocks = { rune: ['#77707f', '#615a6c', '#76884f', '#79c9c4'], crystal: ['#6a5f8a', '#4d4668', '#8a7fc0', '#ff9ae0'], obsidian: ['#3a3344', '#2a2434', '#5b3a3a', '#ff7a3a'] }
 export function golem(kind = 'rune') {
-  const model = looks['golem' + kind] ??= (() => {
+  const model = molds['golem' + kind] ??= (() => {
     const k = new Kit(), [a, b, moss, rune] = rocks[kind]; k.cloak(kind === 'rune' ? null : 'metal', 1, 1)
     skeleton(k, { cape: false, leg: .95, torso: 1.25, shoulder: .85, arm: 1.7, hipW: .34 })
     k.add('hips', 'round', b, [0, .05, 0], [1.0, .7, .8]).add('chest', 'ball', a, [0, .2, 0], [1.9, 1.5, 1.35], [.2, .4, 0]).add('chest', 'ball', b, [.35, .6, -.15], [1.2, .8, 1.0], [0, 1, .3]).add('chest', 'ball', moss, [-.35, .82, -.1], [1.1, .34, .9], [0, 0, .12])

@@ -64,19 +64,5 @@ export function holdClear(rig, dt) {
 /** Mäter hur djupt vapen, sköld och mantel ligger inne i kroppen just nu. Används av testet. */
 export function tangled(rig) {
   const out = { weapon: 0, shield: 0, cape: 0, at: '' }, side = rig.bones.wpn?.parent.name.at(-1), see = (k, stop, b, pts, skip) => { if (b && pts) for (const c of ready(rig, stop, skip)) for (const [x, y, z, r = .025] of pts) { l.set(x, y, z).applyMatrix4(b.matrixWorld); const d = inside(c, l.x, l.y, l.z, r); if (d > out[k]) { out[k] = d; out.at = k + '>' + c.name } } }
-  if (!rig.body) return out; see('weapon', 'w', rig.bones.wpn, rig.grip, c => c.name === 'fore' + side || c.name === 'arm' + side); see('shield', 's', rig.bones.shield, rig.rim); if (rig.cloak) for (const n of ['cape', 'cape2', 'cape3']) see('cape', 'c', rig.bones[n], [-1, 0, 1].flatMap(x => [.5, 1].map(y => [x * rig.cloak[0] * 1.1, -rig.cloak[1] * y, 0]))); return out
+  if (!rig.body) return out; see('weapon', 'w', rig.bones.wpn, rig.grip, c => c.name === 'fore' + side || c.name === 'arm' + side); see('shield', 's', rig.bones.shield, rig.rim); return out
 }
-
-/** Tyg som hänger i en kedja av ben: lyfts bakåt tills det går fritt. spots = provpunkter [x, y, z] per ben. */
-export function hangClear(rig, chain, spots, lift, dt) {
-  const L = ready(rig, 'c')
-  chain.forEach((n, i) => {
-    const b = rig.bones[n]; lift[i] = (lift[i] ?? 0) * Math.exp(-dt * 7); b.rotation.x += lift[i]; b.updateWorldMatrix(false, true)
-    for (let k = 0; k < 5; k++) {
-      let more = 0; for (const [x, y, z] of spots[i]) { l.set(x, y, z).applyMatrix4(b.matrixWorld); for (const c of L) if (inside(c, l.x, l.y, l.z, .025)) { p.copy(hit).transformDirection(l3.copy(b.matrixWorld).invert()); const out = hit.length(), back = max(.35, -p.z); more = max(more, out / back / max(.12, -y)) } }
-      if (!more) break; more = min(.4, more); lift[i] += more; b.rotation.x += more; b.updateWorldMatrix(false, true)
-    }
-    if (lift[i] > 1.9) lift[i] = 1.9
-  })
-}
-const l3 = new T.Matrix4()
