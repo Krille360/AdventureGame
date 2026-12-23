@@ -12,7 +12,7 @@ import { hypot, PI, TAU, clamp, dist, min } from '../core/math.js'
 
 const S = SIZE, N = baked.n, INK = '#241d2e', PAPER = '#efe6d2', SEA = '#4f8794'; let base, tint
 const seaRGB = (() => { const c = new T.Color(SEA).convertLinearToSRGB(); return [c.r * 255, c.g * 255, c.b * 255] })()
-const solidBlock = b => b.h !== 2.4 && (b.a > 1.15 || b.b > 1.15)
+const solidBlock = b => !b.round && b.h !== 2.4 && (b.a > 1.15 || b.b > 1.15)
 /** Hela kontinenten som målat papper. Ritas en gång, medan spelet laddar. */
 export function paper() {
   if (base) return base; base = document.createElement('canvas'); base.width = base.height = N; const g = base.getContext('2d'), im = g.createImageData(N, N)

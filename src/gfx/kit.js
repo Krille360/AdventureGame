@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { toon, inkMaterial } from './toon.js'
-import { sin, cos, PI, lerp, max } from '../core/math.js'
+import { sin, cos, PI, lerp, max, min } from '../core/math.js'
 import { LAYER, textiles } from './textiles.js'
 
 // ---------- Grundformer ----------
@@ -83,11 +83,11 @@ export class Kit {
 
   /** Tyg: ett rutnät av punkter mätta från ett ben, där varje punkt kan följa flera ben. point(i, j) ger [x, y, z, vikter]. */
   cloth(bone, rows, cols, point, color, loop = false) {
-    const o = this.bones[this.index[bone]].w, pos = [], idx = [], bind = [], F = this.fabric, uv = F ? [] : null
+    const o = this.bones[this.index[bone]].w, pos = [], idx = [], bind = [], F = this.fabric, uv = F ? [] : null; let tint = null
     // med mönster får sömmen en egen kolumn, annars dras hela rutan ihop i skarven
     if (F && loop) { const C = cols, P = point; cols = C + 1; loop = false; point = (i, j) => P(i, j % C); var seam = C }
-    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const [x, y, z, f, w] = point(i, j); pos.push(o[0] + x, o[1] + y, o[2] + z); bind.push(this.mix(f)); if (uv) uv.push(seam && j === seam ? 1 : w?.[0] ?? j / (seam ?? cols - 1), w?.[1] ?? i / (rows - 1)); if (i && (j || loop)) { const a = (i - 1) * cols + (j || cols) - 1, b = (i - 1) * cols + j, c = a + cols, d = b + cols; idx.push(a, c, b, b, c, d) } }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); if (seam) { const N = g.attributes.normal; for (let i = 0; i < rows; i++) { const a = i * cols, b = a + seam; v.fromBufferAttribute(N, a); q3.fromBufferAttribute(N, b); v.add(q3).normalize(); N.setXYZ(a, v.x, v.y, v.z); N.setXYZ(b, v.x, v.y, v.z) } } this.#push(g, color, 0, m4.identity(), i => bind[i]); return this
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) { const [x, y, z, f, w, t] = point(i, j); if (t) (tint ??= []).push(t[0], t[1]); pos.push(o[0] + x, o[1] + y, o[2] + z); bind.push(this.mix(f)); if (uv) uv.push(seam && j === seam ? 1 : w?.[0] ?? j / (seam ?? cols - 1), w?.[1] ?? i / (rows - 1)); if (i && (j || loop)) { const a = (i - 1) * cols + (j || cols) - 1, b = (i - 1) * cols + j, c = a + cols, d = b + cols; idx.push(a, c, b, b, c, d) } }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); if (uv) g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); if (seam) { const N = g.attributes.normal; for (let i = 0; i < rows; i++) { const a = i * cols, b = a + seam; v.fromBufferAttribute(N, a); q3.fromBufferAttribute(N, b); v.add(q3).normalize(); N.setXYZ(a, v.x, v.y, v.z); N.setXYZ(b, v.x, v.y, v.z) } } this.#push(g, color, 0, m4.identity(), i => bind[i], false, tint); return this
   }
 
   /** Mjuk slang som följer en kedja av ben, för halsar, svansar och kroppar. */
@@ -121,7 +121,7 @@ export class Kit {
     return this
   }
 
-  #push(geo, color, glow, mat, bind, flip = false) {
+  #push(geo, color, glow, mat, bind, flip = false, tint = null) { // tint = [skugga, rodnad] per punkt, för hud
     const P = geo.attributes.position, N = geo.attributes.normal, base = this.n, id = this.part.length ? this.part[this.part.length - 1] + 1 : 0
     m3.getNormalMatrix(mat); const F = this.fabric, UV = F && geo.attributes.uv
     // tonen varierar lite över varje del, uppifrån och ned
@@ -130,7 +130,7 @@ export class Kit {
       const t = (P.getY(i) - lo) / (hi - lo || 1)
       v.fromBufferAttribute(P, i).applyMatrix4(mat); this.pos.push(v.x, v.y, v.z)
       v.fromBufferAttribute(N, i).applyMatrix3(m3).normalize(); this.nor.push(v.x, v.y, v.z)
-      c.set(color).multiplyScalar(glow ? 1 : this.band ? (.8 + .24 * t) * (1 + this.band * (Math.exp(-(((t - .64) / .1) ** 2)) + .35 * Math.exp(-(((t - .4) / .06) ** 2)))) : .93 + .1 * t); this.col.push(c.r, c.g, c.b)
+      c.set(color).multiplyScalar(glow ? 1 : this.band ? (.8 + .24 * t) * (1 + this.band * (Math.exp(-(((t - .64) / .1) ** 2)) + .35 * Math.exp(-(((t - .4) / .06) ** 2)))) : tint ? 1 : .93 + .1 * t); if (tint) { const d = min(1, tint[i * 2]), b = min(1, tint[i * 2 + 1]); c.r *= (1 - .30 * d) * (1 + .02 * b); c.g *= (1 - .62 * d) * (1 - .22 * b); c.b *= (1 - .60 * d) * (1 - .20 * b) } this.col.push(c.r, c.g, c.b)
       this.glow.push(glow); this.part.push(id); UV ? this.fab.push(UV.getX(i) * F.u, UV.getY(i) * F.v, F.l) : this.fab.push(0, 0, 0)
       const [a, b, x, y, e = 0, h = 0, z = 0, w = 0] = bind(i); this.si.push(a, b, e, h); this.sw.push(x, y, z, w)
     }

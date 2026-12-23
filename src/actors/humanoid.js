@@ -2,7 +2,7 @@
  * Människor, alver, djurfolk, orcher och gobliner. Kroppen kommer från body.js,
  * ansiktet från face.js och håret från hair.js. Här sys kläderna.
  *
- * Alla är vuxna. sex f/m, bust 0–1, muscle 0–1, hips 0–1. show 0–3 är hur mycket
+ * Alla är vuxna. sex f/m, bust 0–1.6, muscle 0–1, hips 0–1, butt 0–1.5. show 0–3 är hur mycket
  * hud kläderna visar, från höghalsat till vågat.
  */
 import * as T from 'three'
@@ -120,15 +120,23 @@ function beastly(k, o, F) {
   const R = beast === 'fox' ? [.03, .07, .085, .055, .004] : beast === 'wolf' ? [.032, .058, .066, .042, .004] : [.028, .026, .024, .022, .012]; k.bone('tail4', 'tail3', 0, 0, -.17); k.tube(['tail0', 'tail1', 'tail2'], R.slice(0, 3), fur, { sides: 9 }); k.tube(['tail2', 'tail3', 'tail4'], R.slice(2), beast === 'fox' ? pale : beast === 'lion' ? o.mane ?? '#9a4f2a' : o.stripe ?? fur, { sides: 9 }); if (beast === 'lion') k.add('tail4', 'orb', o.mane ?? '#9a4f2a', [0, 0, -.02], [.08, .08, .12])
 }
 
+/** Demoners svans, vingar och glödande stenar i huden. */
+function hellish(k, o, F, skin, trim) {
+  const hide = o.wing ?? '#3a1f2f', glow = o.mark ?? '#ff4a5a', z = -F.rad(.04, PI) + .012; k.bone('tail0', 'hips', 0, .05, z); for (let i = 1; i < 5; i++) k.bone('tail' + i, 'tail' + (i - 1), 0, i === 1 ? -.04 : 0, -.2)
+  k.tube(['tail0', 'tail1', 'tail2', 'tail3', 'tail4'], [.03, .024, .019, .014, .01], mix(skin, hide, .55), { sides: 9 }); for (const s of [-1, 1]) k.add('tail4', lock(.15, .09, -.1, .3, 6), hide, [0, 0, .01], 1, [-PI / 2, 0, s * .42])
+  if (o.wings) for (const s of [-1, 1]) { const Y = F.S.torso * .3, W0 = [s * .05, Y, -.12], q = o.wings, tips = [[.30, .34, -.24], [.62, .16, -.36], [.60, -.18, -.36], [.42, -.42, -.32], [.18, -.44, -.24]].map(([x, y, d]) => [s * x * q, Y + y * q, d]), P = [W0, tips[0]]; for (let i = 1; i < tips.length; i++) { const a = tips[i - 1], b = tips[i]; if (i > 1) P.push([(a[0] + b[0]) * .44 + W0[0] * .12, (a[1] + b[1]) * .44 + W0[1] * .12, (a[2] + b[2]) / 2 + .03]); P.push(b) } const T3 = []; for (let i = 1; i < P.length - 1; i++) T3.push([0, i, i + 1]); k.cloak('leather', 1, 1).add('chest', sheet(P, T3), hide).cloak(null); const bone = (a, b, r) => { const d = new T.Vector3(...b).sub(new T.Vector3(...a)), l = d.length(), e = new T.Euler().setFromQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize())); k.add('chest', lock(l * 1.03, r, 0, 1, 5), shade(hide, .62), a, 1, [e.x, e.y, e.z]) }; bone(W0, tips[0], .05); for (const t of tips.slice(1)) bone(tips[0], t, .03); k.add('chest', 'cone', trim, [tips[0][0], tips[0][1] + .04, tips[0][2]], [.03, .1, .03]) }
+  k.add('hips', 'gem', glow, [0, F.f ? .636 : .7, F.rad(F.f ? .636 : .7, 0) + .004], [.022, .036, .012], [0, 0, 0], 1)
+}
+
 /** Vad varje yrke har på sig, i fyra steg av hur mycket hud det visar. */
 function clothe(k, W, F, o, c) {
-  const { skin, coat, trim, under, dark, hide, metal, at, show, outfit } = c, f = F.f, B = F.B, C = f ? .672 : .742, bT = B.y + B.r * (f ? .66 : .5), ub = B.y - B.r * (f ? 1.06 : .9), waist = F.waistY, knee = F.knee, lL = F.lL, aL = F.aL, crease = mix(skin, '#7a2f35', .4)
+  const { skin, coat, trim, under, dark, hide, metal, at, show, outfit } = c, f = F.f, B = F.B, C = f ? .672 : .742, bT = B.y + B.r * (f ? .66 : .5), ub = B.y - B.r * (f ? 1.06 : .9), waist = F.waistY, knee = F.knee, lL = F.lL, aL = F.aL, crease = mix(skin, '#8a3f3f', .34)
   // halsringningar, som höjd åt varje håll
   const crew = () => C, vee = (d, w = .62) => a => { const s = side(a); return s < w ? C - d * (1 - (s / w) ** 1.25) : C }, sweet = a => { const s = side(a); return s < 1.15 ? bT - .042 * Math.exp(-((s / .2) ** 2)) + .012 * Math.exp(-(((s - .62) / .3) ** 2)) : bT - (bT - .5) * ease(1.15, 2.2, s) }
   const crop = a => ub - .018 + .012 * cos(a * 2)
   // ---- hud, med de linjer en tecknare drar ----
   W.wrap(skin, -.1, F.neckY + .13, { out: 0 })
-  const bareTop = outfit !== 'knight' || show > 1; if (bareTop) { if (f) { if (F.bust > .2) W.strap(crease, [[B.y - B.r * .2, 0], [bT + .03, 0]], .0055, { out: .0015, steps: 6 }); for (const s of [-1, 1]) W.strap(crease, [[C - .022, s * .35], [C - .032, s * 1.05]], .0045, { out: .0012, steps: 5 }); W.strap(crease, [[waist + .01, 0], [waist + .1, 0]], .003, { out: .001, steps: 4 }); W.strap(crease, [[.128, 0], [.142, 0]], .006, { out: .001, steps: 3 }) }
+  const bareTop = outfit !== 'knight' || show > 1; if (bareTop) { if (f) { if (F.bust > .2) W.strap(crease, [[B.y - B.r * .1, 0], [B.y + B.r * .72, 0]], .0034, { out: .0012, steps: 8 }); for (const s of [-1, 1]) W.strap(crease, [[C - .021, s * .42], [C - .03, s * 1.0]], .003, { out: .001, steps: 7 }); W.strap(crease, [[.126, 0], [.143, 0]], .0052, { out: .001, steps: 5 }) }
     else { for (const s of [-1, 1]) { W.strap(crease, [[ub + .012, s * .12], [ub - .012, s * .55], [ub + .03, s * 1.05]], .0055, { out: .0014, steps: 9 }); W.strap(crease, [[C - .03, s * .3], [C - .036, s * 1.0]], .005, { out: .0012, steps: 5 }); if (F.m > .35) { for (const y of [.2, .275, .35]) W.strap(crease, [[y, s * .06], [y + .006, s * .5]], .0038, { out: .001, steps: 4 }); W.strap(crease, [[.06, s * .55], [.13, s * .95]], .0045, { out: .001, steps: 5 }) } } W.strap(crease, [[ub - .01, 0], [bT, 0]], .0045, { out: .0012, steps: 5 }); if (F.m > .35) W.strap(crease, [[.15, 0], [.42, 0]], .0035, { out: .001, steps: 7 }); W.strap(crease, [[.118, 0], [.13, 0]], .007, { out: .001, steps: 3 }) } }
   W.both('arm', skin, -.05, aL, { cap: true, rows: 17, cols: 13 }).both('leg', skin, -.05, lL + .02, { rows: 20, cols: 15 })
   if (o.beast) { W.both('arm', o.fur ?? '#8a6a4c', F.half + .06, aL - .01, { out: .006, rows: 6 }) }
@@ -224,7 +232,7 @@ function clothe(k, W, F, o, c) {
     if (at > 1) { plate(metal, trim, k, -1, .84 + at * .02); if (at > 3) plate(metal, trim, k, 1, .84 + at * .02) } bracer(deep)
   }
   if (outfit === 'own') { // egen garderob: varje del väljs för sig
-    const top_ = o.top ?? 'blouse', bot = o.bottom ?? 'mini', legs = o.legs ?? 'thigh', shoes = o.shoes ?? 'boots', two = o.accent ?? shade(coat, .55), lc = o.legColor ?? '#2a2434', low = ['mini', 'plaid', 'leather', 'shorts'].includes(bot) && ['crop', 'bikini'].includes(top_), wy = low ? .13 : waist
+    const top_ = o.top ?? 'blouse', bot = o.bottom ?? 'mini', legs = o.legs ?? 'thigh', shoes = o.shoes ?? 'boots', two = o.accent ?? shade(coat, .55), lc = o.legColor ?? '#2a2434', low = ['mini', 'plaid', 'leather', 'shorts', 'cheeky', 'brief', 'sarong', 'battle'].includes(bot) && ['crop', 'bikini', 'plate', 'halter'].includes(top_), wy = low ? .13 : waist
     const ruffle = (y, col, len = .03, arc) => W.skirt(col, len, { top: y, flare: .5, pleat: .006, arc, f: 'drape' }), bow = (y, a, col, s = 1) => { const r = F.rad(y, a) + .02, p = [sin(a) * r, y, cos(a) * r]; for (const q of [-1, 1]) k.add('hips', lock(.07 * s, .05 * s, .1, .4, 4), col, p, 1, [.15, a, q * 1.8]).add('hips', lock(.12 * s, .032 * s, .1, .3, 4), col, p, 1, [PI - .12, a, q * .22]); k.add('hips', 'orb', trim, p, .02 * s) }
     // ---- överdel ----
     const puff = (d1 = .15) => { sleeves(under, -.05, d1, { puff: .024, f: 'drape' }); W.cuff('arm', coat, d1, .016, { out: .014 }) }
@@ -237,7 +245,17 @@ function clothe(k, W, F, o, c) {
     if (top_ === 'jacket') { upper(show > 1 ? 3 : 1, under); W.wrap(coat, ub - .06, C + .002, { arc: [.62, TAU - .62], out: .018, snug: .05, f: 'leather' }); for (const s of [-1, 1]) { W.strap(trim, [[ub - .06, s * .62], [C, s * .62]], .012, { out: .023, snug: .05, steps: 14 }); W.strap(two, [[.42, s * .66], [.52, s * .8], [C, s * .92]], .04, { out: .025, snug: .05, steps: 10 }) } sleeves(coat, -.05, aL - .06, { out: .014, f: 'leather' }); W.cuff('arm', two, aL - .07, .04, { out: .02 }) }
     if (top_ === 'shirt') { upper(min(show, 2), under); if (show < 3) sleeves(under, -.05, show > 1 ? .24 : aL - .035); if (show < 2) collar(under, .028) }
     if (top_ === 'coat') { upper(show, under); W.wrap(coat, waist - .02, C + .002, { arc: [.5, TAU - .5], out: .018, snug: .05 }); for (const s of [-1, 1]) W.strap(trim, [[waist - .02, s * .5], [C, s * .5]], .014, { out: .023, snug: .05, steps: 14 }); W.skirt(coat, lL - .18, { arc: [.6, TAU - .6], trim, flare: .18, out: .018 }); sleeves(coat, -.05, aL - .03, { out: .014 }) }
+    if (top_ === 'halter') { const V = vee(.04 + B.r * 2.05, .5), H = a => side(a) < .95 ? V(a) : C - (C - bT + .03) * ease(.95, 1.45, side(a)); W.wrap(coat, low ? a => ub - .05 + .02 * cos(a * 2) : waist - .04, H, { out: .011, snug: .016, f: 'silk' }); W.trim(trim, H, .011, { out: .015, snug: .016 }); W.trim(two, low ? a => ub - .046 + .02 * cos(a * 2) : waist - .036, .016, { out: .015 }); W.wrap(two, F.neckY - .012, F.neckY + .03, { out: .008, rows: 3, f: null }); k.add('hips', 'gem', trim, [0, F.neckY + .004, F.rad(F.neckY, 0) + .012], [.03, .04, .014]).add('hips', 'gem', c.gem, [0, F.neckY + .004, F.rad(F.neckY, 0) + .018], [.018, .026, .014], [0, 0, 0], .5) }
+    if (top_ === 'plate') { // stridsrustning: kupade plåtar, guldkant, sten i mitten och en axelplåt
+      const lo = a => ub - .012 + .016 * cos(a * 2), P = metal; W.wrap(shade(P, .7), a => lo(a) - .03, a => lo(a) + .02, { out: .014, f: 'leather' }); W.wrap(P, lo, sweet, { out: .019, snug: .012, f: 'metal' }); W.trim(trim, sweet, .014, { out: .024, snug: .012 }); W.trim(trim, lo, .012, { out: .024, snug: .012 }); W.trim(trim, a => lo(a) - .03, .008, { out: .018 }); const z = F.rad(B.y - B.r * .3, 0) + .024; k.add('hips', 'gem', trim, [0, B.y - B.r * .3, z], [.058, .084, .02]).add('hips', 'gem', c.gem, [0, B.y - B.r * .3, z + .008], [.036, .054, .022], [0, 0, 0], .6)
+      for (const s of [-1, 1]) W.strap(trim, [[bT - .004, s * .62], [C - .03, s * .6], [C + .03, s * .85], [C + .04, s * 1.7], [C + .02, s * 2.4], [bT, s * 2.7]], .016, { out: .008, steps: 22 }); plate(P, trim, k, -1, .92 + at * .02); if (show < 3) plate(P, trim, k, 1, .92 + at * .02); W.both('arm', P, F.half + .05, aL - .03, { out: .015, flare: .004, rows: 7, f: 'metal' }); W.cuff('arm', trim, F.half + .055, .014, { out: .021 }) }
     // ---- nederdel ----
+    /** Högt skuren linje: från grenen upp mot höften, med valfri täckning baktill. */
+    const cut = (h, back = .3) => a => { const q = side(a); return q < PI / 2 ? -.106 + (h + .106) * ease(.1, 1.3, q) : -.106 + (h + .106) * ease(back, 1.35, PI - q) }
+    if (bot === 'cheeky') { W.wrap(coat, cut(show > 1 ? .0 : -.03, show > 2 ? .3 : .55), wy, { out: .008, f: 'bodice' }); W.trim(two, cut(show > 1 ? .0 : -.03, show > 2 ? .3 : .55), .012, { out: .011 }); belt(wy, hide, .036) }
+    if (['brief', 'sarong', 'battle'].includes(bot)) { const e = cut(show > 1 ? .055 : .03, show > 2 ? .25 : .5); W.wrap(bot === 'battle' ? shade(coat, .6) : coat, e, wy - .01, { out: .0075, f: bot === 'battle' ? 'leather' : 'silk' }); W.trim(trim, e, .009, { out: .011 }); W.trim(trim, wy - .008, .013, { out: .013 }); if (bot === 'brief') for (const s of [-1, 1]) { bow(wy - .02, s * 1.45, two, .9) } }
+    if (bot === 'sarong') { W.skirt(coat, lL - .28, { arc: [.62, PI + 1.35], top: wy, flare: .14, trim, f: 'silk', out: .016 }); W.skirt(two, .3, { arc: [.5, 1.7], top: wy + .004, flare: .24, trim, f: 'silk', out: .026 }); W.wrap(two, wy - .02, wy + .016, { out: .02, rows: 3, f: 'silk' }); bow(wy, .75, two, 1.3) }
+    if (bot === 'battle') { for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + .52; if (cos(a) > .7) continue; W.skirt(i % 2 ? metal : shade(metal, .84), show > 1 ? .16 : .21, { arc: [a - .48, a + .48], out: i % 2 ? .026 : .02, flare: .3, top: wy - .006, trim, f: ['metal', 1, 1] }) } W.skirt(coat, .5, { arc: [-.26, .26], out: .03, flare: .14, top: wy, trim }); W.skirt(coat, .56, { arc: [PI - .4, PI + .4], out: .03, flare: .12, top: wy, trim }); belt(wy, hide, .036, .03) }
     const M = [.385, .35, .315, .29][show]
     if (['mini', 'plaid', 'skater', 'leather', 'layers'].includes(bot) && f) shorts(two, .012)
     if (bot === 'mini') { W.skirt(coat, M, { top: wy + .005, pleat: .013, flare: .34, f: 'pleat' }); W.wrap(two, wy - .016, wy + .02, { out: .016, rows: 3, f: null }) }
@@ -246,7 +264,7 @@ function clothe(k, W, F, o, c) {
     if (bot === 'leather') { W.skirt(coat, M - .02, { top: wy + .005, flare: .04, arc: [-1.02, TAU - 1.14], f: 'leather' }); for (let i = 0; i < 4; i++) W.strap(trim, [[wy - .05 - i * .04, 1.0], [wy - .07 - i * .04, 1.3]], .006, { out: .03, steps: 3 }); belt(wy, hide, .034) }
     if (bot === 'layers') { for (let i = 0; i < 3; i++) W.skirt(i % 2 ? under : coat, M * (.55 + i * .3), { top: wy, flare: .42 - i * .03, out: .02 - i * .006, trim: i % 2 ? undefined : trim, f: i % 2 ? 'lace' : 'drape' }); belt(wy, two, .036) }
     if (bot === 'long') { shorts(two, .03); W.skirt(coat, lL - .12, { arc: show ? [-.12, TAU - .62] : undefined, trim, flare: .13, f: 'hem' }); belt(waist, two, .036) }
-    if (bot === 'shorts') { W.wrap(coat, -.106, wy, { out: .009, f: 'drape' }); W.both('leg', coat, -.05, [.16, .12, .08, .05][show], { out: .011, rows: 5, cols: 14, flare: .006, f: 'drape' }); W.cuff('leg', two, [.16, .12, .08, .05][show], .02, { out: .016 }); belt(wy, hide) }
+    if (bot === 'shorts') { W.wrap(coat, -.106, wy, { out: .011, f: 'bodice' }); W.both('leg', coat, -.05, [.16, .12, .08, .05][show], { out: .009, rows: 7, cols: 14, flare: .004, f: 'bodice' }); W.cuff('leg', two, [.16, .12, .08, .05][show], .02, { out: .016 }); belt(wy, hide) }
     if (bot === 'trousers') { pants(coat === two ? c.trousers : two, lL - .2); belt(waist, hide) }
     // ---- ben ----
     const T_ = { boots: knee + .06, long: .24, ankle: lL - .12, heels: lL, sandals: lL, bare: lL }[shoes] ?? knee
@@ -282,9 +300,9 @@ const fair = c => { const l = new T.Color(c).getHSL({}).l; return mix(c, '#ffe9d
 export function person(o) {
   const key = JSON.stringify({ ...o, build: undefined }) // längden är bara en skala, samma modell duger
   const sex = sexOf(o), kind = o.orc ? o.rough ? 'hag' : sex === 'f' ? 'f' : 'orc' : o.rough ? 'hag' : sex, show = o.show ?? 1, outfit = o.outfit ?? 'plain', heavy = outfit === 'knight'
-  const F = figure({ sex, bust: o.bust ?? .42, muscle: o.muscle ?? (sex === 'f' ? .15 : .4), hips: o.hips ?? .5, orc: o.orc }), skinOf = o.beast && o.full ? o.fur : o.orc ? mix(o.skin ?? '#7f9a5c', '#e6f0c8', .16) : fair(o.skin ?? SKIN), hy = HY
+  const F = figure({ sex, bust: o.bust ?? .42, muscle: o.muscle ?? (sex === 'f' ? .15 : .4), hips: o.hips ?? .5, butt: o.butt ?? o.hips ?? .5, orc: o.orc }), skinOf = o.beast && o.full ? o.fur : o.orc ? mix(o.skin ?? '#7f9a5c', '#e6f0c8', .16) : fair(o.skin ?? SKIN), hy = HY
   const model = looks[key] ??= (() => {
-    const at = o.at ?? 1, k = new Kit(), skin = skinOf, coat = o.coat ?? '#2d4468', trim = o.trim ?? (at === 1 ? GOLD : LOOK[at].trim), fine = o.fine ? 1 : .72, W = new Tailor(k, F, fine, skin), hide = o.boots ?? LEATHER
+    const at = o.at ?? 1, k = new Kit(), skin = skinOf, coat = o.coat ?? '#2d4468', trim = o.trim ?? (at === 1 ? GOLD : LOOK[at].trim), fine = o.fine ? 1.6 : 1, W = new Tailor(k, F, fine, skin), hide = o.boots ?? LEATHER
     skeleton(k, F.S); clothe(k, W, F, o, { skin, coat, trim, at, show, outfit, hide, under: o.under ?? '#e9e0cf', dark: o.dark ?? shade(coat, .5), trousers: o.trousers ?? '#3a3547', metal: at ? LOOK[at].metal : '#8a7f78', gem: LOOK[max(1, at)].gem })
     const palm = heavy ? shade(STEEL, .55) : outfit === 'alchemist' || outfit === 'smith' ? shade(hide, .8) : o.glove ?? (o.beast ? o.fur ?? '#8a6a4c' : skin), nails = o.beast ? '#efe6d2' : undefined, big = (F.f ? .82 : 1 + F.m * .08) * (heavy ? 1.1 : 1)
     for (const n of 'RL') if (!(n === (o.weapon === 'bow' ? 'L' : 'R') && o.weapon)) openHand(k, n, palm, { big, nails })
@@ -292,9 +310,10 @@ export function person(o) {
     if (o.scarf) muffler(k, F, o.scarf, trim === o.scarf ? '#e6dcc8' : trim, heavy, o.cape && back)
     if (o.cape) mantle(k, F, o.cape, trim, { width: F.S.shoulder + .02, back, len: outfit === 'hunter' ? .6 : heavy ? 1.02 : .98, half: outfit === 'hunter' })
     // huvud
-    k.add('head', headGeo(kind).head, shade(skin, 1.17), [0, hy, 0]); let chains = []
+    k.add('head', headGeo(kind, o.fine).head, shade(skin, 1.02), [0, hy, 0]); let chains = []
     if (o.beast) beastly(k, o, F)
-    else if (o.elf || o.orc) for (const s of [-1, 1]) { const L = o.orc ? .13 : .18; k.add('head', lock(L, .062, .16, .42, 8), skin, [s * HEAD.x * .93, hy - .012, -.012], 1, [-.35, 0, -s * (o.orc ? 1.35 : 1.18)]).add('head', lock(L * .72, .032, .16, .3, 6), mix(skin, '#a03a48', .4), [s * HEAD.x * .97, hy - .008, .001], 1, [-.35, 0, -s * (o.orc ? 1.35 : 1.18)]) }
+    if (o.demon) hellish(k, o, F, skin, trim)
+    if (o.beast) { /* öronen finns redan */ } else if (o.elf || o.orc || o.demon) for (const s of [-1, 1]) { const L = o.orc ? .13 : .18; k.add('head', lock(L, .062, .16, .42, 8), skin, [s * HEAD.x * .93, hy - .012, -.012], 1, [-.35, 0, -s * (o.orc ? 1.35 : 1.18)]).add('head', lock(L * .72, .032, .16, .3, 6), mix(skin, '#a03a48', .4), [s * HEAD.x * .97, hy - .008, .001], 1, [-.35, 0, -s * (o.orc ? 1.35 : 1.18)]) }
     else for (const s of [-1, 1]) k.add('head', 'orb', skin, [s * HEAD.x * .985, hy - .022, -.012], [.028, .066, .044], [0, s * .3, s * .12]).add('head', 'orb', mix(skin, '#a03a48', .35), [s * HEAD.x * 1.03, hy - .02, -.004], [.014, .036, .022], [0, s * .3, s * .12])
     if (o.orc) for (const s of [-1, 1]) { const t = o.rough ? 1.7 : F.f ? .75 : 1.2; k.add('head', 'cone', '#f0e8d2', [s * (F.f ? .024 : .036), hy - .1 + t * .012, .108 + (o.rough ? .012 : 0)], [.015 * t, .036 * t, .015 * t], [.16, 0, -s * .12]) }
     if (o.elf && F.f || o.orc && !o.rough) for (const s of [-1, 1]) k.add('head', 'gem', trim, [s * (HEAD.x + .03), hy - .062, .0], [.014, .034, .014])
@@ -323,7 +342,7 @@ export function person(o) {
     const g = new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute([0, .72, -.33, 0, 0, -.33, 0, -.72, -.33], 3))
     rig.cord = new T.Line(g, new T.LineBasicMaterial({ color: '#efe6d2' })); rig.cord.frustumCulled = false; rig.bones.wpn.add(rig.cord)
   }
-  if (o.helm) rig.face = () => {}; else attachFace(rig, { iris: o.eyes ?? '#4f86b8', brow: o.hairColor && o.hair !== 'bald' ? shade(o.hairColor, .72) : INK, skin: skinOf, kind, makeup: o.makeup, scar: o.scar, fine: o.fine })
+  if (o.helm) rig.face = () => {}; else attachFace(rig, { iris: o.eyes ?? '#4f86b8', brow: o.hairColor && o.hair !== 'bald' ? shade(o.hairColor, .72) : INK, skin: skinOf, kind, makeup: o.makeup, scar: o.scar, mark: o.mark, slit: o.demon || o.slit, fine: o.fine })
   return rig
 }
 

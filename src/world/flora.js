@@ -3,9 +3,9 @@ import * as T from 'three'
 import { G } from '../core/game.js'
 import { toon } from '../gfx/toon.js'
 import { crown, leafTexture, trunk } from '../gfx/leaves.js'
-import { soil as height, road, block, blocked, peaks, shrines, chests, inCity, street, shore, shape, biome, frontier, WATER, YARD, ARENA, CITY, hallAt, MARKET, PARK } from './map.js'
+import { height as floorAt, soil as height, road, block, blocked, peaks, shrines, chests, inCity, street, shore, shape, biome, frontier, WATER, YARD, ARENA, CITY, hallAt, MARKET, PARK } from './map.js'
 import { cityTrees } from './town.js'
-import { groundColor, seatPaving } from './ground.js'
+import { groundColor, seatPaving, paved } from './ground.js'
 import { stream, KEY } from './stream.js'
 import { rng, sin, cos, PI, TAU, hypot, abs, noise } from '../core/math.js'
 
@@ -36,6 +36,8 @@ const SIZE = 96, sown = new Map(), orchard = new Map()
 function* sow(i, j) {
   const k0 = KEY(i, j); if (sown.has(k0)) return sown.get(k0)
   const r = rng((((i + 60) * 7919 + (j + 60) * 104729) % 2147483) + 17), L = { broad: [], pine: [], silver: [], acacia: [], bush: [], rock: [], shroom: [] }, X = () => (i + r()) * SIZE, Z = () => (j + r()) * SIZE
+  /** En sten. Allt som når en till knäna går att gå på, resten stoppar en. */
+  const stone = (x, z, a, c) => { L.rock.push([x, z, a, c, r()]); if (a > .6) block(x, z, a * 1.0, a * 1.0, a).round = true }
   const plant = (kind, x, z, c, size) => { const e = [x, z, c, size * r.range(.84, 1.32), r() * TAU]; e.block = block(x, z, kind === 'silver' ? .5 : .36, kind === 'silver' ? .5 : .36, 4); e.kind = kind; L[kind].push(e) }
   for (const [x, z, n] of orchard.get(k0) ?? []) plant('broad', x, z, n % 3 ? r.pick(pinks) : r.pick(greens), .78)
   if (shore((i + .5) * SIZE, (j + .5) * SIZE) < -90) { sown.set(k0, L); return L }
@@ -43,16 +45,16 @@ function* sow(i, j) {
     if (n % 16 === 15) yield
     const x = X(), z = Z(), h = height(x, z); if (h < WATER + .5 || shore(x, z) < 12 || !free(x, z, 5)) continue
     const b = biome(x, z), W = wood[b], thick = noise(x * .013 + 11, z * .013), limit = .84 - W.dense
-    if (hypot(x - peaks[3].x, z - peaks[3].z) < 74) { if (n % 3 === 0) L.rock.push([x, z, r.range(.8, 3), '#4b4158', r()]); continue }
+    if (hypot(x - peaks[3].x, z - peaks[3].z) < 74) { if (n % 3 === 0) stone(x, z, r.range(.8, 3), '#4b4158'); continue }
     // skogar och gläntor i stället för jämnt utspridda träd. Gränserna hålls glesa.
     if (n % 11 && thick < limit + r() * .22 || frontier(x, z) < 9) { if (n % (b === 'coast' ? 2 : 5) === 0) L.bush.push([x, z, r.range(.6, 1.2), r.pick(W.bush), r()]); continue }
-    if (n % 13 === 0 || h > 44) { L.rock.push([x, z, r.range(1.4, 4.8), h > 47 ? '#c6cfd8' : W.stone ?? '#83808c', r()]); block(x, z, 1.5, 1.5, 2.4); continue }
+    if (n % 13 === 0 || h > 44) { stone(x, z, r.range(1.4, 4.8), h > 47 ? '#c6cfd8' : W.stone ?? '#83808c'); continue }
     if (h > 20) plant('pine', x, z, h > 32 ? '#a9bfc0' : r.pick(firs), 1.12)
     else { let t = r() * W.trees.reduce((a, q) => a + q[3], 0), q = W.trees[0]; for (const o of W.trees) { if ((t -= o[3]) < 0) { q = o; break } } plant(q[0], x, z, r.pick(q[1]), q[2]) }
     if (n % 4 === 0) L.bush.push([x + r.range(-3, 3), z + r.range(-3, 3), r.range(.6, 1.3), r.pick(W.bush), r()])
     if (W.glow && n % 2 === 0) for (let k = 0; k < 3; k++) L.shroom.push([x + r.range(-2.4, 2.4), z + r.range(-2.4, 2.4), r.range(.5, 1.5), r.pick(['#8fe6e0', '#b9a6ff', '#ffd8f0']), r()])
   }
-  for (let n = 0; n < 7; n++) { const x = X(), z = Z(); if (shore(x, z) > 6 && free(x, z, 3.5)) L.rock.push([x, z, r.range(.35, 1.4), wood[biome(x, z)].stone ?? '#8d8a90', r()]) }
+  for (let n = 0; n < 7; n++) { const x = X(), z = Z(); if (shore(x, z) > 6 && free(x, z, 3.5)) stone(x, z, r.range(.35, 1.4), wood[biome(x, z)].stone ?? '#8d8a90') }
   L.bush = L.bush.filter(([x, z]) => free(x, z, 3)); sown.set(k0, L); return L
 }
 
@@ -119,7 +121,9 @@ function buildGrass() {
   }
   const flower = new T.CircleGeometry(.055, 6).rotateX(-PI / 2 + .7).translate(0, .4, 0)
   const grassGeo = blade(9, .035, .5), mat = toon({ vertexColors: true, side: T.DoubleSide }, { wind: .16, grass: true }), petal = toon({ side: T.DoubleSide }, { wind: .16, grass: true })
-  const CELL = 24, REACH = 66
+  const CELL = 24, REACH = 66, ring = [[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]]
+  /** Ligger det sten, brädor eller golv under tuvan? Hela tuvan prövas, så att stråna inte lutar in över kanten. */
+  const floored = (x, z, flats) => { const laid = inCity(x, z, 6) || flats.some(f => f.seat); return ring.some(([a, b]) => { const X = x + a, Z = z + b, h = height(X, Z); if (floorAt(X, Z) > h + .02 || hallAt(X, Z)) return true; if (!laid) return false; groundColor(X, Z, h); return paved || flats.some(f => f.seat && seatPaving(f.seat, X, Z)) }) }
   stream({ size: CELL, near: REACH + 10, far: 150,
     *build(i, j) {
       const r = rng(((i + 90) * 4111 + (j + 90) * 97) % 2147483 + 11), items = [], fl = [], g = new T.Group()
@@ -129,7 +133,7 @@ function buildGrass() {
         if (inCity(x, z, 3)) { if (r() < .45 || z < CITY.z0 && abs(x) < 64 || hallAt(x, z) || street(x, z) < .9 || hypot(x - MARKET.x, z - MARKET.z) < MARKET.r + .5 || hypot(x - PARK.x, (z - PARK.z) * 1.15) < 7 || hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 3 || abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b) continue }
         const h = height(x, z); if (h > 34 || h < WATER + .55 || hypot(x - peaks[3].x, z - peaks[3].z) < 66) continue
         if (shape(x, z).flats.some(f => { const l = hypot(x - f.x, z - f.z); return f.camp ? l < f.camp.r : f.stop ? l < 10 : seatPaving(f.seat, x, z) || l < f.seat.r && hallAt(x, z) || l < f.seat.r && r() < .5 })) continue
-        const t = r(), b = biome(x, z); if (b === 'snow' && t > .3 || blocked(x, z, -.1)) continue
+        const t = r(), b = biome(x, z); if (b === 'snow' && t > .3 || blocked(x, z, .15) || floored(x, z, shape(x, z).flats)) continue
         const sc = (.75 + r() * .8) * (b === 'wheat' ? 1.55 : b === 'savanna' ? 1.4 : 1); items.push([x, h - .04, z, sc, t]); if (t < (b === 'elven' ? .09 : .035)) fl.push([x, h, z, sc, r(), b])
       }
       if (items.length) {

@@ -81,10 +81,14 @@ export function minotaur({ color = '#6b4a34', scale = 1.75, boss } = {}) {
   })()
   const rig = spawn(model); rig.kind = 'brute'; rig.face = null; rig.scale = scale; rig.root.scale.setScalar(scale); rig.height = 2.5 * scale; return rig
 }
-const knightly = [{ sex: 'f', hair: 'long', show: 2, bust: .6 }, { sex: 'm', hair: 'wolf', muscle: .9, show: 1 }, { sex: 'f', hair: 'tail', show: 2, bust: .4, muscle: .6 }, { sex: 'm', hair: 'slick', muscle: .7, show: 0 }]
+const hellwear = { outfit: 'own', legs: 'thigh', shoes: 'long', accent: '#7c2f38', legColor: '#1f1626', shoeColor: '#2a1f28' }
+const knightly = [
+  { sex: 'f', hair: 'flow', show: 2, bust: 1.1, hips: .8, butt: 1, ...hellwear, top: 'plate', bottom: 'battle' }, { sex: 'm', hair: 'wolf', muscle: .95, show: 2, cape: '#1f1626' }, { sex: 'f', hair: 'tail', show: 2, bust: .8, muscle: .6, butt: .9, hairColor: '#7c2f48', skin: '#a98fb0', ...hellwear, top: 'halter', bottom: 'leather', wings: 1 },
+  { sex: 'f', hair: 'wavy', show: 3, bust: 1.3, hips: .9, butt: 1.2, hairColor: '#2a1f28', skin: '#d8a0a0', ...hellwear, top: 'plate', bottom: 'sarong', legs: 'garter', wings: 1.1 }, { sex: 'm', hair: 'slick', muscle: .75, show: 1, cape: '#1f1626', wings: 0 }, { sex: 'f', hair: 'hime', show: 1, bust: .7, outfit: 'regalia', coat: '#7c2f38', main: '#2f1f2a' },
+]
 /** Avgrundens riddare: vackra, bleka och helt utan medlidande. */
-export function demon(o = pick(knightly), scale = 1.12) { const r = person({ skin: '#b9a2b8', hairColor: '#e6dfea', eyes: '#ff4a3a', outfit: 'knight', helm: false, weapon: 'sword', wt: 5, at: 4, coat: '#3a1f2f', cape: '#1f1626', trim: '#c04a3a', horns: 1, hornColor: '#2a1f28', ...o }); r.root.scale.setScalar(scale); r.scale = scale; r.height *= scale; return r }
+export function demon(o = pick(knightly), scale = 1.12) { const r = person({ demon: true, mark: '#d8344a', skin: '#b9a2b8', hairColor: '#e6dfea', eyes: '#ff4a3a', outfit: 'knight', helm: false, weapon: 'sword', wt: 5, at: 4, coat: '#4a1f33', trim: '#c04a3a', horns: 1, hornColor: '#2a1f28', ...o }); r.root.scale.setScalar(scale); r.scale = scale; r.height *= scale; return r }
 /** Avgrundens hjärta, som en gång var en drottning. */
-export function abyssQueen() { const r = demon({ sex: 'f', fine: true, hair: 'flow', hairColor: '#f2e6f2', eyes: '#ff3a5a', skin: '#cdb4cc', outfit: 'regalia', show: 3, bust: .9, hips: .8, muscle: .4, coat: '#8a1f3a', main: '#2f1420', trim: '#e0b04a', cape: '#2a0f1c', wt: 9, at: 5, horns: 1.7, crown: true, makeup: '#7a1f3a' }, 1.9); return r }
+export function abyssQueen() { const r = demon({ sex: 'f', fine: true, hair: 'flow', hairColor: '#f2e6f2', eyes: '#ff3a5a', skin: '#cdb4cc', outfit: 'regalia', show: 3, bust: 1.2, hips: .9, butt: 1.1, muscle: .4, wings: 1.5, mark: '#ff5a7a', coat: '#8a1f3a', main: '#2f1420', trim: '#e0b04a', cape: '#2a0f1c', wt: 9, at: 5, horns: 1.7, crown: true, makeup: '#7a1f3a' }, 1.9); return r }
 export { golem, slime }
 void G; void sheet

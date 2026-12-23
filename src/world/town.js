@@ -212,11 +212,11 @@ export function buildTowns() {
   // ruiner runt Ash Mountains krön, kristaller på de andra topparna
   peaks.forEach((p, n) => {
     if (n === 4) for (const q of [-1, 1]) frame(p.x + q * 9, p.z - 13, 0, () => { box('#efe3c8', 0, 2.4, 0, 1.7, 4.8, 1.7); box(gold, 0, 5, 0, 2.2, .5, 2.2); part('gem', gold, 0, 6.2, 0, .9, 1.7, .9, 0, 0, 0, true); banner(1.5, 0, 0, q < 0 ? red : blue, 1.5); solid(0, 0, 1, 1, 5) })
-    for (let i = 0; i < 13; i++) { const a = i * TAU / 13 + n, x = p.x + sin(a) * (p.flat + 1.5), z = p.z + cos(a) * (p.flat + 1.5); if (road(x, z) < 4) continue
+    for (let i = 0; i < 13; i++) { const a = i * TAU / 13 + n, x = p.x + sin(a) * (p.flat + 1.5), z = p.z + cos(a) * (p.flat + 1.5); if (road(x, z) < 4) continue; if (n !== 3) block(x, z, 1.9, 1.9, 6).round = true
       frame(x, z, 0, () => { if (n === 3) { const h = R() * 6 + 3; part('cyl', '#6e6277', 0, h / 2, 0, 1.9, h, 1.9); if (h > 5) box('#574c63', 0, h, 0, 2.7, .7, 2.7); solid(0, 0, .95, .95, h) } else for (let k = 0; k < 3; k++) part('gem', (['#5fa3bd', '#c4593b', '#c9b36a', '#6e6277', '#ffd76a', '#58b8b0', '#8fa83a', '#8f9ce0'][n]), (R() - .5) * 2.4, 1, (R() - .5) * 2.4, 1.2 + R(), 3 + R() * 6, 1.2 + R(), (R() - .5) * .7, R() * 3, (R() - .5) * .7, true) }) }
     frame(p.x, p.z, 0, () => { for (let i = 0; i < 34; i++) { const a = R() * TAU, r = 6.500 + R() * 2.4; part('cyl', R() > .4 ? '#ddd2bd' : '#6b5650', sin(a) * r, .2, cos(a) * r, .32, 2.4 + R() * 1.8, .32, Q + (R() - .5) * .4, a + Q + (R() - .5)) } for (let i = 0; i < 26; i++) part('ball', i % 4 ? gold : '#8fd0ea', (R() - .5) * 7, .1, (R() - .5) * 7, .5, .22, .5) })
   })
-  frame(210, -130, 0, () => { for (let i = 0; i < 11; i++) { const a = i * .571; part('gem', '#6fb7bd', sin(a) * 10, 1, cos(a) * 10, 1.3, 4 + (i % 3) * 1.4, 1.3, .2, a, 0, true) } })
+  frame(210, -130, 0, () => { for (let i = 0; i < 11; i++) { const a = i * .571; block(210 + sin(a) * 10, -130 + cos(a) * 10, .9, .9, 4).round = true; part('gem', '#6fb7bd', sin(a) * 10, 1, cos(a) * 10, 1.3, 4 + (i % 3) * 1.4, 1.3, .2, a, 0, true) } })
 for (let i = 0; i < 190; i++) { const a = R() * TAU, r = 2060 + R() * 260, h = 70 + R() * 140, w = 80 + R() * 130; frame(r * sin(a), r * cos(a), 0, () => part('cone', R.pick(['#6f8ba3', '#7b97a6', '#8597ad']), 0, h * .5 - 8, 0, w, h, w), 0) }
 
   spots.wells = [{ x: PLAZA.x, z: PLAZA.z, r: 4.6 }, { x: MARKET.x, z: MARKET.z, r: 2.2 }, { x: PARK.x, z: PARK.z, r: 5.4 }, ...[[24, 48], [-46, 44], [-118, -70], [118, 84], [120, -66], [-120, 84]].map(([x, z]) => ({ x, z, r: 1.1 })), ...seats.map(c => c.id === 'beast' ? { x: c.x + 5.5, z: c.z + 14, r: 1 } : { x: c.x, z: c.z, r: 2.8 }), ...stops.map(p => ({ x: p[0] + 7.5, z: p[1] + 1.5, r: 1 }))]

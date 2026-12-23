@@ -212,6 +212,7 @@ export function move(pos, x, z, r = .37) {
     pos.x += x / n; pos.z += z / n
     for (const b of blocksNear(pos.x, pos.z)) {
       const q = pos.x - b.x, f = pos.z - b.z, u = b.a + r - abs(q), v = b.b + r - abs(f)
+      if (b.round && !b.open) { const d = hypot(q, f), R = b.a + r; if (d < R) { hit = true; pos.x = b.x + (d ? q / d : 1) * R; pos.z = b.z + (d ? f / d : 0) * R } continue } // stenar är runda: man glider längs dem
       if (u > 0 && v > 0 && !b.open) { hit = true; if (u < v) pos.x += Math.sign(q || 1) * u; else pos.z += Math.sign(f || 1) * v }
     }
   }

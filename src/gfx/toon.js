@@ -17,7 +17,7 @@ float pn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
  * Lägger på det handmålade: skuggkanten vinglar lite, som en pensel som inte
  * riktigt följer linjen. Valfritt: vind, självlysande delar, träffblixt.
  */
-export function paint(mat, { wind = 0, glow = false, flash = false, grass = false, ground = false, lit = false, fabric = null } = {}) {
+export function paint(mat, { wind = 0, glow = false, flash = false, grass = false, ground = false, lit = false, fabric = null, skin = false } = {}) {
   mat.userData.u = { flash: { value: 0 }, tint: { value: new T.Color(1, 1, 1) } }
   mat.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, { uTime: uniforms.time, uPush: uniforms.push, uDark: uniforms.dark, uShade: uniforms.shade, uFlash: mat.userData.u.flash, uTint: mat.userData.u.tint, ...fabric ? { uFab: { value: fabric } } : {} })
@@ -52,7 +52,8 @@ export function paint(mat, { wind = 0, glow = false, flash = false, grass = fals
           // kall skugga, varm övergång som genom hud och tyg, ljus med mjuk kant
           ${fabric ? `float sk=vFab.z<.5?skinny(vColor.rgb):0.; w*=1.-sk; d=dot(n,l)*.5+.5+w*.5;
           vec3 lo=mix(mix(uShade,vec3(.62,.56,.72),.35),vec3(.80,.56,.55),sk*(1.-.55*uDark)), mi=mix(vec3(.80,.68,.70),vec3(.94,.76,.71),sk);
-          vec3 c=mix(lo,mi,smoothstep(.36,.47,d)); return mix(c,vec3(1.,.985,.96),smoothstep(.49,.62,d));}` : `
+          vec3 c=mix(lo,mi,smoothstep(mix(.36,.30,sk),mix(.47,.46,sk),d)); return mix(c,vec3(1.,.985,.96),smoothstep(mix(.49,.44,sk),mix(.62,.66,sk),d));}` : `
+          ${skin ? 'd=dot(n,l)*.5+.5; vec3 s0=mix(mix(uShade,vec3(.62,.56,.72),.35),vec3(.80,.56,.55),1.-.55*uDark); return mix(mix(s0,vec3(.94,.76,.71),smoothstep(.30,.46,d)),vec3(1.,.985,.96),smoothstep(.44,.66,d));' : ''}
           vec3 c=mix(uShade,vec3(.80,.63,.60),smoothstep(.405,.455,d));
           return mix(c,vec3(1.,.985,.95),smoothstep(.535,.60,d));}`}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -66,12 +67,17 @@ export function paint(mat, { wind = 0, glow = false, flash = false, grass = fals
       .replace('#include <opaque_fragment>', `
         ${lit ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*1.35,.25+.7*uDark);' : ''}
         ${glow ? 'outgoingLight=mix(outgoingLight,diffuseColor.rgb*1.25,vGlow);' : ''}
-        ${fabric ? `{ vec3 gn=normalize(vNormal)*(gl_FrontFacing?1.:-1.),gv=normalize(vViewPosition); float sp=pow(max(dot(gn,normalize(gv+normalize(vec3(.35,.85,.55)))),0.),26.); outgoingLight+=vGloss*(smoothstep(.22,.5,sp)*.55+pow(1.-max(dot(gn,gv),0.),3.)*.18)*(diffuseColor.rgb*.8+.35)*(1.-.5*uDark); }` : ''}
+        ${fabric ? `{ vec3 gn=normalize(vNormal)*(gl_FrontFacing?1.:-1.),gv=normalize(vViewPosition); float sp=pow(max(dot(gn,normalize(gv+normalize(vec3(.35,.85,.55)))),0.),26.); outgoingLight+=vGloss*(smoothstep(.22,.5,sp)*.55+pow(1.-max(dot(gn,gv),0.),3.)*.18)*(diffuseColor.rgb*.8+.35)*(1.-.5*uDark);
+          // hud: varm genomlysning i kanten och en mjuk, fuktig dager
+          float sk=vFab.z<.5?skinny(vColor.rgb):0., nv=max(dot(gn,gv),0.); outgoingLight*=mix(vec3(1.),vec3(1.0,.80,.77),sk*pow(1.-nv,2.4)*.8); outgoingLight+=sk*smoothstep(.55,.95,pow(max(dot(gn,normalize(gv+normalize(vec3(.4,.9,.6)))),0.),18.))*vec3(.10,.085,.075)*(1.-.6*uDark);
+          // hår: den tecknade ljusringen, uppbruten av slingorna
+          if(vFab.z>16.5&&vFab.z<17.5){ float j=pn(vec2(vFab.x*46.,2.))*.6+pn(vec2(vFab.x*140.,9.))*.4, r=gn.y+(j-.5)*.34; float ring=smoothstep(.10,.03,abs(r-.46))*step(.30,j)+.45*smoothstep(.07,.02,abs(r-.20))*step(.55,j); outgoingLight+=ring*smoothstep(.15,.6,nv)*(diffuseColor.rgb*1.5+vec3(.10,.095,.12))*(1.-.6*uDark); } }` : ''}
         ${flash ? 'vec3 rn=normalize(vNormal); float rim=1.-abs(dot(rn,normalize(vViewPosition))); outgoingLight+=(diffuseColor.rgb*.75+vec3(.22,.21,.2))*smoothstep(.64,.80,rim)*(.34-.16*uDark)*smoothstep(-.35,.25,rn.y+rn.x*.3);' : ''}
         ${flash ? 'outgoingLight=mix(outgoingLight,vec3(1.,.90,.78),uFlash*.72);' : ''}
+        ${skin ? 'float nv=max(dot(normalize(vNormal),normalize(vViewPosition)),0.); outgoingLight*=mix(vec3(1.),vec3(1.,.80,.77),pow(1.-nv,2.4)*.8);' : ''}
         #include <opaque_fragment>`)
   }
-  mat.customProgramCacheKey = () => [wind, glow, flash, grass, ground, lit, !!fabric].join('|')
+  mat.customProgramCacheKey = () => [wind, glow, flash, grass, ground, lit, !!fabric, skin].join('|')
   return mat
 }
 
