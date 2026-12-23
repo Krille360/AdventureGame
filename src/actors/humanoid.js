@@ -27,7 +27,7 @@ export function skeleton(k, o) {
   k.bone('hips', null, 0, leg, 0).bone('chest', 'hips', 0, torso * .45, 0).bone('head', 'chest', 0, torso * .62, o.cape ? .02 : .006)
   for (const [s, n] of [[-1, 'R'], [1, 'L']]) {
     k.bone('arm' + n, 'chest', s * shoulder, torso * (o.up ?? .42), 0).bone('fore' + n, 'arm' + n, 0, -arm * .5, 0).bone('hand' + n, 'fore' + n, 0, -arm * .47, 0)
-    k.bone('leg' + n, 'hips', s * hipW, -.02, 0).bone('shin' + n, 'leg' + n, 0, -leg * .48, 0)
+    k.bone('sl' + n, 'hips', s * hipW, -.02, 0).bone('leg' + n, 'hips', s * hipW, -.02, 0).bone('shin' + n, 'leg' + n, 0, -leg * .48, 0)
   }
   if (o.cape) k.bone('cape', 'chest', 0, torso * .46, -.15).bone('cape2', 'cape', 0, -.5, -.02)
 }
@@ -160,15 +160,17 @@ function clothe(k, W, F, o, c) {
   const crop = a => ub - .018 + .012 * cos(a * 2)
   // ---- hud, med de linjer en tecknare drar ----
   W.wrap(skin, -.17, F.neckY - .02, { out: 0 })
-  const bareTop = outfit !== 'knight' || show > 1; if (bareTop) { if (f) { if (F.bust > .2) W.strap(crease, [[B.y - B.r * .1, 0], [B.y + B.r * .72, 0]], .0034, { out: .0012, steps: 8 }); for (const s of [-1, 1]) W.strap(crease, [[C - .021, s * .42], [C - .03, s * 1.0]], .003, { out: .001, steps: 7 }); W.strap(crease, [[.126, 0], [.143, 0]], .0052, { out: .001, steps: 5 }) }
-    else { for (const s of [-1, 1]) { W.strap(crease, [[ub + .012, s * .12], [ub - .012, s * .55], [ub + .03, s * 1.05]], .0055, { out: .0014, steps: 9 }); W.strap(crease, [[C - .03, s * .3], [C - .036, s * 1.0]], .005, { out: .0012, steps: 5 }); if (F.m > .35) { for (const y of [.2, .275, .35]) W.strap(crease, [[y, s * .06], [y + .006, s * .5]], .0038, { out: .001, steps: 4 }); W.strap(crease, [[.06, s * .55], [.13, s * .95]], .0045, { out: .001, steps: 5 }) } } W.strap(crease, [[ub - .01, 0], [bT, 0]], .0045, { out: .0012, steps: 5 }); if (F.m > .35) W.strap(crease, [[.15, 0], [.42, 0]], .0035, { out: .001, steps: 7 }); W.strap(crease, [[.118, 0], [.13, 0]], .007, { out: .001, steps: 3 }) } }
+  /** Naveln: en liten avlång grop med mjuk skugga runt om och ljus i underkanten. */
+  const navel = y0 => { k.cloak(null); const dip = [[0, 1.0], [.0022, 1], [.0042, .9], [.0065, .45], [.0095, .16], [.0135, 0]]; k.cloth('hips', dip.length, 16, (i, j) => { const a = j / 16 * TAU, [r, s] = dip[i], x = Math.cos(a) * r * .8, y = y0 + Math.sin(a) * r * 1.45, p = F.torso(y, x / F.rad(y, 0), .0007 - (i < 3 ? .0003 : 0)); p.push(F.spineAt(p[1], p[0], p[2])); p[5] = [s * (Math.sin(a) < -.3 && i > 1 ? .45 : 1), .5 * s]; p.mute = true; return p }, i_(skin), true); k.cloth('hips', 2, 14, (i, j) => { const a = j / 14 * TAU, r = i ? .0034 : .0001, y = y0 + .0008 + Math.sin(a) * r * 1.6, p = F.torso(y, Math.cos(a) * r * .72 / F.rad(y, 0), .001); p.push(F.spineAt(p[1], p[0], p[2])); p.mute = true; return p }, mix(skin, '#7a3436', .55), true) }, i_ = c => c
+  const bareTop = outfit !== 'knight' || show > 1; if (bareTop) { if (f) { if (F.bust > .2) W.strap(crease, [[B.y - B.r * .1, 0], [B.y + B.r * .72, 0]], .0034, { out: .0012, steps: 8 }); for (const s of [-1, 1]) W.strap(crease, [[C - .021, s * .42], [C - .03, s * 1.0]], .003, { out: .001, steps: 7 }); navel(.137) }
+    else { for (const s of [-1, 1]) { W.strap(crease, [[ub + .012, s * .12], [ub - .012, s * .55], [ub + .03, s * 1.05]], .0055, { out: .0014, steps: 9 }); W.strap(crease, [[C - .03, s * .3], [C - .036, s * 1.0]], .005, { out: .0012, steps: 5 }); if (F.m > .35) { for (const y of [.2, .275, .35]) W.strap(crease, [[y, s * .06], [y + .006, s * .5]], .0038, { out: .001, steps: 4 }); W.strap(crease, [[.06, s * .55], [.13, s * .95]], .0045, { out: .001, steps: 5 }) } } W.strap(crease, [[ub - .01, 0], [bT, 0]], .0045, { out: .0012, steps: 5 }); if (F.m > .35) W.strap(crease, [[.15, 0], [.42, 0]], .0035, { out: .001, steps: 7 }); navel(.126) } }
   W.both('arm', skin, -.05, aL, { cap: true, rows: 17, cols: 13 }).both('leg', skin, -.05, lL + .02, { rows: 20, cols: 15 })
   if (o.beast) { W.both('arm', o.fur ?? '#8a6a4c', F.half + .06, aL - .01, { out: .006, rows: 6 }) }
 
   // ---- byggdelar ----
   const belt = (y = waist, col = LEATHER, h = .034, out = .026) => { W.wrap(col, y - h / 2, y + h / 2, { out, rows: 3, f: ['leather', 3, 1] }); const z = F.rad(y, 0) + out; k.add('hips', 'box', trim, [0, y, z + .004], [.05, h * 1.35, .014]).add('hips', 'box', col, [0, y, z + .008], [.026, h * .7, .014]) }
-  const pants = (col, d, out = .009) => { W.wrap(col, -.165, waist + .012, { out, snug: .05, f: null }); W.both('leg', col, -.05, d, { out, snug: .05, rows: 16, cols: 14, f: null }) }
-  const shorts = (col, d = .07) => { W.wrap(col, -.165, waist - .004, { out: .004, snug: .05, f: null }); W.both('leg', col, -.05, d, { out: .004, snug: .05, rows: 5, cols: 14, f: null }) }
+  const pants = (col, d, out = .009) => { W.gusset(col, .004); W.wrap(col, -.118, waist + .012, { out, snug: .05, f: null }); W.both('leg', col, -.05, d, { out, snug: .05, rows: 16, cols: 14, f: null }) }
+  const shorts = (col, d = .07) => { W.gusset(col, .003); W.wrap(col, -.118, waist - .004, { out: .004, snug: .05, f: null }); W.both('leg', col, -.05, d, { out: .004, snug: .05, rows: 5, cols: 14, f: null }) }
   const highs = (col, d = .22, edge = trim) => { W.both('leg', col, d, lL - .01, { out: .0045, rows: 15, cols: 14 }); W.cuff('leg', edge, d, .02, { out: .008 }) }
   const boots = (col, d, { cuff = shade(col, 1.3), heel = f ? .034 : .014, toe } = {}) => { W.both('leg', col, d, lL + .012, { out: .0115, rows: 13, cols: 14, f: 'boot' }); W.both('leg', cuff, d - .012, d + .04, { out: .017, flare: .004, rows: 3, f: ['leather', 2, 1] }); for (const n of 'RL') W.shoe(n, toe ?? col, { heel }) }
   const sleeves = (col, d0, d1, o2 = {}) => W.both('arm', col, d0, d1, { out: .009, rows: 13, cap: d0 < 0, ...o2 })
@@ -276,7 +278,8 @@ function clothe(k, W, F, o, c) {
       for (const s of [-1, 1]) W.strap(trim, [[bT - .004, s * .62], [C - .03, s * .6], [C + .03, s * .85], [C + .04, s * 1.7], [C + .02, s * 2.4], [bT, s * 2.7]], .016, { out: .008, steps: 22 }); plate(P, trim, k, -1, .92 + at * .02); if (show < 3) plate(P, trim, k, 1, .92 + at * .02); W.both('arm', P, F.half + .05, aL - .03, { out: .015, flare: .004, rows: 7, f: 'metal' }); W.cuff('arm', trim, F.half + .055, .014, { out: .021 }) }
     // ---- nederdel ----
     /** Högt skuren linje: från grenen upp mot höften, med valfri täckning baktill. */
-    const cut = (h, back = .3) => a => { const q = side(a); return q < PI / 2 ? -.106 + (h + .106) * ease(.1, 1.3, q) : -.082 + (h + .082) * ease(back, 1.35, PI - q) }
+    const cut = (h, back = .3) => a => { const q = side(a); return q < PI / 2 ? -.104 + (h + .104) * ease(.16, 1.3, q) ** .85 : -.092 + (h + .092) * ease(back, 1.35, PI - q) }
+    if (bot === 'cheeky' || bot === 'shorts') W.gusset(coat, .005); if (['brief', 'sarong', 'battle'].includes(bot)) W.gusset(bot === 'battle' ? shade(coat, .6) : coat, .005)
     if (bot === 'cheeky') { W.wrap(coat, cut(show > 1 ? .0 : -.03, show > 2 ? .3 : .55), wy, { out: .008, snug: .1, f: 'bodice' }); W.trim(two, cut(show > 1 ? .0 : -.03, show > 2 ? .3 : .55), .012, { out: .011, snug: .1 }); belt(wy, hide, .036) }
     if (['brief', 'sarong', 'battle'].includes(bot)) { const e = cut(show > 1 ? .055 : .03, show > 2 ? .25 : .5); W.wrap(bot === 'battle' ? shade(coat, .6) : coat, e, wy - .01, { out: .0075, snug: .1, f: bot === 'battle' ? 'leather' : 'bodice' }); W.trim(trim, e, .009, { out: .011, snug: .1 }); W.trim(trim, wy - .008, .013, { out: .013 }); if (bot === 'brief') for (const s of [-1, 1]) { bow(wy - .02, s * 1.45, two, .9) } }
     if (bot === 'sarong') { W.skirt(coat, lL - .28, { arc: [.62, PI + 1.35], top: wy, flare: .14, trim, f: 'silk', out: .016 }); W.skirt(two, .3, { arc: [.5, 1.7], top: wy + .004, flare: .24, trim, f: 'silk', out: .026 }); W.wrap(two, wy - .02, wy + .016, { out: .02, rows: 3, f: 'silk' }); bow(wy, .75, two, 1.3) }
@@ -289,7 +292,7 @@ function clothe(k, W, F, o, c) {
     if (bot === 'leather') { W.skirt(coat, M - .02, { top: wy + .005, flare: .04, arc: [-1.02, TAU - 1.14], f: 'leather' }); for (let i = 0; i < 4; i++) W.strap(trim, [[wy - .05 - i * .04, 1.0], [wy - .07 - i * .04, 1.3]], .006, { out: .03, steps: 3 }); belt(wy, hide, .034) }
     if (bot === 'layers') { for (let i = 0; i < 3; i++) W.skirt(i % 2 ? under : coat, M * (.55 + i * .3), { top: wy, flare: .42 - i * .03, out: .02 - i * .006, trim: i % 2 ? undefined : trim, f: i % 2 ? 'lace' : 'drape' }); belt(wy, two, .036) }
     if (bot === 'long') { shorts(two, .03); W.skirt(coat, lL - .12, { arc: show ? [-.12, TAU - .62] : undefined, trim, flare: .13, f: 'hem' }); belt(waist, two, .036) }
-    if (bot === 'shorts') { W.wrap(coat, -.165, wy, { out: .009, snug: .07, f: null }); W.both('leg', coat, -.05, [.16, .13, .11, .1][show], { out: .009, snug: .07, rows: 9, cols: 16, flare: .005, f: null }); W.cuff('leg', two, [.16, .13, .11, .1][show], .02, { out: .016 }); belt(wy, hide) }
+    if (bot === 'shorts') { W.wrap(coat, -.118, wy, { out: .009, snug: .07, f: null }); W.both('leg', coat, -.05, [.16, .13, .11, .1][show], { out: .009, snug: .07, rows: 9, cols: 16, flare: .005, f: null }); W.cuff('leg', two, [.16, .13, .11, .1][show], .02, { out: .016 }); belt(wy, hide) }
     if (bot === 'trousers') { pants(coat === two ? c.trousers : two, lL - .2); belt(waist, hide) }
     // ---- ben ----
     const T_ = { boots: knee + .06, long: .24, ankle: lL - .12, heels: lL, sandals: lL, bare: lL }[shoes] ?? knee

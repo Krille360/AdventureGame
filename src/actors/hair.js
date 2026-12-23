@@ -20,7 +20,7 @@ const lerp = (a, b, t) => a + (b - a) * t
 /** Bygger frisyren. hy = huvudets mitt över huvudbenet. chains fylls med det som ska röra sig. */
 export function hairdo(k, style, color, hy, kind, { hat, helm, fine = 1, trim = '#c99a45', face: P = PLAIN, over = 0 } = {}) {
   const chains = [], f = kind === 'f' || kind === 'hag'; if (style === 'bald') return chains
-  const loft = y => hat || helm ? 0 : (style === 'slick' ? .008 : f ? .026 : .02) * ease(f ? .3 : .55, 1, y) // frisyren har volym över hjässan
+  const loft = y => hat || helm ? 0 : (style === 'slick' ? .008 : f ? .034 : .024) * ease(f ? .15 : .5, 1, y) // frisyren har volym över hjässan
   const at = (a, y, out = .012) => { if (y > -.55) { const p = skull(a, y, kind, out, P); return [p[0], p[1] + hy + loft(y), p[2]] } const p = skull(a, -.3, kind, out, P); return [p[0], y * HEAD.y + hy, p[2]] } // nedanför skallen hänger det rakt
   /** Som at, men nedanför öronen faller håret rakt ned från sitt bredaste ställe. */
   const hang = (a, y, out) => { if (y > .02) return at(a, y, out); const p = skull(a, .02, kind, out, P), k = 1 - .10 * ease(0, -2.5, y); return [p[0] * k, y * HEAD.y + hy, p[2] * k - (cos(a) < 0 ? over * ease(-.5, -1.6, y) : 0)] }
@@ -47,18 +47,31 @@ export function hairdo(k, style, color, hy, kind, { hat, helm, fine = 1, trim = 
   if (style === 'hime') for (let i = -4; i <= 4; i++) S(i * .19, [[hat ? .55 : .9, .012], [.55, .024], [.2, .024], [-.02 - (i % 2 ? .035 : 0), .016]], .05, { tip: .55, flat: .3 })
   else if (style === 'slick') { for (let i = -5; i <= 5; i++) { const a = i * .24; strand([at(a * .85, .47, .004), at(a * .95, .72, .04), [at(a, .8, .02)[0] * 1.05, hy + HEAD.y * 1.13, .0], [at(a, .8, .02)[0], hy + HEAD.y * .72, -HEAD.z * .98], at(PI - i * .2, -.1, .012)], .07, { tip: .6, root: .8, steps: 12, flat: .5 }) } }
   else {
-    const n = f ? 11 : 8, len = { short: -.02, bun: .05, tail: 0, spiky: .06, messy: -.05, wolf: -.12, halfup: -.1, layers: -.04, drill: -.08, crown: -.02, chignon: .0 }[style] ?? -.06
-    for (let i = 0; i < n; i++) { const u = i / (n - 1) * 2 - 1, a = part * .5 + u * .82, away = u - part, L = len - .34 * abs(away) ** 1.5 + [0, .1, -.05, .06, -.08, .12, -.02, .05, -.06, .09, 0][i % 11], sweep = away * (f ? .34 : .28) + (style === 'spiky' || style === 'messy' ? sin(i * 2.3) * .16 : 0)
-      S(part * .55 + u * .3, [[hat ? .52 : .97, .012], [.72, .034 + low, sweep * .7], [.38, .03, sweep * 1.3 + u * .22], [L, .016, sweep * 1.75 + u * .36]], f ? [.046, .034, .05, .03, .044, .026, .046, .032, .048, .03, .044][i] : .046, { tip: .95, flat: .42, taper: 1.2 }); void a }
-    // lösa hårstrån som bryter upp luggens kant
-    if (f && !hat) for (let i = 0; i < 6; i++) { const u = [-.86, -.52, -.16, .2, .5, .9][i], L = len + [.0, -.13, .04, -.1, .05, -.16][i] - .2 * abs(u); S(part * .5 + u * .34, [[.9, .02], [.6, .042, u * .3], [.2, .04, u * .55], [L, .022, u * .78 + (i % 2 ? .05 : -.05)]], .013, { tip: 1, flat: .6, taper: 1 }) }
+    const len = { short: .02, bun: .05, tail: .02, spiky: .1, messy: .0, wolf: -.06, halfup: -.04, layers: .0, drill: -.03, crown: .02, chignon: .04 }[style] ?? -.02
+    /**
+     * Luggen är ett enda sammanhängande hårfall från virveln, klippt i några breda, mjukt spetsiga
+     * tofsar. cuts = var tofsarna möts, längs pannan från höger till vänster tinning.
+     */
+    const fall_ = (cuts, reach, y0, lift, drop, grow, seed) => {
+      const per = fine < 1 ? 6 : 11, C = (cuts.length - 1) * per + 1, R = fine < 1 ? 10 : 20; k.band = .42; k.cloak('hair', 3, 1); k.cloth('head', R, C, (i, j) => {
+        const c = min(cuts.length - 2, Math.floor(j / per)), q = j / per - c, lo = cuts[c], hi = cuts[c + 1], mid = (lo + hi) / 2, s = q * 2 - 1, t = i / (R - 1), u = lo + (hi - lo) * q, w = hi - lo, away = mid - part
+        const tip = drop - .30 * abs(away) ** 1.7 * grow + [.0, .05, -.05, .03, -.03, .06, -.02, .04][(c + seed) % 8], y = lerp(y0, tip + (.13 + w * .22) * abs(s) ** 1.5, t ** .92)
+        const pull = 1 - .5 * t ** 4, lean = (away > 0 ? 1 : -1) * w * .24 * t ** 2.4, b = (mid + (u - mid) * pull + lean) * reach, A = lerp(part * .7 + u * .5, b, ease(0, .55, t))
+        const out = .013 + lift * sin(min(1, t * 1.08) * PI * .80) + .0075 * (1 - s * s) * ease(.1, .7, t) - .004 * ease(.8, 1, t), p = at(A, y, out); return [p[0], p[1], p[2], { head: 1 }]
+      }, color); k.band = 0; k.cloak(null)
+    }
+    const j = [0, .03, -.02, .02, -.03, .02, 0]
+    if (f) { fall_([-1, -.62, -.24, .12, .52, 1].map((v, i) => v + (j[i] ?? 0)), 1.12, hat ? .52 : .97, .026, len - .10 + low, 1, style.length); if (!hat) fall_([part - .5, part - .16, part + .2, part + .56], 1.02, .97, .035, len - .02, .8, style.length + 3) }
+    else { const wild = style === 'spiky' || style === 'messy'; fall_([-1, -.62, -.25, .12, .5, 1], 1.0, hat ? .52 : .97, wild ? .034 : .024, len + low, .7, style.length); if (!hat) fall_([part - .5, part - .1, part + .3, part + .62], .95, .97, wild ? .046 : .032, len + .1, .6, style.length + 2) }
+    // ett par lösa hårstrån som bryter upp kanten
+    if (f && !hat) for (const [u, L] of [[-.6, -.16], [.16, -.1], [.74, -.2]]) S(part * .5 + u * .34, [[.9, .03], [.6, .046, u * .3], [.2, .042, u * .55], [len + L, .022, u * .78 + (u > 0 ? .05 : -.05)]], .010, { tip: 1, flat: .6, taper: 1 })
     if (f && ['messy', 'twin', 'bob', 'wolf', 'side'].includes(style) && !hat) strand([[0, hy + HEAD.y * 1.02, .01], [.008, hy + HEAD.y * 1.3, .018], [.03, hy + HEAD.y * 1.38, .05], [.045, hy + HEAD.y * 1.27, .075]], .014, { tip: 1, flat: .7 }) // ett ostyrigt strå
   }
   // ---------- Sidolockar ----------
   const lock = { long: 1.35, flow: f ? 2 : 1.4, hime: .62, wavy: 1.3, twin: .75, tail: .72, side: .8, braid: .75, bun: .72, bob: .5, halfup: 1.05, crown: .95, layers: 1.15, lowtwin: .55, drill: .6, chignon: .85, wolf: .55, short: .3, messy: f ? .55 : .22, spiky: .22, slick: 0 }[style] ?? .3
   if (lock) for (const [s, n] of [[-1, 'R'], [1, 'L']]) {
     const top = at(s * 1.12, .3, .02), len = HEAD.y * (.35 + lock * 1.35), c = lock > .4 ? chain('hs' + n, at(s * 1.18, -.05, .02), [0, -1, 0], lock > 1 ? 3 : 2, len) : null, bind = c && ((t, q) => along(c, c.from[1] - q.y)), end = -.05 - len / HEAD.y, wave = ['wavy', 'crown', 'chignon'].includes(style) ? .014 : style === 'layers' ? .009 : 0
-    strand([at(s * .55, .8, .014), top, hang(s * 1.2, -.12, .014), hang(s * 1.18, lerp(-.12, end, .55), .010 + wave), hang(s * 1.12, end, .0 - wave)], style === 'hime' ? .066 : .05, { bind, tip: style === 'hime' ? .5 : .97, steps: 12, taper: style === 'hime' ? 1.7 : 1.05 }); if (fine >= 1 && style !== 'hime') strand([at(s * .8, .7, .018), at(s * 1.0, .1, .026), hang(s * 1.06, lerp(-.1, end, .5), .018 + wave), hang(s * .98, end * .86, .006 - wave)], .016, { bind, tip: 1, steps: 11, taper: 1 }); if (!['halfup', 'crown', 'chignon', 'lowtwin', 'bun', 'tail'].includes(style)) strand([at(s * 1.05, .7, .012), at(s * 1.42, .2, .02), hang(s * 1.5, -.18, .012), hang(s * 1.5, lerp(-.2, end, .75), .006)], .055, { bind, steps: 11, taper: 1.2 })
+    strand([at(s * .55, .8, .014), top, hang(s * 1.2, -.12, .014), hang(s * 1.18, lerp(-.12, end, .55), .010 + wave), hang(s * 1.12, end, .0 - wave)], style === 'hime' ? .07 : .062, { bind, tip: style === 'hime' ? .5 : .96, steps: 14, flat: .34, taper: style === 'hime' ? 1.7 : 1.35 }); if (fine >= 1 && style !== 'hime') strand([at(s * .8, .7, .018), at(s * 1.0, .1, .026), hang(s * 1.06, lerp(-.1, end, .5), .018 + wave), hang(s * .98, end * .86, .006 - wave)], .016, { bind, tip: 1, steps: 11, taper: 1 }); if (!['halfup', 'crown', 'chignon', 'lowtwin', 'bun', 'tail'].includes(style)) strand([at(s * 1.05, .7, .012), at(s * 1.42, .2, .02), hang(s * 1.5, -.18, .012), hang(s * 1.5, lerp(-.2, end, .75), .006)], .055, { bind, steps: 11, taper: 1.2 })
   }
   // ---------- Bakhår ----------
   const spread = f ? 1.32 : 1.2, fall = { long: f ? .52 : .3, flow: f ? .86 : .6, hime: .6, wavy: .5, wolf: .2, halfup: f ? .6 : .34, crown: .55, layers: f ? .56 : .32 }[style]
