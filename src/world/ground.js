@@ -1,7 +1,7 @@
 /** Mark, hav och himmel. */
 import * as T from 'three'
 import { G } from '../core/game.js'
-import { height, road, peaks, street, inCity, shape, biome, shore, RADIUS, SIZE, YARD, ARENA, WATER } from './map.js'
+import { soil as height, road, peaks, street, inCity, shape, biome, shore, RADIUS, SIZE, YARD, ARENA, WATER, CITY, MARKET } from './map.js'
 import { stream, flow, sweep, KEY } from './stream.js'
 import { toon, uniforms } from '../gfx/toon.js'
 import { hypot, noise, abs, clamp, smooth, sin, cos, min, TAU } from '../core/math.js'
@@ -17,7 +17,7 @@ const out = new T.Color()
 export let paved = 0
 const tones = { autumn: ['autumn', 'autumn2'], deep: ['deep', 'deep2'], mint: ['mint', 'mint2'], meadow: ['grass', 'grass2'], snow: ['drift', 'drift2'], wheat: ['wheat', 'wheat2'], elven: ['elven', 'elven2'], savanna: ['plain', 'plain2'], coast: ['heath', 'heath2'] }
 /** Torgens och gatornas mönster i de andra huvudstäderna. */
-export function seatPaving(c, x, z) { const dx = x - c.x, dz = z - c.z, d = hypot(dx, dz); if (d < c.core) return true; if (d > c.r + 4) return false; const w = c.id === 'elf' ? 2.6 : 3; if (min(abs(dx), abs(dz)) < w) return true; return c.id !== 'human' && abs(d - c.r * .62) < 2 }
+export function seatPaving(c, x, z) { const dx = x - c.x, dz = z - c.z, d = hypot(dx, dz); if (d < c.core) return true; if (d > c.r + 4) return false; const w = c.realm === 'elf' ? 2.6 : 3; if (min(abs(dx), abs(dz)) < w) return true; return abs(d - c.r * .62) < 2 }
 export function groundColor(x, z, h = height(x, z)) {
   paved = 0
   const n = noise(x * .11, z * .11), n2 = noise(x * .6 + 9, z * .6), wob = (n2 - .5) * 1.8, mix = (a, b) => out.copy(pal[n + (n2 - .5) * .3 > .52 ? a : b])
@@ -25,10 +25,10 @@ export function groundColor(x, z, h = height(x, z)) {
   if (out2 && shore(x, z) < 11 + wob * 2) return out.copy(pal.sand)
   if (inCity(x, z, 4)) {
     if (hypot(x - ARENA.x, z - ARENA.z) < ARENA.r || abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b) return out.copy(pal[n2 > .6 ? 'yard2' : 'yard'])
-    const d = street(x, z) + wob * .25; if (d < 0 || z < -92 && abs(x) < 40) { paved = 1; return out.copy(pal[n2 + n * .5 > .85 ? 'stone2' : 'stone']) } if (d < 1.4) return out.copy(pal.road2); return mix('grass', 'grass2')
+    const d = street(x, z) + wob * .25; if (d < 0 || z < CITY.z0 && abs(x) < 62 && z > CITY.z0 - 40 && abs(abs(x) - 34) > 15 || hypot(x - MARKET.x, z - MARKET.z) < MARKET.r) { paved = 1; return out.copy(pal[n2 + n * .5 > .85 ? 'stone2' : 'stone']) } if (d < 1.4) return out.copy(pal.road2); return mix('grass', 'grass2')
   }
   const F = shape(x, z).flats
-  for (const f of F) if (f.seat && seatPaving(f.seat, x + wob * .3, z + wob * .3)) { const k = f.seat.id; if (k !== 'beast') paved = 1; return out.copy(pal[{ elf: ['moon', 'moon2'], beast: ['clay', 'clay2'], human: ['flag', 'flag2'] }[k][n2 + n * .5 > .85 ? 1 : 0]]) }
+  for (const f of F) if (f.seat && seatPaving(f.seat, x + wob * .3, z + wob * .3)) { const k = f.seat.realm; if (k !== 'beast') paved = 1; return out.copy(pal[{ elf: ['moon', 'moon2'], beast: ['clay', 'clay2'], human: ['flag', 'flag2'], empire: ['stone', 'stone2'] }[k][n2 + n * .5 > .85 ? 1 : 0]]) }
   const d = road(x, z) + wob * .5
   if (d < 3) return out.copy(pal[d > 2.3 || n2 > .7 ? 'road2' : 'road'])
   for (const f of F) { const l = hypot(x - f.x, z - f.z); if (f.camp && l < f.camp.r - 2 + wob * 2) return out.copy(pal.mud).multiplyScalar(n2 > .55 ? 1.08 : .95); if (f.stop && l < 9 + wob * 2) return out.copy(pal.road2) }

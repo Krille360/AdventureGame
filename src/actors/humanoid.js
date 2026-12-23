@@ -86,6 +86,10 @@ function hairdo(k, style, color, y) {
   // lugg
   for (let i = -3; i <= 3; i++) L([i * .078, .2 - Math.abs(i) * .015, .235 - Math.abs(i) * .026], [PI - .42 + (i % 2) * .1, 0, i * .11 + (messy ? .16 : .05)], .15 + (i % 2 ? .05 : 0) + (Math.abs(i) === 3 ? .15 : 0), .12, -.1)
   for (const s of [-1, 1]) L([s * .265, .12, .11], [PI - .1, 0, s * .1], long ? .62 : .34, .15, -.05)
+  // frisyrer med egen form
+  if (style === 'bald') return
+  if (style === 'bob') { for (let i = -5; i <= 5; i++) L([Math.sin(i * .42) * .27, .1, -Math.cos(i * .42) * .24], [PI + .06, 0, -i * .05], .5, .22, .06); for (let i = 0; i < 10; i++) { const a = i / 10 * TAU; L([sin(a) * .16, .2, cos(a) * .14 - .05], [cos(a) * 1.4 - .35, 0, -sin(a) * 1.4], .16, .22, -.4) } return }
+  if (style === 'spiky') { for (let i = 0; i < 17; i++) { const a = i * 2.4, r = Math.sqrt(i / 17); L([sin(a) * .2 * r, .2 - r * .05, cos(a) * .17 * r - .06], [cos(a) * 1.05 * r - .3, 0, -sin(a) * 1.1 * r], .42 - r * .08 + .05 * sin(i * 3), .18, -.12) } for (let i = -3; i <= 3; i++) L([i * .085, .02, -.25], [PI + .7, 0, -i * .16], .34, .17, .1); return }
   // krona och nacke
   const n = messy ? 15 : short ? 11 : 12
   for (let i = 0; i < n; i++) {
@@ -94,6 +98,9 @@ function hairdo(k, style, color, y) {
   }
   for (let i = -3; i <= 3; i++) L([i * .085, .02, -.25], [PI + .3, 0, -i * .09], (long ? .95 : messy ? .4 : .3) - Math.abs(i) * .04, .18, .16)
   if (long) for (let i = -2; i <= 2; i++) L([i * .1, .08, -.3], [PI + .16, 0, -i * .07], .85, .2, .1)
+  if (style === 'twin') for (const s of [-1, 1]) { k.add('head', 'ball', GOLD, [s * .27, y + .16, -.12], .13); for (let i = -1; i <= 1; i++) L([s * .29, .16, -.13], [PI + .35, i * .3, s * (.42 + i * .12)], .86, .19, .2) }
+  if (style === 'bun') { k.add('head', 'round', color, [0, y + .34, -.2], [.27, .24, .27]).add('head', 'cyl', GOLD, [0, y + .26, -.17], [.16, .05, .16], [-.4, 0, 0]) }
+  if (style === 'braid') { for (let i = 0; i < 6; i++) k.add('head', 'orb', i % 2 ? color : color, [sin(i * 2) * .02, y - .04 - i * .13, -.31 - i * .012], [.17 - i * .014, .17, .15 - i * .01]); k.add('head', 'ball', GOLD, [0, y - .82, -.38], .09); L([0, -.76, -.38], [PI + .1, 0, 0], .16, .1, .1) }
   if (tail) { k.add('head', 'ball', GOLD, [0, y + .2, -.33], .14); for (let i = -1; i <= 1; i++) L([0, .2, -.34], [PI + .8, i * .3, i * .22], .72, .2, .32) }
 }
 
@@ -161,7 +168,7 @@ const looks = {}
  * @param {object} o hair, hairColor, coat, trim, trousers, eyes, outfit, weapon, scarf, cape, soft
  */
 export function person(o) {
-  const key = JSON.stringify(o)
+  const key = JSON.stringify({ ...o, build: undefined }) // kroppsbyggnaden är bara en skala, samma modell duger
   const model = looks[key] ??= (() => {
     const at = o.at ?? 1, k = new Kit(), skin = o.beast && o.full ? o.fur : o.skin ?? SKIN, { coat = '#2d4468', trim = at === 1 ? GOLD : LOOK[at].trim, trousers = '#3a3547', under = '#e6dcc8', outfit } = o, heavy = outfit === 'knight', S = heavy ? { ...hero, shoulder: .33, hipW: .14 } : hero
     skeleton(k, S)
@@ -225,6 +232,7 @@ export function person(o) {
     else for (const s of [-1, 1]) o.elf ? k.add('head', lock(.34, .1, .1, .5), skin, [s * .25, hy, -.01], 1, [-.2, 0, -s * 1.25]) : k.add('head', 'orb', skin, [s * .262, hy - .02, .0], [.06, .13, .1])
     if (o.helm) { k.add('head', headGeo, STEEL, [0, hy + .035, -.03], [.66, .66, .68]); k.add('head', 'box', INK, [0, hy + .02, .31], [.4, .055, .05]).add('head', 'box', trim, [0, hy + .1, .32], [.055, .42, .05]).add('head', 'cyl', '#8a94a3', [0, hy - .2, .02], [.5, .1, .5]); for (let i = 0; i < 6; i++) k.add('head', lock(.34 + i * .06, .13, -.55), o.plume ?? '#a93a3f', [0, hy + .33 - i * .03, .12 - i * .075], 1, [-.45 - i * .16, 0, 0]) }
     else hairdo(k, o.hair ?? 'messy', o.hairColor ?? INK, hy)
+    if (o.crown) { k.add('head', 'cyl', '#ffcf4a', [0, hy + .27, -.02], [.46, .1, .46]); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; k.add('head', 'cone', '#ffcf4a', [sin(a) * .21, hy + .37, cos(a) * .21 - .02], [.09, .18, .05], [0, a, 0]); if (i % 2 === 0) k.add('head', 'gem', '#c8504a', [sin(a) * .235, hy + .28, cos(a) * .235 - .02], .06) } }
     if (outfit === 'mage' && o.hat !== false) { k.add('head', lathe([[.05, .02], [.52, -.03], [.54, 0], [.3, .06], [.2, .2], [.12, .42]], 16), coat, [0, hy + .2, -.03], 1, [-.16, 0, 0]).add('head', lock(.42, .28, -.7, 1), coat, [0, hy + .58, -.1], 1, [-.35, 0, .3]).add('head', 'cyl', trim, [0, hy + .3, -.05], [.55, .07, .55], [-.16, 0, 0]) }
     if (outfit === 'alchemist') for (const s of [-1, 1]) k.add('head', 'cyl', '#8a6a3c', [s * .115, hy + .2, .27], [.19, .08, .19], [PI / 2 - .5, 0, 0]).add('head', 'cyl', '#e3a23f', [s * .115, hy + .218, .305], [.14, .03, .14], [PI / 2 - .5, 0, 0], .8)
     if (o.glasses) for (const s of [-1, 1]) k.add('head', new T.TorusGeometry(.075, .009, 5, 16), GOLD, [s * .1, hy - .02, .285], 1, [0, s * .25, 0])

@@ -47,7 +47,7 @@ export const accepted = () => s.accepted.map(find).filter(Boolean)
 /** Lapparna som hänger på tavlan just nu. */
 export const board = () => { refill(); return all().filter(j => !s.accepted.includes(j.id) && !s.contracts[j.id] && (j.bounty || j.lv <= level() + 4)) }
 
-const raw = c => c.key === 'gates' ? s.found.length : c.key === 'chests' ? s.loot.length : c.key === 'animals' ? s.observed.length : c.key === 'eaten' ? s.eaten : c.key === 'arena' ? s.arena : c.key === 'rulers' ? s.met.length : /^d\d$/.test(c.key) ? s.slain[c.key[1]] ?? 0 : camps.some(k => k.id === c.key) ? s.camps[c.key] ?? 0 : (s.totals[c.key] ?? 0) + ({ orc: s.totals.orcspear, goblin: s.totals.goblinthrower, bandit: s.totals.banditarcher }[c.key] ?? 0)
+const raw = c => c.key === 'gates' ? s.found.length : c.key === 'chests' ? s.loot.length : c.key === 'animals' ? s.observed.length : c.key === 'eaten' ? s.eaten : c.key === 'arena' ? s.arena : c.key === 'rulers' ? s.met.filter(id => ['elf', 'beast', 'human'].includes(id)).length : /^d\d$/.test(c.key) ? s.slain[c.key[1]] ?? 0 : camps.some(k => k.id === c.key) ? s.camps[c.key] ?? 0 : (s.totals[c.key] ?? 0) + ({ orc: s.totals.orcspear, goblin: s.totals.goblinthrower, bandit: s.totals.banditarcher }[c.key] ?? 0)
 const lasting = ['gates', 'chests', 'animals', 'arena', 'rulers']
 export const count = c => min(c.n, Math.max(0, raw(c) - (lasting.includes(c.key) ? 0 : s.base[c.id] ?? 0)))
 export const ready = c => count(c) >= c.n
@@ -72,7 +72,7 @@ export function goal() {
   const c = active(), me = G.player.pos, desk = spots.guild.desk, mira = G.npcs.mira.pos, chest = () => P(nearest(chests.filter((_, i) => !s.loot.includes(i)).map(([x, z]) => ({ x, z })), me))
   if (c) {
     if (ready(c)) return desk; if (c.key === 'gates') return P(nearest(shrines.filter((_, i) => !s.found.includes(i)).map(([, x, z]) => ({ x: x + 3, z })), me)); if (c.key === 'chests') return chest(); if (c.key === 'arena') return spots.arenaKeeper
-    if (c.key === 'animals') return herds.nearest(a => ['Hare', 'Fox', 'Deer'].includes(a.name) && !s.observed.includes(a.name), me); if (c.key === 'eaten') return herds.nearest(() => true, me); if (c.key === 'rulers') return P(nearest(seats.filter(q => !s.met.includes(q.id)).map(q => spots.abroad[q.id].ruler), me)); if (/^d\d$/.test(c.key)) return P(dragonAt(+c.key[1])); const k = camps.find(q => q.id === c.key); if (k) return k
+    if (c.key === 'animals') return herds.nearest(a => ['Hare', 'Fox', 'Deer'].includes(a.name) && !s.observed.includes(a.name), me); if (c.key === 'eaten') return herds.nearest(() => true, me); if (c.key === 'rulers') return P(nearest(seats.filter(q => q.capital && !s.met.includes(q.id)).map(q => spots.courts[q.id][s.passes[q.id] ? 'ruler' : 'steward']), me)); if (/^d\d$/.test(c.key)) return P(dragonAt(+c.key[1])); const k = camps.find(q => q.id === c.key); if (k) return k
     return wild(c.key)
   }
   const q = s.quest; if (q === 1 && s.kills < 3) return wild('slime'); if (q === 2 && !s.run) return wild('golem'); if (q === 3 && !s.win) return P(dragonAt(3)); if (q === 4) return chest(); return q < 2 ? mira : G.npcs.leon.pos

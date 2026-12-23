@@ -11,6 +11,7 @@ import { toon, flat } from '../gfx/toon.js'
 import { height, camps, sanctuary, isSafe, peaks, ranges, realmAt, shore, biome } from '../world/map.js'
 import { Dens } from '../world/dens.js'
 import { discard } from '../gfx/kit.js'
+import { steer, detour, clear, feel } from './nav.js'
 import { V, shoot, lob, popup } from '../combat/combat.js'
 import { sin, cos, PI, TAU, dist, heading, angle, abs, turn, range, random, pick, max, min, clamp, hypot, rng } from '../core/math.js'
 
@@ -53,7 +54,7 @@ const tokens = new Map()
 export class Enemy extends Creature {
   constructor(type, x, z, extra = {}) {
     // längre från huvudstaden är allt äldre, segare och bättre betalt
-    const d = types[type], k = extra.tier ?? 0, titles = d.boss || !k ? '' : k === 1 ? 'Seasoned ' : 'Elder '; super(d.make(), x, z, { ...d, type, max: Math.round(d.max * (1 + k * .5)), xp: Math.round(d.xp * (1 + k * .65)), gold: Math.round(d.gold * (1 + k * .6)), name: titles + d.name, ...extra }); this.def = d; this.force = 1 + k * .28; this.state = 'idle'; this.t = range(0, 3); this.cds = {}; this.wait = 0; this.side = random() < .5 ? 1 : -1
+    const d = types[type], k = extra.tier ?? 0, titles = d.boss || !k ? '' : k === 1 ? 'Seasoned ' : 'Elder '; super(d.make(), x, z, { ...d, type, max: Math.round(d.max * (1 + k * .5)), xp: Math.round(d.xp * (1 + k * .65)), gold: Math.round(d.gold * (1 + k * .6)), name: titles + d.name, ...extra }); this.def = d; this.force = 1 + k * .28; this.state = 'idle'; this.t = range(0, 3); this.cds = {}; this.wait = 0; this.side = random() < .5 ? 1 : -1; this.arc = range(.35, .95); this.los = true; this.eye = range(0, .3)
     if (d.stance) this.anim = new Animator(this.rig, d.stance); if (d.blade) this.trail = new Trail(d.boss ? '#f3b59a' : '#e8dccb', 12)
   }
   interrupt() { if (this.atk && !(this.boss)) { this.atk = null; this.anim?.stop(); this.wait = .5 } }
@@ -78,13 +79,19 @@ export class Enemy extends Creature {
     if (k) {
       const f = this.state === 'fight' || this.state === 'idle' ? this.target() : null
       if (this.state === 'idle') {
-        const see = f && dist(f.pos, this.pos) < this.sight * (abs(angle(heading(this.pos, f.pos) - this.yaw)) < 1.2 ? 1 : .55)
+        // syn framåt, hörsel åt alla håll. Den som smyger bakom ryggen märks sent, väggar skymmer
+        const loud = !f ? 0 : f.mount || f.speed > 7 ? .8 : f.speed > 1 ? .5 : .3, see = f && dist(f.pos, this.pos) < this.sight * (abs(angle(heading(this.pos, f.pos) - this.yaw)) < 1.2 ? 1 : loud) && this.sees(f, dt)
         if (see && !(this.camp && hypot(f.pos.x - this.camp.x, f.pos.z - this.camp.z) > this.camp.r + 14)) this.alert(f); else [vx, vz, fx] = this.idle(dt)
       } else if (this.state === 'fight') {
         const lair = this.camp ?? this.home, reach = this.camp ? this.camp.r + 34 : 38
-        if (!f || hypot(this.pos.x - lair.x, this.pos.z - lair.z) > reach) { this.lost += dt; if (this.lost > (f ? .4 : 1.6)) { this.state = 'return'; this.atk = null; this.anim?.stop() } } else { this.lost = 0; if (this.atk) [vx, vz, fx] = this.attacking(dt * (this.st.slow > 0 ? .6 : 1), f); else [vx, vz, fx] = this.approach(dt, f) }
-      } else if (this.state === 'flee') { this.t -= dt; const y = heading(P, this.pos) + sin(G.time * 3 + this.home.x) * .5; vx = sin(y) * D.speed * 1.25; vz = cos(y) * D.speed * 1.25; fx = y; if (this.t < 0) { this.state = 'return' } }
-      else { const d = dist(this.pos, this.home); this.hp = min(this.max, this.hp + this.max * .25 * dt); if (d < 1.5) this.state = 'idle'; else { fx = heading(this.pos, this.home); vx = sin(fx) * D.speed * 1.2; vz = cos(fx) * D.speed * 1.2 } }
+        this.sees(f ?? this.focus, dt); if (f && this.los) { this.last = { x: f.pos.x, z: f.pos.z }; this.blind = 0 } else this.blind = (this.blind ?? 0) + dt
+        if (this.blind > 3 && !this.atk && !this.boss && (!f || dist(f.pos, this.pos) > 7)) { this.state = 'seek'; this.t = 7; this.anim?.stop() } else if (this.shaken(f)) [vx, vz, fx] = [0, 0, this.yaw]
+        else if (!f || hypot(this.pos.x - lair.x, this.pos.z - lair.z) > reach) { this.lost += dt; if (this.lost > (f ? .4 : 1.6)) { this.state = 'return'; this.atk = null; this.anim?.stop() } } else { this.lost = 0; if (this.atk) [vx, vz, fx] = this.attacking(dt * (this.st.slow > 0 ? .6 : 1), f); else [vx, vz, fx] = this.approach(dt, f) }
+      } else if (this.state === 'seek') { // gå till den plats där målet syntes sist och se sig om
+        this.t -= dt; const q = this.target(), l = this.last ?? this.home; if (q && dist(q.pos, this.pos) < this.sight * 1.1 && this.sees(q, dt)) { this.state = 'fight'; this.blind = 0; popup({ x: this.pos.x, y: this.pos.y + this.height + .5, z: this.pos.z }, '!', 'alarm') }
+        else if (dist(this.pos, l) > 1.6 && this.t > 0) { fx = steer(this, l, dt); vx = sin(fx) * D.speed * .7; vz = cos(fx) * D.speed * .7 } else { fx = this.yaw + sin(G.time * 1.6 + this.home.x) * .05; if (this.anim && !this.anim.clip) this.anim.play('look'); if (this.t < 0) { this.state = 'return'; this.anim?.stop() } }
+      } else if (this.state === 'flee') { this.t -= dt; const y = feel(this.pos, heading(this.scare?.pos ?? P, this.pos) + sin(G.time * 3 + this.home.x) * .5); vx = sin(y) * D.speed * 1.25; vz = cos(y) * D.speed * 1.25; fx = y; if (this.t < 0) { this.state = 'return' } }
+      else { const d = dist(this.pos, this.home); this.hp = min(this.max, this.hp + this.max * .25 * dt); if (d < 1.5) this.state = 'idle'; else { fx = steer(this, this.home, dt); vx = sin(fx) * D.speed * 1.2; vz = cos(fx) * D.speed * 1.2 } }
       if (!this.atk) { // håll isär flocken
         for (const o of G.enemies) if (o !== this && !o.dead && o.active && !o.dragon) { const q = this.pos.x - o.pos.x, w = this.pos.z - o.pos.z, l = hypot(q, w), m = this.r + o.r + .35; if (l < m && l > .001) { vx += q / l * (m - l) * 6; vz += w / l * (m - l) * 6 } }
       }
@@ -100,20 +107,32 @@ export class Enemy extends Creature {
     if (this.weight > 3 && speed > 1) { this.stepT = (this.stepT ?? 0) + dt * speed; if (this.stepT > 3.4) { this.stepT = 0; G.audio.play('stomp', this.pos); if (far < 14) G.shake = max(G.shake, .08) } }
   }
 
+  /** Fri sikt till målet? Kollas några gånger i sekunden. */
+  sees(f, dt) { if (!f) return this.los = false; if ((this.eye -= dt) < 0) { this.eye = .28; this.los = dist(f.pos, this.pos) < 4 || clear(this.pos, f.pos, true) } return this.los }
+  /** Kvick nog att kliva undan när man laddar ett slag eller när en pil är på väg. Den som är svårt sårad backar en gång och ropar på hjälp. */
+  shaken(f) {
+    const D = this.def; if (this.boss || !f || this.atk) return false
+    if ((this.nimble = (this.nimble ?? 1) - .016) < 0 && ['wolf', 'goblin', 'goblinthrower', 'bandit', 'banditarcher'].includes(this.type) && !this.fly) { const a = f.action, d = dist(f.pos, this.pos), swing = a && a.t < .2 && f.casts !== this.saw && d < 5 && abs(angle(heading(f.pos, this.pos) - f.yaw)) < .6; if (swing) { this.saw = f.casts; if (random() < (this.tier ? .42 : .26)) { this.nimble = 2.2; const y = heading(this.pos, f.pos) + this.side * 1.9; this.fly = { t: 0, d: .28, h: .4, vx: sin(y) * 9, vz: cos(y) * 9 }; this.anim?.play(random() < .5 && this.anim ? 'flip' : 'look', { speed: 2 }); G.audio.play('dash', this.pos, .5); G.fx.puff(this.pos, '#cbb99c', { n: 5, size: .25 }); this.side *= -1 } } }
+    if (!this.cried && this.hp < this.max * .24 && D.circle && D.voice !== 'orc') { this.cried = true; const pal = G.enemies.filter(e => e !== this && !e.dead && !e.dragon && e.state !== 'fight' && dist(e.pos, this.pos) < 34); if (pal.length) { this.scare = f; this.state = 'flee'; this.t = 2.4; for (const e of pal) e.alert(f, true); popup({ x: this.pos.x, y: this.pos.y + this.height + .5, z: this.pos.z }, 'Help!', 'dim'); G.audio.voice(this.voice, 'alert', this.pos); return true } }
+    return false
+  }
   idle(dt) {
     this.t -= dt; const post = this.post
+    // vargar jagar sin egen middag
+    if (this.type === 'wolf' && !(this.hunger > G.time)) { const q = this.quarry && !this.quarry.dead && dist(this.quarry.pos, this.home) < 45 ? this.quarry : (this.quarry = random() < dt * .3 ? G.animals.find(a => !a.dead && a.active && a.shy && dist(a.pos, this.pos) < 17) : null); if (q) { const y = steer(this, q.pos, dt); if (dist(q.pos, this.pos) < 1.5) { q.take(30, { src: this, stun: .3 }); this.howlT = 0; G.audio.play('munch', this.pos); this.hunger = G.time + (q.dead ? 90 : 1.2) } return [sin(y) * this.def.speed, cos(y) * this.def.speed, y] } }
     if (post === 'fire') { this.yaw = heading(this.pos, this.camp); if (this.anim.name !== 'sit' && dist(this.pos, this.home) < 1) this.anim.play('sit'); if (random() < dt * .05) this.anim.express(2, .8); if (dist(this.pos, this.home) < 1) return [0, 0, this.yaw] }
     if (this.type === 'wolf' && !this.goal && random() < dt * .05) { this.howlT = 2.2; G.audio.voice('wolf', 'alert', this.pos) } if (post === 'camp' && this.anim && !this.anim.clip && !this.goal && random() < dt * .16) { const q = pick(['laugh', 'cheer', 'look', 'stretch', 'talk1']); this.anim.play(q); this.revel = q === 'cheer' ? 3 : 0; if (q === 'laugh') G.audio.voice(this.voice, 'attack', this.pos, 1.2) } if (this.revel > 0 && (this.revel -= dt) <= 0) this.anim.stop()
     if (post === 'guard') { const d = dist(this.pos, this.home); if (d < .8) return [0, 0, this.facing + sin(G.time * .5 + this.home.x) * .6] }
     if (this.t <= 0) { this.t = range(2.5, 6); const a = random() * TAU, r = range(1, post ? 5 : 8); this.goal = random() < .35 ? null : V(this.home.x + sin(a) * r, 0, this.home.z + cos(a) * r) }
     const g = post === 'fire' || post === 'guard' ? this.home : this.goal; if (!g || dist(g, this.pos) < .7) return [0, 0, this.yaw]
-    const y = heading(this.pos, g), v = this.def.speed * .32; return [sin(y) * v, cos(y) * v, y]
+    const y = steer(this, g, dt), v = this.def.speed * .32; return [sin(y) * v, cos(y) * v, y]
   }
 
   approach(dt, f) {
-    const D = this.def, d = dist(this.pos, f.pos) - f.r, y = heading(this.pos, f.pos), facing = abs(angle(y - this.yaw)) < .5
+    const D = this.def, d = dist(this.pos, f.pos) - f.r, direct = heading(this.pos, f.pos), way = steer(this, f.pos, dt), y = detour(this) ? way : direct, facing = abs(angle(y - this.yaw)) < .5
     if (this.leaderTick(dt, f, d)) return [0, 0, y]
-    if (this.wait <= 0 && facing) {
+    if (detour(this)) return [sin(y) * D.speed, cos(y) * D.speed, y] // något står i vägen: gå runt det först
+    if (this.wait <= 0 && facing && (this.los || !D.keep)) {
       const busy = tokens.get(f) ?? 0, ok = D.attacks.filter(a => (this.cds[a.clip ?? a.id] ?? 0) <= 0 && d < a.range + (a.ranged ? 0 : this.r * .3) && d > (a.min ?? 0))
       if (ok.length && (this.boss || ok[0].ranged || busy < 3 || this.st.rage > 0 && busy < 6)) { this.begin(pick(ok), f); return [0, 0, y] }
     }
@@ -122,7 +141,8 @@ export class Enemy extends Creature {
     const reach = min(...D.attacks.filter(a => !a.ranged && !a.min).map(a => a.range)) * .8
     if (D.circle && (tokens.get(f) ?? 0) >= 3 && d < D.circle + 1.5) { // vänta på sin tur, i ring runt målet
       if (random() < dt * .25) this.side *= -1; const q = clamp((d - D.circle) * .7, -1, 1); return [(sin(y) * q + cos(y) * this.side * .8) * v * .5, (cos(y) * q - sin(y) * this.side * .8) * v * .5, y] }
-    if (d > reach) return [sin(y) * v, cos(y) * v, y]
+    // flocken sprider ut sig och kommer från sidorna i stället för på ett led
+    if (d > reach) { const pack = D.circle && G.enemies.some(e => e !== this && e.state === 'fight' && !e.dead && dist(e.pos, this.pos) < 9), q = pack ? y + this.side * this.arc * clamp((d - reach) / 7) : y; return [sin(q) * v, cos(q) * v, y] }
     if (this.wait > 0 && D.circle) return [cos(y) * this.side * v * .35, -sin(y) * this.side * v * .35, y]
     return [0, 0, y]
   }

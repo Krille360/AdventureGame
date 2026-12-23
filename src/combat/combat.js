@@ -1,7 +1,7 @@
 /** Träffar, projektiler och zoner. */
 import * as T from 'three'
 import { G } from '../core/game.js'
-import { s, power, practise, mastery } from '../core/state.js'
+import { s, power, practise, mastery, perk } from '../core/state.js'
 import { height, blocked } from '../world/map.js'
 import { hypot, abs, angle, heading, dist, random, range, clamp, max } from '../core/math.js'
 
@@ -36,8 +36,8 @@ export function foes(f) {
 const projectiles = [], zones = []
 
 export function amount(f, base) {
-  let n = base * (f.m ?? 1) * (f.power ?? power()) * (f.buffs?.might ? 1.3 : 1) * (f.buffs?.wolf ? 1.15 : 1) * (f.buffs?.dragon ? 1.25 : 1), crit = random() < .08 + (f.critNext ? 1 : 0) + (f.buffs?.crit ? .25 : 0)
-  return { n: Math.round(n * range(.93, 1.07) * (crit ? 1.8 : 1)), crit }
+  let n = base * (f.m ?? 1) * (f.power ?? power()) * (f.buffs?.might ? 1.3 : 1) * (f.buffs?.wolf ? 1.15 : 1) * (f.buffs?.dragon ? 1.25 : 1), crit = random() < .08 + (f.critNext ? 1 : 0) + (f.buffs?.crit ? .25 : 0) + (f === G.player ? perk.crit() : 0)
+  return { n: Math.round(n * range(.93, 1.07) * (crit ? 1.8 + (f === G.player ? perk.critPower() : 0) : 1)), crit }
 }
 export function strike(f, a, base, o = {}) {
   const { n, crit } = amount(f, base); const dealt = a.take(n, { src: f, crit, dir: V(a.pos.x - f.pos.x, 0, a.pos.z - f.pos.z).normalize(), ...o })

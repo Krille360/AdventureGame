@@ -10,7 +10,7 @@ import { rng, sin, cos, PI, TAU, abs, hypot } from '../core/math.js'
 
 export const R = rng(76546), Q = PI / 2
 const batches = {}, o = new T.Object3D(), col = new T.Color()
-export const mills = [], fires = [], banners = [], doors = [], lamps = [], chimneys = [], cityTrees = [], spots = {}, swings = []
+export const mills = [], fires = [], banners = [], doors = [], lamps = [], chimneys = [], cityTrees = [], spots = {}, swings = [], porches = []
 export const gold = '#d9a441', ink = '#2f2a3d', wood = '#6b4538', wood2 = '#7d5845', cream = '#efdfc0', red = '#a93a3f', blue = '#35507f', stone = '#d3c8b8', stone2 = '#b9ac9a', glow = '#ffd27a'
 
 // ---------- Lokala koordinater ----------
@@ -79,7 +79,7 @@ export function house(w, d, h, roof, wall, seed) {
   win(-w * .3, 1.75, d / 2 + .04, 0); win(w * .3, 1.75, d / 2 + .04, 0); win(-w * .27, up + 1.3, d / 2 + jut + .06, 0); win(w * .27, up + 1.3, d / 2 + jut + .06, 0); for (const s of [-1, 1]) win(s * (w / 2 + .04), up + 1.3, 0, s * Q)
   if (seed % 2) flowers(w * .27, up + .45, d / 2 + jut + .3, 1.3)
   box(wood, 0, 1.4, d / 2 + .06, 1.7, 2.8, .2); box(R.pick(['#8a5842', '#5e7a6a', '#7d4a4a', '#5b6a88']), 0, 1.32, d / 2 + .16, 1.3, 2.5, .1); part('ball', gold, .45, 1.3, d / 2 + .26, .12, .12, .12); box(stone2, 0, .12, d / 2 + .7, 1.9, .24, 1)
-  // tak
+  porches.push(world(0, d / 2 + 1.5)); // tak
   const span = (gable ? w : d) + jut + 1.1, len = (gable ? d : w) + jut + 1, rise = span * .36, slope = Math.atan2(rise, span / 2), side = hypot(rise, span / 2) + .3
   const O = (k, c, a, y, b, lw, th, ld, r, ...x) => gable ? part(k, c, a, y, b + jut / 2, lw, th, ld, 0, 0, -r, ...x) : part(k, c, b, y, a + jut / 2, ld, th, lw, r, 0, 0, ...x)
   for (const s of [-1, 1]) { O('box', shade(roof, -.03), s * span / 4, h + rise / 2, 0, side, .3, len, s * slope); for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) { const t = (r + .5) / 4; O('box', shade(roof, (R() - .5) * .09), s * span / 2 * t, h + rise * (1 - t) + .24, (k - 1.5) * len / 4, side / 4 + .1, .13, len / 4 - .07, s * (slope + .05)) } }
@@ -99,6 +99,16 @@ export function tent(x, z, ry, c, s = 1) {
   }); block(x, z, 1.7 * s, 1.7 * s, 2.4 * s)
 }
 export function fence(x1, z1, x2, z2) { const l = hypot(x2 - x1, z2 - z1), n = Math.round(l / 2); for (let i = 0; i <= n; i++) { const t = i / n; part('cyl', wood, x1 + (x2 - x1) * t, .65, z1 + (z2 - z1) * t, .18, 1.3, .18) } const a = Math.atan2(z1 - z2, x2 - x1); for (const y of [.5, 1.05]) box(wood2, (x1 + x2) / 2, y, (z1 + z2) / 2, l, .12, .1, 0, a); solid((x1 + x2) / 2, (z1 + z2) / 2, abs(x2 - x1) / 2 + .1, abs(z2 - z1) / 2 + .1, 1.2) }
+
+// ---------- Inredning ----------
+export function chandelier(x, y, s) { part('ring', ink, x, y, 0, 2 * s, 2 * s, 3, Q); box(ink, x, y + .5, 0, .06, 1, .06); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; part('cyl', cream, x + sin(a) * s, y + .14, cos(a) * s, .1, .26, .1); part('gem', '#ffe6a0', x + sin(a) * s, y + .38, cos(a) * s, .12, .26, .12, 0, 0, 0, true) } }
+export const counter = (x, z, w, c = '#7a5140') => { box(c, x, .55, z, w, 1.1, .9); box('#a97b55', x, 1.14, z, w + .3, .12, 1.15); for (let i = 0; i < w / 1.2; i++) box(wood, x - w / 2 + (i + .5) * 1.2, .55, z + .47, .12, 1.05, .06); solid(x, z, w / 2 + .1, .6, 1.2) }
+export const shelf = (x, z, w, side, fill) => { const a = side ? .5 : w, b = side ? w : .5; box('#5e4033', x, 1.7, z, a, 3.4, b); const dir = side ? -Math.sign(x) : 1; for (let r = 0; r < 4; r++) { const y = .5 + r * .8; side ? box('#a97b55', x + dir * .3, y, z, .5, .08, w) : box('#a97b55', x, y, z + .3, w, .08, .5); for (let i = 0; i < w / .34; i++) { const u = -w / 2 + (i + .5) * .34; fill(side ? x + dir * .32 : x + u, y + .04, side ? z + u : z + .32, r, i) } } solid(x, z, a / 2 + .2, b / 2 + .2, 3) }
+export const bottle = (x, y, z) => { if (R() < .15) return; const c = R.pick(['#c8504a', '#5b8fc4', '#7fae58', '#d9a441', '#9a6fb5', '#e08a5a']); part('orb', c, x, y + .15, z, .22, .26, .22, 0, 0, 0, true); part('cyl', c, x, y + .32, z, .08, .16, .08); part('cyl', wood, x, y + .42, z, .09, .06, .09) }
+export const book = (x, y, z) => box(R.pick(['#7a3f3a', '#35507f', '#4d7a5a', '#8a6a3c', '#5b4a86', '#a8643c']), x, y + .24 + R() * .06, z, .13 + R() * .1, .46, .32, 0, 0, (R() - .5) * .12)
+export const table = (x, z, r = 1) => { part('cyl', '#94694d', x, .98, z, 2.2 * r, .12, 2.2 * r); part('cyl', wood, x, .5, z, .3, 1, .3); solid(x, z, .8 * r, .8 * r, 1); for (let i = 0; i < 4; i++) { const a = i * Q + .4; part('cyl', '#7d5845', x + sin(a) * 1.55 * r, .3, z + cos(a) * 1.55 * r, .6, .56, .6) } part('cyl', '#c9a05a', x + .3, 1.16, z, .2, .26, .2); part('cyl', '#efe6d2', x - .35, 1.06, z + .2, .5, .05, .5); part('ball', '#9a5a34', x - .35, 1.14, z + .2, .26, .2, .26) }
+export const rug = (x, z, w, d, c) => { box(c, x, .09, z, w, .03, d); box(gold, x, .095, z, w - .4, .03, d - .4); box(c, x, .1, z, w - .6, .035, d - .6); for (const s of [-1, 1]) box(cream, x, .09, z + s * d / 2, w, .025, .16) }
+export function hearth(x, z, ry) { const s = Math.sign(x) || 1; box(stone2, x, 1.3, z, 1.2, 2.6, 3.4); box('#8f8478', x, 3.6, z, .9, 2.4, 2.2); box(ink, x - s * .5, .8, z, .5, 1.4, 1.9); box(stone, x - s * .1, 2.7, z, 1.6, .24, 3.8); solid(x, z, .8, 1.8, 4); const p = world(x - s * .72, z, .12); fires.push({ pos: p, size: .62, hearth: true, village: true }); void ry }
 
 /** Ritar ihop alla buntar till så få anrop som möjligt. */
 export function finish() {

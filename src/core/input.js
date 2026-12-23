@@ -28,7 +28,7 @@ export class Input {
     this.lockBtn.onclick = () => this.grab()
     const J = $('#joy'), stick = e => { const r = J.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2, l = Math.max(38, hypot(x, y)); this.joy = [x / l, y / l]; $('#nub').style.transform = `translate(${x / l * 36}px,${y / l * 36}px)` }
     J.onpointerdown = e => { J.setPointerCapture(e.pointerId); stick(e) }; J.onpointermove = e => { if (J.hasPointerCapture(e.pointerId)) stick(e) }; J.onlostpointercapture = () => { this.joy = [0, 0]; $('#nub').style.transform = '' }
-    $('#jump').onpointerdown = () => G.player.jump(); $('#radar').onclick = UI.map; $('#bMenu').onclick = UI.menu; $('#bBag').onclick = UI.bag; $('#bClass').onclick = UI.character; $('#quest').onclick = UI.journal; G.quick = quick
+    $('#jump').onpointerdown = () => G.player.jump(); $('#radar').onclick = UI.map; $('#bMenu').onclick = UI.menu; $('#bBag').onclick = UI.bag; $('#bClass').onclick = UI.stats; $('#quest').onclick = UI.journal; G.quick = quick
     if (matchMedia('(pointer:coarse)').matches && !matchMedia('(any-pointer:fine)').matches) this.setTouch()
   }
   get locked() { return document.pointerLockElement === this.view }
@@ -52,9 +52,9 @@ export class Input {
     if (!G.running || e.target.tagName === 'INPUT' && e.code !== 'Escape') return; const c = e.code; if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c)) e.preventDefault(); if (e.repeat) return; G.audio.start()
     if (c === 'Escape') { e.preventDefault(); if (UI.isOpen()) { if (!UI.locked) UI.close(true) } else if (performance.now() - this.closed > 300) UI.menu(); return }
     if (c === 'Backspace' && UI.isOpen()) { e.preventDefault(); return UI.back() }
-    const P = { KeyM: UI.map, KeyB: UI.bag, KeyJ: UI.journal, KeyP: UI.party, KeyI: UI.character }; if (UI.isOpen()) { if (!UI.locked && (P[c] || c === 'KeyE')) UI.close(); return }
+    const P = { KeyM: 'map', KeyB: 'bag', KeyJ: 'journal', KeyP: 'party', KeyI: 'stats', KeyK: 'character' }; if (UI.isOpen()) { if (!UI.locked && (P[c] || c === 'KeyE')) P[c] && UI.tab && UI.tab !== P[c] ? UI.jump(P[c]) : UI.close(); return }
     if (G.buddy && SORA[c]) return G.buddy.press(SORA[c]); this.keys.add(c); if (e.ctrlKey || e.metaKey) return
-    if (P[c]) return P[c](); if (SK[c]) return G.player.press(SK[c])
+    if (P[c]) return UI[P[c]](); if (SK[c]) return G.player.press(SK[c])
     if (c === 'Space') G.player.jump(); if (c === 'KeyE') G.hud.action?.(); if (c === 'KeyH') drink(s.bag.potion2 && G.player.life < G.player.max * .45 ? 'potion2' : 'potion'); if (/^Digit[1-4]$/.test(c)) quick(+c[5] - 1); if (c === 'KeyY') ride(); if (c === 'KeyN') { s.pvp = !s.pvp; save(); G.audio.play('ui'); G.hud.tell(s.pvp ? 'Friendly fire is on. Blows land on whoever you aim at.' : 'Friendly fire is off.') } if (c === 'Digit5') eatBest(); if (c === 'Digit6') makeCamp(); if (c === 'KeyL') { if (this.free) { this.free = false; this.grab() } else { this.letGo = true; document.exitPointerLock?.(); this.goFree() } }
   }
   /** Shift springer. På pekskärm springer man när spaken trycks längst ut. */

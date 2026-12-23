@@ -40,10 +40,10 @@ export function createPost() {
     u,
     resize(w, h) { target.setSize(w, h); u.px.value.set(1 / w, 1 / h) },
     /** views: [{ cam, x, w, before }] där x och w är andelar av bredden */
-    render(views) {
+    render(views, stage = G.scene) {
       const r = G.renderer
-      u.near.value = G.camera.near; u.far.value = G.camera.far; u.time.value = G.time
-      const W = target.width, H = target.height; for (const v of views) { v.before(); target.viewport.set(v.x * W, 0, v.w * W, H); target.scissor.set(v.x * W, 0, v.w * W, H); target.scissorTest = views.length > 1; r.setRenderTarget(target); r.render(G.scene, v.cam) } r.setRenderTarget(null); r.render(scene, cam)
+      u.near.value = views[0].cam.near; u.far.value = views[0].cam.far; u.time.value = G.time
+      const W = target.width, H = target.height; for (const v of views) { v.before(); target.viewport.set(v.x * W, 0, v.w * W, H); target.scissor.set(v.x * W, 0, v.w * W, H); target.scissorTest = views.length > 1; r.setRenderTarget(target); r.render(stage, v.cam) } r.setRenderTarget(null); r.render(scene, cam)
     },
   }
 }

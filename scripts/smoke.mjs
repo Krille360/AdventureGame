@@ -1,7 +1,7 @@
 /**
  * Röktest: startar det byggda spelet i Chrome, använder varje klass alla
- * förmågor, öppnar alla menyer och butiker, besöker alla länder och prövar vakter,
- * sprint, arena och delad skärm. Faller vid minsta undantag.
+ * förmågor, öppnar alla menyer och butiker, besöker alla städer, går genom alla
+ * slott och prövar vakter, sprint, arena och delad skärm. Faller vid minsta undantag.
  *
  *   npm run build && npm test
  *   CHROME=/sökväg/till/chrome npm test
@@ -17,7 +17,7 @@ await page.goto('http://localhost:4179/#debug')
 await page.waitForFunction(() => window.eldoria && !document.querySelector('#start').hidden, null, { timeout: 120000 })
 
 const report = await page.evaluate(async () => {
-  const { G, s, UI, step, library, learn, duel, toggleBuddy, law, map, lairs, catalogue } = window.eldoria, p = G.player, lines = [], bad = []
+  const { G, s, UI, step, library, learn, duel, toggleBuddy, law, map, lairs, nav, catalogue } = window.eldoria, p = G.player, lines = [], bad = []
   G.manual = true; document.querySelector('#start button').click(); s.exp = 30000; s.gold = 1e5
   for (const cls of ['swordsman', 'knight', 'hunter', 'mage', 'alchemist']) {
     document.querySelector('#veil').hidden = true; G.paused = false; s.cls = cls; for (const e of library[cls]) if (!(s.learned[cls] ??= []).includes(e.id)) learn(e); p.setClass(cls); G.hud.refreshSkills(); G.god = true
@@ -30,9 +30,9 @@ const report = await page.evaluate(async () => {
     const xp = s.exp; for (const e of [0, xp]) { s.exp = e; G.refit(); p.place(0, 90); G.input.yaw = 0; step(1 / 20, 8); const x = p.pos.x, z = p.pos.z; p.cd = {}; p.res = p.cls.res.max; p.action = null; p.stun = 0; p.press('dodge'); step(1 / 20, 8); if (Math.hypot(p.pos.x - x, p.pos.z - z) < 1.5) bad.push(`${cls} cannot dodge`) } G.refit()
     lines.push(`${cls}: ${library[cls].length} skills`)
   }
-  for (const n of ['menu', 'bag', 'journal', 'map', 'party', 'questBoard', 'character', 'kitchen', 'story', 'knight', 'guard']) { UI[n](); if (!UI.isOpen()) bad.push(n); UI.close() }
+  for (const n of ['menu', 'bag', 'journal', 'map', 'party', 'questBoard', 'character', 'kitchen', 'story', 'knight', 'guard', 'stats']) { UI[n](); if (!UI.isOpen()) bad.push(n); UI.close() }
   for (const n of ['reception', 'tomes', 'potions', 'weapons', 'armour', 'inn', 'stable', 'trainer', 'arena']) { UI.shop(n); if (!UI.isOpen()) bad.push(n); UI.close() }
-  UI.menu(); UI.bag(); UI.character(); UI.back(); if (document.querySelector('#sheet h2').textContent !== 'Bag') bad.push('back button'); UI.close(); lines.push('menus and shops: ok')
+  UI.menu(); UI.bag(); UI.back(); if (document.querySelector('#sheet h2').textContent !== 'Paused') bad.push('back button'); UI.close(); UI.stats(); for (const t of ['character', 'bag', 'journal', 'party', 'map', 'stats']) { document.querySelector(`[data-tab=${t}]`).click(); if (UI.tab !== t) bad.push(`tab ${t}`) } const pts = document.querySelectorAll('.ab b')[0].textContent; document.querySelector('[data-a=str]').click(); if (+document.querySelectorAll('.ab b')[0].textContent !== +pts + 1) bad.push('ability points'); UI.close(); lines.push('menus and shops: ok')
   const { sounds, voices } = catalogue
   // all musik och alla ljud, med ljudet igång på riktigt
   const A = G.audio, M = G.music; A.start(); await A.ctx.resume(); if (A.ctx.state !== 'running') bad.push('audio did not start')
@@ -43,14 +43,24 @@ const report = await page.evaluate(async () => {
   // en stadsbo blir slagen: vakterna ska reagera
   p.setClass('swordsman'); p.place(3, 60); G.arrive(); G.input.yaw = 0; step(1 / 20, 20); const v = G.folk.find(f => f.walk && f.role !== 'guard'); v.pos.set(3, 1.2, 58); step(1 / 20, 2); p.press('lmb'); step(1 / 20, 60); if (!law.wanted.has(p) || !G.folk.some(g => g.role === 'guard' && g.foe === p)) bad.push('guards ignore crime'); if (!(law.owed('empire') > 0)) bad.push('no bounty')
   // lämnar man staden ger de upp, och en liten skuld väcker dem inte igen
-  p.place(300, 20); step(1 / 10, 430); if (law.wanted.size) bad.push('still wanted far away'); p.place(3, 92); G.arrive(); step(1 / 10, 60); if (law.wanted.size) bad.push('guards attack over a small debt'); s.debts.empire = 300; step(1 / 10, 60); if (!law.wanted.size) bad.push('guards forget a large debt'); law.wanted.clear(); s.debts = {}; lines.push('guards: ok')
-  // länderna: folk, vakter, butiker, härskare och egna lagar
+  p.place(420, 20); step(1 / 10, 430); if (law.wanted.size) bad.push('still wanted far away'); p.place(3, 146); G.arrive(); step(1 / 10, 60); if (law.wanted.size) bad.push('guards attack over a small debt'); s.debts.empire = 300; step(1 / 10, 60); if (!law.wanted.size) bad.push('guards forget a large debt'); law.wanted.clear(); s.debts = {}; lines.push('guards: ok')
+  // städerna: folk, vakter, butiker, slott, härskare och egna lagar
   for (const c of map.seats) {
-    p.life = p.max; p.alive = true; p.place(c.x + 2, c.z + c.r - 12); G.arrive(); step(1 / 20, 30); if (law.here !== c.id) bad.push(`${c.name} lies in ${law.here}`)
-    const F = G.folk.filter(f => f.realm === c.id); if (F.length < 20 || !F.some(f => f.role === 'guard')) bad.push(`${c.name} is empty`)
-    for (const k of F.filter(f => f.keeper)) { UI.shop(k.shop, k); if (!UI.isOpen()) bad.push(`${c.name} ${k.shop}`); UI.close() } const king = F.find(f => f.ruler); UI.talk(king); if (!s.met.includes(c.id)) bad.push(`${c.name} ruler`); UI.close()
-    G.onAssault(p, F.find(f => f.walk && f.role !== 'guard'), 10); step(1 / 20, 40); if (law.where !== c.id || !law.owed(c.id) || law.owed('empire')) bad.push(`law in ${c.name}`); if (!G.folk.some(g => g.role === 'guard' && g.foe === p)) bad.push(`guards of ${c.name} ignore crime`); law.wanted.clear(); s.debts = {}
+    p.life = p.max; p.alive = true; law.wanted.clear(); s.debts = {}; p.place(c.x + 2, c.z + c.r - 14); G.arrive(); step(1 / 20, 30); if (law.here !== c.realm) bad.push(`${c.name} lies in ${law.here}`)
+    p.place(c.x + 2, c.z + 8); G.arrive(); step(1 / 20, 10); const F = G.folk.filter(f => f.realm === c.realm); if (new Set(F.map(f => f.look?.coat)).size < 5) bad.push(`everyone in ${c.name} looks the same`); if (F.length < 20 || !F.some(f => f.role === 'guard')) bad.push(`${c.name} is empty`)
+    for (const k of F.filter(f => f.keeper)) { UI.shop(k.shop, k); if (!UI.isOpen()) bad.push(`${c.name} ${k.shop}`); UI.close() } const king = F.find(f => f.ruler === c.id); if (!king) bad.push(`${c.name} has no ruler`); else { UI.talk(king); if (!s.met.includes(c.id)) bad.push(`${c.name} ruler`); UI.close() }
+    G.onAssault(p, F.find(f => f.walk && f.role !== 'guard'), 10); step(1 / 20, 40); if (law.where !== c.realm || !law.owed(c.realm)) bad.push(`law in ${c.name}`); if (!G.folk.some(g => g.role === 'guard' && g.foe === p)) bad.push(`guards of ${c.name} ignore crime`); law.wanted.clear(); s.debts = {}
   }
+  // slotten: utan lov blir man jagad, med lov får man vara i fred, och man kan gå hela vägen till tronen
+  const court = [['empire', 0, -157, 0, -238], ...map.seats.map(c => [c.id, c.x, c.z - c.core - 5, c.x, c.z - c.core - 22])]
+  for (const [id, x, z, tx, tz] of court) {
+    s.passes = {}; law.wanted.clear(); s.debts = {}; p.life = p.max; p.alive = true; const K = map.seatOf(id), inside = id === 'empire' ? [0, -165] : [K.x, map.rooms.find(q => q.court === id).z1 - 3]
+    p.place(...inside); G.arrive(); step(1 / 20, 40); if (law.wanted.has(p)) bad.push(`${id}: no warning before the chase`); step(1 / 20, 80); if (!law.wanted.has(p)) bad.push(`${id}: trespassing is ignored`)
+    s.passes[id] = true; law.wanted.clear(); s.debts = {}; p.life = p.max; p.alive = true; p.place(...inside); step(1 / 20, 160); if (law.wanted.has(p)) bad.push(`${id}: chased in spite of permission`)
+    const w = { pos: p.pos }; p.place(x, z); let t = 0; for (; t < 60 && Math.hypot(p.pos.x - tx, p.pos.z - tz) > 1.6; t += .05) { nav.refresh(); const y = nav.steer(w, { x: tx, z: tz }, .05); map.move(p.pos, Math.sin(y) * .27, Math.cos(y) * .27, .36) } if (t >= 60) bad.push(`${id}: cannot walk to the throne, stuck at ${p.pos.x.toFixed(0)}, ${p.pos.z.toFixed(0)}`)
+  } s.passes = {}; lines.push(`${map.seats.length + 1} cities and ${map.rooms.length} castle rooms: ok`)
+  // en vakt som jagat någon ut genom fel sida ska gå hem genom porten
+  p.place(0, 140); G.arrive(); step(1 / 20, 20); const g = G.folk.find(f => f.role === 'guard' && f.home.x < -3 && f.home.x > -7 && f.home.z > 150); let crossed = null; g.pos.set(-70, 1.2, 172); for (let i = 0; i < 1400 && Math.hypot(g.pos.x - g.home.x, g.pos.z - g.home.z) > 1.4; i++) { step(1 / 20); if (crossed == null && g.pos.z < 158) crossed = g.pos.x } if (Math.hypot(g.pos.x - g.home.x, g.pos.z - g.home.z) > 1.5) bad.push('guard never came home'); if (!(Math.abs(crossed ?? 99) < 8)) bad.push(`guard passed the wall at x ${crossed}`); lines.push('guard walks home through the gate: ok')
   p.place(0, 60); G.arrive(); step(1 / 10, 20); if (G.folk.some(f => f.realm !== 'empire') || G.enemies.length > 80) bad.push('far away creatures are not put away'); lines.push('four countries: ok')
   // gång, sprint och knappar
   const pace = keys => { p.place(0, 90); p.immune = 0; G.input.yaw = 0; step(1 / 20, 10); G.input.keys.clear(); keys.forEach(k => G.input.keys.add(k)); step(1 / 20, 40); G.input.keys.clear(); return p.speed }, walk = pace(['KeyW']), run = pace(['KeyW', 'ShiftLeft']); if (!(walk > 4 && walk < 6.5 && run > walk * 1.5)) bad.push(`walk ${walk} run ${run}`); lines.push(`walk ${walk.toFixed(1)} m/s, sprint ${run.toFixed(1)} m/s`)

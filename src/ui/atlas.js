@@ -5,7 +5,7 @@ import { s } from '../core/state.js'
 import { baked, detail } from '../world/ground.js'
 import { borders } from '../world/abroad.js'
 import { KEY } from '../world/stream.js'
-import { shrines, camps, peaks, ranges, blocks, blocksNear, halls, stops, seats, roads, realms, realmAt, frontier, shore, SIZE, WATER, YARD, ARENA, STABLE } from '../world/map.js'
+import { shrines, camps, peaks, ranges, blocks, blocksNear, halls, rooms, stops, seats, roads, realms, realmAt, frontier, shore, SIZE, WATER, YARD, ARENA, STABLE } from '../world/map.js'
 import { goal } from '../systems/quests.js'
 import { hypot, PI, TAU, clamp, dist, min } from '../core/math.js'
 
@@ -31,7 +31,7 @@ const pics = new Map()
 function close(key, c) {
   if (pics.has(key)) return pics.get(key); const q = document.createElement('canvas'), n = q.width = q.height = c.n, g = q.getContext('2d'), im = g.createImageData(n, n), { heights: H, hn } = baked
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = (j * n + i) * 4, u = Math.round(((c.x + (i + .5) / n * c.w) / S + .5) * (hn - 1)), v = Math.round(((c.z + (j + .5) / n * c.w) / S + .5) * (hn - 1)), wet = (H[clamp(v, 0, hn - 1) * hn + clamp(u, 0, hn - 1)] ?? -9) < WATER; for (let a = 0; a < 3; a++) im.data[k + a] = wet ? seaRGB[a] : c.data[k + a]; im.data[k + 3] = 255 }
-  g.putImageData(im, 0, 0); g.scale(n / c.w, n / c.w); g.translate(-c.x, -c.z); g.fillStyle = '#5b3a35'; const seen = new Set(); for (let x = c.x; x < c.x + c.w; x += 11) for (let z = c.z; z < c.z + c.w; z += 11) for (const b of blocksNear(x, z)) if (!seen.has(b)) { seen.add(b); if (solidBlock(b)) g.fillRect(b.x - b.a, b.z - b.b, b.a * 2, b.b * 2) }
+  g.putImageData(im, 0, 0); g.scale(n / c.w, n / c.w); g.translate(-c.x, -c.z); g.fillStyle = '#c4a988'; for (const r of rooms) g.fillRect(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0); g.fillStyle = '#5b3a35'; const seen = new Set(); for (let x = c.x; x < c.x + c.w; x += 11) for (let z = c.z; z < c.z + c.w; z += 11) for (const b of blocksNear(x, z)) if (!seen.has(b)) { seen.add(b); if (solidBlock(b)) g.fillRect(b.x - b.a, b.z - b.b, b.a * 2, b.b * 2) }
   pics.set(key, q); if (pics.size > 40) pics.delete(pics.keys().next().value); return q
 }
 function frontierLines(g, k, w) { g.lineCap = 'round'; g.beginPath(); for (const [a, b] of borders()) { g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]) } g.lineWidth = w / k; g.strokeStyle = INK; g.stroke(); g.lineWidth = w * .42 / k; g.strokeStyle = '#ffe9a8'; g.stroke() }

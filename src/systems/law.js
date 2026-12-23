@@ -1,9 +1,9 @@
 /** Brott och straff. Våld innanför murarna gör dig efterlyst. */
 import { G } from '../core/game.js'
 import { s, save } from '../core/state.js'
-import { cityAt, realmAt, realms, seatOf, ARENA } from '../world/map.js'
+import { cityAt, realmAt, realms, seatOf, hallAt, ARENA } from '../world/map.js'
 import { spots } from '../world/town.js'
-import { dist } from '../core/math.js'
+import { dist, nearest } from '../core/math.js'
 
 const wanted = new Map(); let calm = 0, scene = null
 export const law = G.law = {
@@ -21,8 +21,22 @@ export const law = G.law = {
     const fine = kind === 'kill' ? (victim.role === 'guard' ? 120 : 200) : victim.role === 'guard' ? 45 : 25, first = !wanted.size || law.where !== id; law.where = id; s.debts[id] = law.owed(id) + fine; wanted.set(src, 40); scene = { x: victim.pos.x, z: victim.pos.z, t: 6 }
     if (first) { G.audio.play('whistle', victim.pos); G.hud.shout(realms[id].guard, { empire: '“Violence inside the walls! Seize them!”', elf: '“Blood under the World Tree! Take them!”', beast: '“You bite our own? Then we bite back!”', human: '“Trouble! We have never had trouble! GET THEM!”' }[id]) } else if (kind === 'kill') G.hud.tell(`Bounty: ${law.owed(id)} gold in ${realms[id].short}`)
   },
+  /** Vems slott står man i? Kungens hela borggård räknas, i de andra städerna bara själva hallen. */
+  courtAt(p) { const k = spots.courts.empire.keep; return p.x > k.x0 && p.x < k.x1 && p.z > k.z0 && p.z < k.z1 ? 'empire' : hallAt(p.x, p.z)?.court ?? null },
+  /** Den som har tillstånd och ingen skuld får gå in. */
+  admitted: id => !!s.passes[id] && !law.owed(seatOf(id).realm),
+  trespass(f, id) {
+    const c = seatOf(id), realm = c.realm; law.where = realm; s.debts[realm] = law.owed(realm) + 40; wanted.set(f, 40); G.audio.play('whistle', f.pos); G.hud.shout(id === 'empire' ? 'Royal Guard' : realms[realm].guard, '“Intruder in the hall! Throw them out!”')
+  },
+  /** Först en varning, sedan några sekunder att vända på, sedan vakterna. */
+  watch(dt) {
+    for (const f of [G.player, G.buddy]) { if (!f?.alive) continue; const id = law.courtAt(f.pos); if (!id || law.admitted(id) || wanted.has(f) || f.hidden > 0 || G.duel) { f.warned = 0; continue }
+      if (!f.warned) { f.warned = .01; const g = nearest(G.folk.filter(q => q.role === 'guard' && !q.dead && q.active), f.pos); if (g && dist(g.pos, f.pos) < 30) g.say?.('Halt! No one enters without leave!', 4); G.hud.shout(spots.courts[id].name.replace(/^the /, 'The '), '“Halt! No one enters without leave. Turn around.”'); G.hud.tell('You need permission. Speak to the steward outside.') }
+      f.warned += dt; if (f.warned > 4.5) { f.warned = 0; law.trespass(f, id) } }
+  },
   pay() { const id = law.here, n = law.owed(id); if (s.gold < n) return false; s.gold -= n; delete s.debts[id]; wanted.clear(); save(); return true },
   update(dt) {
+    law.watch(dt)
     if (scene) scene.t -= dt
     for (const [f, t] of wanted) {
       const seen = f.alive && !(f.hidden > 0) && G.folk.some(g => g.role === 'guard' && g.realm === law.where && !g.dead && dist(g.pos, f.pos) < 34) && cityAt(f.pos.x, f.pos.z, 18) === law.where; wanted.set(f, seen ? Math.max(t, 22) : t - dt); if (t - dt <= 0 || !f.alive && f.downT < .3) { wanted.delete(f); if (!wanted.size) G.hud.tell(law.owed(law.where) ? `The guards have lost you. You still owe ${realms[law.where].short} ${law.owed(law.where)} gold.` : 'The guards stand down.') }

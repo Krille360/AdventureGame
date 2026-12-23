@@ -3,7 +3,7 @@ import * as T from 'three'
 import { G } from '../core/game.js'
 import { toon } from '../gfx/toon.js'
 import { crown, leafTexture, trunk } from '../gfx/leaves.js'
-import { height, road, block, blocked, peaks, shrines, chests, inCity, street, shore, shape, biome, frontier, WATER, YARD, ARENA, hallAt } from './map.js'
+import { soil as height, road, block, blocked, peaks, shrines, chests, inCity, street, shore, shape, biome, frontier, WATER, YARD, ARENA, CITY, hallAt } from './map.js'
 import { cityTrees } from './town.js'
 import { groundColor, seatPaving } from './ground.js'
 import { stream, KEY } from './stream.js'
@@ -14,7 +14,7 @@ const col = new T.Color(), m = new T.Matrix4(), q = new T.Quaternion(), e = new 
 const near = (x, z, list, r) => list.some(a => abs(x - a[a.length - 2]) < r && hypot(x - a[a.length - 2], z - a[a.length - 1]) < r)
 function free(x, z, gap) {
   if (road(x, z) <= gap || inCity(x, z, 7) || blocked(x, z, 2)) return false
-  for (const f of shape(x, z).flats) { const l = hypot(x - f.x, z - f.z); if (f.camp ? l < f.r + 3 : f.stop ? l < 24 : l < f.r) return false }
+  for (const f of shape(x, z).flats) { const l = hypot(x - f.x, z - f.z); if (f.camp ? l < f.r + 3 : f.stop ? l < 24 : l < f.r + 13) return false }
   return !peaks.some(k => hypot(x - k.x, z - k.z) < k.flat + 5) && !shrines.some(k => abs(x - k[1] - 3) < 5 && abs(z - k[2]) < 5) && !near(x, z, chests, 3)
 }
 
@@ -116,9 +116,9 @@ function buildGrass() {
       for (let k = 0; k < 640; k++) {
         if (k % 80 === 79) yield
         const x = (i + r()) * CELL, z = (j + r()) * CELL; if (road(x, z) < 3.4 || shore(x, z) < 12) continue
-        if (inCity(x, z, 3)) { if (r() < .45 || z < -92 || hallAt(x, z) || street(x, z) < .9 || hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 3 || abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b) continue }
+        if (inCity(x, z, 3)) { if (r() < .45 || z < CITY.z0 && abs(x) < 64 || hallAt(x, z) || street(x, z) < .9 || hypot(x - ARENA.x, z - ARENA.z) < ARENA.r + 3 || abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b) continue }
         const h = height(x, z); if (h > 34 || h < WATER + .55 || hypot(x - peaks[3].x, z - peaks[3].z) < 66) continue
-        if (shape(x, z).flats.some(f => { const l = hypot(x - f.x, z - f.z); return f.camp ? l < f.camp.r : f.stop ? l < 10 : seatPaving(f.seat, x, z) || l < f.seat.r && r() < .5 })) continue
+        if (shape(x, z).flats.some(f => { const l = hypot(x - f.x, z - f.z); return f.camp ? l < f.camp.r : f.stop ? l < 10 : seatPaving(f.seat, x, z) || l < f.seat.r && hallAt(x, z) || l < f.seat.r && r() < .5 })) continue
         const t = r(), b = biome(x, z); if (b === 'snow' && t > .3 || blocked(x, z, -.1)) continue
         const sc = (.75 + r() * .8) * (b === 'wheat' ? 1.55 : b === 'savanna' ? 1.4 : 1); items.push([x, h - .04, z, sc, t]); if (t < (b === 'elven' ? .09 : .035)) fl.push([x, h, z, sc, r(), b])
       }

@@ -17,6 +17,7 @@ export const nearest = (list, p) => {
 
 /** Slumptal med frö, så att världen ser likadan ut varje gång. */
 export function rng(seed) {
+  seed = Math.abs(seed) % 2147483647 || 1 // ett negativt frö skulle ge tomma val
   const f = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   f.pick = a => a[floor(f() * a.length)]
   f.range = (a, b) => a + f() * (b - a)

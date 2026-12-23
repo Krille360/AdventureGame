@@ -6,7 +6,7 @@ export const RADIUS = 1820, SIZE = 3770
 const EAST = 726, TIP = 1392, SPLIT = 190
 
 export const realms = {
-  empire: { id: 'empire', name: 'The Eldorian Empire', short: 'the Empire', capital: 'Lightholm', color: '#a93a3f', pale: '#e0a79a', at: [-760, 330], guard: 'City Guard', people: 'human' },
+  empire: { id: 'empire', name: 'The Eldorian Empire', short: 'the Empire', capital: 'Lightholm', color: '#a93a3f', pale: '#e0a79a', at: [-560, 640], guard: 'City Guard', people: 'human' },
   elf: { id: 'elf', name: 'Elowyn', short: 'Elowyn', sub: 'Realm of the Elves', capital: 'Sylvanor', color: '#1f7f74', pale: '#8fd0bd', at: [1010, -760], guard: 'Moon Warden', people: 'elf' },
   beast: { id: 'beast', name: 'Rukhara', short: 'Rukhara', sub: 'Clans of the Beastfolk', capital: 'Thornfang', color: '#b9641f', pale: '#edbb7a', at: [1000, 960], guard: 'Clan Warrior', people: 'beast' },
   human: { id: 'human', name: 'Lastlight', short: 'Lastlight', sub: 'Kingdom at the Edge of the World', capital: 'Lastlight Keep', color: '#3a62a8', pale: '#a5bde4', at: [1590, -330], guard: 'Lantern Guard', people: 'human' },

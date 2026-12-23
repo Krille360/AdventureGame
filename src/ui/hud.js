@@ -9,7 +9,7 @@ import { goal, tracker } from '../systems/quests.js'
 import { buffName, items, have, eatBest, makeCamp } from '../systems/larder.js'
 import { law } from '../systems/law.js'
 import { dist, clamp, max } from '../core/math.js'
-import kai from '../assets/kai.jpg'
+import { bust } from './portrait.js'
 
 const $ = q => document.querySelector(q), v = new T.Vector3()
 const ROWS = [[['r', 'R'], ['g', 'G'], ['v', 'V'], ['t', 'T']], [['dodge', 'F'], ['z', 'Z'], ['x', 'X'], ['c', 'C'], ['q', 'Q', 'ult'], ['rmb', 'RMB', 'big'], ['lmb', 'LMB', 'big']]], KEYS = ROWS.flat()
@@ -20,17 +20,21 @@ export class HUD {
       <svg id="reticle" viewBox="0 0 26 26"><g stroke="currentColor" fill="none" stroke-width="2.200" stroke-linecap="round"><path d="M13 1v5M13 20v5M1 13h5M20 13h5"/><circle cx="13" cy="13" r="1"/></g></svg>
       <div id="me"><div id="face"></div><div class="bars"><div class="row"><b id="who">Kai</b><span id="rank"></span></div><div class="bar" id="hp"><i class="lag"></i><i class="fill"></i><i class="shield"></i></div><div class="bar" id="res"><i></i></div><div class="bar" id="exp"><i></i></div><div id="nums"><span></span><span></span></div></div></div>
       <div id="wanted" hidden></div><div id="buffs"></div><button id="quest"><b></b><span></span></button><div id="crew"></div>
-      <button id="radar" aria-label="Open map"><canvas width="312" height="312"></canvas></button><div id="tools"><button id="bMenu" aria-label="Menu">☰</button><button id="bBag" aria-label="Bag">B</button><button id="bClass" aria-label="Class">I</button></div><div id="clock"></div>
+      <button id="radar" aria-label="Open map"><canvas width="312" height="312"></canvas></button><div id="tools"><button id="bMenu" aria-label="Menu">☰</button><button id="bBag" aria-label="Bag">B</button><button id="bClass" aria-label="Stats">I</button></div><div id="clock"></div>
       <div id="boss"><b></b><em></em><div class="bar"><i class="lag"></i><i class="fill"></i></div><div class="bar poise"><i></i></div></div>
-      <div id="zone"></div><div id="toast" role="status"></div><div id="shout"></div><button id="act" hidden></button><button id="lock" hidden>Click to play</button><div id="gains"></div>
-      <div id="quick"></div><div id="keys"><span><kbd>I</kbd> Skills</span><span><kbd>B</kbd> Bag</span><span><kbd>J</kbd> Journal</span><span><kbd>M</kbd> Map</span><span><kbd>Y</kbd> Horse</span><span><kbd>Shift</kbd> Sprint</span></div><div id="sora" hidden><b>Sora</b><div class="bar"><i></i></div><div class="bar res"><i></i></div></div><div id="night"></div>
+      <div id="zone"></div><div id="toast" role="status"></div><div id="shout"></div><div id="sys" role="status"></div><button id="act" hidden></button><button id="lock" hidden>Click to play</button><div id="gains"></div>
+      <div id="quick"></div><div id="keys"><span><kbd>I</kbd> Stats</span><span><kbd>K</kbd> Skills</span><span><kbd>B</kbd> Bag</span><span><kbd>J</kbd> Journal</span><span><kbd>M</kbd> Map</span><span><kbd>Y</kbd> Horse</span><span><kbd>Shift</kbd> Sprint</span></div><div id="sora" hidden><b>Sora</b><div class="bar"><i></i></div><div class="bar res"><i></i></div></div><div id="night"></div>
       <div id="joy"><div id="nub"></div></div><button id="jump" aria-label="Jump">▲</button><div id="skills"></div>`
-    $('#face').style.backgroundImage = `url(${kai})`
+    this.wearFace()
     this.pops = []; this.nodes = []; this.t = {}; this.gloom = 0; this.tick = 0; this.radar = $('#radar canvas'); this.refreshSkills()
   }
+  /** Hjältens eget ansikte i hörnet. */
+  wearFace() { try { $('#face').style.backgroundImage = `url(${bust(s.hero.look, G.player.clsId)})` } catch { /* utan bild går det också */ } }
+  /** Systemfönster som glider in mitt på skärmen, för de stora ögonblicken. */
+  system(title, lines) { const e = $('#sys'); e.innerHTML = `<h4>${title}</h4>${lines.map(t => `<p>${t}</p>`).join('')}`; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); clearTimeout(this.sysT); this.sysT = setTimeout(() => e.classList.remove('on'), 4600) }
   refreshSkills() {
-    const p = G.player, c = p.cls, box = $('#skills'), sig = c.name + KEYS.map(([k]) => p.slots[k]?.id ?? '-').join(); if (this.sig !== sig) {
-      this.sig = sig; box.innerHTML = ROWS.map(row => `<div class="rowk">${row.map(([k, n, big = '']) => [k, n, big, p.slots[k]]).map(([k, n, big, q]) => `<div class="slot ${big}"><button class="skill ${q ? '' : 'none'}" data-k="${k}" title="${q ? `${q.name}: ${q.desc}` : 'Not learned yet'}">${icon(q ? q.icon : 'lock')}<span class="cd"></span></button><kbd>${n}</kbd></div>`).join('')}</div>`).join('')
+    const p = G.player, c = p.cls, box = $('#skills'), sig = c.name +  KEYS.map(([k]) => p.slots[k]?.id ?? '-').join(); if (this.sig !== sig) {
+      if (this.sig) this.wearFace(); this.sig = sig; box.innerHTML = ROWS.map(row => `<div class="rowk">${row.map(([k, n, big = '']) => [k, n, big, p.slots[k]]).map(([k, n, big, q]) => `<div class="slot ${big}"><button class="skill ${q ? '' : 'none'}" data-k="${k}" title="${q ? `${q.name}: ${q.desc}` : 'Not learned yet'}">${icon(q ? q.icon : 'lock')}<span class="cd"></span></button><kbd>${n}</kbd></div>`).join('')}</div>`).join('')
       box.querySelectorAll('.skill').forEach(b => { const k = b.dataset.k; b.onpointerdown = e => { e.preventDefault(); G.input.touchAim(); p.press(k) }; b.onpointerup = b.onpointercancel = () => p.release(k) }); this.btn = Object.fromEntries([...box.querySelectorAll('.skill')].map(b => [b.dataset.k, [b, b.querySelector('.cd')]])); document.documentElement.style.setProperty('--res', c.res.color)
     }
     if (p.brews && p.clsId === 'alchemist') this.btn.lmb[0].style.color = p.brews[(p.brew ?? 0) % p.brews.length].color; else this.btn.lmb[0].style.color = ''
@@ -73,7 +77,7 @@ export class HUD {
     if ((this.tick -= dt) > 0) return; this.tick = .1
     const set = (q, k) => { $(q).style.transform = `scaleX(${clamp(k)})` }, L = level()
     set('#hp .fill', p.life / p.max); set('#hp .lag', p.life / p.max); set('#hp .shield', p.shield / p.max); set('#res i', p.res / p.cls.res.max); set('#exp i', (s.exp - xpFor(L)) / (xpFor(L + 1) - xpFor(L)))
-    $('#rank').textContent = 'Rank ' + rank(); $('#who').textContent = `Kai · ${p.cls.name}`; const N = $('#nums').children; N[0].textContent = `Lv ${L} · ${Math.ceil(p.life)} / ${p.max}`; N[1].textContent = `${s.gold} gold`; this.#quick()
+    $('#rank').textContent = 'Rank ' + rank(); $('#who').textContent = `${s.hero.name} · ${p.cls.name}`; const N = $('#nums').children; N[0].textContent = `Lv ${L} · ${Math.ceil(p.life)} / ${p.max}`; N[1].textContent = `${s.gold} gold`; this.#quick()
     const W = $('#wanted'), owe = law.owed(); W.hidden = !owe && !law.wanted.has(p); if (!W.hidden) { W.className = law.wanted.has(p) ? 'on' : ''; W.textContent = law.wanted.has(p) ? `Wanted · ${law.owed(law.where)} gold` : `Bounty ${owe} gold` }
     const so = $('#sora'); so.hidden = !G.split; if (G.split) { const b = G.buddy; so.querySelectorAll('i')[0].style.transform = `scaleX(${clamp(b.life / b.max)})`; so.querySelectorAll('i')[1].style.transform = `scaleX(${clamp(b.res / b.cls.res.max)})` } this.el.classList.toggle('split', !!G.split)
     $('#buffs').innerHTML = Object.entries(p.buffs).filter(([k]) => buffName(k)).map(([k, t]) => `<span>${buffName(k)} ${Math.ceil(t)}</span>`).join('') + (p.sick > 0 ? '<span class="bad">Queasy</span>' : '') + (p.burn > 0 ? '<span class="bad">Burning</span>' : '') + (p.slow > 0 ? '<span class="bad">Chilled</span>' : '')

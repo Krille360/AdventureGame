@@ -1,6 +1,6 @@
 /** En kämpe: spelaren, Sora, följeslagarna. Yrket avgör allt den kan göra. */
 import { G } from '../core/game.js'
-import { s, level, power, mastery, gearOf } from '../core/state.js'
+import { s, level, power, mastery, gearOf, perk } from '../core/state.js'
 import { person } from '../actors/humanoid.js'
 import { Animator } from '../actors/animator.js'
 import { Trail } from '../gfx/fx.js'
@@ -18,7 +18,7 @@ export class Fighter {
     Object.assign(this, { name, look, ai, base, kind: 'fighter', st: {}, m: 1, casts: 0, weight: 1, anger: 0, r: .4, height: 2.2, yaw: 0, air: 0, vy: 0, jumps: 0, alive: true, cd: {}, buffs: {}, res: 0, push: V(0, 0, 0), immune: 0, stun: 0, slow: 0, burn: 0, sick: 0, combo: 0, comboT: 0, aim: { yaw: 0, point: V(0, 0, 0), target: null }, speed: 0, held: {}, shield: 0, hidden: 0, calm: 99, stepT: 0, pos: V(0, 0, 0) })
     this.setClass(cls)
   }
-  get max() { return Math.round((this.base + (level() - 1) * 12 + (this === G.player ? s.vigor : 0) + (this.ai ? level() * 4 : HP[gearOf(this.clsId).a])) * this.cls.hp) }
+  get max() { return Math.round((this.base + (level() - 1) * 12 + (this === G.player ? s.vigor + perk.life() : 0) + (this.ai ? level() * 4 : HP[gearOf(this.clsId).a])) * this.cls.hp) }
   get power() { return this.ai ? .75 + level() * .13 : power(this.clsId) }
   get dead() { return !this.alive }
   get active() { return true }
@@ -59,7 +59,7 @@ export class Fighter {
     this.using = k.id; this.usingName = k.name; this.casts++; this.m = this.ai ? 1 + level() * .012 : 1 + mastery(k.id).l * .07
     if (k.use(this) === false) return
     if (k.cost) this.res -= k.cost
-    if (k.cd) this.cd[key] = k.cd
+    if (k.cd) this.cd[key] = k.cd * (this === G.player ? perk.cooldown() : 1)
     this.calm = 0
   }
   release(key) { const h = this.held[key]; if (h == null) return; delete this.held[key]; if (this.buffer?.key === key && this.slots[key]?.release) this.buffer = null; this.slots[key]?.release?.(this, h) }
@@ -120,7 +120,7 @@ export class Fighter {
     }
     for (const [k, col, n] of [['burn', '#f0924a', .022], ['sick', '#9fb24a', .012]]) if (this[k] > 0) { this[k] -= dt; this.dot = (this.dot ?? 0) + dt; if (this.dot > .5) { this.dot = 0; const d = Math.max(1, Math.round(this.max * n)); this.life = Math.max(1, this.life - d); popup(this.pos, '-' + d, 'dim'); G.fx.puff({ x: this.pos.x, y: this.pos.y + 1.2, z: this.pos.z }, col, { n: 3, size: .16, rise: 2 }) } }
     if (this.buffs.flow) this.gain(c.res.max * .08 * dt)
-    this.gain((c.res.regen ?? 0) * dt * (this.calm > 5 ? c.res.rest ?? 1 : 1))
+    this.gain((c.res.regen ?? 0) * (this === G.player ? perk.regen() : 1) * dt * (this.calm > 5 ? c.res.rest ?? 1 : 1))
     if (this.calm > 7) this.heal(this.max * .012 * dt * 4, true); if (this.buffs.fed) { this.life = Math.min(this.max, this.life + this.max * .02 * dt) }
     if (this.buffer && (this.buffer.t -= dt) > 0 && !this.busy) { const b = this.buffer; this.buffer = null; this.press(b.key); if (this !== G.player) delete this.held[b.key] }
 
@@ -128,7 +128,7 @@ export class Fighter {
     const a = this.action; let walk = 1, m = want ? Math.min(1, hypot(want.x, want.z)) : 0
     if (a) { a.t += dt; while (a.events.length && a.t >= a.events[0][0]) { a.events.shift()[1](this); if (this.action !== a) break } if (this.action === a) { if (a.t < a.lock) walk = a.walk; if (a.t >= a.dur) this.action = null } }
     if (this.stun > 0) walk = 0; if (this.guard) walk *= c.guardWalk ?? .4; if (this.held.draw) walk *= .5; const wade = this.pos.y < WATER - .25 && !this.air; if (wade) walk *= .72
-    const top = (this.mount ? (this.ai ? 15.5 : this.sprint ? 18 : 11.5) / c.speed : this.ai ? this.hurry ? 10.5 : 7.6 : this === G.player ? this.sprint ? SPRINT : WALK : 7) * c.speed * (this.buffs.haste2 ? 1.25 : 1) * (this.slow > 0 ? .5 : 1) * (this.sick > 0 ? .75 : 1) * (this.buffs.swift ? 1.15 : 1) * (this === G.player && s.boots ? 1.12 : 1) * walk, vx = m ? want.x * top : 0, vz = m ? want.z * top : 0
+    const top = (this.mount ? (this.ai ? 15.5 : this.sprint ? 18 : 11.5) / c.speed : this.ai ? this.hurry ? 10.5 : 7.6 : this === G.player ? this.sprint ? SPRINT : WALK : 7) * c.speed * (this === G.player ? perk.speed() : 1) * (this.buffs.haste2 ? 1.25 : 1) * (this.slow > 0 ? .5 : 1) * (this.sick > 0 ? .75 : 1) * (this.buffs.swift ? 1.15 : 1) * (this === G.player && s.boots ? 1.12 : 1) * walk, vx = m ? want.x * top : 0, vz = m ? want.z * top : 0
     this.vx = damp(this.vx ?? 0, vx, 13, dt); this.vz = damp(this.vz ?? 0, vz, 13, dt)
     let mx = this.vx + this.push.x, mz = this.vz + this.push.z; this.push.multiplyScalar(Math.exp(-7 * dt))
     if (this.dash) { mx = this.dash.x; mz = this.dash.z; if ((this.dash.t -= dt) <= 0) { this.dash = null; this.vx *= .4 } }
@@ -140,7 +140,7 @@ export class Fighter {
     if (m > .05 && !(a && a.t < a.lock) && !this.guard && !this.held.draw) this.yaw = turn(this.yaw, atan2(want.x, want.z), dt * 13)
     else if (this.guard || this.held.draw) this.yaw = turn(this.yaw, this.aim.yaw, dt * 14)
     const spin = angle(this.yaw - (this.yaw0 ?? this.yaw)) / Math.max(dt, .001); this.yaw0 = this.yaw; this.leanZ = damp(this.leanZ ?? 0, clamp(-spin * .02 * this.speed / 7, -.22, .22), 9, dt); r.root.rotation.set(0, this.yaw, this.leanZ, 'YXZ')
-    const big = this.buffs.giant ? 1.55 : 1; if (abs(r.root.scale.x - big) > .01) r.root.scale.setScalar(damp(r.root.scale.x, big, 7, dt)); this.r = .4 * big; this.height = 2.2 * big
+    const big = this.buffs.giant ? 1.55 : 1, [bw, bh] = this.look.build ?? [1, 1]; if (abs(r.root.scale.y - big * bh) > .005) { const k = damp(r.root.scale.y / bh, big, 7, dt); r.root.scale.set(bw * k, bh * k, bw * k) } this.r = .4 * big; this.height = 2.2 * big
     if (this.mount) { const h = this.mount; h.root.position.copy(this.pos); h.root.rotation.set(0, this.yaw, this.leanZ * .6, 'YXZ'); h.animate(dt, { speed: this.speed, up: this.air > .2 ? 1 : 0 }); r.mesh.position.y = r.line.position.y = 1.18 + (this.speed > 3 ? abs(sin(G.time * this.speed * .62)) * .13 : 0); if (this.anim.name !== 'ride') this.anim.play('ride'); this.stepT += dt * this.speed / 9; if (this.stepT > .3 && !this.air) { this.stepT = 0; G.audio.play('hoof', this.pos); G.fx.puff(this.pos, '#cdbb98', { n: 2, size: .3 }) } }
     if (this.speed > 1.5 && !this.air && !this.mount) { this.stepT += dt * (this.speed / 7); if (this.stepT > .3) { this.stepT = 0; if (this === G.player) G.audio.step(c.sturdy, hallAt(this.pos.x, this.pos.z) ? 'wood' : wade ? 'water' : G.paved(this.pos) ? 'stone' : 'grass'); if (this.speed > 6) G.fx.puff({ x: this.pos.x, y: this.pos.y + .05, z: this.pos.z }, '#cdbb98', { n: 1, size: .15, speed: .6 }) } }
     c.tick?.(this, dt)

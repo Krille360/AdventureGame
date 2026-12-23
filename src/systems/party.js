@@ -4,9 +4,10 @@ import { s, save } from '../core/state.js'
 import { Fighter } from '../combat/fighter.js'
 import { add, later, crowd, settle, settleAbroad, dress, kinOf } from '../actors/townsfolk.js'
 import { quadruped } from '../actors/beasts.js'
-import { height, stops, realms, ARENA } from '../world/map.js'
+import { height, stops, seats, realms, ARENA } from '../world/map.js'
 import { spots } from '../world/town.js'
 import { foes, inFight } from '../combat/combat.js'
+import { steer, detour, clear } from '../actors/nav.js'
 import { dist, heading, sin, cos, nearest, random, abs, angle, hypot, turn, rng, PI, pick } from '../core/math.js'
 
 export const roster = [
@@ -22,7 +23,7 @@ export function gather() {
   const g = spots.guild, at = p => ({ x: p.x, z: p.z, yaw: p.yaw }), keep = (shop, name, title, p, look, o = {}) => { const k = add({ name, title, shop, keeper: true, ...at(p), look: { hair: 'messy', hairColor: '#6b4538', outfit: 'plain', at: 1, ...look }, ...o }); keepers.push(k); return k }
   keep('reception', 'Elsie', 'Receptionist', { ...g.keeper, x: g.keeper.x, z: g.keeper.z, yaw: PI / 2 }, { hair: 'tail', hairColor: '#c98a5a', soft: true, eyes: '#5a8a5a', coat: '#7c2f38', outfit: 'guild', glasses: true }, { job: 'write' })
   G.npcs.mira = add({ name: 'Mira', title: 'Guildmaster', named: true, ...at(g.mira), look: { hair: 'long', hairColor: '#b0403d', coat: '#3d6b52', outfit: 'guild', glasses: true, elf: true, soft: true, eyes: '#a9683a' } })
-  G.npcs.leon = add({ name: 'Sir Leon', named: true, x: 0, z: -112, stance: 'sword', look: { hair: 'short', hairColor: '#e0bb5c', coat: '#e4dccb', outfit: 'swordsman', weapon: 'sword', cape: '#35507f' } })
+  G.npcs.leon = add({ name: 'Sir Leon', named: true, x: 5.4, z: -143, yaw: -.3, stance: 'sword', look: { hair: 'short', hairColor: '#e0bb5c', coat: '#e4dccb', outfit: 'swordsman', weapon: 'sword', cape: '#35507f' } })
   keep('tomes', 'Professor Quill', 'Magic Tomes', { ...spots.tomes.keeper, x: spots.tomes.keeper.x, z: spots.tomes.keeper.z, yaw: -PI / 2 }, { hairColor: '#b8b4b8', beard: true, coat: '#5b4a86', outfit: 'mage', eyes: '#6d5aa0' }, { job: 'write' })
   keep('potions', 'Juniper', 'Potions', { x: spots.potions.keeper.x, z: spots.potions.keeper.z, yaw: 0 }, { hair: 'long', hairColor: '#7fae58', soft: true, coat: '#6f8a4a', apron: '#e6dcc8', eyes: '#4d7a5a' }, { job: 'wipe' })
   keep('weapons', 'Hakon', 'Weapons', { x: spots.weapons.keeper.x, z: spots.weapons.keeper.z, yaw: 0 }, { hair: 'short', hairColor: '#8a4a30', beard: true, coat: '#6b4a42', apron: '#5a3f34' })
@@ -64,10 +65,19 @@ function abroad(R) {
   }
   for (const id in who) {
     const S = spots.abroad[id], W = who[id], P = p => ({ x: p.x, z: p.z, yaw: p.yaw })
-    later({ name: W.ruler[0], title: W.ruler[1], ruler: id, realm: id, named: true, ...P(S.ruler), look: W.ruler[2] }, [villagers], t => { G.npcs[id] = t })
+    later({ name: W.ruler[0], title: W.ruler[1], ruler: id, realm: id, named: true, always: true, job: 'sitchair', ...P(spots.courts[id].ruler), look: W.ruler[2] }, [villagers])
     if (W.master) later({ name: W.master[0], title: W.master[1], shop: 'master', keeper: true, realm: id, ...P(S.master), look: W.master[2], stance: W.master[3] }, [keepers])
     for (const shop of ['tomes', 'weapons', 'potions', 'armour']) later({ name: W[shop][0], title: { tomes: 'Magic Tomes', weapons: 'Weapons', potions: 'Potions', armour: 'Armour' }[shop], shop, keeper: true, realm: id, ...P(S.keep[shop]), look: W[shop][1], job: 'wipe' }, [keepers])
   }
+  // kungaparet i Lightholm och borgherrarna i de fria städerna
+  const P = p => ({ x: p.x, z: p.z, yaw: p.yaw }), C = spots.courts, lord = (id, name, title, look) => later({ name, title, ruler: id, realm: seats.find(c => c.id === id)?.realm ?? 'empire', named: true, always: true, job: 'sitchair', ...P(C[id].ruler), look }, [villagers])
+  lord('empire', 'King Aldric', 'King of Eldoria', H(R, { hair: 'long', hairColor: '#d8d2c8', beard: true, coat: '#7c2f38', cape: '#7c2f38', outfit: 'guild', trim: '#ffcf4a', crown: true, eyes: '#4f6a86', build: [1.08, 1.06] })); later({ name: 'Queen Maribel', title: 'Queen of Eldoria', named: true, always: true, job: 'sitchair', queen: true, ...P(C.empire.queen), look: H(R, { hair: 'long', hairColor: '#b0703d', soft: true, coat: '#35507f', cape: '#35507f', outfit: 'mage', hat: false, trim: '#ffcf4a', crown: true, eyes: '#5a8a5a' }) }, [villagers])
+  later({ name: 'Court Musician', named: true, always: true, job: 'lute', onJob: () => G.audio.strum?.(C.empire.bard), ...P(C.empire.bard), look: H(R, { hair: 'tail', hairColor: '#8a4a30', coat: '#7a3f6a', soft: true }) })
+  lord('wintermere', 'Jarl Sigrun', 'Jarl of Wintermere', H(R, { hair: 'tail', hairColor: '#e6dfd0', soft: true, coat: '#35507f', cape: '#8f939c', outfit: 'swordsman', at: 3, trim: '#cfd6da', build: [1.04, 1.04] })); lord('goosegate', 'Baron Humphrey', 'Baron of Goosegate', H(R, { hair: 'short', hairColor: '#8a4a30', beard: true, coat: '#c08a3a', cape: '#7a5a3d', outfit: 'guild', build: [1.16, .98] })); lord('barley-cross', 'Lady Rosamund', 'Lady of Barley Cross', H(R, { hair: 'long', hairColor: '#e0bb5c', soft: true, coat: '#a93a3f', outfit: 'mage', hat: false, trim: '#e8d49a' })); lord('whitby-hollow', 'Count Valerian', 'Count of Whitby Hollow', H(R, { skin: '#eadfe0', hair: 'long', hairColor: '#2a2434', coat: '#2f3a34', cape: '#4d1f2a', outfit: 'guild', eyes: '#c0453f', build: [.98, 1.06] })); lord('lunareth', 'Lord Thalorien', 'Keeper of the Tides', E(R, { hair: 'long', hairColor: '#a8c8e0', coat: '#5b4a9a', cape: '#3f7f9a', outfit: 'guild', build: [1, 1.14] }))
+  const aides = { empire: 'Chamberlain Aldous', elf: 'Herald Ielenna', beast: 'Doorkeeper Mogga', human: 'Old Gregor', wintermere: 'Steward Ivar', goosegate: 'Butler Finch', 'barley-cross': 'Steward Maud', 'whitby-hollow': 'Silent Edgar', lunareth: 'Herald Saria' }
+  for (const id in C) { const realm = seats.find(c => c.id === id)?.realm ?? 'empire'; later({ name: aides[id], title: `Steward of ${C[id].name}`, shop: 'steward', court: id, keeper: true, realm, ...P(C[id].steward), look: kinOf[realm](R, { outfit: 'guild', coat: '#3a3547', trim: '#d9a441', at: 1 }) }, [keepers]) }
+  const folk = { wintermere: ['Eirik', 'Solveig', 'Torsten', 'Ragna'], goosegate: ['Wilfred', 'Hazel', 'Barnabas', 'Poppy'], 'barley-cross': ['Aldwin', 'Clover', 'Mungo', 'Beatrix'], 'whitby-hollow': ['Mordecai', 'Lenore', 'Silas', 'Agatha'], lunareth: ['Corwyn', 'Nereia', 'Elwing', 'Saelthas'] }
+  for (const c of seats) if (!c.capital) ['weapons', 'potions', 'armour', 'tomes'].forEach((shop, i) => later({ name: folk[c.id][i], title: { tomes: 'Magic Tomes', weapons: 'Weapons', potions: 'Potions', armour: 'Armour' }[shop], shop, sign: spots.abroad[c.id].shops[i], keeper: true, realm: c.realm, ...P(spots.abroad[c.id].keep[shop]), look: kinOf[c.realm](R, { apron: i < 2 ? '#e6dcc8' : undefined }), job: 'wipe' }, [keepers]))
   settleAbroad(realms)
 }
 export const horseCoats = [{ id: 'bay', name: 'Biscuit', coat: '#8a5234', price: 450, desc: 'Steady. Afraid of nothing except ducks.' }, { id: 'grey', name: 'Thunder', coat: '#9a9aa4', price: 900, desc: 'Fast, and knows it.' }, { id: 'black', name: 'Midnight', coat: '#3a3540', price: 1600, desc: 'Looks excellent on a hill.' }, { id: 'white', name: 'Duchess', coat: '#e6dfd0', price: 2400, desc: 'Will not walk through mud. Do not ask her.' }]
@@ -82,10 +92,14 @@ function drop(f) { f.dismount(); G.scene.remove(f.rig.root); f.trail.remove(); c
 export function sendHome(f, grudge) { s.team = s.team.filter(i => i !== f.mate); if (grudge) (s.grudge ??= {})[f.mate] = true; drop(f); syncTeam(); save() }
 
 const step = .4, tap = (f, k) => { f.press(k); f.release(k) }
+/** Den som anfaller en vän först, sedan den som nästan är död, sedan den närmaste. */
+function choose(f, L) { let b = null, k = 1e9; for (const a of L) { const v = dist(a.pos, f.pos) - (a.focus === G.player && !a.tauntBy ? 4 : 0) - (1 - a.hp / a.max) * 6 - (a.marked > 0 ? 5 : 0) - (f.clsId === 'mage' && a.def?.keep ? 3 : 0); if (v < k) { k = v; b = a } } return b }
+/** Kliver ur ringar på marken innan de smäller. */
+function hazard(f) { for (const h of G.hazards) if (h.until > G.time && dist(h, f.pos) < h.r + .9) return h; return null }
 function think(f, dt) {
   const P = G.player, slot = s.team.indexOf(f.mate), enemy = f.rogue; let foe
   if (enemy) { foe = enemy.alive ? enemy : null; if (!foe || dist(f.pos, foe.pos) > 60) f.done = true }
-  else foe = f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, P.pos) < 28 && !(f.foe.friendly?.(f)) ? f.foe : (f.foe = nearest(foes(f).filter(a => a.kind !== 'fighter' && (a.state === 'fight' && dist(a.pos, P.pos) < 24 || a === P.aim.target && P.calm < 3) && a.role !== 'guard'), f.pos))
+  else foe = f.foe && !f.foe.dead && f.foe.active && dist(f.foe.pos, P.pos) < 28 && !(f.foe.friendly?.(f)) ? f.foe : (f.foe = choose(f, foes(f).filter(a => a.kind !== 'fighter' && (a.state === 'fight' && dist(a.pos, P.pos) < 24 || a === P.aim.target && P.calm < 3) && a.role !== 'guard')))
   const d = dist(f.pos, P.pos); let tx = P.pos.x - sin(P.yaw + (slot ? .7 : -.7)) * 2.8, tz = P.pos.z - cos(P.yaw + (slot ? .7 : -.7)) * 2.8, stop = .9
   // ingen teleportering: de springer ikapp, rider när du rider, och går hem om de tappar bort dig
   f.hurry = !foe && d > 7; if (f.mate != null && !enemy) { if (P.mount && d > 5 && !f.mount && !foe && f.alive) mountUp(f, horseCoats[0].coat); else if (f.mount && (!P.mount && d < 7 || foe)) f.dismount(); f.lost = d > 150 ? (f.lost ?? 0) + dt : 0; if (f.lost > 30) { G.hud.tell(`${f.name} lost track of you and went back to the Guild.`); sendHome(f); return null } }
@@ -104,6 +118,12 @@ function think(f, dt) {
       else if (f.clsId === 'knight') { const group = foes(f).filter(a => dist(a.pos, f.pos) < 14).length; if (cd('c') && (group > 2 || foe.boss)) tap(f, 'c'); else if (l < 3) { if (cd('x') && (group > 2 || enemy && random() < .3)) tap(f, 'x'); else tap(f, 'lmb') } else if (cd('z') && l < 9 && l > 4) tap(f, 'z'); if (wind && random() < .6) f.held.rmb = 0; else delete f.held.rmb }
     }
   } else { f.aim.target = null; delete f.held.rmb; if (f.held.draw != null) { delete f.held.draw; delete f.held.lmb; f.anim.stop() } if (f.anger > 0) f.anger = Math.max(0, f.anger - dt * .01) }
+  // en flaska när det blir knapert
+  if (!enemy && f.life < f.max * .35 && !f.busy && (f.sip ?? 0) < G.time) { f.sip = G.time + 26; f.act('eat', { face: null, walk: .6, lock: .5, speed: 1.6, at: { .5: () => { f.heal(f.max * .35); G.audio.play('bubble', f.pos) } } }) }
+  const h = !enemy && f.clsId !== 'knight' && hazard(f); if (h) { const y = dist(h, f.pos) < .3 ? f.yaw + PI : heading(h, f.pos); f.wish = { x: sin(y), z: cos(y) }; if (h.until - G.time < .45 && !f.busy && (f.cd.dodge ?? 0) <= 0) tap(f, 'dodge'); return f.wish }
+  // runt hörn och genom portar i stället för rakt in i väggen
+  if (hypot(tx - f.pos.x, tz - f.pos.z) > 2.5) { const go = f.aimFor = Object.assign(f.aimFor ?? {}, { x: tx, z: tz }), y = steer(f, go, dt); if (detour(f) || f.nav.goal !== go) return { x: sin(y), z: cos(y) } }
+  if (foe && f.held.draw == null && ['hunter', 'mage', 'alchemist'].includes(f.clsId) && !clear(f.pos, foe.pos, true)) { const y = steer(f, foe.pos, dt); return { x: sin(y), z: cos(y) } }
   const dx = tx - f.pos.x, dz = tz - f.pos.z, l = hypot(dx, dz); return l > stop ? { x: dx / l * Math.min(1, l / 2.5), z: dz / l * Math.min(1, l / 2.5) } : null
 }
 

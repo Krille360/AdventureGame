@@ -121,7 +121,7 @@ export class FX {
     return this.mesh(m, life, (t, dt) => { u.t.value = t; u.spin.value += dt * spin; u.time.value = G.time; fn?.(t, u) })
   }
   /** Varning på marken innan en tung attack landar. */
-  warn(kind, pos, r, life, opts = {}) { return this.ground(kind, pos, r, opts.color ?? '#e2493c', { life, alpha: .8, ...opts }) }
+  warn(kind, pos, r, life, opts = {}) { if (!opts.color) G.hazards.push({ x: pos.x, z: pos.z, r, until: G.time + life }); return this.ground(kind, pos, r, opts.color ?? '#e2493c', { life, alpha: .8, ...opts }) }
   shock(pos, r, color = '#fff0cf', life = .42) {
     this.ground('ring', pos, r, color, { life, segs: 56, rings: 8 })
     for (let i = 0; i < r * 2.2; i++) { const a = random() * TAU, d = r * range(.3, .8); this.puffs.add({ p: V(pos.x + sin(a) * d, height(pos.x + sin(a) * d, pos.z + cos(a) * d) + .2, pos.z + cos(a) * d), v: V(sin(a) * 4, range(.6, 2), cos(a) * 4), drag: 4, size: range(.2, .45), life: range(.4, .8), color: '#cbb99c' }) }

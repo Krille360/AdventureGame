@@ -14,5 +14,6 @@ export const G = {
   animals: [],
   folk: [],         // stadsbor, vakter och namngivna personer
   npcs: {},
+  hazards: [],      // ringar på marken som snart gör skada, för följeslagarnas skull
   input: null, hud: null, fx: null, audio: null, music: null,
 }
