@@ -12,12 +12,14 @@ export const streets = [[0, 168, 0, -158, 4.8], [-160, 10, 160, 10, 4.2], [-132,
 /** Byggnader man kan gå in i. ry vrider dörren: 0 söder, PI/2 öster, PI norr, -PI/2 väster. */
 const Q = Math.PI / 2
 export const halls = [
-  { id: 'guild', name: 'Adventure Guild', x: -16, z: 43, w: 20, d: 17, h: 6.4, ry: Q, roof: '#35507f', wall: '#e9dcc0' },
+  { id: 'guild', name: 'Adventure Guild', x: -20.5, z: 43, w: 20, d: 26, h: 6.4, up: 4.4, ry: Q, roof: '#35507f', wall: '#e9dcc0' },
   { id: 'tomes', name: 'The Inkwell Arcanum', sub: 'Magic Tomes', x: 13.500, z: 43, w: 14, d: 13, h: 5.4, ry: -Q, roof: '#5b4a86', wall: '#ddd3e0' },
   { id: 'potions', name: 'The Bubbling Cauldron', sub: 'Potions', x: 31, z: -.8, w: 13, d: 12, h: 5, ry: 0, roof: '#4d7a5a', wall: '#e4e0c4' },
   { id: 'weapons', name: 'Ironheart Arms', sub: 'Weapons', x: -31, z: -.8, w: 14, d: 12, h: 5, ry: 0, roof: '#7a3f3a', wall: '#dccbb4' },
   { id: 'armour', name: 'Plate & Thread', sub: 'Armour', x: -34, z: 20.8, w: 13, d: 12, h: 5, ry: Q * 2, roof: '#6b7280', wall: '#e2d6c0' },
   { id: 'inn', name: 'The Sleeping Griffin', sub: 'Inn & Kitchen', x: 33, z: 20.8, w: 15, d: 12, h: 5.2, ry: Q * 2, roof: '#a8643c', wall: '#ecd9b2' },
+  // tomma lokaler att hyra
+  { id: 'lot1', lot: true, name: 'Vacant Shop', sub: 'To let', x: 67.5, z: -70, w: 14, d: 12, h: 5, ry: -Q, roof: '#7a5a3d', wall: '#dcd2bd' }, { id: 'lot2', lot: true, name: 'Vacant Shop', sub: 'To let', x: -67.5, z: -70, w: 14, d: 12, h: 5, ry: Q, roof: '#5e7f4d', wall: '#e2d6c0' }, { id: 'lot3', lot: true, name: 'Vacant Shop', sub: 'To let', x: -67.5, z: 84, w: 14, d: 12, h: 5, ry: Q, roof: '#7a5276', wall: '#e6dccb' },
 ]
 /** Öppna platser i staden: [namn, x, z, halv bredd, halvt djup] */
 export const YARD = { x: 31, z: 80, a: 17, b: 15 }, ARENA = { x: -33, z: 81, r: 15 }, STABLE = { x: 76, z: 24, a: 11, b: 8 }, GAOL = { x: 34, z: -62, a: 7, b: 6 },

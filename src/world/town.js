@@ -3,8 +3,8 @@ import * as T from 'three'
 import { G } from '../core/game.js'
 import { shapes } from '../gfx/kit.js'
 import { toon } from '../gfx/toon.js'
-import { height, block, stops, camps, peaks, road, street, streets, halls, CITY, PLAZA, YARD, ARENA, STABLE, GAOL, MARKET, CHAPEL, PARK, chests, enclose } from './map.js'
-import { R, Q, gold, ink, wood, wood2, cream, red, blue, stone, stone2, mills, doors, lamps, chimneys, cityTrees, spots, frame, world, part, box, solid, shade, banner, sign, picture, hangSign, tower, lamp, barrel, crate, flowers, house, fire, tent, fence, turnY, finish, chandelier, counter, shelf, bottle, book, table, rug, hearth } from './build.js'
+import { height, block, seats, stops, camps, peaks, road, street, streets, halls, CITY, PLAZA, YARD, ARENA, STABLE, GAOL, MARKET, CHAPEL, PARK, chests, enclose, deck, caves, DEPTH } from './map.js'
+import { R, Q, gold, ink, wood, wood2, cream, red, blue, stone, stone2, mills, doors, lamps, chimneys, cityTrees, spots, frame, world, part, box, solid, shade, shift, banner, sign, picture, hangSign, tower, lamp, barrel, crate, flowers, house, fire, tent, fence, turnY, finish, chandelier, counter, shelf, bottle, book, table, rug, hearth } from './build.js'
 import { still } from './stream.js'
 import { buildAbroad, hamlet, raiseSpires } from './abroad.js'
 import { royalCastle } from './palace.js'
@@ -36,32 +36,29 @@ function hall(H) {
   const win = (x, z, side) => { const a = side ? .5 : 1.7, b = side ? 1.7 : .5; box(wood, x, 2.2, z, a + (side ? .02 : .2), 2, b + (side ? .2 : .02)); box('#f3cf86', x, 2.2, z, side ? .56 : 1.44, 1.7, side ? 1.44 : .56, 0, 0, 0, true); box(wood, x, 2.2, z, side ? .6 : .1, 1.7, side ? .1 : .6); box(wood, x, 2.2, z, side ? .6 : 1.44, .1, side ? 1.44 : .6) }
   for (const s of [-1, 1]) { win(s * (gap + fw), d / 2, false); win(s * w / 2, d * .2, true); win(s * w / 2, -d * .22, true) }
   box('#5a3f34', 0, h, 0, w, .18, d); for (let i = 0, n = Math.round(d / 2.6); i < n; i++) box(wood, 0, h - .22, -d / 2 + (i + .5) * d / n, w, .32, .3)
+  // övervåning: bara skal, rummet där uppe ligger för sig självt
+  if (H.up) { const y = h + H.up / 2; for (const [x, z, a, b] of [[0, -d / 2, w, t], [0, d / 2, w, t], [-w / 2, 0, t, d], [w / 2, 0, t, d]]) { box(shade(wall, .02), x, y, z, a + .3, H.up, b + .3); box(wood, x, h + .1, z, a + .5, .3, b + .5); box(wood, x, h + H.up - .1, z, a + .44, .26, b + .44) } for (const s of [-1, 1]) { for (let i = -2; i <= 2; i++) { box(wood, i * w / 5, y, s * (d / 2 + .18), .2, H.up, .2); if (i < 2) { const x = (i + .5) * w / 5; box(wood, x, y, s * (d / 2 + .16), 1.5, 2, .2); box('#f3cf86', x, y, s * (d / 2 + .2), 1.24, 1.74, .2, 0, 0, 0, true); box(wood, x, y, s * (d / 2 + .26), .08, 1.74, .16) } } for (let i = -2; i <= 2; i++) { box(wood, s * (w / 2 + .18), y, i * d / 5, .2, H.up, .2); if (i < 2) { const z = (i + .5) * d / 5; box(wood, s * (w / 2 + .16), y, z, .2, 2, 1.5); box('#f3cf86', s * (w / 2 + .2), y, z, .2, 1.74, 1.24, 0, 0, 0, true) } } } banner(-w / 2 + 1.6, h - 1.4, d / 2 + .9, red, 1.1); banner(w / 2 - 1.6, h - 1.4, d / 2 + .9, red, 1.1) }
+  const inner = h, low = H.up ?? 0; { const h = inner + low, d0 = d; void d0
   // tak
-  const rise = d * .4, slope = Math.atan2(rise, d / 2 + .8), side = hypot(rise, d / 2 + .8) + .2
+  const rise = (H.up ? d * .3 : d * .4), slope = Math.atan2(rise, d / 2 + .8), side = hypot(rise, d / 2 + .8) + .2
   for (const s of [-1, 1]) { box(shade(roof, -.04), 0, h + rise / 2, s * (d / 4 + .4), w + 1.8, .34, side, s * slope); for (let r = 0; r < 6; r++) for (let k = 0; k < 9; k++) { const u = (r + .5) / 6; box(shade(roof, (R() - .5) * .09), (k - 4) * (w + 1.7) / 9, h + rise * (1 - u) + .26, s * (d / 2 + .8) * u, (w + 1.7) / 9 - .07, .15, side / 6 + .12, s * (slope + .05)) } }
   box(shade(roof, -.1), 0, h + rise + .22, 0, w + 1.9, .34, .6); for (let j = 0; j < 9; j++) box(wall, 0, h + (j + .5) * rise / 9, 0, w - .1, rise / 9 + .02, (d + .6) * (1 - (j + .6) / 9))
   box('#8e837c', w * .32, h + rise * .8, -d * .24, 1.3, rise + 1.6, 1.3); box('#5b4a48', w * .32, h + rise * 1.4 + .7, -d * .24, 1.6, .3, 1.6); chimneys.push(world(w * .32, -d * .24, h + rise * 1.4 + 1.4))
+  }
   // dörrblad
   for (const s of [-1, 1]) { const g = new T.Group(), m = new T.Mesh(shapes.box, toon({ color: '#8a5842' })), k = new T.Mesh(shapes.box, toon({ color: '#3a2d33' })); m.scale.set(gap - .06, 3.2, .12); m.position.set(-s * gap / 2, 1.6, 0); m.castShadow = true; k.scale.set(gap - .2, .14, .16); k.position.set(-s * gap / 2, 2.4, 0); const k2 = k.clone(); k2.position.y = .8; g.add(m, k, k2); g.position.copy(world(s * gap, d / 2, 0)); g.rotation.y = turnY; G.scene.add(still(g, g.position.x, g.position.z, 260)); doors.push({ g, base: turnY, s, pos: world(0, d / 2) }) }
   // ingången
   box(stone2, 0, .1, d / 2 + 1.1, 4, .2, 1.8); for (const s of [-1, 1]) { lamp(s * 2.8, d / 2 + 1.3); flowers(s * (gap + fw), .95, d / 2 + .5, 2) }
   sign(H.name, H.sub, 0, H.id === 'guild' ? 4.85 : 4.05, d / 2 + .34, H.id === 'guild' ? 10 : 7, H.id === 'guild' ? 1.9 : 1.35); box(wood, 0, H.id === 'guild' ? 4.85 : 4.05, d / 2 + .22, H.id === 'guild' ? 10.3 : 7.3, H.id === 'guild' ? 2.2 : 1.6, .14)
-  hangSign({ guild: 'parry', tomes: 'tome', potions: 'flask', weapons: 'sword', armour: 'shield', inn: 'mug' }[H.id], w / 2 - .9, 3.6, d / 2 + .3, { guild: red, tomes: '#5b4a86', potions: '#4d7a5a', weapons: '#7a3f3a', armour: '#5b6577', inn: '#a8643c' }[H.id])
+  hangSign({ lot1: 'quest', lot2: 'quest', lot3: 'quest', guild: 'parry', tomes: 'tome', potions: 'flask', weapons: 'sword', armour: 'shield', inn: 'mug' }[H.id], w / 2 - .9, 3.6, d / 2 + .3, { lot1: '#7a5a3d', lot2: '#5e7f4d', lot3: '#7a5276', guild: red, tomes: '#5b4a86', potions: '#4d7a5a', weapons: '#7a3f3a', armour: '#5b6577', inn: '#a8643c' }[H.id])
   lamps.push({ pos: world(0, 0, h - 1.4), hall: H }); chandelier(0, h - 1, H.id === 'guild' ? 1.6 : 1)
-  interior[H.id](w, d, h, H); const S = spots[H.id]; if (S.keeper) S.keeper.yaw = turnY
+  ;(H.lot ? interior.lot : interior[H.id])(w, d, h, H); const S = spots[H.id]; if (S?.keeper) S.keeper.yaw = turnY
 }
 
 const interior = {
-  guild(w, d, h) {
-    const L = -w / 2, B = -d / 2
-    counter(1.5, B + 3.6, 7.500); shelf(1.5, B + .5, 7, false, (x, y, z, r, i) => (r + i) % 5 === 0 ? bottle(x, y, z) : book(x, y, z)); box('#efe6d2', .2, 1.24, B + 3.6, .5, .06, .7, 0, .3); box('#efe6d2', 2.6, 1.24, B + 3.7, .5, .1, .6, 0, -.2); part('orb', '#a6d5e6', 4.3, 1.6, B + 3.6, .6, .6, .6, 0, 0, 0, true); part('cyl', gold, 4.3, 1.28, B + 3.6, .5, .16, .5)
-    spots.guild = { keeper: Object.assign(world(1.5, B + 2.3), {}), desk: world(1.5, B + 4.9), mira: Object.assign(world(w / 2 - 3.6, -.6), { yaw: turnY - Q * .7 }), rest: [[-5.6, 2.2, 1.9], [-3.1, 4.4, -2.4], [5.4, 4.9, -2.2]].map(([x, z, y]) => Object.assign(world(x, z), { yaw: turnY + y })), door: world(0, d / 2 + 3.4), inside: world(0, d / 2 - 2.4) }
-    hearth(w / 2 - .7, -1.8); table(-4.8, 4.2); table(4.6, 5); table(6.8, 2.2, .8); rug(0, 1.6, 4, 8, red); barrel(L + 1, d / 2 - 1.2); barrel(L + 1.9, d / 2 - 1); crate(L + 1.1, d / 2 - 2.3)
-    for (const x of [-6.500, 7.8]) { box(red, x, 4.7, B + .28, 1.5, 2.6, .06); box(gold, x, 4.8, B + .33, .6, .6, .05, 0, 0, .785) } for (const [x, a] of [[-3.8, 0], [-2.700, .2]]) { box('#cfd6da', x, 4.7, B + .4, .12, 2, .05, 0, 0, .7 + a); box('#cfd6da', x, 4.7, B + .42, .12, 2, .05, 0, 0, -.7 - a) }
-    // uppdragstavlan
-    const bx = L + .42, bz = -3.2; box(wood, bx - .08, 2.35, bz, .2, 3.3, 5.6); for (const s of [-1, 1]) box(wood2, bx, 2.1, bz + s * 2.85, .3, 4.2, .3); box(wood2, bx + .05, 4.15, bz, .5, .3, 6.3); box(shade(blue, 0), bx + .2, 4.4, bz, .9, .14, 6.6, 0, 0, .35)
-    const c = document.createElement('canvas'); c.width = 1400; c.height = 820; const b = picture(c, bx + .06, 2.32, bz, 5.3, 3.1, Q); G.questBoard = { canvas: c, tex: b.tex, pos: world(bx + 1.2, bz), mesh: b.mesh }; sign('Quest Board', null, bx + .33, 4.55, bz, 3.4, .72, Q); box(wood, bx + .28, 4.55, bz, .06, .82, 3.5); solid(bx, bz, .3, 3, 4)
-  },
+  lot(w, d, h, H) { (spots.lots ??= []).push({ id: H.id, city: 'empire', x: H.x, z: H.z, ry: H.ry, a: w / 2 - .6, b: d / 2 - .6, y: CITY.h, hall: H, door: world(0, d / 2 - 1.2), out: world(0, d / 2 + 2.6), rent: 260, deposit: 2500 }) },
+  /** Gillet: salen längst fram, bakrummet bakom väggen, trappan upp till gillesmästaren. */
+  guild(w, D, h) { const d = 17, off = (D - d) / 2; shift(0, off, () => hallOfGuild(w, d, h)); shift(0, off - d / 2, () => backroom(w, D - d)) },
   tomes(w, d) {
     const B = -d / 2; counter(0, B + 3.2, 5, '#4f4068'); shelf(-3.4, B + .5, 6, false, book); shelf(3.4, B + .5, 6, false, book); shelf(-w / 2 + .5, -.4, 4.4, true, book); shelf(w / 2 - .5, -.4, 4.4, true, book); rug(0, 1.6, 4.4, 5, '#5b4a86')
     for (const [x, c] of [[-1.600, '#c8504a'], [0, '#5b8fc4'], [1.6, '#9a6fb5']]) { box(c, x, 1.28, B + 3.2, .55, .14, .7, 0, .2 * x); part('gem', '#f7ecd0', x, 1.4, B + 3.2, .16, .08, .16, 0, 0, 0, true) }
@@ -92,6 +89,45 @@ const interior = {
     const B = -d / 2; counter(-1.500, B + 3, 6, '#8a5a3c'); shelf(-1.5, B + .5, 6.6, false, (x, y, z, r, i) => i % 3 ? bottle(x, y, z) : part('cyl', '#c9a05a', x, y + .15, z, .22, .3, .22)); hearth(w / 2 - .7, -.6); table(-4.6, 2.6); table(0, 3.4, .9); table(4.4, 3); for (let i = 0; i < 3; i++) { part('cyl', '#7a5140', -w / 2 + 1, .8 + (i === 2 ? 1.1 : 0), B + 4 + (i === 2 ? .6 : i * 1.2), 1.1, 1.2, 1.1, 0, 0, Q) } solid(-w / 2 + 1, B + 4.6, .7, 1.2, 2); rug(1, .4, 4, 2.4, '#a8643c')
     spots.inn = { keeper: world(-1.5, B + 1.8), desk: world(-1.5, B + 4.2), bard: Object.assign(world(w / 2 - 2.8, -2.6), { yaw: turnY - .8 }), seats: [[-4.6, 2.6], [0, 3.4], [4.4, 3]].map(([x, z]) => Object.assign(world(x + 1.5, z + .4), { yaw: turnY - Q * 1.1 })) }
   },
+}
+
+/** Den stora salen, i samma mått som den alltid haft. */
+function hallOfGuild(w, d, h) {
+  const L = -w / 2, B = -d / 2
+  counter(1.5, B + 3.6, 7.500); shelf(1.5, B + .5, 7, false, (x, y, z, r, i) => (r + i) % 5 === 0 ? bottle(x, y, z) : book(x, y, z)); box('#efe6d2', .2, 1.24, B + 3.6, .5, .06, .7, 0, .3); box('#efe6d2', 2.6, 1.24, B + 3.7, .5, .1, .6, 0, -.2); part('orb', '#a6d5e6', 4.3, 1.6, B + 3.6, .6, .6, .6, 0, 0, 0, true); part('cyl', gold, 4.3, 1.28, B + 3.6, .5, .16, .5)
+  spots.guild = { keeper: Object.assign(world(1.5, B + 2.3), {}), desk: world(1.5, B + 4.9), mira: Object.assign(world(w / 2 - 3.6, -.6), { yaw: turnY - Q * .7 }), rest: [[-5.6, 2.2, 1.9], [-3.1, 4.4, -2.4], [5.4, 4.9, -2.2]].map(([x, z, y]) => Object.assign(world(x, z), { yaw: turnY + y })), door: world(0, d / 2 + 3.4), inside: world(0, d / 2 - 2.4) }
+  hearth(w / 2 - .7, -1.8); table(-4.8, 4.2); table(4.6, 5); table(6.8, 2.2, .8); rug(0, 1.6, 4, 8, red); barrel(L + 1, d / 2 - 1.2); barrel(L + 1.9, d / 2 - 1); crate(L + 1.1, d / 2 - 2.3)
+  for (const x of [-6.500, 7.8]) { box(red, x, 4.7, B + .28, 1.5, 2.6, .06); box(gold, x, 4.8, B + .33, .6, .6, .05, 0, 0, .785) } for (const [x, a] of [[-3.8, 0], [-2.700, .2]]) { box('#cfd6da', x, 4.7, B + .4, .12, 2, .05, 0, 0, .7 + a); box('#cfd6da', x, 4.7, B + .42, .12, 2, .05, 0, 0, -.7 - a) }
+  // uppdragstavlan
+  const bx = L + .42, bz = -3.2; box(wood, bx - .08, 2.35, bz, .2, 3.3, 5.6); for (const s of [-1, 1]) box(wood2, bx, 2.1, bz + s * 2.85, .3, 4.2, .3); box(wood2, bx + .05, 4.15, bz, .5, .3, 6.3); box(shade(blue, 0), bx + .2, 4.4, bz, .9, .14, 6.6, 0, 0, .35)
+  const c = document.createElement('canvas'); c.width = 1400; c.height = 820; const b = picture(c, bx + .06, 2.32, bz, 5.3, 3.1, Q); G.questBoard = { canvas: c, tex: b.tex, pos: world(bx + 1.2, bz), mesh: b.mesh }; sign('Quest Board', null, bx + .33, 4.55, bz, 3.4, .72, Q); box(wood, bx + .28, 4.55, bz, .06, .82, 3.5); solid(bx, bz, .3, 3, 4)
+  // trappan upp, med rep för
+  const sx = w / 2 - 1.5; for (let i = 0; i < 9; i++) { box(i % 2 ? '#8a6349' : '#7d5845', sx, .22 + i * .42, B + 4.6 - i * .48, 2.2, .44, .52); box(wood, sx, (i * .42) / 2, B + 4.6 - i * .48, 2, i * .42 + .01, .5) } for (const s of [-1, 1]) for (let i = 0; i < 5; i++) part('cyl', wood, sx + s * 1.12, .9 + i * .84, B + 4.5 - i * .96, .1, 1.3, .1); for (const s of [-1, 1]) box(wood, sx + s * 1.12, 3.1, B + 2.6, .12, .12, 5.1, .72); box(red, sx, 1, B + 5.05, 1.9, .07, .07); solid(sx, B + 2.5, 1.2, 2.5, 5); sign('Staff Only', null, sx, 4.9, B + .3, 2, .5); spots.guild.stairs = world(sx, B + 6)
+}
+/** Bakrummet: skåp, kartor, kaminen och Bertils låda. */
+function backroom(w, d) {
+  const B = -d, wall = '#e2d3b4', gap = [-5.9, 1.1]; for (const [a, b] of [[-w / 2, gap[0] - gap[1]], [gap[0] + gap[1], w / 2]]) { const x = (a + b) / 2, l = b - a; box(wall, x, 3.2, 0, l, 6.4, .3); box('#8b8078', x, .3, 0, l, .7, .42); box(wood, x, 3.4, 0, l, .2, .4); solid(x, 0, l / 2, .22, 6) } box(wall, gap[0], 4.75, 0, 2.2, 3.3, .3); box(wood, gap[0], 3.15, 0, 2.7, .3, .5); for (const s of [-1, 1]) box(wood, gap[0] + s * 1.15, 1.55, 0, .26, 3.1, .5)
+  for (let i = 0; i < 7; i++) { const x = -1 + i * 1.3; box(i % 2 ? '#6b7a72' : '#5e6b66', x, 1.4, B + .5, 1.2, 2.8, .7); box(ink, x + .4, 1.5, B + .88, .08, .3, .05); for (let k = 0; k < 3; k++) box(ink, x, 2.3 + k * .12, B + .87, .6, .04, .03) } solid(2.9, B + .5, 4.6, .5, 3)
+  for (let i = 0; i < 2; i++) { const x = -w / 2 + 1.5, z = B + 1.8 + i * 3; for (const y of [.5, 2]) { box('#8d6748', x, y, z, 1.6, .16, 2.4); box(cream, x, y + .16, z, 1.4, .18, 2.2); box(i ? blue : red, x, y + .26, z + .3, 1.44, .1, 1.5) } for (const a of [-1, 1]) for (const b of [-1, 1]) box(wood, x + a * .78, 1.3, z + b * 1.2, .12, 2.6, .12); solid(x, z, .85, 1.25, 2.6) }
+  hearth(w / 2 - .7, B + 4.4); box('#94694d', 1.6, 1, B + 4.6, 3.6, .14, 2); for (const a of [-1, 1]) for (const b of [-1, 1]) box(wood, 1.6 + a * 1.6, .5, B + 4.6 + b * .8, .16, 1, .16); solid(1.6, B + 4.6, 1.8, 1, 1); box(cream, 1.5, 1.09, B + 4.6, 2.6, .03, 1.4, 0, .06); for (let i = 0; i < 6; i++) box(R.pick([red, blue, '#4d7a5a']), .6 + R() * 2, 1.13, B + 4.1 + R(), .1, .1, .1); part('cyl', '#c9a05a', 3, 1.2, B + 5.1, .2, .26, .2); crate(6.3, -1.2); crate(7.2, -1.4); crate(6.7, -1.3, .8, .9); barrel(-3, B + .9); barrel(5, -.9); part('orb', '#e6dcc4', -1.4, 3.05, B + .5, .34, .36, .4); rug(-3.6, B + 4.6, 3.4, 4.4, '#4d7a5a'); lamps.push({ pos: world(0, -d / 2, 4.6), hall: halls[0] }); chandelier(-1, 5.2, .8)
+  Object.assign(spots.guild, { back: world(gap[0], -2), bunk: world(-w / 2 + 3, B + 3.4), hand: Object.assign(world(5.4, -2.4), { yaw: turnY - .6 }) })
+}
+/** Gillesmästarens kontor, en trappa upp. Ligger för sig självt långt bort, ingen annan väg leder dit. */
+function office() {
+  const x0 = DEPTH + 60, z0 = 0, w = 15, d = 12, h = 5, H = { id: 'office', name: 'The Guildmaster’s Office', x0: x0 - w / 2, x1: x0 + w / 2, z0: z0 - d / 2, z1: z0 + d / 2, h, y: 4, calm: true }; caves.push(H); deck({ x0: H.x0 - 1, x1: H.x1 + 1, z0: H.z0 - 1, z1: H.z1 + 1, h: 4 })
+  frame(x0, z0, 0, () => {
+    for (let i = 0; i < 16; i++) box(i % 2 ? '#6e4636' : '#7a503d', -w / 2 + (i + .5) * w / 16, -.03, 0, w / 16 - .02, .1, d); box('#4a3029', 0, h + .1, 0, w + .6, .2, d + .6); for (let i = 0; i < 5; i++) box(wood, 0, h - .16, -d / 2 + (i + .5) * d / 5, w, .34, .3)
+    for (const [x, z, a, b] of [[0, -d / 2, w, .4], [0, d / 2, w, .4], [-w / 2, 0, .4, d], [w / 2, 0, .4, d]]) { box('#7c5a45', x, .9, z, a + .06, 1.8, b + .06); box('#3d5a55', x, 3.4, z, a, 3.4, b); box(gold, x, 1.84, z, a + .12, .07, b + .12); box(wood, x, h - .06, z, a + .1, .2, b + .1); solid(x, z, a / 2 + .05, b / 2 + .05, h) }
+    // det stora fönstret bakom skrivbordet, och skrivbordet
+    box(wood, 0, 2.9, -d / 2 + .22, 6.4, 3.7, .12); for (let i = -2; i <= 2; i++) { box('#ffe3a6', i * 1.22, 2.9, -d / 2 + .27, 1.12, 3.4, .1, 0, 0, 0, true); box(wood, i * 1.22, 2.9, -d / 2 + .33, 1.14, .07, .07) } for (const s of [-1, 1]) { box(red, s * 3.7, 2.8, -d / 2 + .4, .9, 4, .3); box(gold, s * 3.7, 3, -d / 2 + .56, .9, .12, .05) } box(red, 0, 4.7, -d / 2 + .42, 8.4, .5, .34)
+    box('#6a4236', 0, .55, -2.4, 4.4, 1.1, 1.5); box('#8a5a44', 0, 1.14, -2.4, 4.8, .12, 1.8); for (const s of [-1, 1]) { box(gold, s * 1.7, .6, -1.63, .9, .7, .04); box(gold, s * 2.24, 1.14, -2.4, .06, .14, 1.82) } solid(0, -2.4, 2.4, .95, 1.2); box(cream, -.6, 1.22, -2.2, .6, .03, .8, 0, .2); box(cream, .3, 1.23, -2.3, .55, .06, .75, 0, -.15); part('cyl', ink, 1.3, 1.3, -2.5, .16, .22, .16); part('orb', '#a6d5e6', -1.7, 1.5, -2.6, .5, .5, .5, 0, 0, 0, true); part('cyl', gold, -1.7, 1.24, -2.6, .4, .12, .4); part('gem', '#d94a5a', 1.9, 1.4, -2.7, .3, .4, .3, 0, 0, 0, true)
+    box('#5b2f33', 0, 1.3, -4.3, 1.5, 2.4, .3); box('#5b2f33', 0, .7, -3.9, 1.5, .3, 1); part('orb', gold, 0, 2.6, -4.3, .3, .3, .3)
+    // bokhyllor, eldstad, troféer
+    shelf(-w / 2 + .6, -1.4, 6, true, book); shelf(-w / 2 + .6, 3.6, 3, true, (x, y, z, r, i) => i % 2 ? bottle(x, y, z) : book(x, y, z)); hearth(w / 2 - .8, .4); const S = [w / 2 - .5, 3.9, .4]; part('orb', '#efe6d2', S[0] - .5, S[1], S[2], 1, .8, .9); part('cone', '#efe6d2', S[0] - 1.1, S[1] - .2, S[2], .6, 1, .5, 0, 0, Q); for (const s of [-1, 1]) { part('cone', '#ddd2bd', S[0] - .2, S[1] + .6, S[2] + s * .5, .25, 1.1, .25, s * .5, 0, -.5); part('orb', '#d9603a', S[0] - .85, S[1] + .1, S[2] + s * .26, .18, .18, .12, 0, 0, 0, true) }
+    for (const s of [-1, 1]) { box('#cfd6da', 4.6 + s * .02, 3.5, -d / 2 + .3, .13, 2.4, .05, 0, 0, s * .7); box(gold, 4.6 + s * .8, 2.8, -d / 2 + .3, .5, .1, .1, 0, 0, s * .7) } box(gold, -5, 3.1, -d / 2 + .25, 2, 2.4, .08); box('#35507f', -5, 3.1, -d / 2 + .3, 1.7, 2.1, .06); part('orb', '#f2d2b8', -5, 3.4, -d / 2 + .34, .6, .7, .05); part('orb', '#dfe6ea', -5, 3.6, -d / 2 + .33, .85, .8, .04)
+    rug(0, 1.3, 5.6, 6, '#7c2f38'); for (const s of [-1, 1]) { box('#5b2f33', s * 1.7, .5, .9, 1.1, .3, 1.1, 0, s * .3); box('#5b2f33', s * 1.9, 1.1, 1.35, 1.1, 1.2, .24, 0, s * .3); solid(s * 1.8, 1.1, .5, .5, 1.2); part('cyl', '#5f7a4c', s * 6.4, .4, 5, .7, .8, .7); for (let i = 0; i < 7; i++) part('ball', R.pick(['#5e8a4a', '#6f9b46', '#4f7a44']), s * 6.4 + (R() - .5) * .9, 1.1 + R() * 1.4, 5 + (R() - .5) * .7, .7, .6, .7) } chandelier(0, h - 1.1, 1.3); lamps.push({ pos: world(0, .5, h - 1.5), hall: H })
+    box(wood, 0, 1.6, d / 2 - .22, 2, 3.2, .16); box('#8a5842', 0, 1.55, d / 2 - .3, 1.7, 3, .1); part('orb', gold, .66, 1.5, d / 2 - .38, .14, .14, .14); spots.office = { desk: Object.assign(world(0, -3.55), { yaw: 0 }), door: world(0, d / 2 - 1.3), front: world(0, -.7), aide: Object.assign(world(2.4, 4), { yaw: PI }) }
+  }, 4)
 }
 
 // ---------- Torg, marknad, gård, arena, stall ----------
@@ -167,7 +203,7 @@ function ruin(x, z, i) { frame(x, z, i * .7, () => { for (let k = 0; k < 7; k++)
 
 export function buildTowns() {
   royalCastle(); cityWall(); plaza(); for (const h of halls) frame(h.x, h.z, h.ry, () => hall(h), CITY.h)
-  grounds(); const fruit = ['ball', '#c04a3f', '#d9a441', '#7fa356'], fish = ['orb', '#8fa6b5', '#6d8a9c', '#c9a07a'], cloths = ['box', red, blue, '#4d7a5a', '#b7a0d0'], pots = ['bell', '#a8643c', '#8a6a3c', '#5b6a88']
+  office(); grounds(); const fruit = ['ball', '#c04a3f', '#d9a441', '#7fa356'], fish = ['orb', '#8fa6b5', '#6d8a9c', '#c9a07a'], cloths = ['box', red, blue, '#4d7a5a', '#b7a0d0'], pots = ['bell', '#a8643c', '#8a6a3c', '#5b6a88']
   stall(-12.500, 3, Q, red, fruit); stall(-11.500, 17, Q * 1, '#c08a3a', pots); stall(12.5, 3, -Q, blue, fish); stall(12.5, 15, -Q, '#4d7a5a', cloths); stall(8, 25.500, PI, '#7a5276', fruit); const n = district(); quarters()
   mill(196, 132); mill(-196, 58); mill(-78, 204); stops.forEach((p, i) => p.realm === 'elf' || p.realm === 'beast' ? hamlet(p[0], p[1], p.realm) : village(p[0], p[1], i, p.realm === 'human')); camps.forEach(camp); buildAbroad(ruin)
   for (let i = 0, k = 0; i < 400 && k < 16; i++) { const a = R() * TAU, r = R.range(240, 540), x = sin(a) * r, z = cos(a) * r, d = road(x, z), h = height(x, z); if (d > 12 && d < 40 && h > -1 && h < 20 && !camps.some(c => hypot(c.x - x, c.z - z) < c.r + 16) && !stops.some(([p, q]) => hypot(p - x, q - z) < 36)) { ruin(x, z, i); k++ } }
@@ -180,6 +216,8 @@ export function buildTowns() {
   frame(210, -130, 0, () => { for (let i = 0; i < 11; i++) { const a = i * .571; part('gem', '#6fb7bd', sin(a) * 10, 1, cos(a) * 10, 1.3, 4 + (i % 3) * 1.4, 1.3, .2, a, 0, true) } })
 for (let i = 0; i < 190; i++) { const a = R() * TAU, r = 2060 + R() * 260, h = 70 + R() * 140, w = 80 + R() * 130; frame(r * sin(a), r * cos(a), 0, () => part('cone', R.pick(['#6f8ba3', '#7b97a6', '#8597ad']), 0, h * .5 - 8, 0, w, h, w), 0) }
 
+  spots.wells = [{ x: PLAZA.x, z: PLAZA.z, r: 4.6 }, { x: MARKET.x, z: MARKET.z, r: 2.2 }, { x: PARK.x, z: PARK.z, r: 5.4 }, ...[[24, 48], [-46, 44], [-118, -70], [118, 84], [120, -66], [-120, 84]].map(([x, z]) => ({ x, z, r: 1.1 })), ...seats.map(c => c.id === 'beast' ? { x: c.x + 5.5, z: c.z + 14, r: 1 } : { x: c.x, z: c.z, r: 2.8 }), ...stops.map(p => ({ x: p[0] + 7.5, z: p[1] + 1.5, r: 1 }))]
+  for (const w of spots.wells.slice(9)) if (w.r < 1.05) frame(w.x, w.z, 0, () => { part('cyl', stone2, 0, .45, 0, 1.9, .9, 1.9); part('cyl', '#4a8494', 0, .86, 0, 1.5, .08, 1.5); for (const s of [-1, 1]) box(wood, s * .86, 1.35, 0, .14, 2.1, .14); part('cone', '#9c5a3d', 0, 2.75, 0, 2.6, .9, 2.6); solid(0, 0, .9, .9, 1.4) })
   raiseSpires(); finish()
   return n
 }

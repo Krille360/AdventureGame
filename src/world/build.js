@@ -18,6 +18,8 @@ let M = new T.Matrix4()
 export let turnY = 0
 /** Allt som ritas i fn hamnar i ett eget koordinatsystem med golvet på marken. */
 export function frame(x, z, ry, fn, y = height(x, z)) { const old = M, ot = turnY; M = new T.Matrix4().makeRotationY(ry).setPosition(x, y, z); turnY = ry; fn(); M = old; turnY = ot }
+/** Allt i fn ritas förskjutet inom samma ram. */
+export function shift(dx, dz, fn) { const old = M; M = M.clone().multiply(new T.Matrix4().makeTranslation(dx, 0, dz)); fn(); M = old }
 export const world = (x, z, y = 0) => new T.Vector3(x, y, z).applyMatrix4(M)
 /** Lägger en form i en gemensam bunt som ritas i ett svep. lit = lyser när det är mörkt. */
 export function part(k, c, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0, lit = false) {

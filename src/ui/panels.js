@@ -303,4 +303,5 @@ export const menu = page(() => {
   el.querySelectorAll('input').forEach(i => { const k = i.dataset.k; i.value = s[k]; i.oninput = () => { s[k] = +i.value; G.audio.volume = s.volume; G.audio.music = s.music; G.audio.levels() }; i.onchange = () => { save(); G.audio.play('hit') } })
 })
 const restart = page(() => open('Retire this hero?', '<p>The hero hangs up the sword for good and leaves your list. A class and a life are chosen once. You will start over with somebody new.</p>', [['Keep playing', back], ['Retire for good', () => { G.over = true; if (G.who) { bury(G.who, 'a quiet retirement'); location.reload() } else wipe() }]]))
+G.kitchen = () => kitchen()
 Object.assign(pages, { stats, character, bag, journal, party, map })
