@@ -36,7 +36,7 @@ const guardTalk = ['Move along, citizen.', 'Weapons sheathed inside the walls.',
 
 export class Townsman extends Creature {
   constructor(o) {
-    super(person(o.look), o.x, o.z, { max: o.role === 'guard' ? 1 : 160, r: .42, voice: 'human', kind: 'folk', blood: '#8c3a3a', yaw: o.yaw ?? 0, ...o })
+    super(person(o.named || o.ruler ? { fine: true, ...o.look } : o.look), o.x, o.z, { max: o.role === 'guard' ? 1 : 160, r: .42, voice: 'human', kind: 'folk', blood: '#8c3a3a', yaw: o.yaw ?? 0, ...o })
     this.realm = o.realm ?? 'empire'; this.net_ = o.net ?? this.realm; this.net = nets[this.net_]; this.links = this.net.links; if (o.name === undefined) this.name = 'Townsperson'
     this.home2 = this.yaw; this.anim = new Animator(this.rig, o.stance ?? 'none'); if (o.role === 'guard') { this.trail = new Trail('#dfe6ea', 10); this.hp = this.max = 900; this.weight = 2.2 }
     this.t = range(0, 5); this.owl = random() < .35; this.state = 'calm'; this.side = range(-2.2, 2.2); this.talkT = range(5, 40); if (o.walk) { this.at = o.walk; this.next = pick(this.links[o.walk]) } if (o.up) this.pos.y += o.up

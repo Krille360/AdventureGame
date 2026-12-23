@@ -56,6 +56,7 @@ import * as trade from './systems/trade.js'
 import * as craft from './systems/craft.js'
 import * as life from './systems/life.js'
 import * as guild from './systems/guild.js'
+import * as larder from './systems/larder.js'
 import * as goods from './systems/goods.js'
 import * as gifts from './systems/gifts.js'
 import { depths } from './world/depths.js'
@@ -96,7 +97,7 @@ async function boot() {
     // grafiken sänks bara om spelaren själv slagit på det i menyn
     if (s.autoGfx && G.running && !G.paused && !document.hidden) { slow = raw > .031 ? slow + raw : max(0, slow - raw * 2); if (slow > 5 && s.quality !== 'low') { slow = -8; s.quality = { ultra: 'high', high: 'medium' }[s.quality] ?? 'low'; G.applyQuality(); G.hud.tell(`Graphics lowered to ${s.quality} to keep things smooth. Change it in the menu.`) } }
     G.music.update(mood()); if (G.running && !G.paused) { step(raw, sky); if ((saveT -= raw) < 0) { saveT = 6; persist() } } camera(raw); draw() }
-  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue, figures: { person, brute, dressed, classes, Animator, clips, tangled }, arena: { spar, challenge, watch, versus, tournament, recs, ladder, partners }, brain: { duelist, snapshot, forget, verdict }, Fighter, updateCombat, clearCombat, habits, minds, sys: { wilds, flora, trade, craft, life, guild, goods, premises, gifts, depths, market } }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
+  G.debug = { step: (dt, n = 1) => { for (let i = 0; i < n; i++) { step(dt, sky); camera(dt) } }, draw, G, s, UI, prey, give, T, library, learn, duel, toggleBuddy, law, map: worldMap, spots, lairs, nav, catalogue, figures: { person, brute, dressed, classes, Animator, clips, tangled }, arena: { spar, challenge, watch, versus, tournament, recs, ladder, partners }, brain: { duelist, snapshot, forget, verdict }, Fighter, updateCombat, clearCombat, habits, minds, sys: { wilds, flora, trade, craft, life, guild, goods, premises, gifts, depths, market, larder } }; if (import.meta.env.DEV || location.hash === '#debug') window.eldoria = G.debug
   requestAnimationFrame(loop)
 }
 let ambience, dummies, moodFx
@@ -180,7 +181,7 @@ function prompt() {
     for (const f of G.fighters) if (f.rival && f.alive && !f.rogue && !f.bout && !f.foe && dist(f.pos, p.pos) < 3) offer(f.pos, 3, `Talk to ${f.name}`, () => UI.adventurer(f.rival))
     for (const b of boxes) if (!b.open) offer(b.pos, 3, 'Open chest', () => openChest(b)); for (const w of stones) if (s.found.includes(w.i)) offer(w.pos, 3, 'Travel by waystone', UI.map)
     for (const a of [...G.enemies, ...G.animals]) { if (a.lootable) offer(a.dragon ? { x: p.pos.x + max(0, dist(a.pos, p.pos) - 6), z: p.pos.z } : a.pos, 2.6 + a.r, `Carve ${a.name}`, () => butcher(a)) }
-    const f = nearFire(); if (f) offer(f.pos, 5, f.own || f.village || f.camp ? 'Cook and rest' : 'Cook', UI.kitchen); if (s.accepted.includes(4)) for (const a of G.animals) if (!a.dead && a.active && ['Hare', 'Fox', 'Deer'].includes(a.name) && !s.observed.includes(a.name)) offer(a.pos, 8, `Sketch the ${a.name.toLowerCase()}`, () => { s.observed.push(a.name); G.earn(25); G.audio.play('quest'); G.hud.tell(`Sketched: ${a.name}`) })
+    const f = nearFire(); if (f) offer(f.pos, 5, f.own || f.village || f.camp ? 'Cook and rest' : 'Cook', () => UI.kitchen()); if (s.accepted.includes(4)) for (const a of G.animals) if (!a.dead && a.active && ['Hare', 'Fox', 'Deer'].includes(a.name) && !s.observed.includes(a.name)) offer(a.pos, 8, `Sketch the ${a.name.toLowerCase()}`, () => { s.observed.push(a.name); G.earn(25); G.audio.play('quest'); G.hud.tell(`Sketched: ${a.name}`) })
   }
   G.hud.prompt(text, fn, t2, f2)
 }
@@ -192,7 +193,7 @@ G.onKill = (a, src, o) => {
   if (src?.rival && !(src.follow > G.time)) { src.rival.m.xp += (a.xp ?? 0) * .5; const part = min(1, (a.byPlayer ?? 0) / a.max); if (part < .15) return; a = Object.assign(Object.create(a), { xp: Math.round((a.xp ?? 0) * part), gold: Math.round((a.gold ?? 0) * part) }) }
   if (src?.kind === 'monster') return // vargen tog den, inte du
   if (o.midas) { const g = Math.round((a.gold ?? 5) * 1.5); s.gold += g; G.fx.spark(a.pos, '#f0d27a', { n: 14 }) } if (G.player.clsId === 'alchemist') G.player.gain(14)
-  s.gold += a.gold ?? 0; G.earn(a.xp ?? 0); if (a.gold) G.hud.loot({ name: `gold, ${a.xp} XP` }, a.gold)
+  { const k = G.player.buffs.midas ? 2 : 1; if (a.gold) a = Object.assign(Object.create(a), { gold: a.gold * k }); if (k > 1 && a.gold) G.fx.spark(a.pos, '#f0d27a', { n: 16 }) } s.gold += a.gold ?? 0; G.earn(a.xp ?? 0); if (a.gold) G.hud.loot({ name: `gold, ${a.xp} XP` }, a.gold)
   if (a.kind === 'folk') { fame(a.realm ?? 'empire', -8); return } if (a.kind === 'monster') fame(law.here ?? 'empire', a.boss ? 4 : .12)
   if (a.kind === 'animal') { s.totals.animal = (s.totals.animal ?? 0) + 1; return } s.totals[a.type ?? 'dragon'] = (s.totals[a.type ?? 'dragon'] ?? 0) + 1; if (a.type === 'slime') s.kills++; if (a.type === 'golem') s.run++
   if (a.dragon) { if (a.index === 3) { give('dragon', 2); give('scale', 3); G.hud.shout('Vesper', '“Enough. You fight like someone who returns things. Bring me my child.” She leaves a shed tail behind.') } else { G.hud.tell(`${a.name} is slain. The whole continent felt it.`); if (a.index === 4) { s.pact = null; G.hud.system('The sky is empty', ['<b>Aurelion</b> is dead. The mountain above Lightholm is quiet for the first time in four hundred years.', 'Nobody in the city is quite sure whether to cheer.']) } } } save()

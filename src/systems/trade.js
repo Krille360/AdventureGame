@@ -22,7 +22,7 @@ const cityId = () => { const c = townHere(G.player.pos.x, G.player.pos.z, 10); r
 /** Lagret för en köpare i en stad. Storstäderna har större kassor. */
 export function store(kind, city = cityId()) {
   if (kind === 'guild') city = 'empire'; const T = s.trade ??= { t: 0, shops: {} }, key = city + '.' + kind; if (T.shops[key]) return T.shops[key]; const big = city === 'empire' ? 2.4 : seats.find(c => c.id === city)?.capital ? 1.5 : 1, K = KINDS[kind], S = T.shops[key] = { gold: round(K.purse * big), big, stock: {} }
-  if (kind === 'kitchen') Object.assign(S.stock, { bread: 9, apple: 10, ale: 10, stew: 4, small_c: 3 }); if (kind === 'apothecary') Object.assign(S.stock, { 'potion~0': 4, potion: 3, 'mana~0': 3, mana: 2, antidote: 3, 'might~0': 2, ember: 2, swift: 1 }); if (kind === 'smithy') Object.assign(S.stock, { iron: 3, copper: 5, coal: 8 }); return S
+  if (kind === 'kitchen') Object.assign(S.stock, { bread: 9, apple: 10, ale: 10, stew: 4, small_c: 3, potato: 8, carrot: 8, egg: 8, flour: 5, milk: 5, cheese: 4, button: 6, honey: 3, spice: city === 'beast' ? 8 : 2, rice: city === 'beast' || city === 'human' ? 7 : 2, toast: 2, ...Object.fromEntries(specials(city).map(id => [id, 2])) }); if (kind === 'apothecary') Object.assign(S.stock, { 'potion~0': 4, potion: 3, 'mana~0': 3, mana: 2, antidote: 3, 'might~0': 2, ember: 2, swift: 1, mystery: 3, giggle: 2, fizz: 2, charm: 1, cloud: 1, 'tiny_p~0': 1 }); if (kind === 'smithy') Object.assign(S.stock, { iron: 3, copper: 5, coal: 8 }); return S
 }
 /** Brist driver upp priset, överflöd sänker det. */
 const demand = (S, id) => clamp(1.3 - (S.stock[id] ?? 0) * .07, .55, 1.3)
@@ -38,12 +38,16 @@ export function sellTo(kind, id, n = 1) {
 export function buyFrom(kind, id, n = 1) { const S = store(kind); let got = 0; while (got < n && (S.stock[id] ?? 0) > 0) { const c = buyPrice(kind, id); if (s.gold < c) break; s.gold -= c; S.gold += c; if (--S.stock[id] <= 0) delete S.stock[id]; give(id, 1); got++ } if (got) { G.audio.play('coin'); save() } return got }
 
 // ---------- Folkets eget arbete ----------
-const cooked = ['small_c', 'game_c', 'small_c', 'wolf_c', 'fish_c'], brewed = ['potion', 'potion', 'mana', 'mana', 'antidote', 'might', 'swift', 'ember', 'iron_p', 'potion2', 'mana2']
+/** Vad varje stads kök är känt för. */
+const SPECIAL = { empire: ['pie', 'pancakes', 'tart', 'broth', 'omelette'], elf: ['salad', 'tea', 'sorbet', 'dumplings'], beast: ['curry', 'noodles', 'shroom_s', 'fish_h'], human: ['chowder', 'riceballs', 'tea', 'potato_b'] }
+function specials(city) { const c = seats.find(q => q.id === city); return SPECIAL[c?.realm ?? city] ?? SPECIAL.empire }
+const PANTRY = ['potato', 'carrot', 'egg', 'flour', 'milk', 'cheese', 'button', 'honey', 'spice', 'rice']
+const cooked = ['small_c', 'game_c', 'small_c', 'wolf_c', 'fish_c'], brewed = ['potion', 'potion', 'mana', 'mana', 'antidote', 'might', 'swift', 'ember', 'iron_p', 'potion2', 'mana2', 'mystery', 'mystery', 'giggle', 'fizz', 'charm', 'cloud', 'tiny_p', 'float', 'mischief', 'thunder', 'giant_p', 'honey_p', 'hiccup']
 const count = S => Object.values(S.stock).reduce((a, b) => a + b, 0), take = (S, id) => { if (--S.stock[id] <= 0) delete S.stock[id] }
 function hour() {
   for (const key in s.trade.shops) {
     const S = s.trade.shops[key], kind = key.split('.')[1], K = KINDS[kind]; if (S.closed) continue; S.gold = min(K.cap * S.big, S.gold + round(K.income * S.big)); const add = (id, cap, n = 1) => { if ((S.stock[id] ?? 0) < cap) S.stock[id] = (S.stock[id] ?? 0) + n }
-    if (kind === 'kitchen') { add('bread', 10, 2); add('ale', 10, 2); add('apple', 10); if (random() < .5) add('stew', 5); if (random() < .4) add(pick(cooked), 3) } // jägarna i trakten bär in lite var dag
+    if (kind === 'kitchen') { add('bread', 10, 2); add('ale', 10, 2); add('apple', 10); if (random() < .5) add('stew', 5); if (random() < .4) add(pick(cooked), 3); for (let i = 0; i < 3; i++) add(pick(PANTRY), 9, 2); if (random() < .6) add(pick(specials(key.split('.')[0])), 3) } // jägarna i trakten bär in lite var dag
     if (kind === 'apothecary' && random() < .55) { const id = pick(brewed); if (level() + 3 >= (items[id].lv ?? 1)) add(random() < .72 ? graded(id, 0) : id, 4) } // byns alkemister brygger tunt
     if (kind === 'smithy' && random() < .6) add(pick(['copper', 'coal', 'iron', 'coal']), 8)
     // invånarna handlar det mesta som ligger framme

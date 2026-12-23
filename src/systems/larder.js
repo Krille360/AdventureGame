@@ -2,15 +2,14 @@
 import * as T from 'three'
 import { G } from '../core/game.js'
 import { s, save } from '../core/state.js'
-import { height, hallAt } from '../world/map.js'
+import { hallAt } from '../world/map.js'
 import { fires, lamps } from '../world/town.js'
 import { flame } from '../gfx/fx.js'
 import { items } from './goods.js'
 import { nourish } from './needs.js'
-import { toon } from '../gfx/toon.js'
-import { dist, floor, random, sin, cos, max } from '../core/math.js'
+import { dist, floor, random, sin, max } from '../core/math.js'
 
-const buffText = { fed: 'Well Fed', swift: 'Light Feet', wolf: 'Wolf’s Bite', hide: 'Thick Skin', dragon: 'Dragon’s Heart', bounce: 'Springy', haste: 'Blade Dance', oath: 'Iron Oath', might: 'Strong', haste2: 'Quick', giant: 'Enormous', flow: 'Flowing', crit: 'Sharp Senses', renew: 'Mending', ward: 'Warded', rested: 'Well Rested' }
+const buffText = { fed: 'Well Fed', swift: 'Light Feet', wolf: 'Wolf’s Bite', hide: 'Thick Skin', dragon: 'Dragon’s Heart', bounce: 'Springy', haste: 'Blade Dance', oath: 'Iron Oath', might: 'Strong', haste2: 'Quick', giant: 'Enormous', flow: 'Flowing', crit: 'Sharp Senses', renew: 'Mending', ward: 'Warded', rested: 'Well Rested', kindled: 'Burning Edge', rimed: 'Frozen Edge', charged: 'Storm Edge', feather: 'Featherlight', stone: 'Stoneskin', overload: 'Overloaded', warm: 'Warm', tiny: 'Tiny', float: 'Pondskipper', midas: 'Golden Touch', luck: 'Lucky' }
 export { items }
 export const buffName = k => buffText[k]
 export const have = id => s.bag[id] ?? 0
@@ -26,15 +25,15 @@ export function butcher(a) {
 }
 
 /** Hur olika sorters mat hålls. */
-const hand = { meat: 'meat', roast: 'meat', skewer: 'skewer', jelly: 'apple', bread: 'bread', fish: 'fish', apple: 'apple', drink: 'mug', herb: 'leaf' }
+const hand = { meat: 'meat', roast: 'meat', skewer: 'skewer', jelly: 'apple', bread: 'bread', fish: 'fish', apple: 'apple', drink: 'mug', herb: 'leaf', mushroom: 'apple', carrot: 'skewer', cheese: 'bread', jar: 'mug', bowl: 'mug', plate_f: 'bread', pie: 'bread', dumpling: 'apple', noodles: 'mug', riceball: 'apple', pancake: 'bread', ice: 'mug', feast: 'meat' }
 export function eat(id) {
   const p = G.player, it = items[id]; if (!it?.heal || !have(id) || !p.alive || p.busy) return false
-  p.anim.what = { id: hand[it.kind] ?? 'meat', color: it.color }; p.act(it.kind === 'drink' ? 'drink' : 'eat', { face: null, walk: .55, lock: 1.05, at: { .45: () => G.audio.play('munch', p.pos), .8: () => {
+  p.anim.what = { id: hand[it.kind] ?? 'meat', color: it.color }; p.act(['drink', 'jar'].includes(it.kind) ? 'drink' : 'eat', { face: null, walk: .55, lock: 1.05, at: { .45: () => G.audio.play('munch', p.pos), .8: () => {
     if (!have(id)) return; give(id, -1); G.audio.play('munch', p.pos); p.heal(p.max * it.heal * (p.clsId === 'alchemist' ? 1.25 : 1)); s.eaten++; nourish(it); G.fx.icon({ x: p.pos.x, y: p.pos.y + 2.2, z: p.pos.z }, 'heart', '#d9737c', { size: .6, life: .8 })
     if (it.raw && random() < (id === 'goblin' ? .7 : .4)) { p.sick = 7; G.hud.tell(id === 'dragon' ? 'It is still warm. Your stomach disagrees with a legend.' : 'Raw meat. Your stomach files a complaint.') }
     if (id === 'goblin_c') random() < .55 ? (p.buffs.crit = 75, G.hud.tell('Genius! Critical hits come easily for 75 s.')) : (p.sick = 5, G.hud.tell('That was the other kind of surprise.'))
     if (id === 'dragon_c') { s.vigor += 15; G.hud.tell('Your heart beats like a forge. Permanently +15 life!'); G.fx.pillar(p.pos, 1, 6, '#f2a03d') }
-    if (it.buff) p.buffs[it.buff[0]] = it.buff[1]; save()
+    if (it.buff) p.buffs[it.buff[0]] = Math.max(it.buff[1], p.buffs[it.buff[0]] ?? 0); if (it.also) p.buffs[it.also[0]] = Math.max(it.also[1], p.buffs[it.also[0]] ?? 0); save()
   } } }); return true
 }
 /** Snabbknapp: den lagade mat som passar bäst just nu. */

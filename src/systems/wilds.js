@@ -36,8 +36,8 @@ function work(clip, tool, n, onHit, done) {
 const face = t => { const p = G.player; p.yaw = heading(p.pos, t) }
 export function forage(t) {
   const p = G.player; if (busy(p)) return; face(t)
-  if (t.kind === 'bush') return p.act('gather', { face: p.yaw, walk: 0, still: true, at: { .6: () => { t.e.picked = s.day; const b = biome(t.x, t.z), n = lucky(1 + random()); give('herb', n); if (random() < .5) give('berries', 1 + floor(random() * 3)); if (random() < .5) give('leaf', 2); if (b === 'deep' && random() < .3) give('shroom', 1); G.audio.play('pickup', p.pos); save() } } })
-  if (t.kind === 'shroom') return p.act('gather', { face: p.yaw, walk: 0, still: true, at: { .6: () => { t.e.picked = s.day; give('shroom', lucky(1)); G.audio.play('pickup', p.pos); save() } } })
+  if (t.kind === 'bush') return p.act('gather', { face: p.yaw, walk: 0, still: true, at: { .6: () => { t.e.picked = s.day; const b = biome(t.x, t.z), n = lucky(1 + random()); give('herb', n); if (random() < .5) give('berries', 1 + floor(random() * 3)); if (random() < .5) give('leaf', 2); if (random() < .4) give('button', 1 + floor(random() * 2)); if (b === 'deep' && random() < .3) give('shroom', 1); G.audio.play('pickup', p.pos); save() } } })
+  if (t.kind === 'shroom') return p.act('gather', { face: p.yaw, walk: 0, still: true, at: { .6: () => { t.e.picked = s.day; give('shroom', lucky(1)); if (random() < .6) give('button', lucky(2)); G.audio.play('pickup', p.pos); save() } } })
   if (t.kind === 'rock') return p.act('gather', { face: p.yaw, walk: 0, still: true, at: { .6: () => { t.e.taken = (t.e.taken ?? 0) + 1; give('stone', lucky(2)); G.audio.play('stone', p.pos, .5); save() } } })
   // träd: löv för hand eller med kniv, bark kräver kniv eller yxa
   const blade = s.tools.knife ? 'knife' : s.tools.axe ? 'axe' : null; t.e.picks = (t.e.picks ?? 0) + 1

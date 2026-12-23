@@ -8,6 +8,7 @@ import { G } from '../core/game.js'
 import { V, arc, area, strike, shoot, zone, zonesOf, lob, mid, prey, foes, popup } from './combat.js'
 import { height, move } from '../world/map.js'
 import { Homunculus } from './fighter.js'
+import { arcana } from './arcana.js'
 import { slime, quadruped } from '../actors/beasts.js'
 import { lathe } from '../gfx/kit.js'
 import { toon, flat } from '../gfx/toon.js'
@@ -277,6 +278,7 @@ export const extras = {
     mutagen: { name: 'Mutagen', icon: 'giant', cost: 45, cd: 28, desc: 'Drink something you should not. Twelve seconds of being very large, very strong and hard to stop.', use(f) { f.act('eat', { speed: 1.8, lock: .6, at: { .5: () => { snd('bubble', f, 1.5); G.audio.voice('orc', 'alert', f.pos, 1.2); G.fx.explode(V(f.pos.x, f.pos.y + 1, f.pos.z), 1.8, ['#eef5c8', '#b5d56a', '#7e9f45']); f.buffs.giant = 12; f.buffs.might = 12; f.buffs.hide = 12 } } }) } },
   },
 }
+Object.assign(extras.mage, arcana({ snd, friends, groundAim, orb }))
 export const brewList = brews
 
 export const classes = { swordsman, knight, hunter, mage, alchemist, smith }

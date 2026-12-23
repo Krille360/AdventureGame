@@ -9,8 +9,9 @@ import { slotsFor } from './book.js'
 import { DR, HP } from '../core/gear.js'
 import { classes } from './classes.js'
 import { giftPower } from '../systems/gifts.js'
-import { V, popup } from './combat.js'
-import { clamp, damp, sin, cos, atan2, hypot, max, turn, angle, abs, heading, range } from '../core/math.js'
+import * as T from 'three'
+import { EDGES, V, popup } from './combat.js'
+import { clamp, damp, sin, cos, atan2, hypot, max, turn, angle, abs, heading, range, random } from '../core/math.js'
 
 /** Spelarens fart till fots, i meter per sekund. */
 export const WALK = 5.2, SPRINT = 8.9
@@ -58,18 +59,18 @@ export class Fighter {
     this.held[key] = 0
     if (key !== 'dodge' && this.busy && !k.instant) { this.buffer = { key, t: .28 }; return }
     if (this.cd[key] > 0) { if (this === G.player && key !== 'lmb') { G.audio.play('deny'); popup(this.pos, 'Not ready', 'dim') } return }
-    if (k.cost && this.res < k.cost) { if (this === G.player) { G.audio.play('deny'); popup(this.pos, 'Need ' + this.cls.res.name, 'dim') } return }
+    const free = this.buffs.overload > 0; if (k.cost && this.res < k.cost && !free) { if (this === G.player) { G.audio.play('deny'); popup(this.pos, 'Need ' + this.cls.res.name, 'dim') } return }
     this.using = k.id; this.usingName = k.name; this.casts++; this.m = this.ai ? 1 + level() * .012 : (1 + mastery(k.id).l * .07) * giftPower(k.id)
     if (k.use(this) === false) return
-    if (k.cost) this.res -= k.cost
-    if (k.cd) this.cd[key] = k.cd * (this === G.player ? perk.cooldown() : 1)
+    if (k.cost && !free) this.res -= k.cost
+    if (k.cd) this.cd[key] = k.cd * (free && !k.ult ? .33 : 1) * (this === G.player ? perk.cooldown() : 1)
     this.calm = 0
   }
   release(key) { const h = this.held[key]; if (h == null) return; delete this.held[key]; if (this.buffer?.key === key && this.slots[key]?.release) this.buffer = null; this.slots[key]?.release?.(this, h) }
   gain(n) { this.res = clamp(this.res + n, 0, this.pool) }
   onDealt(a, n, o) { this.cls.dealt?.(this, a, n, o) }
   heal(n, quiet) { if (!this.alive) return; const m = Math.round(Math.min(n, this.max - this.life)); this.life += m; if (m > 0 && !quiet) popup(this.pos, '+' + m, 'heal') }
-  jump() { if (!this.alive || this.stun > 0 || this.guard) return; if (this.jumps < 2) { this.vy = (this.jumps ? 8.6 : 9.4) * (this.buffs.bounce ? 1.3 : 1); this.jumps++; G.audio.play('jump', this.pos); if (this.jumps === 2) { G.fx.puff(this.pos, '#f1ead8', { n: 6, size: .22, speed: 2 }); if (!this.busy && !this.mount) this.anim.play('flip') } } }
+  jump() { if (!this.alive || this.stun > 0 || this.guard) return; if (this.jumps < (this.buffs.feather ? 3 : 2)) { this.vy = (this.jumps ? 8.6 : 9.4) * (this.buffs.bounce ? 1.3 : this.buffs.feather ? 1.15 : 1); this.jumps++; G.audio.play('jump', this.pos); if (this.jumps > 1) { G.fx.puff(this.pos, '#f1ead8', { n: 6, size: .22, speed: 2 }); if (!this.busy && !this.mount) this.anim.play('flip') } } }
 
   /** Träffad av en annan spelare. Skadan dämpas så att dueller hinner bli dueller. */
   take(n, o = {}) {
@@ -87,6 +88,7 @@ export class Fighter {
   }
   #hurt(n, { src, kb = 4, elem, unblockable = false, dir, stun = 0, from } = {}) {
     if (!this.alive || this.immune > 0 || G.god) return 'miss'
+    if (this.buffs.tiny && random() < .45) { popup(this.pos, 'Too small', 'dim'); return 'miss' }
     if (this.mount) this.dismount(); this.lastFoe = src
     const o = from ?? src?.pos, front = o ? abs(angle(heading(this.pos, o) - this.yaw)) < 1.35 : true, c = this.cls; dir ??= o ? V(this.pos.x - o.x, 0, this.pos.z - o.z).normalize() : V(0, 0, 0)
     const at = V(this.pos.x, this.pos.y + 1.3, this.pos.z); this.calm = 0
@@ -94,13 +96,13 @@ export class Fighter {
     if (this.guard > .5 && front) {
       const taken = unblockable ? .45 : .06; G.audio.play('clang', this.pos); G.fx.spark(at.addScaledVector(dir, -.6), '#ffe6a8', { n: 14, speed: 8 }); this.push.addScaledVector(dir, kb * .4); G.shake = max(G.shake, .12); c.blocked?.(this, n, src); n *= taken; kb = 0; stun = 0; if (n < 2) { popup(this.pos, 'Blocked', 'dim'); return 'block' }
     }
-    n *= (1 - (c.armor ?? 0)) * (1 - (this.ai ? Math.min(.25, level() * .01) : DR[gearOf(this.clsId).a])); if (this === G.player) n *= (1 - craft('defence').l * .008) * (1 - perk.tough()); if (this.buffs.ward) n *= .7; if (this.buffs.oath) n *= .5; if (this.buffs.hide) n *= .8; if (this.buffs.bryn) n *= .75
+    n *= (1 - (c.armor ?? 0)) * (1 - (this.ai ? Math.min(.25, level() * .01) : DR[gearOf(this.clsId).a])); if (this === G.player) n *= (1 - craft('defence').l * .008) * (1 - perk.tough()); if (this.buffs.ward) n *= .7; if (this.buffs.oath) n *= .5; if (this.buffs.stone) n *= .55; if (this.buffs.hide) n *= .8; if (this.buffs.bryn) n *= .75
     if (this.shield > 0) { const a = Math.min(this.shield, n); this.shield -= a; n -= a; G.fx.spark(at, '#bfe3ff', { n: 10 }); G.audio.play('glass', this.pos, .6); if (n < 1) { popup(this.pos, 'Absorbed', 'dim'); return 'block' } }
     n = Math.max(1, Math.round(n)); this.life -= n; this.immune = .32; popup(this.pos, '-' + n, this === G.player ? 'pain' : 'dim'); c.hit?.(this, n)
     if (elem === 'fire') this.burn = 3; if (elem === 'ice') this.slow = 2.5; if (elem === 'poison') this.sick = 4
     G.fx.hit(at, '#ff9b7d', { dir }); G.audio.play('hurt', this.pos, this === G.player ? 1 : .5); this.rig.mat.userData.u.flash.value = 1; this.anim.express(3, .4)
     if (this === G.player) { G.shake = max(G.shake, clamp(n / this.max * 1.6, .16, .7)); G.hud.pain(clamp(n / this.max * 3, .35, 1)); G.input?.rumble?.() }
-    const sturdy = this.action?.armor || this.buffs.oath || c.sturdy && n < this.max * .22
+    const sturdy = this.action?.armor || this.buffs.oath || this.buffs.stone || c.sturdy && n < this.max * .22
     if (!sturdy) { this.push.addScaledVector(dir, kb); if (n > this.max * .08 || stun) { this.action = null; this.anim.play('hurt'); this.stun = max(this.stun, stun || .16) } }
     if (this.life <= 0 && this === G.player && s.bag.phoenix > 0) { if (--s.bag.phoenix <= 0) delete s.bag.phoenix; this.life = Math.round(this.max * .5); this.immune = 3; G.audio.play('fire'); G.audio.play('learn'); G.fx.pillar(this.pos, 1.4, 9, '#f2a03d', 1.2); G.fx.explode(at, 3); G.hud.tell('The Phoenix Tear burns away, and you do not.') }
     if (this.life <= 0) this.down()
@@ -134,24 +136,26 @@ export class Fighter {
     // rörelse
     const a = this.action; let walk = 1, m = want ? Math.min(1, hypot(want.x, want.z)) : 0
     if (a) { a.t += dt; while (a.events.length && a.t >= a.events[0][0]) { a.events.shift()[1](this); if (this.action !== a) break } if (this.action === a) { if (a.t < a.lock) walk = a.walk; if (a.t >= a.dur) this.action = null } }
-    if (this.stun > 0) walk = 0; if (this.guard) walk *= c.guardWalk ?? .4; if (this.held.draw) walk *= .5; const wade = this.pos.y < WATER - .25 && !this.air; if (wade) walk *= .72
+    if (this.stun > 0) walk = 0; if (this.guard) walk *= c.guardWalk ?? .4; if (this.held.draw) walk *= .5; if (this.buffs.float && this.pos.y - this.air < WATER + .02 && this.speed > .5 && random() < dt * 9) G.ripple?.(this.pos.x, this.pos.z, .3); const wade = this.pos.y < WATER - .25 && !this.air; if (wade) walk *= .72
     const top = (this.mount ? (this.ai ? 15.5 : this.sprint ? 18 : 11.5) / c.speed : this.ai ? this.hurry ? 10.5 : 7.6 : this === G.player ? this.sprint ? SPRINT : WALK : 7) * c.speed * (this === G.player ? perk.speed() : 1) * (this.buffs.haste2 ? 1.25 : 1) * (this.slow > 0 ? .5 : 1) * (this.sick > 0 ? .75 : 1) * (this.buffs.swift ? 1.15 : 1) * (this === G.player && s.boots ? 1.12 : 1) * walk, vx = m ? want.x * top : 0, vz = m ? want.z * top : 0
     this.vx = damp(this.vx ?? 0, vx, 13, dt); this.vz = damp(this.vz ?? 0, vz, 13, dt)
     let mx = this.vx + this.push.x, mz = this.vz + this.push.z; this.push.multiplyScalar(Math.exp(-7 * dt))
     if (this.dash) { mx = this.dash.x; mz = this.dash.z; if ((this.dash.t -= dt) <= 0) { this.dash = null; this.vx *= .4 } }
-    const y0 = this.pos.y - this.air; move(this.pos, mx * dt, mz * dt, this.r * .9); const ground = this.pos.y
+    const y0 = this.pos.y - this.air; move(this.pos, mx * dt, mz * dt, this.r * .9); if (this.buffs.float) this.pos.y = max(this.pos.y, WATER + .14); const ground = this.pos.y
     if (this.air > 0) this.air = max(0, this.air + (y0 - ground) * .6) // håll höjden när marken lutar
-    this.vy -= 25 * dt; const was = this.air; this.air = max(0, this.air + this.vy * dt); if (!this.air) { if (was > .4) { G.audio.play('land', this.pos); if (!this.busy && !this.mount && this.drop > 3) this.anim.play('land'); this.drop = 0; G.fx.puff(this.pos, '#cbb99c', { n: 5, size: .2 }) } this.vy = 0; this.jumps = 0 }
+    this.vy -= 25 * dt * (this.buffs.feather && this.vy < 0 ? .22 : 1); const was = this.air; this.air = max(0, this.air + this.vy * dt); if (!this.air) { if (was > .4) { G.audio.play('land', this.pos); if (!this.busy && !this.mount && this.drop > 3) this.anim.play('land'); this.drop = 0; G.fx.puff(this.pos, '#cbb99c', { n: 5, size: .2 }) } this.vy = 0; this.jumps = 0 }
     this.pos.y = ground + this.air; this.speed = hypot(this.vx, this.vz); this.drop = Math.max(this.drop ?? 0, this.air)
     if (wade && this.speed > 1 && (this.splash = (this.splash ?? 0) - dt) < 0) { this.splash = .22; G.audio.play('splash', this.pos, .5); G.fx.spark({ x: this.pos.x, y: WATER + .1, z: this.pos.z }, '#cfe8ea', { n: 5, speed: 2.6, size: .05 }) }
     if (this.firstPerson && !(a && a.t < a.lock)) this.yaw = turn(this.yaw, this.aim.yaw, dt * 22)
     else if (m > .05 && !(a && a.t < a.lock) && !this.guard && !this.held.draw) this.yaw = turn(this.yaw, atan2(want.x, want.z), dt * 13)
     else if (this.guard || this.held.draw) this.yaw = turn(this.yaw, this.aim.yaw, dt * 14)
     const spin = angle(this.yaw - (this.yaw0 ?? this.yaw)) / Math.max(dt, .001); this.yaw0 = this.yaw; this.leanZ = damp(this.leanZ ?? 0, clamp(-spin * .02 * this.speed / 7, -.22, .22), 9, dt); r.root.rotation.set(0, this.yaw, this.leanZ, 'YXZ')
-    const big = this.buffs.giant ? 1.55 : 1, [bw, bh] = this.look.build ?? [1, 1]; if (abs(r.root.scale.y - big * bh) > .005) { const k = damp(r.root.scale.y / bh, big, 7, dt); r.root.scale.set(bw * k, bh * k, bw * k) } this.r = .4 * big; this.height = 2.2 * big
+    const big = this.buffs.giant ? 1.55 : this.buffs.tiny ? .42 : 1, [bw, bh] = this.look.build ?? [1, 1]; if (abs(r.root.scale.y - big * bh) > .005) { const k = damp(r.root.scale.y / bh, big, 7, dt); r.root.scale.set(bw * k, bh * k, bw * k) } this.r = .4 * big; this.height = 2.2 * big
     if (this.mount) { const h = this.mount; h.root.position.copy(this.pos); h.root.rotation.set(0, this.yaw, this.leanZ * .6, 'YXZ'); h.animate(dt, { speed: this.speed, up: this.air > .2 ? 1 : 0 }); r.mesh.position.y = r.line.position.y = 1.18 + (this.speed > 3 ? abs(sin(G.time * this.speed * .62)) * .13 : 0); if (this.anim.name !== 'ride') this.anim.play('ride'); this.stepT += dt * this.speed / 9; if (this.stepT > .3 && !this.air) { this.stepT = 0; G.audio.play('hoof', this.pos); G.fx.puff(this.pos, '#cdbb98', { n: 2, size: .3 }) } }
     if (this.speed > 1.5 && !this.air && !this.mount) { this.stepT += dt * (this.speed / 7); if (this.stepT > .3) { this.stepT = 0; if (this === G.player) G.audio.step(c.sturdy, hallAt(this.pos.x, this.pos.z) ? 'wood' : wade ? 'water' : G.paved(this.pos) ? 'stone' : 'grass'); if (this.speed > 6) G.fx.puff({ x: this.pos.x, y: this.pos.y + .05, z: this.pos.z }, '#cdbb98', { n: 1, size: .15, speed: .6 }) } }
     c.tick?.(this, dt)
+    // elementen syns på vapnet
+    for (const k in EDGES) if (this.buffs[k] && this.rig.bones.wpn && random() < dt * 16) { const w = this.rig.bones.wpn.getWorldPosition(new T.Vector3()); G.fx.puffs.add({ p: w.add(new T.Vector3(range(-.15, .15), range(-.1, .7), range(-.15, .15))), v: new T.Vector3(0, .9, 0), size: range(.06, .15), life: .4, ramp: EDGES[k][2] }) }
     this.anim.update(dt, { speed: this.mount ? 0 : this.speed, idle: this.calm > 5 && !want, air: this.air > .25 && !this.mount, guard: this.guard ?? 0, still: a?.still, eyes: this.firstPerson, stride: c.sturdy ? .82 : 1 })
     if (this.rig.bones.wpn && c.blade) this.trail.update(dt, this.anim.trailing, this.rig.bones.wpn, ...c.blade)
     r.mesh.visible = true; if (r.line) r.line.visible = this.hidden <= 0 && !this.anim.far; r.mat.transparent = this.hidden > 0; r.mat.opacity = this.hidden > 0 ? .35 : 1

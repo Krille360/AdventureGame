@@ -7,9 +7,9 @@ const steps = [[120, 1, 1], [450, 2, 2], [1600, 4, 3], [4200, 6, 4], [9500, 9, 5
 const scholar = ['mage', 'alchemist']
 const order = {
   swordsman: ['rmb', 'z', 'moon', 'x', 'c', 'q', 'wave', 'cuts', 'fangs'], knight: ['rmb', 'z', 'x', 'disc', 'c', 'q', 'banner', 'lionroar'], hunter: ['rmb', 'z', 'bomb', 'x', 'c', 'q', 'wolf', 'volley'],
-  mage: ['lance', 'mend', 'z', 'rmb', 'c', 'x', 'q', 'tempest', 'renew', 'purify', 'swift', 'aegis', 'blessing', 'sanctuary', 'wall', 'well', 'beam'], alchemist: ['firebrew', 'z', 'frostbrew', 'x', 'cask', 'c', 'q', 'mutagen', 'bloom'], smith: ['rmb', 'z', 'x', 'c', 'q'],
+  mage: ['lance', 'mend', 'z', 'rmb', 'c', 'x', 'q', 'tempest', 'renew', 'purify', 'swift', 'aegis', 'blessing', 'sanctuary', 'wall', 'well', 'beam', 'edge', 'feather', 'hearth', 'wisp', 'bubble', 'swap', 'stone', 'growth', 'mirror', 'overload', 'silence'], alchemist: ['firebrew', 'z', 'frostbrew', 'x', 'cask', 'c', 'q', 'mutagen', 'bloom'], smith: ['rmb', 'z', 'x', 'c', 'q'],
 }
-const at = { renew: 0, purify: 1, swift: 2, aegis: 3, blessing: 4, sanctuary: 6, wall: 3, well: 5, wave: 3, fangs: 6, lionroar: 6, volley: 6, beam: 6, bloom: 6 }
+const at = { hearth: 0, edge: 1, feather: 1, wisp: 2, bubble: 2, swap: 3, stone: 3, growth: 4, mirror: 4, overload: 5, silence: 7, renew: 0, purify: 1, swift: 2, aegis: 3, blessing: 4, sanctuary: 6, wall: 3, well: 5, wave: 3, fangs: 6, lionroar: 6, volley: 6, beam: 6, bloom: 6 }
 /** Knappar för vanliga förmågor, i den ordning de fylls. T tar även stora anfall. */
 export const ACTS = ['rmb', 'z', 'x', 'c', 'r', 'g', 'v', 't'], ULTS = ['q', 't']
 export const library = {}

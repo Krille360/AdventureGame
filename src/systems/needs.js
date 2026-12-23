@@ -16,7 +16,7 @@ export function shelter(p) { if (G.camp?.tent && dist(G.camp.tent, p) < 1.7) ret
 export function chill(p) {
   const b = below(p) ? 'cave' : p.y > 34 ? 'snow' : biome(p.x, p.z), night = G.night ?? 0
   let c = night * .72 + ({ snow: .55, cave: .1, coast: .12, savanna: -.12, deep: .06 }[b] ?? 0) + (p.y > 24 && b !== 'cave' ? .2 : 0); if (p.y < WATER + .1) c += .3
-  return clamp(c - gearOf(G.player.clsId).a * .018 - (G.player.look?.kit?.cape ? .05 : 0) - (G.player.buffs.fed ? .08 : 0), 0, 1.4)
+  return clamp(c - gearOf(G.player.clsId).a * .018 - (G.player.look?.kit?.cape ? .05 : 0) - (G.player.buffs.fed ? .08 : 0) - (G.player.buffs.warm ? 1.4 : 0), 0, 1.4)
 }
 let warn = {}, t = 0, gnaw = 0
 const once = (k, every, text) => { if ((warn[k] ?? -1e9) + every < G.time) { warn[k] = G.time; G.hud.tell(text); G.audio.play('deny', null, .6) } }

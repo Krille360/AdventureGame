@@ -11,10 +11,12 @@ import { icon, itemIcon } from './icons.js'
 import { drawAtlas, gateAt, view, look, zoomAt } from './atlas.js'
 import { items, have, give, eat, cook, drink } from '../systems/larder.js'
 import { depths } from '../world/depths.js'
-import { trade, tools, brewing, forging, camp, rest, angler, badge } from './market.js'
+import { DISHES, prepare, stocked, larderOf } from '../systems/craft.js'
+import '../systems/draughts.js'
+import { trade, tools, brewing, forging, camp, angler, badge } from './market.js'
 import { wear, skillFor } from '../systems/craft.js'
 import { LADDER, step, progress, promote, allowed, trials, worthy, crownS } from '../systems/guild.js'
-import { giftOf, refine, HUE } from '../systems/gifts.js'
+import { giftOf, refine } from '../systems/gifts.js'
 import { mendPact } from '../actors/dragon.js'
 import { sleep, feedFire } from '../systems/wilds.js'
 import { board as notes, xpOf, accepted, accept, abandon, claim, count, ready, advance, jobs } from '../systems/quests.js'
@@ -28,13 +30,12 @@ import { drill } from '../actors/dummy.js'
 import { lessons } from '../combat/brain.js'
 import { spots } from '../world/build.js'
 import { shrines, realms, seatOf, SIZE } from '../world/map.js'
-import { portrait, figure, bust } from './portrait.js'
+import { figure, bust } from './portrait.js'
 import { signOut } from '../core/account.js'
 import { bury } from '../systems/life.js'
 import { dist, pick } from '../core/math.js'
-import { pages, jump, page, back, close, open, list, poor, row, wallet, money, buy, refused, unlock, forget as unstack, clean } from './sheet.js'
+import { pages, page, back, close, open, list, poor, row, wallet, money, buy, refused, forget as unstack, clean } from './sheet.js'
 
-const $ = q => document.querySelector(q)
 export { locked, tab, jump, isOpen, back, close } from './sheet.js'
 /** Den man handlar hos. Butikerna i de andra länderna har samma varor men andra namn och annat humör. */
 let host = null
@@ -85,9 +86,12 @@ export const bag = page(() => {
   const ids = Object.keys(s.bag).sort((a, b) => (items[a].use ? 0 : 1) - (items[b].use ? 0 : 1)), alch = G.player.clsId === 'alchemist', el = open('Bag', `<p class="soft">${money(s.gold)} gold. Raw meat can make you ill. Cook it at any fire, or make camp with 6. Drink from your waterskin with 7.</p>${ids.length ? '<div class="bag"></div>' : '<p>Empty. Kill something, then press E beside it to carve it.</p>'}`, [['Make camp', () => camp()], ...alch ? [['Brew potions', () => brewing(0)]] : []], { on: 'bag' })
   const box = el.querySelector('.bag'); for (const id of ids) { const it = items[id], d = document.createElement('div'); d.innerHTML = `${itemIcon(it)}<div><b>${it.name} × ${have(id)}</b><small>${it.desc ?? (it.raw ? `Heals ${Math.round(it.heal * 100)} %. Raw.` : 'Sell it or make something of it.')}</small></div><div class="acts"></div>`; const A = d.querySelector('.acts'); if (it.use || it.heal) { const b = document.createElement('button'); b.textContent = it.use ? 'Drink' : 'Eat'; b.onclick = () => { close(); it.use ? drink(id) : eat(id) }; A.append(b); const q = document.createElement('div'); q.className = 'q'; for (let i = 0; i < 4; i++) { const k = document.createElement('button'); k.textContent = i + 1; k.title = `Put on key ${i + 1}`; k.className = s.quick[i] === id ? 'on' : ''; k.onclick = () => { G.audio.play('ui'); s.quick = s.quick.map((v, j) => j === i ? id : v === id ? null : v); save(); bag() }; q.append(k) } A.append(q) } if (it.gear && it.gear.cls === G.player.clsId) { const b = document.createElement('button'), low = LEVEL[it.gear.t] > level(), old = gearOf()[it.gear.slot] >= it.gear.t; b.textContent = low ? `Level ${LEVEL[it.gear.t]}` : old ? 'Outgrown' : 'Wear'; b.disabled = low || old; b.onclick = () => { if (wear(id)) { G.hud.tell(`${it.name} equipped.`); bag() } }; A.append(b) } box.append(d) }
 })
-export const kitchen = page(() => {
-  const raw = Object.keys(s.bag).filter(k => items[k].cook), el = open('Campfire', raw.length ? '<p>The fire spits. What goes on it?</p><div class="list"></div>' : '<p>You have nothing to cook. Animals, wolves, goblins, orcs and even dragons can be carved with E.</p>', [...(raw.length > 1 ? [['Cook everything', () => { raw.forEach(cook); kitchen() }]] : []), ['Rest until healed', () => { G.player.heal(G.player.max); G.day = Math.min(.995, G.day + .05); s.warmth = 100; s.food = Math.max(5, s.food - 4); s.water = Math.max(5, s.water - 5); close(); G.hud.tell('You doze by the fire for a while.') }], ...G.camp?.fire && dist(G.camp.fire.pos, G.player.pos) < 5 ? [['Feed the fire', () => { close(); feedFire() }]] : [], ...G.player.clsId === 'alchemist' ? [['Brew potions', () => brewing(0)]] : []])
-  if (raw.length) list(el.querySelector('.list'), raw.map(k => [row(`${items[k].name} × ${have(k)}`, items[items[k].cook].desc, items[items[k].cook].name), () => { cook(k); kitchen() }]))
+/** Matlagning. stove = riktig spis: då går allt att laga, vid en eld bara det enkla. */
+export const kitchen = page((stove = false) => {
+  stove = stove === true; const again = () => kitchen(stove), raw = Object.keys(s.bag).filter(k => items[k].cook), el = open(stove ? 'The kitchen' : 'Campfire', `<p>${stove ? 'Hot stove, sharp knives, and nobody watching. What will it be?' : 'The fire spits. Roasts, skewers and anything that fits in a pot will do here. Finer dishes need a real stove.'}</p>${raw.length ? '<h3>Straight on the fire</h3><div class="list raw"></div>' : ''}<h3>Recipes</h3><div class="bag shop dishes"></div>`, [...(raw.length > 1 ? [['Roast everything', () => { raw.forEach(cook); again() }]] : []), ...stove ? [] : [['Rest until healed', () => { G.player.heal(G.player.max); G.day = Math.min(.995, G.day + .05); s.warmth = 100; s.food = Math.max(5, s.food - 4); s.water = Math.max(5, s.water - 5); close(); G.hud.tell('You doze by the fire for a while.') }]], ...G.camp?.fire && dist(G.camp.fire.pos, G.player.pos) < 5 ? [['Feed the fire', () => { close(); feedFire() }]] : [], ...G.player.clsId === 'alchemist' ? [['Brew potions', () => brewing(0)]] : []], { wide: true })
+  if (raw.length) list(el.querySelector('.raw'), raw.map(k => [row(`${items[k].name} × ${have(k)}`, items[items[k].cook].desc, items[items[k].cook].name), () => { cook(k); again() }]))
+  const word = k => k === '@meat' ? 'raw meat' : k === '@fish' ? 'raw fish' : items[k].name, box = el.querySelector('.dishes'), L = DISHES.filter(d => d.simple || stove).sort((a, b) => stocked(b.need) - stocked(a.need))
+  for (const d of L) { const it = items[d.id], q = document.createElement('div'), b = document.createElement('button'), ok = stocked(d.need); q.innerHTML = `${itemIcon(it)}<div><b>${it.name}${d.n > 1 ? ` × ${d.n}` : ''}</b><small>${it.desc}<br>${Object.entries(d.need).map(([k, n]) => `<span class="${larderOf(k) >= n ? 'ok' : 'no'}">${n} ${word(k)}</span>`).join(', ')}</small></div><div class="acts"></div>`; b.textContent = 'Cook'; b.disabled = !ok; b.onclick = () => { if (prepare(d)) { G.hud.tell(`${it.name}. ${pick(['Smells right.', 'Perfect.', 'Chef’s kiss.', 'Nobody burned anything.'])}`); again() } }; q.querySelector('.acts').append(b); box.append(q) }
 })
 
 // ---------- Gillet ----------
@@ -250,7 +254,7 @@ const smithy = (kind, title, line, who) => () => {
   list(el.querySelector('.gear'), N.map((n, i) => { const own = i === g[k], old = i < g[k], next = i > g[k], lv = LEVEL[i] > level(), sc = SCALES[i] && have('scale') < SCALES[i], stat = kind === 'w' ? `${Math.round(weaponPower(cls, i) * 100)} % damage` : `${Math.round(DR[i] * 100)} % less damage taken, +${HP[i]} life`; return [`<i class="sw" style="background:${LOOK[i].metal};border-color:${LOOK[i].gem}"></i>${row(n, stat, own ? 'Equipped' : old ? 'Outgrown' : lv ? `Level ${LEVEL[i]}` : `${money(COST[i])} gold${SCALES[i] ? `, ${SCALES[i]} Dragon Scales` : ''}`)}`, buy(COST[i], () => { if (SCALES[i]) give('scale', -SCALES[i]); g[k] = i; const p = G.player, f = p.life / p.max; p.setClass(cls); p.life = Math.round(p.max * f); G.hud.refreshSkills(); G.audio.play('equip'); G.hud.tell(`${n} equipped.`) }, page_[kind]), own ? 'now' : '', !next || lv || sc] }))
 }
 const page_ = { w: page(smithy('w', 'Ironheart Arms', '“A sword is a promise. This one is mostly a promise to come back and buy a better one.”', 'Hakon')), a: page(smithy('a', 'Plate & Thread', '“Darling, you are dressed for a funeral. Let us make sure it is not yours.”', 'Madame Plume')) }
-const inn = page(() => { if (outlaw()) return refused(keeperName('Old Tam')); open('The Sleeping Griffin', `<p>“Bed, stew or gossip? The stew is the risky one.”</p>${wallet()}`, [['Sleep till morning · 40 gold', () => { if (s.gold < 40) return poor(40); s.gold -= 40; close(); sleep('inn'); G.player.buffs.fed = 120; s.food = Math.max(s.food, 60); s.water = Math.max(s.water, 60) }], ['Food and drink', () => trade('kitchen', 'The kitchen at the Griffin', '“Hunters bring it in, I cook it, you eat it. If the hunters are slow, so is the kitchen. Bring me meat and I will pay for it.”')], ['Gossip', gossip]]) })
+const inn = page(() => { if (outlaw()) return refused(keeperName('Old Tam')); open('The Sleeping Griffin', `<p>“Bed, stew or gossip? The stew is the risky one.”</p>${wallet()}`, [['Sleep till morning · 40 gold', () => { if (s.gold < 40) return poor(40); s.gold -= 40; close(); sleep('inn'); G.player.buffs.fed = 120; s.food = Math.max(s.food, 60); s.water = Math.max(s.water, 60) }], ['Food and drink', () => trade('kitchen', 'The kitchen at the Griffin', '“Hunters bring it in, I cook it, you eat it. If the hunters are slow, so is the kitchen. Bring me meat and I will pay for it.”')], ['Use the kitchen · 5 gold', () => { if (s.gold < 5) return poor(5); s.gold -= 5; kitchen(true) }], ['Gossip', gossip]]) })
 const gossip = page(() => { const L = ['Dragons watch your feet. If you always roll left, they breathe left.', 'Fire on acid goes boom. Ask any alchemist with eyebrows. If you find one.', 'Lights in the ruins off the old roads. Somebody ought to look. Not me.', 'Hild once parried a cart.', 'The Undefeated is not a title. It is her name. Her parents were confident.', 'An orc general blows his horn when he is scared. Do not tell him I said so.', 'A Phoenix Tear in your pocket is worth ten in your will.']; open('Gossip', `<p>Old Tam leans in. “${L[Math.floor(Math.random() * L.length)]}”</p>`, [['Another one', () => gossip()]]) })
 const stable = page(() => {
   if (outlaw()) return refused('Fenna'); const el = open('Hoof & Halter', `<p>“They are all good horses. Some of them are also good people.”</p>${wallet()}<p class="soft">Call your horse with Y anywhere outdoors.</p><div class="list"></div>`)
@@ -306,5 +310,5 @@ export const menu = page(() => {
   el.querySelectorAll('input').forEach(i => { const k = i.dataset.k; i.value = s[k]; i.oninput = () => { s[k] = +i.value; G.audio.volume = s.volume; G.audio.music = s.music; G.audio.levels() }; i.onchange = () => { save(); G.audio.play('hit') } })
 })
 const restart = page(() => open('Retire this hero?', '<p>The hero hangs up the sword for good and leaves your list. A class and a life are chosen once. You will start over with somebody new.</p>', [['Keep playing', back], ['Retire for good', () => { G.over = true; if (G.who) { bury(G.who, 'a quiet retirement'); location.reload() } else wipe() }]]))
-G.kitchen = () => kitchen()
+G.kitchen = () => kitchen(true)
 Object.assign(pages, { stats, character, bag, journal, party, map })

@@ -6,7 +6,7 @@ import * as T from 'three'
 import { G } from '../core/game.js'
 import { uniforms } from './toon.js'
 import { height, WATER, RADIUS } from '../world/map.js'
-import { hypot, sin, cos, abs, PI, TAU, random, max, min, floor, clamp, range } from '../core/math.js'
+import { hypot, sin, cos, abs, TAU, random, max, min, floor, clamp, range } from '../core/math.js'
 
 // ---------- Ringar på ytan: en liten vågsimulering som följer spelaren ----------
 const N = 144, CELL = .22, SPAN = N * CELL

@@ -39,10 +39,14 @@ export function amount(f, base) {
   let n = base * (f.m ?? 1) * (f.power ?? power()) * (f.buffs?.might ? 1.3 : 1) * (f.buffs?.wolf ? 1.15 : 1) * (f.buffs?.dragon ? 1.25 : 1), crit = random() < .08 + (f.critNext ? 1 : 0) + (f.buffs?.crit ? .25 : 0) + (f === G.player ? perk.crit() : 0)
   return { n: Math.round(n * range(.93, 1.07) * (crit ? 1.8 + (f === G.player ? perk.critPower() : 0) : 1)), crit }
 }
+/** Elementen från förstärkningsmagi och drycker: eld bränner, frost bromsar, storm hoppar vidare. */
+export const EDGES = { kindled: ['fire', '#ffb04a', ['#fff0b0', '#f2a03d', '#d2553a']], rimed: ['ice', '#bfe8f5', ['#ffffff', '#cfeaf0', '#8fc4dc']], charged: ['shock', '#a8c8ff', ['#ffffff', '#a8c8ff', '#7a8ff0']] }
 export function strike(f, a, base, o = {}) {
+  const E = f.buffs && !o.dot && Object.keys(EDGES).find(k => f.buffs[k]); if (E) { base *= 1.15; o = { ...o, elem: o.elem ?? EDGES[E][0] } }
   const { n, crit } = amount(f, base); const dealt = a.take(n, { src: f, crit, dir: V(a.pos.x - f.pos.x, 0, a.pos.z - f.pos.z).normalize(), ...o })
   if (dealt !== false) {
     f.critNext = false; f.onDealt?.(a, n, o)
+    if (E === 'kindled') a.apply?.('burn', 3); if (E === 'rimed') a.apply?.('slow', 2.5); if (E === 'charged' && random() < .4) { const b = foes(f).find(q => q !== a && dist(q.pos, a.pos) < 8); if (b) { G.fx.bolt(mid(a), mid(b), '#a8c8ff', { life: .18 }); G.audio.play('zap', b.pos, .5); strike(f, b, base * .4, { elem: 'shock', dot: true }) } }
     // övning ger färdighet: varje träff räknas, men dockor lär en bara grunderna
     if (f === G.player && f.using && !o.dot && f.practised !== f.casts) { f.practised = f.casts; lesson(f, a, a.spar ? 'spar' : a.dummy && a.target === true ? 'target' : a.dummy ? 'dummy' : a.boss ? 'boss' : 'wild') }
   }
