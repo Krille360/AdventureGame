@@ -17,6 +17,7 @@ const warp = (x, z) => [
   z + (noise(x * .0045 + 40, z * .0045 + 7) - .5) * 170 + (noise(x * .019 + 50, z * .019) - .5) * 38,
 ]
 export function realmAt(x, z) {
+  if (x > 2600) return 'empire' // under jord gäller kejsarens lag
   if (x < 600) return 'empire'
   const [u, v] = warp(x, z); return u < EAST ? 'empire' : u > TIP ? 'human' : v < SPLIT ? 'elf' : 'beast'
 }

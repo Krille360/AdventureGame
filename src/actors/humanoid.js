@@ -21,7 +21,7 @@ const shade = (hex, k) => '#' + new T.Color(hex).multiplyScalar(k).getHexString(
 const wrap = a => Math.atan2(sin(a), cos(a)), side = a => abs(wrap(a))
 
 // ---------- Skelett ----------
-function skeleton(k, o) {
+export function skeleton(k, o) {
   const { leg, torso, shoulder, arm, hipW } = o
   k.bone('hips', null, 0, leg, 0).bone('chest', 'hips', 0, torso * .45, 0).bone('head', 'chest', 0, torso * .62, o.cape ? .02 : .006)
   for (const [s, n] of [[-1, 'R'], [1, 'L']]) {
@@ -70,7 +70,7 @@ function solids(rig, o, F, heavy, coat) {
 }
 
 /** Vapen byggs längs +y från handens grepp. */
-const weapons = {
+export const weapons = {
   sword(k, b, L, t) {
     k.bone('wpn', b, 0, -.04, .02).add('wpn', 'cyl', INK, [0, 0, 0], [.05, .3, .05]).add('wpn', 'gem', GOLD, [0, -.18, 0], .09).add('wpn', 'box', GOLD, [0, .16, 0], [.34, .05, .08]).add('wpn', 'gem', L.gem, [0, .17, .03], .11, [0, 0, 0], t > 2 ? 1 : 0); if (t > 3) k.add('wpn', 'box', L.gem, [0, .62, .012], [.025, .8, .03], [0, 0, 0], 1); if (t > 2) for (const s of [-1, 1]) k.add('wpn', lock(.2, .08, .4), L.trim, [s * .15, .16, 0], 1, [0, 0, -s * 1.1])
     k.add('wpn', sheet([[-.05, .18, 0], [0, .18, .018], [.05, .18, 0], [0, .18, -.018], [-.055, 1.02, 0], [0, 1.0, .016], [.055, 1.02, 0], [0, 1.0, -.016], [0, 1.26, 0]], [[0, 1, 4], [1, 5, 4], [1, 2, 5], [2, 6, 5], [2, 3, 6], [3, 7, 6], [3, 0, 7], [0, 4, 7], [4, 5, 8], [5, 6, 8], [6, 7, 8], [7, 4, 8]]), L.metal, [0, 0, 0], [1 + t * .07, 1 + t * .03, 1 + t * .05])
@@ -200,7 +200,7 @@ function clothe(k, W, F, o, c) {
   }
   if (outfit === 'regalia') {
     // festdräkt för äventyrare: öppen rock, stenar i guldbeslag, lösa ärmar, korslagda bälten och tofsar
-    const pale = mix(coat, '#ffffff', .82), G = c.gem, deep = shade(coat, .62), L = lL - .16, top = f && show > 2 ? .1 : waist, gem = (y, a, s = 1, out = .02) => { const r = F.rad(y, a) + out, p = [sin(a) * r, y, cos(a) * r]; k.add('hips', 'gem', trim, p, [.052 * s, .066 * s, .018], [0, a, 0]).add('hips', 'gem', G, [p[0] + sin(a) * .006, y, p[2] + cos(a) * .006], [.032 * s, .044 * s, .022], [0, a, 0], .5) }
+    const pale = o.main ?? mix(coat, '#ffffff', .82), G = c.gem, deep = shade(coat, .62), L = lL - .16, top = f && show > 2 ? .1 : waist, gem = (y, a, s = 1, out = .02) => { const r = F.rad(y, a) + out, p = [sin(a) * r, y, cos(a) * r]; k.add('hips', 'gem', trim, p, [.052 * s, .066 * s, .018], [0, a, 0]).add('hips', 'gem', G, [p[0] + sin(a) * .006, y, p[2] + cos(a) * .006], [.032 * s, .044 * s, .022], [0, a, 0], .5) }
     const band = (kind, d, w = .02, col = trim, out = .012) => { W.cuff(kind, shade(col, .72), d, w * 1.7, { out: out - .002 }); W.cuff(kind, col, d, w, { out }) }
     if (f) {
       upper(show, pale, { edge: trim, straps: false }); if (show) { W.wrap(deep, a => ub - .03 + .014 * cos(a * 2), a => ub + .012 - .02 * cos(a), { out: .016 }); W.trim(trim, a => ub + .012 - .02 * cos(a), .009, { out: .02 }); gem(ub - .008, 0, .9, .024) } if (show === 1) for (const s of [-1, 1]) W.strap(trim, [[.12, s * .5], [ub, s * .62]], .008, { out: .013, snug: .045 })
@@ -301,6 +301,7 @@ export function person(o) {
     const hatted = outfit === 'mage' && o.hat !== false
     chains = hairdo(k, o.hair ?? 'messy', o.hairColor ?? INK, hy, kind === 'hag' ? sex : kind, { hat: hatted, helm: o.helm, fine: o.fine ? 1 : .7, trim })
     if (o.helm) { const H = STEEL, g = headGeo(kind).head; k.add('head', g, H, [0, hy + .012, -.006], [1.2, 1.16, 1.2]).add('head', 'box', INK, [0, hy - .012, .164], [.18, .024, .02]).add('head', 'box', trim, [0, hy + .06, .168], [.022, .2, .022]).add('head', 'cyl', '#8a94a3', [0, hy - .13, .01], [.24, .05, .25]).add('head', lathe([[.155, -.012], [.166, 0], [.155, .012]], 16), trim, [0, hy + .03, -.004], [1, 1, 1.06]); for (let i = 0; i < 7; i++) k.add('head', lock(.19 + i * .035, .07, -.55), o.plume ?? '#a93a3f', [0, hy + .19 - i * .016, .07 - i * .04], 1, [-.45 - i * .16, 0, 0]) }
+    if (o.horns) for (const s of [-1, 1]) k.add('head', lock(.34 * o.horns, .085, -.75, .9, 9), o.hornColor ?? '#2a2028', [s * .085, hy + .11, .01], 1, [-.55, 0, -s * .75]).add('head', lathe([[.036, 0], [.042, .012], [.034, .026]], 10), trim, [s * .092, hy + .125, .006], 1, [-.55, 0, -s * .75])
     if (o.beard && !F.f) beard(k, o.hairColor ?? INK, hy, kind, o.beard === 'long')
     if (o.crown) { k.add('head', lathe([[.13, 0], [.136, .02], [.13, .045]], 18), '#ffcf4a', [0, hy + .085, -.006], [1, 1, 1.06], [-.1, 0, 0]); for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; k.add('head', 'cone', '#ffcf4a', [sin(a) * .128, hy + .148 + cos(a) * .012, cos(a) * .136 - .012], [.045, .085, .02], [0, a, 0]); if (i % 2 === 0) k.add('head', 'gem', '#c8504a', [sin(a) * .137, hy + .11 + cos(a) * .012, cos(a) * .145 - .008], .026) } }
     if (outfit === 'regalia' && F.f && !o.helm) { const g = LOOK[max(1, at)].gem, x = HEAD.x * .98, y = hy + .07; k.add('head', 'gem', g, [x, y, .02], [.022, .036, .036], [0, 0, .2], .4); for (let i = 0; i < 3; i++) k.add('head', lock(.12 - i * .018, .034, .3, .35), i === 1 ? '#f4efe6' : trim, [x + .004, y + .006, .0 - i * .018], 1, [-.5 - i * .5, 0, -.25]); k.add('head', 'cyl', o.coat ?? '#5b8fc4', [x + .006, y - .055, .02], [.012, .07, .012]) }
@@ -373,9 +374,10 @@ export function brute(kind) {
 }
 
 /** Runväktare: samma skelett som orcherna, byggd av sten som hålls ihop av en runa. */
-export function golem() {
-  const model = looks.golem ??= (() => {
-    const k = new Kit(), a = '#77707f', b = '#615a6c', moss = '#76884f', rune = '#79c9c4'
+const rocks = { rune: ['#77707f', '#615a6c', '#76884f', '#79c9c4'], crystal: ['#6a5f8a', '#4d4668', '#8a7fc0', '#ff9ae0'], obsidian: ['#3a3344', '#2a2434', '#5b3a3a', '#ff7a3a'] }
+export function golem(kind = 'rune') {
+  const model = looks['golem' + kind] ??= (() => {
+    const k = new Kit(), [a, b, moss, rune] = rocks[kind]; k.cloak(kind === 'rune' ? null : 'metal', 1, 1)
     skeleton(k, { cape: false, leg: .95, torso: 1.25, shoulder: .85, arm: 1.7, hipW: .34 })
     k.add('hips', 'round', b, [0, .05, 0], [1.0, .7, .8]).add('chest', 'ball', a, [0, .2, 0], [1.9, 1.5, 1.35], [.2, .4, 0]).add('chest', 'ball', b, [.35, .6, -.15], [1.2, .8, 1.0], [0, 1, .3]).add('chest', 'ball', moss, [-.35, .82, -.1], [1.1, .34, .9], [0, 0, .12])
     k.add('chest', 'gem', rune, [0, .3, .62], [.4, .62, .22], [0, 0, 0], 1); for (const s of [-1, 1]) k.add('chest', 'box', rune, [s * .38, .34, .56], [.3, .05, .1], [0, s * .5, s * .5], 1)
@@ -386,6 +388,7 @@ export function golem() {
       k.add('fore' + n, 'ball', a, [0, -.38, 0], [.75, 1.0, .75], [0, s, 0]).add('fore' + n, 'box', rune, [0, -.35, .36], [.07, .42, .05], [0, 0, 0], 1).add('hand' + n, 'ball', b, [0, -.12, .05], [.85, .75, .85], [.4, 0, 0])
       k.add('leg' + n, 'ball', a, [0, -.25, 0], [.62, .75, .65]).add('shin' + n, 'ball', b, [0, -.32, .06], [.75, .6, .9])
     }
+    k.cloak(null); if (kind !== 'rune') { const C = kind === 'crystal' ? ['#ff9ae0', '#9fe8ff', '#c9a6ff'] : ['#ff7a3a', '#ffb04a', '#ff4a3a']; for (const [bone, p, s, r] of [['chest', [-.6, 1, -.2], .9, [.2, 0, .5]], ['chest', [.7, 1.05, -.25], 1.1, [-.2, 0, -.5]], ['chest', [.1, 1.2, -.5], .8, [-.7, 0, 0]], ['armL', [.4, .4, 0], .7, [0, 0, -.7]], ['armR', [-.4, .4, 0], .7, [0, 0, .7]], ['foreL', [.3, -.2, .1], .5, [0, 0, -1.2]], ['foreR', [-.3, -.2, .1], .5, [0, 0, 1.2]], ['head', [0, .55, 0], .6, [0, 0, .1]]]) k.add(bone, 'gem', C[Math.floor(Math.abs(p[0]) * 10) % 3], p, [.34 * s, 1.25 * s, .34 * s], r, .75) }
     return k.bake(3)
   })()
   const rig = spawn(model); rig.kind = 'brute'; rig.height = 3.1; rig.face = null; return rig

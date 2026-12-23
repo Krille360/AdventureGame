@@ -8,7 +8,8 @@ import { fires, spots } from '../world/build.js'
 import { Kit } from '../gfx/kit.js'
 import { toon, flat } from '../gfx/toon.js'
 import { textiles } from '../gfx/textiles.js'
-import { items, FISH } from './goods.js'
+import { items, FISH, graded } from './goods.js'
+import { mineAt, loot } from '../world/depths.js'
 import { give, have } from './larder.js'
 import { slake } from './needs.js'
 import { wield, toolTip } from '../actors/props.js'
@@ -51,6 +52,14 @@ export function chop(t) {
     give('log', lucky(saw ? 3 : 2)); give('stick', lucky(4)); give('bark', lucky(2)); give('leaf', 3); save()
   })
 }
+/** Hacka loss malm. Smeden får ut mer. */
+export function dig(n) {
+  const p = G.player; if (!s.tools.pickaxe) return G.hud.tell('You need a pickaxe. Hakon at Ironheart Arms sells them.'); if (busy(p)) return; face(n.pos); let got = false
+  work('mine', 'pickaxe', n.hp, () => { if (!got && mineAt(n)) { got = true; give(n.kind, lucky(p.clsId === 'smith' ? 3 : 2)); if (n.kind !== 'gem' && random() < .06 * perk.luck()) { give('gem', 1); G.hud.tell('Something red falls out of the rock.') } G.earn(ORE_XP[n.kind] ?? 20); save() } }, () => {})
+}
+const ORE_XP = { coal: 6, copper: 10, iron: 22, silver: 60, mythril: 180, adamant: 460, orichalcum: 1100, gem: 90 }
+/** Kistor under jord: guld och något användbart från våningen. */
+export function openCoffer(c) { const p = G.player; if (busy(p)) return; face(c.pos); p.act('gather', { face: p.yaw, walk: 0, still: true, at: { .5: () => { const F = loot(c); if (!F) return; const o = pick(F.ore)[0]; give(o, 1 + floor(random() * 3)); if (random() < .5) give(graded(pick(['potion', 'mana', 'potion2', 'mana2', 'might']), random() < .3 ? 2 : 1), 1); save() } } }) }
 /** Avbruten av ett slag? Lägg tillbaka vapnet. */
 function tidy() { const p = G.player; if (p.rig.tool && !p.action && !angling) wield(p.rig, null) }
 

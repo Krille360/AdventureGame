@@ -46,6 +46,7 @@ import { updateWilds, chances, fishing } from './systems/wilds.js'
 import { updateTrade } from './systems/trade.js'
 import { updatePremises, options } from './systems/premises.js'
 import * as premises from './systems/premises.js'
+import { dig, openCoffer } from './systems/wilds.js'
 import { birth, bury } from './systems/life.js'
 import * as market from './ui/market.js'
 import * as wilds from './systems/wilds.js'
@@ -103,7 +104,10 @@ G.syncTeam = syncTeam
 G.near = p => G.buddy ? min(dist(p, G.player.pos), dist(p, G.buddy.pos)) : dist(p, G.player.pos)
 G.paved = p => inCity(p.x, p.z) && street(p.x, p.z) < 0
 G.refit = () => { G.player.slots = slotsFor(G.player); G.hud.refreshSkills(); save() }
-const persist = () => { if (G.player.alive && !G.over) save({ x: G.player.pos.x, z: G.player.pos.z, yaw: G.input.yaw, life: G.player.life, clock: G.day }) }
+/** Under jord sparas ingången, inte platsen: våningen byggs om nästa gång. */
+const spotOf = p => { if (p.pos.x < 2600) return p.pos; const n = depths.now(), g = n && depths.gates().find(q => q.id === n.id); return g ? g.out : { x: spots.guild.stairs.x + 1, z: spots.guild.stairs.z } }
+G.whereAt = () => { const q = spotOf(G.player); return { x: q.x, z: q.z } }
+const persist = () => { if (G.player.alive && !G.over) save({ ...G.whereAt(), yaw: G.input.yaw, life: G.player.life, clock: G.day }) }
 function resize() { const w = innerWidth, h = innerHeight, q = G.quality.scale, d = min(devicePixelRatio || 1, q) * (q < 1 ? q : 1), k = min(d, Math.sqrt(G.quality.cap / (w * h))); G.camera.aspect = w / h * (G.split ? .5 : 1); G.camera.updateProjectionMatrix(); G.cam2.aspect = w / h / 2; G.cam2.updateProjectionMatrix(); G.renderer.setPixelRatio(k); G.renderer.setSize(w, h, false); G.post.resize(Math.round(w * k), Math.round(h * k)) }
 const mood = () => G.boss?.dragon ? 'dragon' : G.boss || law.wanted.size ? 'battle' : ['guild', 'inn'].includes(hallAt(G.player.pos.x, G.player.pos.z)?.id) ? 'guild' : peaks.some(p => dist(p, G.player.pos) < p.flat + 45) ? 'peak' : law.here !== 'empire' ? { elf: 'elf', beast: 'beast', human: 'coast' }[law.here] : isSafe(G.player.pos) ? 'town' : G.day > .66 && G.day < .92 ? 'night' : 'wild'
 
@@ -113,7 +117,7 @@ function step(raw, sky) {
   // går Kai och Sora isär delas skärmen, ingen dras med mot sin vilja
   const apart = G.buddy ? dist(p.pos, G.buddy.pos) : 0, was = !!G.split; G.split = !!G.buddy && apart > (was ? 13 : 17); if (G.split !== was) resize()
   refresh(); if (G.hazards.length) G.hazards = G.hazards.filter(h => h.until > G.time)
-  const I = G.input; aim(p); p.wish = p.alive ? G.input.move(raw) : null; p.sprint = I.sprint && !!p.wish && !p.guard && p.held.draw == null; p.update(dt, p.wish); updateParty(dt); law.update(dt); dummies.update(dt); updateEnemies(dt); updateWildlife(dt); solid(); updateCombat(dt); updateFires(dt); updateNeeds(dt); updateWilds(dt); updateTrade(dt); updatePremises(); updateThings(dt); G.fx.update(dt); breathe(dt); sky(dt); G.terrain(pts); moodFx.update(dt); ambience.update(raw); ajar(dt); prompt(); G.hud.update(raw)
+  const I = G.input; aim(p); p.wish = p.alive ? G.input.move(raw) : null; p.sprint = I.sprint && !!p.wish && !p.guard && p.held.draw == null; p.update(dt, p.wish); updateParty(dt); law.update(dt); dummies.update(dt); updateEnemies(dt); updateWildlife(dt); solid(); updateCombat(dt); updateFires(dt); updateNeeds(dt); updateWilds(dt); updateTrade(dt); updatePremises(); depths.update(dt); updateThings(dt); G.fx.update(dt); breathe(dt); sky(dt); G.terrain(pts); moodFx.update(dt); ambience.update(raw); ajar(dt); prompt(); G.hud.update(raw)
   G.shake = max(0, G.shake - raw * 1.7); G.post.u.speed.value = G.fx.speed = max(0, (G.fx.speed ?? 0) - raw * 2.6)
 }
 
@@ -165,7 +169,7 @@ function aim(p) {
 function prompt() {
   const p = G.player; let d0 = 9, text, fn, t2, f2; if (fishing()) return G.hud.prompt(null); const offer = (pos, r, t, f, alt) => { const d = dist(pos, p.pos); if (alt) { if (d < r && !f2) { t2 = t; f2 = f } } else if (d < r && d < d0) { d0 = d; text = t; fn = f } }
   if (p.alive) {
-    if (p.calm > 1.5) chances(offer); if (premises.lots().length) options(offer, market.shopUi); if (G.premises.ghost) return G.hud.prompt(text, fn, t2, f2); G.places?.(offer); const up = n => !n.dead && n.state !== 'flee', B = G.questBoard
+    if (p.calm > 1.5) chances(offer); if (premises.lots().length) options(offer, market.shopUi); if (G.premises.ghost) return G.hud.prompt(text, fn, t2, f2); depths.options(offer, { mine: dig, loot: openCoffer, gate: market.gateway }); const up = n => !n.dead && n.state !== 'flee', B = G.questBoard
     if (up(G.npcs.mira)) offer(G.npcs.mira.pos, 3.4, 'Talk to Mira', UI.story); if (up(G.npcs.leon)) offer(G.npcs.leon.pos, 4, 'Talk to Sir Leon', UI.knight); offer(B.pos, 3.2, 'Read the quest board', UI.questBoard); for (const v of villagers) if (up(v)) offer(v.pos, v.ruler || v.queen ? 5 : 3.5, `Talk to ${v.name}`, () => UI.talk(v)); for (const r of resting) if (!r.away && up(r)) offer(r.pos, 2.4, `Talk to ${r.name}`, UI.party)
     { const S = spots.guild, O = spots.office, W = G.npcs.master; if (p.pos.x > 2600) { if (hallAt(p.pos.x, p.pos.z)?.id === 'office') { offer(O.door, 2.2, 'Go downstairs', () => G.climb(false)); if (up(W)) offer(W.pos, 4.4, `Talk to ${W.name}`, UI.guildmaster) } } else { offer(S.stairs, 1.8, s.upstairs === 'open' ? 'Go up to the guildmaster' : 'The stairs', UI.upstairs); offer(S.bunk, 1.7, 'Rest on a bunk', () => market.rest('inn')) } }
     for (const k of keepers) if (up(k) && k.shop) offer(k.pos, 3.9, `${k.name}, ${k.title}`, () => UI.shop(k.shop, k)); if (law.owed() && !law.wanted.has(p)) for (const g of G.folk) if (g.role === 'guard' && g.realm === law.here && g.active && up(g)) offer(g.pos, 3, 'Pay your fine', UI.guard); if (law.wanted.has(p) && p.calm > 1.5) for (const g of G.folk) if (g.role === 'guard' && g.active && up(g)) offer(g.pos, 5, 'Surrender', UI.guard)
@@ -207,5 +211,5 @@ G.nearCamp = P => worldMap.camps.filter(c => dist(c, P) < 420).sort((a, b) => di
 /** Efter en resa byggs allt kring spelaren klart direkt, i stället för att växa fram. */
 G.arrive = () => { G.terrain([G.player.pos], Infinity); for (const d of [crowd, lairs, herds]) d.update(0, true) }
 // bara de som står bredvid följer med genom stenen
-G.travel = (x, z) => { const mates = G.fighters.filter(f => f !== G.player && f.mate != null && !f.rogue).map(f => [f, dist(f.pos, G.player.pos) < 14]); G.player.dismount(); G.hud.nap(); G.player.place(x, z); G.arrive(); G.input.yaw = 0; G.fx.pillar(G.player.pos, 1, 6, '#8fd0ea', .6); G.audio.play('blink'); for (const [f, near] of mates) if (near) f.place(x + random() * 2 - 1, z + 1.5) }
+G.travel = (x, z) => { if (G.player.pos.x > 2600) return G.hud.tell('The waystones cannot hear you down here.'); const mates = G.fighters.filter(f => f !== G.player && f.mate != null && !f.rogue).map(f => [f, dist(f.pos, G.player.pos) < 14]); G.player.dismount(); G.hud.nap(); G.player.place(x, z); G.arrive(); G.input.yaw = 0; G.fx.pillar(G.player.pos, 1, 6, '#8fd0ea', .6); G.audio.play('blink'); for (const [f, near] of mates) if (near) f.place(x + random() * 2 - 1, z + 1.5) }
 boot()

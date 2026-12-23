@@ -1,8 +1,9 @@
 /** Mark, hav och himmel. */
 import * as T from 'three'
 import { G } from '../core/game.js'
-import { soil as height, soil, hallAt, road, peaks, street, inCity, shape, biome, shore, RADIUS, SIZE, YARD, ARENA, WATER, CITY, MARKET } from './map.js'
+import { soil as height, soil, hallAt, below, road, peaks, street, inCity, shape, biome, shore, RADIUS, SIZE, YARD, ARENA, WATER, CITY, MARKET } from './map.js'
 import { lamps, fires } from './build.js'
+import { DUNGEONS } from './depths.js'
 import { stream, flow, sweep, KEY } from './stream.js'
 import { toon, uniforms } from '../gfx/toon.js'
 import { hypot, noise, abs, clamp, smooth, sin, cos, min, TAU } from '../core/math.js'
@@ -188,13 +189,16 @@ export function buildSky() {
     let i = 0; while (keys[i + 1][0] < G.day) i++
     const a = keys[i], b = keys[i + 1], t = smooth((G.day - a[0]) / (b[0] - a[0])), u = mat.uniforms
     u.top.value.lerpColors(a[1], b[1], t); u.low.value.lerpColors(a[2], b[2], t); u.warm.value.lerpColors(a[3], b[3], t)
+    const deep = G.player && below(G.player.pos), D = deep && hallAt(G.player.pos.x, G.player.pos.z); sky.visible = !deep
     sun.color.lerpColors(a[4], b[4], t); sun.intensity = a[5] + (b[5] - a[5]) * t; hemi.intensity = a[6] + (b[6] - a[6]) * t
     G.scene.fog.color.lerpColors(a[7], b[7], t); u.night.value = a[8] + (b[8] - a[8]) * t
     G.sea.sky.value.copy(u.low.value); G.sea.light.value = .45 + .55 * sun.intensity / 2.3; uniforms.dark.value = u.night.value; G.night = u.night.value
+    // under jord finns varken sol eller himmel, bara facklor
+    if (deep && D && !D.calm) { const F = DUNGEONS[D.dungeon].theme; sun.intensity = .3; hemi.intensity = .98; G.scene.fog.color.set(F.fog); G.scene.fog.density = .021; uniforms.dark.value = 1 } else G.scene.fog.density = .0034
     // skuggans färg följer dagen: blå mitt på dagen, vinröd i solnedgången, djupblå på natten
     uniforms.shade.value.setRGB(.37, .37, .5).lerp(tmp.copy(b[3]).multiplyScalar(.52), clamp(1 - abs(G.day - .56) / .12) * .55).lerp(tmp.setRGB(.24, .27, .46), u.night.value * .8)
-    if ((pickT -= dt) < 0 && G.player) { pickT = .4; const P = G.player.pos; near.length = 0; for (const l of lamps) { const q = l.pos ?? l, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k, q, 1]) } for (const f of fires) { const q = f.pos ?? f, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k - 40, q, 2]) } near.sort((a, b) => a[0] - b[0]) }
-    glows.forEach((l, i) => { const n = near[i], hall = G.player && hallAt(G.player.pos.x, G.player.pos.z), on = n ? (n[2] > 1 ? .35 + .65 * u.night.value : u.night.value) + (hall ? .3 : 0) : 0; if (n && l.n !== n[1]) { l.n = n[1]; l.intensity = 0; l.position.set(n[1].x, (n[1].y ?? soil(n[1].x, n[1].z)) + (n[2] > 1 ? 1.4 : n[1].y == null ? 3.5 : 0), n[1].z); l.color.copy(G.law?.here === 'elf' && n[2] < 2 ? cool : warm) } l.intensity += (on * (n?.[2] > 1 ? 15 : 13) * (.93 + .07 * sin(G.time * 9 + i * 2) * sin(G.time * 5.3)) - l.intensity) * Math.min(1, dt * 5) })
+    if ((pickT -= dt) < 0 && G.player) { pickT = .4; const P = G.player.pos; near.length = 0; for (const l of lamps) { const q = l.pos ?? l, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k, l.tint ? Object.assign(q, { tint: l.tint }) : q, 1, l.tint]) } for (const f of fires) { const q = f.pos ?? f, k = (q.x - P.x) ** 2 + (q.z - P.z) ** 2; if (k < 900) near.push([k - 40, q, 2]) } near.sort((a, b) => a[0] - b[0]) }
+    glows.forEach((l, i) => { const n = near[i], hall = G.player && hallAt(G.player.pos.x, G.player.pos.z), on = n ? (n[2] > 1 ? .35 + .65 * u.night.value : u.night.value) + (hall ? .3 : 0) + (n[1].cave || n[1].tint ? 1.45 : 0) : 0; if (n && l.n !== n[1]) { l.n = n[1]; l.intensity = 0; l.position.set(n[1].x, (n[1].y ?? soil(n[1].x, n[1].z)) + (n[2] > 1 ? 1.4 : n[1].y == null ? 3.5 : 0), n[1].z); l.color.copy(G.law?.here === 'elf' && n[2] < 2 ? cool : warm); if (n[3]) l.color.set(n[3]).lerp(warm, .3) } l.intensity += (on * (n?.[2] > 1 ? 15 : 13) * (.93 + .07 * sin(G.time * 9 + i * 2) * sin(G.time * 5.3)) - l.intensity) * Math.min(1, dt * 5) })
     const rise = .52 + .26 * cos(G.day * TAU), az = -.9 + sin(G.day * TAU) * .5
     dir.set(sin(az) * cos(rise), sin(rise), cos(az) * cos(rise)); u.sunDir.value.copy(dir); G.sea.sunDir.value.copy(dir)
   }

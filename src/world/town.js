@@ -8,6 +8,7 @@ import { R, Q, gold, ink, wood, wood2, cream, red, blue, stone, stone2, mills, d
 import { still } from './stream.js'
 import { buildAbroad, hamlet, raiseSpires } from './abroad.js'
 import { royalCastle } from './palace.js'
+import { buildGates } from './depths.js'
 export { mills, fires, doors, lamps, chimneys, cityTrees, spots, swings } from './build.js'
 import { sin, cos, PI, TAU, abs, hypot } from '../core/math.js'
 
@@ -218,6 +219,6 @@ for (let i = 0; i < 190; i++) { const a = R() * TAU, r = 2060 + R() * 260, h = 7
 
   spots.wells = [{ x: PLAZA.x, z: PLAZA.z, r: 4.6 }, { x: MARKET.x, z: MARKET.z, r: 2.2 }, { x: PARK.x, z: PARK.z, r: 5.4 }, ...[[24, 48], [-46, 44], [-118, -70], [118, 84], [120, -66], [-120, 84]].map(([x, z]) => ({ x, z, r: 1.1 })), ...seats.map(c => c.id === 'beast' ? { x: c.x + 5.5, z: c.z + 14, r: 1 } : { x: c.x, z: c.z, r: 2.8 }), ...stops.map(p => ({ x: p[0] + 7.5, z: p[1] + 1.5, r: 1 }))]
   for (const w of spots.wells.slice(9)) if (w.r < 1.05) frame(w.x, w.z, 0, () => { part('cyl', stone2, 0, .45, 0, 1.9, .9, 1.9); part('cyl', '#4a8494', 0, .86, 0, 1.5, .08, 1.5); for (const s of [-1, 1]) box(wood, s * .86, 1.35, 0, .14, 2.1, .14); part('cone', '#9c5a3d', 0, 2.75, 0, 2.6, .9, 2.6); solid(0, 0, .9, .9, 1.4) })
-  raiseSpires(); finish()
+  buildGates(); raiseSpires(); finish()
   return n
 }

@@ -16,6 +16,7 @@ import { outlaw } from '../systems/law.js'
 import { figure } from './portrait.js'
 import { FURNITURE, mine, rent, leave, roomIn, shelved, charm, priceOf, shelve, unshelve, carry, sellBack } from '../systems/premises.js'
 import { seatOf } from '../world/map.js'
+import { depths } from '../world/depths.js'
 
 const button = (t, fn, off, cls = '') => { const b = document.createElement('button'); b.textContent = t; b.disabled = !!off; b.className = cls; b.onclick = fn; return b }
 const card = (box, id, text, acts, note = '') => { const d = document.createElement('div'), it = items[id]; d.innerHTML = `${itemIcon(it)}<div><b>${it.name}${note}</b><small>${text}</small></div><div class="acts"></div>`; d.querySelector('.acts').append(...acts); box.append(d); return d }
@@ -75,6 +76,10 @@ export const legend = page((by, done) => {
   open('Here lies ' + s.hero.name.replace(/</g, '&lt;'), `<div class="legend"><img alt="" src="${figure(s.hero.look, s.cls, g)}"><div>${lines.map(t => `<p>${t}</p>`).join('')}<p class="soft">The dead stay dead in Eldoria. ${s.hero.name.replace(/</g, '&lt;')} is laid to rest behind the Guild, and somebody new will have to pick up where ${s.hero.look?.sex === 'm' ? 'he' : 'she'} left off.</p></div></div>`, [['Create a new hero', done]], { must: true, wide: true, skin: 'grave' })
 })
 void RANKS; void xpFor; void isPotion; void eat; void drink; void craft; void weapons; void armours; void LEVEL; void wear
+
+// ---------- Porten till en dungeon ----------
+const ROMAN = ['I', 'II', 'III', 'IV', 'V']
+export const gateway = page(id => { const D = depths.DUNGEONS[id], M = depths.note(id), el = open(D.name, `<p>“${D.line}”</p><p class="soft">${D.floors.length} floors, each with its own guardian. Best from level ${D.lv}. ${s.tools.pickaxe ? '' : 'Bring a pickaxe if you want the ore. Hakon sells them. '}Death down there is as final as it is up here.</p><div class="list"></div>`); list(el.querySelector('.list'), D.floors.slice(0, M.max + 1).map((F, i) => [row(`Floor ${ROMAN[i]}`, `Ore: ${F.ore.map(o => items[o[0]].name.replace(' Ore', '').toLowerCase()).join(', ')}`, M.kills[i] != null ? s.day < M.kills[i] + 3 ? 'Guardian defeated' : 'Guardian has returned' : 'Guardian waiting'), () => { close(); depths.enter(id, i) }])) })
 
 // ---------- Egen butik ----------
 const lotName = L => mine(L.id)?.name ?? `${s.hero.name}’s shop`
