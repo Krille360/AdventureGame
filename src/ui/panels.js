@@ -10,6 +10,7 @@ import { library, knows, meets, learn, assign, basicId } from '../combat/book.js
 import { icon, itemIcon } from './icons.js'
 import { drawAtlas, gateAt, view, look, zoomAt } from './atlas.js'
 import { items, have, give, eat, cook, drink } from '../systems/larder.js'
+import { depths } from '../world/depths.js'
 import { trade, tools, brewing, forging, camp, rest, angler, badge } from './market.js'
 import { wear, skillFor } from '../systems/craft.js'
 import { LADDER, step, progress, promote, allowed, trials, worthy, crownS } from '../systems/guild.js'
@@ -289,7 +290,7 @@ export const party = page(() => {
   list(el.querySelector('.co'), G.buddy ? [['<span>Send Sora home</span>', () => { toggleBuddy(); party() }]] : order.map(id => [`<span>Sora as ${classes[id].name}</span><small class="r">${classes[id].role}</small>`, () => { toggleBuddy(id); close() }]))
 })
 export const map = page(() => {
-  const me = G.player.pos, el = open('The Known World', '<div class="chart"><canvas id="atlas" width="1200" height="1200"></canvas><div class="zoom"><button data-z="1.5" aria-label="Zoom in">+</button><button data-z=".667" aria-label="Zoom out">−</button><button data-z="0" aria-label="Show my position">◎</button></div></div><p class="soft">Scroll to zoom, drag to move. Click a discovered waystone (blue) to travel, companions beside you come along. Thick lines are national borders, stars are capitals, red triangles are dragon peaks and dashed circles are enemy camps.</p>', [], { on: 'map' }), c = el.querySelector('canvas')
+  const me = G.player.pos, el = open(depths.here ? `${depths.here.D.name}, floor ${depths.here.f + 1}` : 'The Known World', '<div class="chart"><canvas id="atlas" width="1200" height="1200"></canvas><div class="zoom"><button data-z="1.5" aria-label="Zoom in">+</button><button data-z=".667" aria-label="Zoom out">−</button><button data-z="0" aria-label="Show my position">◎</button></div></div><p class="soft">Scroll to zoom, drag to move. Click a discovered waystone (blue) to travel, companions beside you come along. Thick lines are national borders, stars are capitals, red triangles are dragon peaks, purple arches are dungeons and dashed circles are enemy camps.</p>', [], { on: 'map' }), c = el.querySelector('canvas')
   look(view.x, view.z); drawAtlas(c); let drag = null, moved = 0
   const redrawSoon = () => { if (!c.wait) { c.wait = requestAnimationFrame(() => { c.wait = 0; drawAtlas(c) }) } }
   c.onwheel = e => { e.preventDefault(); zoomAt(c, e, e.deltaY < 0 ? 1.25 : .8); redrawSoon() }

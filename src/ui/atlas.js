@@ -7,6 +7,7 @@ import { borders } from '../world/abroad.js'
 import { KEY } from '../world/stream.js'
 import { shrines, camps, peaks, ranges, blocks, blocksNear, halls, rooms, stops, seats, roads, realms, realmAt, frontier, shore, SIZE, WATER, YARD, ARENA, STABLE } from '../world/map.js'
 import { goal } from '../systems/quests.js'
+import { depths } from '../world/depths.js'
 import { hypot, PI, TAU, clamp, dist, min } from '../core/math.js'
 
 const S = SIZE, N = baked.n, INK = '#241d2e', PAPER = '#efe6d2', SEA = '#4f8794'; let base, tint
@@ -40,9 +41,21 @@ const dotter = (g, k) => (x, z, r, c, ring = INK) => { g.beginPath(); g.arc(x, z
 const peakMark = (g, k, p, dead, z = 1) => { g.save(); g.translate(p.x, p.z); g.scale(z / k, z / k); g.fillStyle = dead ? '#8d8490' : '#a93a3f'; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -11); g.lineTo(11, 8); g.lineTo(0, 3); g.lineTo(-11, 8); g.closePath(); g.fill(); g.stroke(); g.restore() }
 const dragon = i => G.enemies.find(e => e.dragon && e.index === i)
 
+/** Kartan under jord: bara det man själv har sett. */
+function deepMap(g, k) {
+  const L = depths.here, { TILE: T4, X0, Z0 } = depths, P = G.player.pos, dot = dotter(g, k); if (!L) { g.fillStyle = '#b08e6d'; g.fillRect(P.x - 9, P.z - 7, 18, 14); return }
+  for (const [w, c] of [[2.4 / k + .4, '#8d7f96'], [0, L.D.theme.floor[0]]]) { g.fillStyle = c; for (const q of L.seen ?? []) { const i = Math.floor(q / 100), j = q % 100; g.fillRect(X0 + i * T4 - w, Z0 + j * T4 - w, T4 + w * 2 + .05, T4 + w * 2 + .05) } }
+  const seen = p => L.seen?.has(Math.floor((p.x - X0) / T4) * 100 + Math.floor((p.z - Z0) / T4))
+  for (const n of L.nodes) if (seen(n.pos)) dot(n.pos.x, n.pos.z, 3.4, '#8fe6e0'); for (const n of L.chests) if (!n.open && seen(n.pos)) dot(n.pos.x, n.pos.z, 4, '#ffcf4a')
+  for (const [p, t] of [[L.up, '▲'], [L.down, '▼']]) if (p && seen(p)) { dot(p.x, p.z, 8, t === '▲' ? '#5f9a5a' : L.clear ? '#a93a3f' : '#57505f', PAPER); g.fillStyle = PAPER; g.font = `${9 / k}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, p.x, p.z); g.textBaseline = 'alphabetic' }
+  for (const a of G.enemies) if (!a.dead && a.deep && seen(a.pos) && dist(a.pos, P) < 26) dot(a.pos.x, a.pos.z, a.boss ? 6 : 3.2, a.state === 'fight' ? '#e2493c' : '#8c2f35')
+}
+/** Dungeonportarna syns på kartan när man känner till dem. */
+const gateMark = (g, k, q, z = 1) => { g.save(); g.translate(q.x, q.z); g.scale(z / k, z / k); g.fillStyle = '#4b3f63'; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(-9, 9); g.lineTo(-9, -2); g.arc(0, -2, 9, PI, 0); g.lineTo(9, 9); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#c9a8ff'; g.beginPath(); g.moveTo(-4, 9); g.lineTo(-4, 0); g.arc(0, 0, 4, PI, 0); g.lineTo(4, 9); g.fill(); g.restore() }
+
 export function drawRadar(c) {
   const g = c.getContext('2d'), n = c.width, k = 2.5, P = G.player.pos, y = G.input?.yaw ?? 0, R = n / 2 / k + 6, near = (x, z, r = 0) => Math.abs(x - P.x) < R + r && Math.abs(z - P.z) < R + r
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = SEA; g.fillRect(0, 0, n, n); g.translate(n / 2, n / 2); g.scale(k, k); g.translate(-P.x, -P.z); let fresh = 1
+  g.setTransform(1, 0, 0, 1, 0, 0); const deep = P.x > 2600; g.fillStyle = deep ? '#1d1826' : SEA; g.fillRect(0, 0, n, n); g.translate(n / 2, n / 2); g.scale(k, k); g.translate(-P.x, -P.z); let fresh = 1; if (deep) deepMap(g, k); else {
   if (detail) for (let i = Math.floor((P.x - R) / 130); i <= Math.floor((P.x + R) / 130); i++) for (let j = Math.floor((P.z - R) / 130); j <= Math.floor((P.z + R) / 130); j++) { const key = KEY(i, j), t = detail.live.get(key)?.v; if (t && (pics.has(key) || fresh-- > 0)) g.drawImage(close(key, t), t.x, t.z, t.w, t.w); else g.drawImage(paper(), (i * 130 / S + .5) * N, (j * 130 / S + .5) * N, 130 / S * N, 130 / S * N, i * 130, j * 130, 130, 130) }
   const dot = dotter(g, k); if (P.x > 560) frontierLines(g, k, 7); if (near(0, 0, 110)) halls.forEach(h => { const q = Math.abs(Math.round(h.ry / 1.5708)) % 2, a = q ? h.d : h.w, d = q ? h.w : h.d; g.fillStyle = h.roof; g.fillRect(h.x - a / 2, h.z - d / 2, a, d) })
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `${13 / k}px "RocknRoll One"`; for (const [id, x, z] of places()) if (near(x, z)) { dot(x, z, 9, { guild: '#a93a3f', tomes: '#5b4a86', potions: '#4d7a5a', weapons: '#7a3f3a', armour: '#5b6577', inn: '#a8643c' }[id] ?? '#8a6a3c', PAPER); g.fillStyle = PAPER; g.fillText({ guild: 'G', tomes: 'T', potions: 'P', weapons: 'W', armour: 'A', inn: 'I', yard: 'Y', arena: '⚔', stable: 'H', master: 'M' }[id], x, z + .3) } g.textBaseline = 'alphabetic'
@@ -50,7 +63,8 @@ export function drawRadar(c) {
   peaks.forEach((p, i) => near(p.x, p.z) && peakMark(g, k, p, dragon(i)?.dead))
   if (G.player.clsId === 'hunter') for (const a of G.animals) if (!a.dead && dist(a.pos, P) < 62) dot(a.pos.x, a.pos.z, 3, '#e8d6a0')
   for (const a of G.enemies) if (!a.dead && !a.dragon && a.active) dot(a.pos.x, a.pos.z, a.boss ? 6 : 3.2, a.state === 'fight' ? '#e2493c' : '#8c2f35')
-  shrines.forEach(([, x, z], i) => near(x, z) && dot(x + 3, z, 5, s.found.includes(i) ? '#8fd0ea' : '#8d8490', PAPER)); for (const f of G.fighters) if (f !== G.player) dot(f.pos.x, f.pos.z, 4, '#7fa356')
+  shrines.forEach(([, x, z], i) => near(x, z) && dot(x + 3, z, 5, s.found.includes(i) ? '#8fd0ea' : '#8d8490', PAPER)); for (const f of G.fighters) if (f !== G.player) dot(f.pos.x, f.pos.z, 4, '#7fa356'); for (const q of depths.gates()) if (near(q.x, q.z)) gateMark(g, k, q)
+  }
   const t = goal(); if (t) { const l = Math.min(1, 51 / (dist(t, P) || 1)); g.save(); g.translate(P.x + (t.x - P.x) * l, P.z + (t.z - P.z) * l); g.rotate(PI / 4); g.fillStyle = '#ffcf4a'; g.strokeStyle = INK; g.lineWidth = .8; g.fillRect(-2.5, -2.5, 5, 5); g.strokeRect(-2.5, -2.5, 5, 5); g.restore() }
   g.translate(P.x, P.z); g.rotate(-y); g.fillStyle = PAPER; g.strokeStyle = INK; g.lineWidth = 1; g.beginPath(); g.moveTo(0, -5.5); g.lineTo(4, 4.5); g.lineTo(0, 2.4); g.lineTo(-4, 4.5); g.closePath(); g.fill(); g.stroke()
 }
@@ -64,6 +78,10 @@ const toWorld = (c, e) => { const r = c.getBoundingClientRect(), w = S / view.zo
 /** Zooma mot pekaren. */
 export function zoomAt(c, e, f) { const [x, z] = toWorld(c, e), o = view.zoom, n = clamp(o * f, 1, MAX); look(x + (view.x - x) * o / n, z + (view.z - z) * o / n, n) }
 export function drawAtlas(c) {
+  if (G.player.pos.x > 2600) { // under jord ritas våningen i stället för världen
+    const g = c.getContext('2d'), n = c.width, L = depths.here, { TILE, X0, Z0 } = depths, w = 27 * TILE, k = n / (L ? w + 10 : 40), P = G.player.pos; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#1d1826'; g.fillRect(0, 0, n, n); g.translate(n / 2, n / 2); g.scale(k, k); L ? g.translate(-(X0 + w / 2), -(Z0 + w / 2)) : g.translate(-P.x, -P.z); deepMap(g, k * .55)
+    g.translate(P.x, P.z); g.scale(1 / k, 1 / k); g.rotate(-G.input.yaw); g.fillStyle = PAPER; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -16); g.lineTo(11, 12); g.lineTo(0, 6); g.lineTo(-11, 12); g.closePath(); g.fill(); g.stroke(); return
+  }
   const g = c.getContext('2d'), n = c.width, Z = view.zoom, k = n / S * Z, dot = dotter(g, k); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = SEA; g.fillRect(0, 0, n, n); g.translate(n / 2, n / 2); g.scale(k, k); g.translate(-view.x, -view.z)
   g.imageSmoothingQuality = 'high'; g.drawImage(paper(), -S / 2, -S / 2, S, S); g.drawImage(politics(), -S / 2, -S / 2, S, S)
   g.lineCap = g.lineJoin = 'round'; for (const [w, col] of [[Math.max(3.4, 7 * k), '#6b4a36'], [Math.max(1.6, 4.4 * k), '#e0bf8d']]) { g.beginPath(); for (const [a, b, x, z] of roads) { g.moveTo(a, b); g.lineTo(x, z) } g.lineWidth = w / k; g.strokeStyle = col; g.stroke() }
@@ -73,6 +91,7 @@ export function drawAtlas(c) {
   g.textAlign = 'center'; const text = (t, x, z, sz, col, edge = 6) => { g.font = `${sz / k}px "RocknRoll One"`; g.lineWidth = edge / k; g.strokeStyle = INK; g.strokeText(t, x, z); g.fillStyle = col; g.fillText(t, x, z) }
   for (const q of camps) { g.lineWidth = 2.4 / k; g.strokeStyle = '#a93a3f'; g.setLineDash([5 / k, 4 / k]); g.beginPath(); g.arc(q.x, q.z, Math.max(q.r, 7 / k), 0, TAU); g.stroke(); g.setLineDash([]); if (Z > 2.4) text(q.name, q.x, q.z + q.r + 22 / k, 19, '#f0a08a') }
   peaks.forEach((p, i) => { peakMark(g, k, p, dragon(i)?.dead, Z > 1.6 ? 1.2 : 1); if (Z > 1.6) text(p.name + ' · ' + (dragon(i)?.rank ?? 'S'), p.x, p.z + 30 / k, 20, '#ffb98a') })
+  for (const q of depths.gates()) { gateMark(g, k, q, Z > 1.6 ? 1.2 : .9); if (Z > 1.6) text(depths.DUNGEONS[q.id].name, q.x, q.z + 28 / k, 20, '#d4baff') }
   for (const p of stops) { g.fillStyle = PAPER; g.strokeStyle = INK; g.lineWidth = 2 / k; g.fillRect(p[0] - 4 / k, p[1] - 4 / k, 8 / k, 8 / k); g.strokeRect(p[0] - 4 / k, p[1] - 4 / k, 8 / k, 8 / k) }
   shrines.forEach(([t, x, z], i) => { dot(x + 3, z, Z > 1.6 ? 6 : 4.2, s.found.includes(i) ? '#8fd0ea' : '#8d8490', PAPER); const town = stops.some(p => p.name === t); if (i && i !== 5 && !seats.some(q => q.name === t) && Z > (town ? 1.55 : 2.4)) text(t, x + 3, z - 13 / k, town ? 20 : 17, s.found.includes(i) ? PAPER : '#c9bfc4') })
   // länder och huvudstäder

@@ -87,7 +87,9 @@ export function redraw() {
 
 const P = a => a && (a.pos ?? { x: a.x, z: a.z }), wild = t => lairs.nearest(r => r.type === t && !r.extra?.camp, G.player.pos)
 /** Dit målpilen pekar. */
-export function goal() {
+/** Målpilen. Står man under jord och målet ligger ovan jord pekar den mot trappan upp. */
+export function goal() { const t = target(); return t && G.player.pos.x > 2600 && t.x < 2600 ? depths.here?.up ?? t : t }
+function target() {
   const c = active(), me = G.player.pos, desk = spots.guild.desk, mira = G.npcs.mira.pos, chest = () => P(nearest(chests.filter((_, i) => !s.loot.includes(i)).map(([x, z]) => ({ x, z })), me))
   if (c) {
     if (ready(c)) return desk; if (c.key === 'gates') return P(nearest(shrines.filter((_, i) => !s.found.includes(i)).map(([, x, z]) => ({ x: x + 3, z })), me)); if (c.key === 'chests') return chest(); if (c.key === 'arena') return spots.arenaKeeper
