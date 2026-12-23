@@ -176,8 +176,8 @@ export class Animator {
       for (let j = 0; j < 3; j++) o[j] = damp(o[j], to[j], r, dt)
       b.rotation.set(o[0], o[1], o[2])
     }
-    // tyget runt höften töjs mjukt upp till en gräns och stannar där, även när benet rör sig vidare
-    if (rig.bones.slL) for (const m of 'LR') { const g = rig.bones['leg' + m].rotation, hold = (v, lim) => lim * Math.tanh(v / lim); rig.bones['sl' + m].rotation.set(hold(g.x, .36), hold(g.y, .25), hold(g.z, .22)) }
+    // huden och tyget runt höften följer låret till en gräns. Där tar töjningen slut, och resten viks i ljumsken
+    if (rig.bones.slL) for (const m of 'LR') { const g = rig.bones['leg' + m].rotation, hold = (v, lim) => lim * Math.tanh(v / lim); rig.bones['sl' + m].rotation.set(hold(g.x, .55), hold(g.y, .3), hold(g.z, .3)) }
     if (rig.bones.string) { rig.bones.string.position.z = rig.rest.string[2] - .12 - string * .34; const P = rig.cord.geometry.attributes.position; P.setZ(1, rig.bones.string.position.z); P.needsUpdate = true }
     this.y = damp(this.y, y, rate, dt)
     const h = rig.bones.hips

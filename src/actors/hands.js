@@ -7,13 +7,13 @@ import * as T from 'three'
 import { sin, cos, PI, atan2, hypot, damp, max, min, abs } from '../core/math.js'
 
 const ease = (a, b, v) => { const t = min(1, max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t) }
-const melt = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * .25 }
+export const melt = (a, b, k) => { const h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * .25 }
 /** Avståndet till en avsmalnande stav mellan två punkter. flat = hur tunn den är i x-led. */
-const rod = (p, q, r0, r1, flat = 1) => { const d = [(q[0] - p[0]) / flat, q[1] - p[1], q[2] - p[2]], l = d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1e-9; return (x, y, z) => { const X = (x - p[0]) / flat, Y = y - p[1], Z = z - p[2], t = min(1, max(0, (X * d[0] + Y * d[1] + Z * d[2]) / l)); return hypot(X - d[0] * t, Y - d[1] * t, Z - d[2] * t) - r0 - (r1 - r0) * t } }
+export const rod = (p, q, r0, r1, flat = 1) => { const d = [(q[0] - p[0]) / flat, q[1] - p[1], q[2] - p[2]], l = d[0] ** 2 + d[1] ** 2 + d[2] ** 2 || 1e-9; return (x, y, z) => { const X = (x - p[0]) / flat, Y = y - p[1], Z = z - p[2], t = min(1, max(0, (X * d[0] + Y * d[1] + Z * d[2]) / l)); return hypot(X - d[0] * t, Y - d[1] * t, Z - d[2] * t) - r0 - (r1 - r0) * t } }
 /** Handflatan smälter ihop till en form, och varje finger smälter in i den men aldrig i varandra. */
 const joined = (palm, fingers, k) => (x, y, z) => { let a = 1; for (const f of palm) a = melt(a, f(x, y, z), k); let best = a; for (const F of fingers) { let b = 1; for (const f of F) b = melt(b, f(x, y, z), k * .22); best = min(best, melt(a, b, k * .62)) } return best }
 /** Gör en sammanhängande yta av en form: ett nät av punkter där formen byter tecken, dragna exakt till ytan. */
-function carve(f, lo, hi, step) {
+export function carve(f, lo, hi, step) {
   const N = lo.map((v, i) => Math.ceil((hi[i] - v) / step) + 1), [nx, ny, nz] = N, val = new Float32Array(nx * ny * nz), id = (i, j, k) => i + nx * (j + ny * k), cell = new Int32Array(nx * ny * nz).fill(-1), P = [], I = [], M = []
   for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) val[id(i, j, k)] = f(lo[0] + i * step, lo[1] + j * step, lo[2] + k * step)
   const E = step * .15, grad = p => { const g = [0, 1, 2].map(i => { const a = [...p], b = [...p]; a[i] += E; b[i] -= E; return f(...a) - f(...b) }), l = hypot(...g) || 1; return g.map(v => v / l) }
