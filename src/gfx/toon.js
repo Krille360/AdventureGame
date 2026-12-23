@@ -71,7 +71,7 @@ export function paint(mat, { wind = 0, glow = false, flash = false, grass = fals
           // hud: varm genomlysning i kanten och en mjuk, fuktig dager
           float sk=vFab.z<.5?skinny(vColor.rgb):0., nv=max(dot(gn,gv),0.); outgoingLight*=mix(vec3(1.),vec3(1.0,.80,.77),sk*pow(1.-nv,2.4)*.8); outgoingLight+=sk*smoothstep(.2,1.,pow(max(dot(gn,normalize(gv+normalize(vec3(.4,.9,.6)))),0.),14.))*vec3(.075,.06,.052)*(1.-.6*uDark);
           // hår: den tecknade ljusringen, uppbruten av slingorna
-          if(vFab.z>16.5&&vFab.z<17.5){ float j=pn(vec2(vFab.x*46.,2.))*.6+pn(vec2(vFab.x*140.,9.))*.4, r=gn.y+(j-.5)*.34; float ring=smoothstep(.10,.03,abs(r-.46))*step(.30,j)+.45*smoothstep(.07,.02,abs(r-.20))*step(.55,j); outgoingLight+=ring*smoothstep(.15,.6,nv)*(diffuseColor.rgb*1.5+vec3(.10,.095,.12))*(1.-.6*uDark); } }` : ''}
+          if(vFab.z>16.5&&vFab.z<17.5){ float j=pn(vec2(vFab.x*46.,2.))*.6+pn(vec2(vFab.x*140.,9.))*.4; j=mix(j,.5,smoothstep(.25,.9,fwidth(vFab.x)*46.)); float r=gn.y+(j-.5)*.34; float ring=smoothstep(.10,.03,abs(r-.46))*step(.30,j)+.45*smoothstep(.07,.02,abs(r-.20))*step(.55,j); outgoingLight+=ring*smoothstep(.15,.6,nv)*(diffuseColor.rgb*1.5+vec3(.10,.095,.12))*(1.-.6*uDark); } }` : ''}
         ${flash ? 'vec3 rn=normalize(vNormal); float rim=1.-abs(dot(rn,normalize(vViewPosition))); outgoingLight+=(diffuseColor.rgb*.75+vec3(.22,.21,.2))*smoothstep(.62,.92,rim)*(.34-.16*uDark)' + (fabric ? '*(1.-.8*(vFab.z<.5?skinny(vColor.rgb):0.))' : '') + '*smoothstep(-.35,.25,rn.y+rn.x*.3);' : ''}
         ${flash ? 'outgoingLight=mix(outgoingLight,vec3(1.,.90,.78),uFlash*.72);' : ''}
         ${skin ? 'float nv=max(dot(normalize(vNormal),normalize(vViewPosition)),0.); outgoingLight*=mix(vec3(1.),vec3(1.,.80,.77),pow(1.-nv,2.4)*.8);' : ''}
@@ -87,15 +87,15 @@ export const toon = (opts = {}, painting) => paint(new T.MeshToonMaterial({ colo
 export const inkMaterial = new T.MeshBasicMaterial({ color: '#ffffff', side: T.BackSide, vertexColors: true })
 inkMaterial.onBeforeCompile = sh => {
   sh.vertexShader = sh.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute vec3 inkNormal;')
+    .replace('#include <common>', '#include <common>\nattribute vec3 inkNormal; attribute vec3 fab; varying float vLock;')
     .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=inkNormal;')
     .replace('#include <project_vertex>', `#include <project_vertex>
       { vec3 n=-normalize(transformedNormal); // baksidor får vänd normal, vänd tillbaka
-        float w=.0019*clamp(gl_Position.w,1.2,14.);
+        float w=.0019*clamp(gl_Position.w,1.2,14.); vLock=step(16.5,fab.z)*step(fab.z,17.5); w*=1.-.72*vLock*smoothstep(1.6,4.5,gl_Position.w); // på håll skulle varje hårslinga annars bli ett svart streck
         w*=.72+.5*fract(sin(dot(floor(position*5.),vec3(12.9,78.2,37.7)))*4375.5);
         gl_Position=projectionMatrix*(mvPosition+vec4(n*w,0.)); }`)
   // linjen är en mörk ton av ytan den ramar in, inte svart: varm kring hud, djup kring tyg
-  sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', `diffuseColor.rgb = vec3(.020,.013,.030) + vColor.rgb * vec3(.15,.11,.13);`)
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLock;').replace('#include <color_fragment>', `diffuseColor.rgb = mix(vec3(.020,.013,.030) + vColor.rgb * vec3(.15,.11,.13), vColor.rgb * .42, vLock);`)
 }
 
 /** Enkel självlysande färg för effekter. */

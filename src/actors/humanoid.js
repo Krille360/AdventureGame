@@ -257,7 +257,7 @@ function clothe(k, W, F, o, c) {
     if (at > 1) { plate(metal, trim, k, -1, .84 + at * .02); if (at > 3) plate(metal, trim, k, 1, .84 + at * .02) } bracer(deep)
   }
   if (outfit === 'own') { // egen garderob: varje del väljs för sig
-    hem = waist - .03; const top_ = TOPS.includes(o.top) ? o.top : 'blouse', bot = BOTTOMS.includes(o.bottom) ? o.bottom : 'mini', legs = o.legs ?? 'thigh', shoes = o.shoes ?? 'boots', two = o.accent ?? shade(coat, .55), lc = o.legColor ?? '#2a2434', low = ['mini', 'plaid', 'leather', 'shorts', 'cheeky', 'brief', 'sarong', 'battle'].includes(bot) && ['crop', 'bikini', 'plate', 'halter'].includes(top_), wy = low ? .13 : waist
+    hem = waist - .006; const top_ = TOPS.includes(o.top) ? o.top : 'blouse', bot = BOTTOMS.includes(o.bottom) ? o.bottom : 'mini', legs = o.legs ?? 'thigh', shoes = o.shoes ?? 'boots', two = o.accent ?? shade(coat, .55), lc = o.legColor ?? '#2a2434', low = ['mini', 'plaid', 'leather', 'shorts', 'cheeky', 'brief', 'sarong', 'battle'].includes(bot) && ['crop', 'bikini', 'plate', 'halter'].includes(top_), wy = low ? .13 : waist
     const ruffle = (y, col, len = .03, arc) => W.skirt(col, len, { top: y, flare: .5, pleat: .006, arc, f: 'drape' }), bow = (y, a, col, s = 1) => { const r = F.rad(y, a) + .02, p = [sin(a) * r, y, cos(a) * r]; for (const q of [-1, 1]) k.add('hips', lock(.07 * s, .05 * s, .1, .4, 4), col, p, 1, [.15, a, q * 1.8]).add('hips', lock(.12 * s, .032 * s, .1, .3, 4), col, p, 1, [PI - .12, a, q * .22]); k.add('hips', 'orb', trim, p, .02 * s) }
     // ---- överdel ----
 
