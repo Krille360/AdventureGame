@@ -7,7 +7,9 @@ import { zoneName, camps, isSafe, hallAt, realms } from '../world/map.js'
 import { icon, itemIcon } from './icons.js'
 import { drawRadar } from './atlas.js'
 import { goal, tracker } from '../systems/quests.js'
-import { buffName, items, have, eatBest, makeCamp } from '../systems/larder.js'
+import { buffName, items, have, eatBest } from '../systems/larder.js'
+import { fishing, sip, skinMax } from '../systems/wilds.js'
+import { camp } from './market.js'
 import { law } from '../systems/law.js'
 import { dist, clamp, max } from '../core/math.js'
 import { bust } from './portrait.js'
@@ -19,11 +21,11 @@ export class HUD {
     const h = this.el = $('#hud')
     h.innerHTML = `<div id="labels"></div><div id="fallen">You have fallen</div>
       <svg id="reticle" viewBox="0 0 26 26"><g stroke="currentColor" fill="none" stroke-width="2.200" stroke-linecap="round"><path d="M13 1v5M13 20v5M1 13h5M20 13h5"/><circle cx="13" cy="13" r="1"/></g></svg>
-      <div id="me"><div id="face"></div><div class="bars"><div class="row"><b id="who">Kai</b><span id="rank"></span></div><div class="bar" id="hp"><i class="lag"></i><i class="fill"></i><i class="shield"></i></div><div class="bar" id="res"><i></i></div><div class="bar" id="exp"><i></i></div><div id="nums"><span></span><span></span></div></div></div>
+      <div id="me"><div id="face"></div><div class="bars"><div class="row"><b id="who">Kai</b><span id="rank"></span></div><div class="bar" id="hp"><i class="lag"></i><i class="fill"></i><i class="shield"></i></div><div class="bar" id="res"><i></i></div><div class="bar" id="exp"><i></i></div><div id="nums"><span></span><span></span></div><div id="body"><span title="Hunger" class="food"><i></i></span><span title="Thirst" class="water"><i></i></span><span title="Warmth" class="warmth"><i></i></span></div></div></div>
       <div id="wanted" hidden></div><div id="buffs"></div><button id="quest"><b></b><span></span></button><div id="crew"></div>
       <button id="radar" aria-label="Open map"><canvas width="312" height="312"></canvas></button><div id="tools"><button id="bMenu" aria-label="Menu">☰</button><button id="bBag" aria-label="Bag">B</button><button id="bClass" aria-label="Stats">I</button></div><div id="clock"></div>
       <div id="boss"><b></b><em></em><div class="bar"><i class="lag"></i><i class="fill"></i></div><div class="bar poise"><i></i></div></div>
-      <div id="zone"></div><div id="toast" role="status"></div><div id="shout"></div><div id="sys" role="status"></div><button id="act" hidden></button><button id="lock" hidden>Click to play</button><div id="gains"></div>
+      <div id="zone"></div><div id="toast" role="status"></div><div id="shout"></div><div id="sys" role="status"></div><button id="act" hidden></button><button id="act2" hidden></button><div id="reel" hidden><b></b><div class="bar tension"><i></i></div><div class="bar line"><i></i></div></div><button id="lock" hidden>Click to play</button><div id="gains"></div>
       <div id="quick"></div><div id="keys"><span><kbd>I</kbd> Stats</span><span><kbd>K</kbd> Skills</span><span><kbd>B</kbd> Bag</span><span><kbd>J</kbd> Journal</span><span><kbd>M</kbd> Map</span><span><kbd>Y</kbd> Horse</span><span><kbd>Shift</kbd> Sprint</span></div><div id="sora" hidden><b>Sora</b><div class="bar"><i></i></div><div class="bar res"><i></i></div></div><div id="night"></div>
       <div id="joy"><div id="nub"></div></div><button id="jump" aria-label="Jump">▲</button><div id="skills"></div>`
     this.wearFace()
@@ -78,12 +80,12 @@ export class HUD {
     // sikte
     const R = $('#reticle'); const tgt = p.aim.target, pal = tgt?.friendly?.(p); R.classList.toggle('hot', !!tgt && !pal); R.classList.toggle('pal', !!pal); R.querySelector('circle').setAttribute('r', p.held.draw != null ? 11 - clamp(p.held.draw / .55) * 9 : 1)
     for (const k in this.btn) { const [b, c] = this.btn[k], S = p.slots[k], cd = p.cd[k] ?? 0, t = cd > .15 && k !== 'lmb' ? cd > 1 ? Math.ceil(cd) : cd.toFixed(1) : ''; if (c.textContent !== String(t)) c.textContent = t; b.classList.toggle('off', !!S?.cost && p.res < S.cost); b.classList.toggle('on', p.held[k] != null); if (k === 'q') b.classList.toggle('full', !!S && p.res >= S.cost && cd <= 0) }
-    if ((this.tick -= dt) > 0) return; this.tick = .1
+    this.#reel(); if ((this.tick -= dt) > 0) return; this.tick = .1
     const set = (q, k) => { $(q).style.transform = `scaleX(${clamp(k)})` }, L = level()
-    set('#hp .fill', p.life / p.max); set('#hp .lag', p.life / p.max); set('#hp .shield', p.shield / p.max); set('#res i', p.res / p.cls.res.max); set('#exp i', (s.exp - xpFor(L)) / (xpFor(L + 1) - xpFor(L)))
-    $('#rank').textContent = 'Rank ' + rank(); $('#who').textContent = `${s.hero.name} · ${p.cls.name}`; const N = $('#nums').children; N[0].textContent = `Lv ${L} · ${Math.ceil(p.life)} / ${p.max}`; N[1].textContent = `${s.gold} gold`; this.#quick()
+    set('#hp .fill', p.life / p.max); set('#hp .lag', p.life / p.max); set('#hp .shield', p.shield / p.max); set('#res i', p.res / p.pool); set('#exp i', (s.exp - xpFor(L)) / (xpFor(L + 1) - xpFor(L)))
+    $('#rank').textContent = 'Rank ' + rank(); $('#who').textContent = `${s.hero.name} · ${p.cls.name}`; const N = $('#nums').children; N[0].textContent = `Lv ${L} · ${Math.ceil(p.life)} / ${p.max}`; N[1].textContent = `${s.gold.toLocaleString('en')} gold`; this.#quick(); const NB = $('#body').children; [s.food, s.water, s.warmth].forEach((v, i) => { NB[i].firstChild.style.transform = `scaleX(${clamp(v / 100)})`; NB[i].classList.toggle('low', v < 25) })
     const W = $('#wanted'), owe = law.owed(); W.hidden = !owe && !law.wanted.has(p); if (!W.hidden) { W.className = law.wanted.has(p) ? 'on' : ''; W.textContent = law.wanted.has(p) ? `Wanted · ${law.owed(law.where)} gold` : `Bounty ${owe} gold` }
-    const so = $('#sora'); so.hidden = !G.split; if (G.split) { const b = G.buddy; so.querySelectorAll('i')[0].style.transform = `scaleX(${clamp(b.life / b.max)})`; so.querySelectorAll('i')[1].style.transform = `scaleX(${clamp(b.res / b.cls.res.max)})` } this.el.classList.toggle('split', !!G.split)
+    const so = $('#sora'); so.hidden = !G.split; if (G.split) { const b = G.buddy; so.querySelectorAll('i')[0].style.transform = `scaleX(${clamp(b.life / b.max)})`; so.querySelectorAll('i')[1].style.transform = `scaleX(${clamp(b.res / b.pool)})` } this.el.classList.toggle('split', !!G.split)
     $('#buffs').innerHTML = Object.entries(p.buffs).filter(([k]) => buffName(k)).map(([k, t]) => `<span>${buffName(k)} ${Math.ceil(t)}</span>`).join('') + (p.sick > 0 ? '<span class="bad">Queasy</span>' : '') + (p.burn > 0 ? '<span class="bad">Burning</span>' : '') + (p.slow > 0 ? '<span class="bad">Chilled</span>' : '')
     const [a, b] = tracker(), Q = $('#quest'); Q.children[0].textContent = a; Q.children[1].textContent = b + (g ? ` · ${Math.round(dist(g, P))} m` : '')
     $('#crew').innerHTML = G.fighters.filter(f => f !== p && !f.rogue && (!f.rival || f.follow > G.time) && !f.bout).map(f => `<div>${f.name}<div class="bar"><i style="transform:scaleX(${clamp(f.life / f.max)})"></i></div></div>`).join('')
@@ -93,6 +95,8 @@ export class HUD {
     const hh = (G.day * 24 + 7) % 24; $('#clock').textContent = `${String(Math.floor(hh)).padStart(2, '0')}:${String(Math.floor(hh % 1 * 6) * 10).padStart(2, '0')} · ${z}`
     drawRadar(this.radar)
   }
-  #quick() { const h = s.quick.map((id, i) => `<div class="${id && have(id) ? '' : 'out'}">${id ? itemIcon(items[id]) : ''}<kbd>${i + 1}</kbd><b>${id ? have(id) : ''}</b></div>`).join('') + `<div class="util" title="Eat">${icon('meat')}<kbd>5</kbd></div><div class="util" title="Make camp">${icon('tent')}<kbd>6</kbd></div>`; if (h !== this.qh) { this.qh = h; $('#quick').innerHTML = h; [...$('#quick').children].forEach((d, i) => { d.onpointerdown = e => { e.preventDefault(); i < 4 ? G.quick(i) : i === 4 ? eatBest() : makeCamp() } }) } }
-  prompt(t, fn) { const e = $('#act'); this.action = fn; e.hidden = !fn; const h = `<kbd>E</kbd>${t}`; if (fn && this.pt !== h) { e.innerHTML = h; this.pt = h } e.onclick = () => this.action?.() }
+  #quick() { const h = s.quick.map((id, i) => `<div class="${id && have(id) ? '' : 'out'}">${id ? itemIcon(items[id]) : ''}<kbd>${i + 1}</kbd><b>${id ? have(id) : ''}</b></div>`).join('') + `<div class="util" title="Eat">${icon('meat')}<kbd>5</kbd></div><div class="util" title="Make camp">${icon('tent')}<kbd>6</kbd></div><div class="util ${s.skin ? '' : 'out'}" title="Drink from your waterskin, ${s.skin} of ${skinMax()} sips left">${icon('drop')}<kbd>7</kbd><b>${s.skin}</b></div>`; if (h !== this.qh) { this.qh = h; $('#quick').innerHTML = h; [...$('#quick').children].forEach((d, i) => { d.onpointerdown = e => { e.preventDefault(); i < 4 ? G.quick(i) : i === 4 ? eatBest() : i === 5 ? camp() : sip() } }) } }
+  /** Fiskekampen: hur spänd linan är och hur långt fisken är från land. */
+  #reel() { const a = fishing(), e = $('#reel'), on = !!a && a.state !== 'fly'; if (e.hidden === on) e.hidden = !on; if (!on) return; const f = a.state === 'fight'; e.className = a.state + (a.tension > .8 ? ' hot' : ''); const t = f ? 'Hold to reel, let go when it strains' : a.state === 'bite' ? 'NOW!' : 'Waiting for a bite'; if (e.firstChild.textContent !== t) e.firstChild.textContent = t; e.children[1].firstChild.style.transform = `scaleX(${f ? clamp(a.tension) : 0})`; e.children[2].firstChild.style.transform = `scaleX(${f ? clamp(a.reel) : 0})` }
+  prompt(t, fn, t2, fn2) { const q = $('#act2'); this.other = fn2; if (q.hidden !== !fn2) q.hidden = !fn2; const h2 = `<kbd>${G.buddy ? 8 : 'O'}</kbd>${t2}`; if (fn2 && this.pt2 !== h2) { q.innerHTML = h2; this.pt2 = h2 } q.onclick = () => this.other?.(); const e = $('#act'); this.action = fn; e.hidden = !fn; const h = `<kbd>E</kbd>${t}`; if (fn && this.pt !== h) { e.innerHTML = h; this.pt = h } e.onclick = () => this.action?.() }
 }

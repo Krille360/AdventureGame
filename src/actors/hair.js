@@ -10,8 +10,8 @@ import { inside, push } from './tangle.js'
 import { sin, cos, PI, TAU, abs, max, min, hypot } from '../core/math.js'
 
 export const STYLES = {
-  f: [['long', 'Long'], ['hime', 'Princess cut'], ['wavy', 'Wavy'], ['tail', 'Ponytail'], ['side', 'Side tail'], ['twin', 'Twin tails'], ['braid', 'Braid'], ['bob', 'Bob'], ['bun', 'Bun'], ['wolf', 'Wolf cut'], ['short', 'Short'], ['messy', 'Messy'], ['spiky', 'Spiky'], ['bald', 'None']],
-  m: [['messy', 'Messy'], ['short', 'Short'], ['spiky', 'Spiky'], ['wolf', 'Wolf cut'], ['slick', 'Swept back'], ['long', 'Long'], ['tail', 'Ponytail'], ['wavy', 'Wavy'], ['braid', 'Braid'], ['bun', 'Topknot'], ['bald', 'None']],
+  f: [['long', 'Long'], ['flow', 'Flowing, very long'], ['hime', 'Princess cut'], ['wavy', 'Wavy'], ['tail', 'Ponytail'], ['side', 'Side tail'], ['twin', 'Twin tails'], ['braid', 'Braid'], ['bob', 'Bob'], ['bun', 'Bun'], ['wolf', 'Wolf cut'], ['short', 'Short'], ['messy', 'Messy'], ['spiky', 'Spiky'], ['bald', 'None']],
+  m: [['messy', 'Messy'], ['short', 'Short'], ['spiky', 'Spiky'], ['wolf', 'Wolf cut'], ['slick', 'Swept back'], ['long', 'Long'], ['flow', 'Very long'], ['tail', 'Ponytail'], ['wavy', 'Wavy'], ['braid', 'Braid'], ['bun', 'Topknot'], ['bald', 'None']],
 }
 const lerp = (a, b, t) => a + (b - a) * t
 
@@ -25,38 +25,38 @@ export function hairdo(k, style, color, hy, kind, { hat, helm, fine = 1, trim = 
   /** En hårslinga längs en bana. w = bredd, flat = tjocklek. bind(t, punkt) ger vikter. */
   const strand = (pts, w, { flat = .42, bind, col = color, root = .6, tip = 1, steps = 8, twist = 0 } = {}) => {
     const C = new T.CatmullRomCurve3(pts.map(p => new T.Vector3(...p))), n = max(4, Math.round(steps * fine)), side = new T.Vector3(), out = new T.Vector3(), tan = new T.Vector3(), q = new T.Vector3()
-    k.band = .5; k.cloth('head', n + 1, 6, (i, j) => {
+    k.band = .42; k.cloak('hair', 1, 1); k.cloth('head', n + 1, 6, (i, j) => {
       const t = i / n, a = j / 6 * TAU + PI / 6; C.getPoint(t, q); C.getTangent(t, tan); out.set(q.x, (q.y - hy) * .35, q.z + .01).normalize(); side.crossVectors(tan, out).normalize(); out.crossVectors(side, tan).normalize(); if (twist) side.applyAxisAngle(tan, twist * t)
       const r = w * .5 * (t < .35 ? lerp(root, 1, ease(0, .35, t)) : (1 - ((t - .35) / .65) ** 2.1) * (1 - tip) + tip * (1 - ((t - .35) / .65) ** 1.7)), x = cos(a) * r, z = sin(a) * r * flat; return [q.x + side.x * x + out.x * z, q.y + side.y * x + out.y * z, q.z + side.z * x + out.z * z, bind?.(t, q) ?? { head: 1 }]
-    }, col, true); k.band = 0
+    }, col, true); k.band = 0; k.cloak(null)
   }
   // hätta: täcker skallen från hårfästet och bakåt
   const back = style === 'short' || style === 'spiky' || style === 'slick' || style === 'messy' && !f || style === 'bun' || style === 'tail' ? -.62 : -.7
   const edge = a => { const s = abs(Math.atan2(sin(a), cos(a))); return s < .95 ? lerp(f ? .5 : .56, .42, ease(.2, .95, s)) : s < 1.5 ? lerp(.42, -.16, ease(.95, 1.5, s)) : s < 1.95 ? lerp(-.16, -.02, ease(1.5, 1.7, s)) : lerp(-.02, back, ease(1.95, 2.6, s)) }
-  const R = Math.round(9 * fine) + 3, Cn = Math.round(26 * fine) + 6; k.band = .5; k.cloth('head', R, Cn, (i, j) => { const a = j / Cn * TAU, t = i / (R - 1), y = lerp(.995, edge(a), t ** .8), p = skull(a, y, kind, helm ? .004 : hat ? .008 : .012 + .015 * sin((.25 + t * .75) * PI)); return [p[0], p[1] + hy, p[2], { head: 1 }] }, color, true); k.band = 0
+  const R = Math.round(9 * fine) + 3, Cn = Math.round(32 * fine) + 8; k.band = .42; k.cloak('hair', 6, 1); k.cloth('head', R, Cn, (i, j) => { const a = j / Cn * TAU, t = i / (R - 1), y = lerp(.995, edge(a), t ** .8), p = skull(a, y, kind, helm ? .004 : hat ? .008 : .012 + .015 * sin((.25 + t * .75) * PI)); return [p[0], p[1] + hy, p[2], { head: 1 }] }, color, true); k.band = 0; k.cloak(null)
   if (helm) return chains
   const S = (a, ys, w, o = {}) => strand(ys.map(([y, u, da = 0]) => at(a + da, y, u)), w, o)
 
   // ---------- Lugg ----------
-  const part = { slick: 0, hime: 0, side: -.35, long: .18, wavy: -.28 }[style] ?? .22, low = hat ? .02 : 0
+  const part = { slick: 0, hime: 0, side: -.35, long: .18, flow: .12, wavy: -.28 }[style] ?? .22, low = hat ? .02 : 0
   if (style === 'hime') for (let i = -4; i <= 4; i++) S(i * .19, [[hat ? .55 : .9, .012], [.55, .024], [.2, .024], [-.02 - (i % 2 ? .035 : 0), .016]], .05, { tip: .55, flat: .3 })
   else if (style === 'slick') { for (let i = -5; i <= 5; i++) { const a = i * .24; strand([at(a * .85, .47, .004), at(a * .95, .72, .04), [at(a, .8, .02)[0] * 1.05, hy + HEAD.y * 1.13, .0], [at(a, .8, .02)[0], hy + HEAD.y * .72, -HEAD.z * .98], at(PI - i * .2, -.1, .012)], .07, { tip: .6, root: .8, steps: 12, flat: .5 }) } }
   else {
-    const n = f ? 7 : 6, len = { short: -.02, bun: .05, tail: 0, spiky: .06, messy: -.05, wolf: -.12 }[style] ?? -.06
-    for (let i = 0; i < n; i++) { const u = i / (n - 1) * 2 - 1, a = part * .5 + u * .82, away = u - part, L = len - .34 * abs(away) ** 1.5 + (i % 2 ? .07 : -.03), sweep = away * (f ? .34 : .28) + (style === 'spiky' || style === 'messy' ? sin(i * 2.3) * .16 : 0)
-      S(part * .55 + u * .3, [[hat ? .52 : .97, .012], [.72, .034 + low, sweep * .7], [.38, .03, sweep * 1.3 + u * .22], [L, .016, sweep * 1.75 + u * .36]], f ? .058 : .056, { tip: .95, flat: .42 }); void a }
+    const n = f ? 11 : 8, len = { short: -.02, bun: .05, tail: 0, spiky: .06, messy: -.05, wolf: -.12 }[style] ?? -.06
+    for (let i = 0; i < n; i++) { const u = i / (n - 1) * 2 - 1, a = part * .5 + u * .82, away = u - part, L = len - .34 * abs(away) ** 1.5 + [0, .1, -.05, .06, -.08, .12, -.02, .05, -.06, .09, 0][i % 11], sweep = away * (f ? .34 : .28) + (style === 'spiky' || style === 'messy' ? sin(i * 2.3) * .16 : 0)
+      S(part * .55 + u * .3, [[hat ? .52 : .97, .012], [.72, .034 + low, sweep * .7], [.38, .03, sweep * 1.3 + u * .22], [L, .016, sweep * 1.75 + u * .36]], f ? [.046, .034, .05, .03, .044, .026, .046, .032, .048, .03, .044][i] : .046, { tip: .95, flat: .42 }); void a }
     if (f && ['messy', 'twin', 'bob', 'wolf', 'side'].includes(style) && !hat) strand([[0, hy + HEAD.y * 1.02, .01], [.008, hy + HEAD.y * 1.3, .018], [.03, hy + HEAD.y * 1.38, .05], [.045, hy + HEAD.y * 1.27, .075]], .014, { tip: 1, flat: .7 }) // ett ostyrigt strå
   }
   // ---------- Sidolockar ----------
-  const lock = { long: 1.35, hime: .62, wavy: 1.3, twin: .75, tail: .72, side: .8, braid: .75, bun: .72, bob: .5, wolf: .55, short: .3, messy: f ? .55 : .22, spiky: .22, slick: 0 }[style] ?? .3
+  const lock = { long: 1.35, flow: f ? 2 : 1.4, hime: .62, wavy: 1.3, twin: .75, tail: .72, side: .8, braid: .75, bun: .72, bob: .5, wolf: .55, short: .3, messy: f ? .55 : .22, spiky: .22, slick: 0 }[style] ?? .3
   if (lock) for (const [s, n] of [[-1, 'R'], [1, 'L']]) {
     const top = at(s * 1.12, .3, .02), len = HEAD.y * (.35 + lock * 1.35), c = lock > .4 ? chain('hs' + n, at(s * 1.18, -.05, .02), [0, -1, 0], lock > 1 ? 3 : 2, len) : null, bind = c && ((t, q) => along(c, c.from[1] - q.y)), end = -.05 - len / HEAD.y, wave = style === 'wavy' ? .014 : 0
     strand([at(s * .55, .8, .014), top, at(s * 1.2, -.12, .022), at(s * 1.18, lerp(-.12, end, .55), .02 + wave), at(s * 1.12, end, .008 - wave)], style === 'hime' ? .066 : .05, { bind, tip: style === 'hime' ? .5 : .95, steps: 10 }); strand([at(s * 1.05, .7, .012), at(s * 1.42, .2, .026), at(s * 1.5, -.18, .02), at(s * 1.5, lerp(-.2, end, .75), .012)], .055, { bind, steps: 9 })
   }
   // ---------- Bakhår ----------
-  const spread = f ? 1.32 : 1.2, fall = { long: f ? .52 : .3, hime: .6, wavy: .5, wolf: .2 }[style]
+  const spread = f ? 1.32 : 1.2, fall = { long: f ? .52 : .3, flow: f ? .86 : .6, hime: .6, wavy: .5, wolf: .2 }[style]
   if (fall) {
-    const cols = [-1, 0, 1].map((s, i) => chain('hb' + i, at(PI + s * .85, -.35, .016), [0, -1, 0], fall > .3 ? 4 : 2, fall)), n = 13
+    const cols = [-1, 0, 1].map((s, i) => chain('hb' + i, at(PI + s * .85, -.35, .016), [0, -1, 0], fall > .7 ? 6 : fall > .3 ? 4 : 2, fall)), n = 13
     for (let layer = 0; layer < 2; layer++) for (let i = 0; i < n - layer; i++) {
       const u = (i + layer * .5) / (n - 1) * 2 - 1, a = PI - u * spread, L = fall * (1 - .16 * abs(u) ** 2 - (i % 2 ? .07 : 0) - layer * (style === 'wolf' ? .3 : .12)), end = -.35 - L / HEAD.y, o = .02 - layer * .009, g = (u + 1), ci = min(1, Math.floor(g)), cw = g - ci, wv = style === 'wavy' ? (t => sin(t * 9 + i) * .016) : () => 0
       const bind = (t, q) => { const d = cols[1].from[1] - q.y, A = along(cols[ci], d), B = along(cols[ci + 1], d), W = {}; for (const b in A) W[b] = (W[b] ?? 0) + A[b] * (1 - cw); for (const b in B) W[b] = (W[b] ?? 0) + B[b] * cw; return W }
@@ -96,8 +96,8 @@ export function sway(rig, dt, time, wind = [0, 0]) {
   const head = rig.bones.head; rig.root.updateWorldMatrix(true, false); rig.bones.hips.updateWorldMatrix(false, true); head.getWorldQuaternion(hq); const scale = rig.root.scale.y, L = []; for (const c of rig.body ?? []) if (c.stops.includes('h')) { c.inv.copy(c.bone.matrixWorld).invert(); L.push(c) }
   dt = min(dt, .034)
   for (const c of H) {
-    c.b[0].getWorldPosition(root); if (!c.live || c.p[0].distanceToSquared(root) > 1.4) { d.copy(c.dir).applyQuaternion(hq); for (let i = 0; i <= c.n; i++) { c.p[i].copy(root).addScaledVector(d, c.L * scale * i); c.o[i].copy(c.p[i]) } c.live = true }
-    c.p[0].copy(root); const seg = c.L * scale, keep = Math.exp(-3.4 * dt), stiff = c.stiff ?? 1
+    c.b[0].getWorldPosition(root); if (!c.live || c.p[0].distanceToSquared(root) > 1.4 || abs(hq.dot(c.was ??= hq.clone())) < .88) { d.copy(c.dir).applyQuaternion(hq); for (let i = 0; i <= c.n; i++) { c.p[i].copy(root).addScaledVector(d, c.L * scale * i); c.o[i].copy(c.p[i]) } c.live = true }
+    (c.was ??= hq.clone()).copy(hq); c.p[0].copy(root); const seg = c.L * scale, keep = Math.exp(-3.4 * dt), stiff = c.stiff ?? 1
     for (let i = 1; i <= c.n; i++) {
       const p = c.p[i], o = c.o[i], gust = sin(time * 2.3 + p.x * .7 + p.z * .9 + i * .5) * .5 + .6; v.subVectors(p, o).multiplyScalar(keep); o.copy(p); p.add(v); p.y -= 9.8 * dt * dt * .82; p.x += wind[0] * gust * dt * dt; p.z += wind[1] * gust * dt * dt
       // håret vill tillbaka till sin form, mest vid roten

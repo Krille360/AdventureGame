@@ -36,7 +36,7 @@ const SIZE = 96, sown = new Map(), orchard = new Map()
 function* sow(i, j) {
   const k0 = KEY(i, j); if (sown.has(k0)) return sown.get(k0)
   const r = rng((((i + 60) * 7919 + (j + 60) * 104729) % 2147483) + 17), L = { broad: [], pine: [], silver: [], acacia: [], bush: [], rock: [], shroom: [] }, X = () => (i + r()) * SIZE, Z = () => (j + r()) * SIZE
-  const plant = (kind, x, z, c, size) => { L[kind].push([x, z, c, size * r.range(.84, 1.32), r() * TAU]); block(x, z, kind === 'silver' ? .5 : .36, kind === 'silver' ? .5 : .36, 4) }
+  const plant = (kind, x, z, c, size) => { const e = [x, z, c, size * r.range(.84, 1.32), r() * TAU]; e.block = block(x, z, kind === 'silver' ? .5 : .36, kind === 'silver' ? .5 : .36, 4); e.kind = kind; L[kind].push(e) }
   for (const [x, z, n] of orchard.get(k0) ?? []) plant('broad', x, z, n % 3 ? r.pick(pinks) : r.pick(greens), .78)
   if (shore((i + .5) * SIZE, (j + .5) * SIZE) < -90) { sown.set(k0, L); return L }
   for (let n = 0; n < 76; n++) {
@@ -55,6 +55,16 @@ function* sow(i, j) {
   for (let n = 0; n < 7; n++) { const x = X(), z = Z(); if (shore(x, z) > 6 && free(x, z, 3.5)) L.rock.push([x, z, r.range(.35, 1.4), wood[biome(x, z)].stone ?? '#8d8a90', r()]) }
   L.bush = L.bush.filter(([x, z]) => free(x, z, 3)); sown.set(k0, L); return L
 }
+
+/** Växter inom räckhåll. kinds = t.ex. ['broad', 'pine']. */
+export const TREES = ['broad', 'pine', 'silver', 'acacia']
+export function growing(p, r, kinds) { let best = null, d = r; const i0 = Math.floor(p.x / SIZE), j0 = Math.floor(p.z / SIZE); for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) { const L = sown.get(KEY(i, j)); if (L) for (const k of kinds) for (let n = 0; n < L[k].length; n++) { const e = L[k][n]; if (e.gone) continue; const l = hypot(e[0] - p.x, e[1] - p.z) - (k === 'rock' ? e[2] * .8 : 0); if (l < d) { d = l; best = { e, kind: k, n, key: KEY(i, j), x: e[0], z: e[1], d: l } } } } return best }
+const parts = {}
+/** Trädet försvinner ur skogen. Formen lämnas tillbaka så att den kan falla på riktigt. */
+export function fell(t) { t.e.gone = true; if (t.e.block) t.e.block.open = true; for (const [q] of live.get(t.key) ?? []) if (q.userData.kind === t.kind) { q.setMatrixAt(t.n, m.makeScale(0, 0, 0)); q.instanceMatrix.needsUpdate = true } return { parts: parts[t.kind], size: t.e[3], turn: t.e[4], color: t.e[2] } }
+/** Och växer upp igen efter några dagar. */
+export function regrow(t) { t.e.gone = false; if (t.e.block) t.e.block.open = false; for (const [q] of live.get(t.key) ?? []) if (q.userData.kind === t.kind) { m.compose(p.set(t.x, height(t.x, t.z), t.z), q2.setFromEuler(e.set(0, t.e[4], 0)), s.set(t.e[3], t.e[3], t.e[3])); q.setMatrixAt(t.n, m); q.instanceMatrix.needsUpdate = true } }
+const live = new Map(), q2 = new T.Quaternion()
 
 export function buildFlora() {
   cityTrees.forEach(([x, z], n) => { const k = KEY(Math.floor(x / SIZE), Math.floor(z / SIZE)); orchard.has(k) ? orchard.get(k).push([x, z, n]) : orchard.set(k, [[x, z, n]]) })
@@ -75,21 +85,21 @@ export function buildFlora() {
     bush: [[crown([[0, .55, 0, .8], [.6, .4, .2, .55], [-.5, .45, -.3, .6]], 34, .42), broadLeaf]], rock: [[rock, bark]],
     shroom: [[stem, bark, '#e6e2ea'], [cap, toon({}, { lit: true })]],
   }
-  const small = { bush: 175, shroom: 95 }
+  Object.assign(parts, kinds); const small = { bush: 175, shroom: 95 }
   stream({ size: SIZE, near: 385, far: 480,
     *build(i, j) {
       const L = yield* sow(i, j), out = []
       for (const kind in kinds) { const list = L[kind]; if (!list.length) continue
         for (const [geo, mat, solid] of kinds[kind]) {
           const mesh = new T.InstancedMesh(geo, mat, list.length)
-          list.forEach(([x, z, a, b, c], n) => { if (kind === 'rock') { at(x, z, a, c * TAU, a * .12, (c - .5) * .5); col.set(b) } else if (kind === 'bush' || kind === 'shroom') { at(x, z, a, c * TAU); solid ? col.set(solid) : col.set(b).offsetHSL(0, 0, (c - .5) * .06) } else { at(x, z, b, c); solid ? col.set(solid) : col.set(a).offsetHSL((c / TAU - .5) * .03, 0, (c * 7 % 1 - .5) * .05) } mesh.setMatrixAt(n, m); mesh.setColorAt(n, col) })
+          list.forEach(([x, z, a, b, c], n) => { if (kind === 'rock') { at(x, z, a, c * TAU, a * .12, (c - .5) * .5); col.set(b) } else if (kind === 'bush' || kind === 'shroom') { at(x, z, a, c * TAU); solid ? col.set(solid) : col.set(b).offsetHSL(0, 0, (c - .5) * .06) } else { at(x, z, b, c); solid ? col.set(solid) : col.set(a).offsetHSL((c / TAU - .5) * .03, 0, (c * 7 % 1 - .5) * .05) } if (list[n].gone) m.makeScale(0, 0, 0); mesh.setMatrixAt(n, m); mesh.setColorAt(n, col) }); mesh.userData.kind = kind
           mesh.castShadow = kind !== 'shroom'; mesh.receiveShadow = true; mesh.computeBoundingSphere(); G.scene.add(mesh); out.push([mesh, small[kind] ?? 400])
         }
         yield
       }
-      return out
+      live.set(KEY(i, j), out); out.key = KEY(i, j); return out
     },
-    drop(L) { for (const [q] of L) { G.scene.remove(q); q.dispose() } },
+    drop(L) { live.delete(L.key); for (const [q] of L) { G.scene.remove(q); q.dispose() } },
     show(L, d) { for (const [q, r] of L) q.visible = d < r },
   })
   return buildGrass()

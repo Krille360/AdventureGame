@@ -33,6 +33,8 @@ export const full = u => u.heroes.length >= SLOTS
 export const slots = SLOTS
 export function addHero(u, hero, progress = {}) { const h = { id: id(), name: hero.name, look: hero.look, cls: hero.cls, level: 1, at: 'Lightholm', played: Date.now() }; localStorage.setItem(heroKey(u, h), JSON.stringify({ ...progress, cls: hero.cls, hero: { name: hero.name, look: hero.look, people: hero.people } })); return [change(u, q => q.heroes.push(h)), h] }
 export function dropHero(u, h) { try { localStorage.removeItem(heroKey(u, h)) } catch { /* inget att göra */ } return change(u, q => { q.heroes = q.heroes.filter(v => v.id !== h.id) }) }
+/** De som inte finns längre. */
+export const fallenHero = (u, stone) => change(u, q => { (q.graves ??= []).push(stone); if (q.graves.length > 40) q.graves.shift() })
 /** Uppgifterna som visas på hjältens kort. */
 export const note = (u, h, o) => change(u, q => { Object.assign(q.heroes.find(v => v.id === h.id) ?? {}, o, { played: Date.now() }) })
 /** Framsteg från tiden före kontona, om de inte redan flyttats. */

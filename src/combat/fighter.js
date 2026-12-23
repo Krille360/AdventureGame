@@ -8,6 +8,7 @@ import { height, move, isSafe, WATER, hallAt } from '../world/map.js'
 import { slotsFor } from './book.js'
 import { DR, HP } from '../core/gear.js'
 import { classes } from './classes.js'
+import { giftPower } from '../systems/gifts.js'
 import { V, popup } from './combat.js'
 import { clamp, damp, sin, cos, atan2, hypot, max, turn, angle, abs, heading, range } from '../core/math.js'
 
@@ -18,6 +19,8 @@ export class Fighter {
     Object.assign(this, { name, look, ai, base, kind: 'fighter', st: {}, m: 1, casts: 0, weight: 1, anger: 0, r: .4, height: 2.2, yaw: 0, air: 0, vy: 0, jumps: 0, alive: true, cd: {}, buffs: {}, res: 0, push: V(0, 0, 0), immune: 0, stun: 0, slow: 0, burn: 0, sick: 0, combo: 0, comboT: 0, aim: { yaw: 0, point: V(0, 0, 0), target: null }, speed: 0, held: {}, shield: 0, hidden: 0, calm: 99, stepT: 0, pos: V(0, 0, 0) })
     this.setClass(cls)
   }
+  /** Så mycket mana, fokus eller ilska som ryms. Intelligens ger mer. */
+  get pool() { return this.cls.res.max + (this === G.player ? perk.pool() : 0) }
   get max() { return Math.round((this.base + (level() - 1) * 12 + (this === G.player ? s.vigor + perk.life() : 0) + (this.ai ? level() * 4 : HP[gearOf(this.clsId).a])) * this.cls.hp) }
   get power() { return this.ai ? .75 + level() * .13 : power(this.clsId) }
   get dead() { return !this.alive }
@@ -31,7 +34,7 @@ export class Fighter {
     const g = this.ai ? { w: 1, a: 1 } : gearOf(id); this.rig = person({ fine: !this.ai, hair: 'messy', hairColor: '#2a2434', ...this.look, ...c.look(this.look), wt: g.w, at: g.a }); this.slots = slotsFor(this); this.mount = null; this.anim = new Animator(this.rig, c.stance)
     if (old) { G.scene.remove(old.root); this.trail?.remove() }
     this.rig.root.position.copy(this.pos); this.pos = this.rig.root.position; G.scene.add(this.rig.root)
-    this.trail = new Trail(c.trail); this.res = c.res.start ?? c.res.max; this.cd = {}; this.guard = 0; this.action = null; this.held = {}; this.buffer = null; this.life = this.life == null ? this.max : clamp(this.life, 1, this.max)
+    this.trail = new Trail(c.trail); this.res = c.res.start ?? this.pool; this.cd = {}; this.guard = 0; this.action = null; this.held = {}; this.buffer = null; this.life = this.life == null ? this.max : clamp(this.life, 1, this.max)
   }
   place(x, z) { this.pos.set(x, height(x, z), z); this.air = this.vy = 0; this.push.set(0, 0, 0); this.immune = 1.5; this.action = null }
 
@@ -40,7 +43,7 @@ export class Fighter {
    * walk: hur mycket man kan gå under tiden.
    */
   act(clip, { at = {}, lock, walk = .25, speed = 1, face = this.aim.yaw, immune = 0, armor = false, still = false } = {}) {
-    speed *= this.buffs.haste ? 1.35 : 1
+    speed *= (this.buffs.haste ? 1.35 : 1) * (this === G.player ? perk.haste() : 1)
     const c = this.anim.play(clip, { speed })
     if (face != null) this.yaw = face
     this.action = { t: 0, events: Object.entries(at).map(([t, fn]) => [+t / speed, fn]).sort((a, b) => a[0] - b[0]), lock: (lock ?? c.dur * .8) / speed, dur: c.dur / speed, walk, armor, still }
@@ -56,14 +59,14 @@ export class Fighter {
     if (key !== 'dodge' && this.busy && !k.instant) { this.buffer = { key, t: .28 }; return }
     if (this.cd[key] > 0) { if (this === G.player && key !== 'lmb') { G.audio.play('deny'); popup(this.pos, 'Not ready', 'dim') } return }
     if (k.cost && this.res < k.cost) { if (this === G.player) { G.audio.play('deny'); popup(this.pos, 'Need ' + this.cls.res.name, 'dim') } return }
-    this.using = k.id; this.usingName = k.name; this.casts++; this.m = this.ai ? 1 + level() * .012 : 1 + mastery(k.id).l * .07
+    this.using = k.id; this.usingName = k.name; this.casts++; this.m = this.ai ? 1 + level() * .012 : (1 + mastery(k.id).l * .07) * giftPower(k.id)
     if (k.use(this) === false) return
     if (k.cost) this.res -= k.cost
     if (k.cd) this.cd[key] = k.cd * (this === G.player ? perk.cooldown() : 1)
     this.calm = 0
   }
   release(key) { const h = this.held[key]; if (h == null) return; delete this.held[key]; if (this.buffer?.key === key && this.slots[key]?.release) this.buffer = null; this.slots[key]?.release?.(this, h) }
-  gain(n) { this.res = clamp(this.res + n, 0, this.cls.res.max) }
+  gain(n) { this.res = clamp(this.res + n, 0, this.pool) }
   onDealt(a, n, o) { this.cls.dealt?.(this, a, n, o) }
   heal(n, quiet) { if (!this.alive) return; const m = Math.round(Math.min(n, this.max - this.life)); this.life += m; if (m > 0 && !quiet) popup(this.pos, '+' + m, 'heal') }
   jump() { if (!this.alive || this.stun > 0 || this.guard) return; if (this.jumps < 2) { this.vy = (this.jumps ? 8.6 : 9.4) * (this.buffs.bounce ? 1.3 : 1); this.jumps++; G.audio.play('jump', this.pos); if (this.jumps === 2) { G.fx.puff(this.pos, '#f1ead8', { n: 6, size: .22, speed: 2 }); if (!this.busy && !this.mount) this.anim.play('flip') } } }
@@ -91,7 +94,7 @@ export class Fighter {
     if (this.guard > .5 && front) {
       const taken = unblockable ? .45 : .06; G.audio.play('clang', this.pos); G.fx.spark(at.addScaledVector(dir, -.6), '#ffe6a8', { n: 14, speed: 8 }); this.push.addScaledVector(dir, kb * .4); G.shake = max(G.shake, .12); c.blocked?.(this, n, src); n *= taken; kb = 0; stun = 0; if (n < 2) { popup(this.pos, 'Blocked', 'dim'); return 'block' }
     }
-    n *= (1 - (c.armor ?? 0)) * (1 - (this.ai ? Math.min(.25, level() * .01) : DR[gearOf(this.clsId).a])); if (this === G.player) n *= 1 - craft('defence').l * .008; if (this.buffs.oath) n *= .5; if (this.buffs.hide) n *= .8; if (this.buffs.bryn) n *= .75
+    n *= (1 - (c.armor ?? 0)) * (1 - (this.ai ? Math.min(.25, level() * .01) : DR[gearOf(this.clsId).a])); if (this === G.player) n *= (1 - craft('defence').l * .008) * (1 - perk.tough()); if (this.buffs.ward) n *= .7; if (this.buffs.oath) n *= .5; if (this.buffs.hide) n *= .8; if (this.buffs.bryn) n *= .75
     if (this.shield > 0) { const a = Math.min(this.shield, n); this.shield -= a; n -= a; G.fx.spark(at, '#bfe3ff', { n: 10 }); G.audio.play('glass', this.pos, .6); if (n < 1) { popup(this.pos, 'Absorbed', 'dim'); return 'block' } }
     n = Math.max(1, Math.round(n)); this.life -= n; this.immune = .32; popup(this.pos, '-' + n, this === G.player ? 'pain' : 'dim'); c.hit?.(this, n)
     if (elem === 'fire') this.burn = 3; if (elem === 'ice') this.slow = 2.5; if (elem === 'poison') this.sick = 4
@@ -123,9 +126,9 @@ export class Fighter {
       return
     }
     for (const [k, col, n] of [['burn', '#f0924a', .022], ['sick', '#9fb24a', .012]]) if (this[k] > 0) { this[k] -= dt; this.dot = (this.dot ?? 0) + dt; if (this.dot > .5) { this.dot = 0; const d = Math.max(1, Math.round(this.max * n)); this.life = Math.max(1, this.life - d); popup(this.pos, '-' + d, 'dim'); G.fx.puff({ x: this.pos.x, y: this.pos.y + 1.2, z: this.pos.z }, col, { n: 3, size: .16, rise: 2 }) } }
-    if (this.buffs.flow) this.gain(c.res.max * .08 * dt)
+    if (this.buffs.flow) this.gain(this.pool * .08 * dt)
     this.gain((c.res.regen ?? 0) * (this === G.player ? perk.regen() : 1) * dt * (this.calm > 5 ? c.res.rest ?? 1 : 1))
-    if (this.calm > 7) this.heal(this.max * .012 * dt * 4, true); if (this.buffs.fed) { this.life = Math.min(this.max, this.life + this.max * .02 * dt) }
+    if (this.calm > 7 && !(this === G.player && (s.food < 20 || s.water < 20))) this.heal(this.max * .012 * dt * 4 * (this === G.player ? perk.mend() : 1), true); if (this.buffs.renew) this.life = Math.min(this.max, this.life + this.max * .035 * dt); if (this.buffs.fed) { this.life = Math.min(this.max, this.life + this.max * .02 * dt) }
     if (this.buffer && (this.buffer.t -= dt) > 0 && !this.busy) { const b = this.buffer; this.buffer = null; this.press(b.key); if (this !== G.player) delete this.held[b.key] }
 
     // rörelse

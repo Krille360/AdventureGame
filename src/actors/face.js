@@ -15,7 +15,7 @@ export const MOOD = { calm: 0, shut: 1, angry: 2, pain: 3, glad: 4, talk: 5, wor
 /** En punkt på skallen: a runt om (0 fram), y från hakan -1 till hjässan 1. Svaret är i meter från huvudets mitt. */
 export function skull(a, y, kind = 'f', out = 0) {
   const f = kind === 'f', o = kind === 'orc' || kind === 'hag', s = sin(a), c = cos(a), ring = sqrt(max(0, 1 - Math.abs(y) ** (y < 0 ? 2.5 : 2.15)))
-  const t = max(0, (-.12 - y) / .88), jaw = f ? 1 - .5 * t ** 1.25 : o ? 1 - .2 * t ** 2 : 1 - .32 * t ** 1.8
+  const t = max(0, (-.12 - y) / .88), jaw = f ? 1 - .45 * t ** 1.45 : o ? 1 - .2 * t ** 2 : 1 - .32 * t ** 1.8
   let x = s * ring * jaw, z = c * ring
   if (c < 0 && y < -.05) z *= 1 - .62 * ease(-.05, -.85, y) // nacken går in ovanför halsen
   if (c > 0) { z *= 1 - (f ? .1 : .05) * t; z += .05 * ease(.0, -.35, y) * (1 - ease(-.6, -.95, y)) * c ** 3 } z += (f ? .3 : o ? .42 : .36) * t ** 1.6 * (1 - ring * .4)
@@ -42,14 +42,14 @@ function faceTexture({ iris = '#4f86b8', brow = INK, skin = '#f2c7a0', kind = 'f
   const S = fine ? 512 : 256
   return faces[[iris, brow, skin, kind, makeup, scar, S]] ??= (() => {
     const c = document.createElement('canvas'); c.width = S * 4; c.height = S * 2; const g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round'
-    const f = kind === 'f', hag = kind === 'hag', low = mix(skin, '#8a2f3a', .42), warm = mix(skin, '#e0565a', .5), lash = mix(brow, INK, .8)
+    const f = kind === 'f', hag = kind === 'hag', low = mix(skin, '#8a3a3a', .46), warm = mix(skin, '#f0605f', .55), lash = mix(brow, INK, .8)
     const line = (w, col, fn) => { g.lineWidth = w; g.strokeStyle = col; g.beginPath(); fn(); g.stroke() }, fill = (col, fn) => { g.fillStyle = col; g.beginPath(); fn(); g.fill() }
     for (let e = 0; e < 8; e++) {
       g.save(); g.beginPath(); g.rect(e % 4 * S, (e >> 2) * S, S, S); g.clip(); g.translate((e % 4 + .5) * S, ((e >> 2) + .5) * S); g.scale(S / 512, S / 512)
       for (const s of [-1, 1]) {
         // rodnad med några snabba streck
-        const k = f ? 1 : .45, b = g.createRadialGradient(s * 142, 74, 4, s * 142, 74, 56); b.addColorStop(0, warm + (e === 4 ? 'aa' : f ? '66' : '33')); b.addColorStop(1, warm + '00'); g.fillStyle = b; g.fillRect(s * 142 - 60, 14, 120, 120)
-        if (f && !hag) for (let i = 0; i < 3; i++) line(2.6, warm + 'aa', () => { g.moveTo(s * (130 + i * 11) - 4, 82); g.lineTo(s * (130 + i * 11) + 4, 68) }); void k
+        const k = f ? 1 : .45, b = g.createRadialGradient(s * 128, 82, 4, s * 128, 82, 62); b.addColorStop(0, warm + (e === 4 ? '99' : f ? '5c' : '2a')); b.addColorStop(1, warm + '00'); g.fillStyle = b; g.fillRect(s * 128 - 64, 18, 128, 128)
+        if (f && !hag) for (let i = 0; i < 3; i++) line(2, warm + '77', () => { g.moveTo(s * (118 + i * 10) - 3, 88); g.lineTo(s * (118 + i * 10) + 4, 77) }); void k
         g.save(); g.scale(s, 1); g.translate(f ? 96 : 92, f ? 8 : 6)
         eye(e, s); g.restore()
       }
@@ -57,35 +57,35 @@ function faceTexture({ iris = '#4f86b8', brow = INK, skin = '#f2c7a0', kind = 'f
       g.restore()
     }
     function eye(e, s) {
-      if (e === 1) { line(f ? 9 : 8, lash, () => { g.moveTo(-46, 16); g.quadraticCurveTo(2, f ? 42 : 30, 50, 8) }); if (f) { line(5, lash, () => { g.moveTo(44, 12); g.lineTo(64, 14) }); line(4, lash, () => { g.moveTo(34, 20); g.lineTo(50, 30) }) } brows(e, s); return }
-      if (e === 4) { line(f ? 10 : 9, lash, () => { g.moveTo(-46, 22); g.quadraticCurveTo(2, -40, 50, 18) }); if (f) line(5, lash, () => { g.moveTo(46, 12); g.lineTo(64, 4) }); brows(e, s); return }
-      if (e === 3) { line(9, lash, () => { g.moveTo(-40, -16); g.lineTo(26, 8); g.lineTo(-40, 32) }); brows(e, s); return }
-      const drop = e === 2 ? (f ? 12 : 8) : e === 7 ? (f ? 22 : 13) : 0, H = f ? 50 : hag ? 24 : 31, W = f ? 52 : 47, bot = f ? 43 : hag ? 18 : 25, inn = e === 2 ? 10 : 0
-      const lid = () => { g.moveTo(-W, 12 + inn * .6); g.bezierCurveTo(-W * .62, -H * .9 + drop + inn, W * .3, -H - 10 + drop, W, -12 + drop * .6) }
-      g.save(); g.beginPath(); lid(); g.bezierCurveTo(W * .94, bot * .5, W * .5, bot, 0, bot); g.bezierCurveTo(-W * .42, bot, -W * .82, bot * .7, -W, 12 + inn * .6); g.closePath(); g.fillStyle = hag ? '#efe2b8' : '#fdf9f4'; g.fill(); g.clip()
-      // iris: mörk ring, färg som lyser nedtill, stråk, pupill och stjärnljus
-      const rx = f ? 32 : hag ? 13 : 23, ry = f ? 43 : hag ? 15 : 28, ix = 3, iy = f ? 0 : -1, G = g.createLinearGradient(0, iy - ry, 0, iy + ry); G.addColorStop(0, shade(iris, .18)); G.addColorStop(.42, shade(iris, .75)); G.addColorStop(.75, iris); G.addColorStop(1, shade(iris, 1.8))
-      fill(shade(iris, .13), () => g.ellipse(ix, iy, rx + 2, ry + 2, 0, 0, TAU)); fill(G, () => g.ellipse(ix, iy, rx - 2, ry - 2, 0, 0, TAU))
-      for (let i = 0; i < 9; i++) { const a = PI * (.12 + i / 8 * .76); line(f ? 2.6 : 2, shade(iris, 2.2) + '66', () => { g.moveTo(ix + cos(a) * rx * .46, iy + sin(a) * ry * .46); g.lineTo(ix + cos(a) * rx * .84, iy + sin(a) * ry * .86) }) }
-      if (hag) fill(INK, () => g.ellipse(ix, iy, 3.5, ry * .8, 0, 0, TAU)); else fill(shade(iris, .07), () => g.ellipse(ix, iy + 1, rx * .36, ry * .42, 0, 0, TAU))
-      if (f) fill(shade(iris, 3) + '55', () => g.ellipse(ix, iy + ry * .62, rx * .6, ry * .22, 0, 0, TAU))
-      g.fillStyle = shade(iris, .1) + '77'; g.fillRect(-W, -H - 24, W * 2, 34 + drop) // lockets skugga
-      fill('#ffffff', () => g.ellipse(ix - s * rx * .36, iy - ry * .34 + drop * .5, rx * .32, ry * .27, -.3 * s, 0, TAU)); fill('#ffffffee', () => g.ellipse(ix + s * rx * .4, iy + ry * .36, rx * .15, ry * .13, 0, 0, TAU)); if (f) fill('#ffffffcc', () => g.arc(ix + s * rx * .1, iy + ry * .62, 3, 0, TAU))
+      const fine_ = mix(lash, skin, .25)
+      if (e === 1) { line(f ? 7 : 6.5, lash, () => { g.moveTo(-46, 18); g.quadraticCurveTo(2, f ? 42 : 32, 50, 10) }); if (f) line(4, lash, () => { g.moveTo(44, 14); g.quadraticCurveTo(54, 14, 62, 9) }); line(2.4, low + 'aa', () => { g.moveTo(-34, -8); g.quadraticCurveTo(4, -20, 44, -6) }); brows(e, s); return }
+      if (e === 4) { line(f ? 8 : 7.5, lash, () => { g.moveTo(-46, 22); g.quadraticCurveTo(2, -38, 50, 18) }); if (f) line(4, lash, () => { g.moveTo(46, 13); g.quadraticCurveTo(56, 14, 64, 8) }); brows(e, s); return }
+      if (e === 3) { line(8, lash, () => { g.moveTo(-40, -16); g.lineTo(26, 8); g.lineTo(-40, 32) }); brows(e, s); return }
+      const drop = e === 2 ? (f ? 12 : 8) : e === 7 ? (f ? 22 : 13) : 0, H = f ? 54 : hag ? 24 : 34, W = f ? 54 : 48, bot = f ? 46 : hag ? 18 : 28, inn = e === 2 ? 10 : 0
+      const lid = () => { g.moveTo(-W, 14 + inn * .6); g.bezierCurveTo(-W * .7, -H * .86 + drop + inn, W * .22, -H - 14 + drop, W, -10 + drop * .6) }
+      g.save(); g.beginPath(); lid(); g.bezierCurveTo(W * .96, bot * .55, W * .5, bot, 0, bot); g.bezierCurveTo(-W * .46, bot, -W * .84, bot * .72, -W, 14 + inn * .6); g.closePath(); const Wh = g.createLinearGradient(0, -H, 0, bot); Wh.addColorStop(0, hag ? '#d9caa0' : '#cfc3d6'); Wh.addColorStop(.42, hag ? '#efe2b8' : '#fffdfb'); Wh.addColorStop(1, hag ? '#efe2b8' : '#fffdfb'); g.fillStyle = Wh; g.fill(); g.clip()
+      // iris: färgad kant, djup upptill och ljus som samlas nedtill, facetter runt pupillen och två runda glansdagrar
+      const rx = f ? 36 : hag ? 13 : 26, ry = f ? 47 : hag ? 15 : 32, ix = 2, iy = f ? 1 : 0, hot = mix(shade(iris, 1.55), '#ffd9f2', .28), G = g.createLinearGradient(0, iy - ry, 0, iy + ry); G.addColorStop(0, shade(iris, .2)); G.addColorStop(.34, shade(iris, .5)); G.addColorStop(.62, iris); G.addColorStop(1, hot)
+      fill(shade(iris, .2), () => g.ellipse(ix, iy, rx + 1, ry + 1, 0, 0, TAU)); fill(G, () => g.ellipse(ix, iy, rx - 2.6, ry - 2.6, 0, 0, TAU))
+      if (!hag) { g.save(); g.beginPath(); g.ellipse(ix, iy, rx - 3, ry - 3, 0, 0, TAU); g.clip(); fill(hot + '66', () => g.ellipse(ix, iy + ry * .74, rx * .86, ry * .46, 0, 0, TAU)); for (let i = 0; i < 13; i++) { const a = PI * (.06 + i / 12 * .88), q = i % 2 ? .78 : .9; line(f ? 2.2 : 1.7, mix(iris, '#ffffff', .55) + '77', () => { g.moveTo(ix + cos(a) * rx * .5, iy + sin(a) * ry * .5); g.lineTo(ix + cos(a) * rx * q, iy + sin(a) * ry * q) }) } line(2.2, shade(iris, .42) + 'aa', () => g.ellipse(ix, iy, rx * .62, ry * .64, 0, .2, PI - .2)); g.restore() }
+      if (hag) fill(INK, () => g.ellipse(ix, iy, 3.5, ry * .8, 0, 0, TAU)); else { const P = g.createLinearGradient(0, iy - ry * .5, 0, iy + ry * .5); P.addColorStop(0, shade(iris, .06)); P.addColorStop(1, shade(iris, .22)); fill(P, () => g.ellipse(ix, iy + 1, rx * .37, ry * .42, 0, 0, TAU)) }
+      { const Sh = g.createLinearGradient(0, -H - 14 + drop, 0, -H + 34 + drop); Sh.addColorStop(0, shade(iris, .1) + 'cc'); Sh.addColorStop(1, shade(iris, .1) + '00'); g.fillStyle = Sh; g.fillRect(-W, -H - 24, W * 2, 60 + drop) } // lockets skugga
+      fill('#ffffff', () => g.ellipse(ix - s * rx * .36, iy - ry * .34 + drop * .5, rx * .3, ry * .25, -.35 * s, 0, TAU)); fill('#ffffffee', () => g.ellipse(ix + s * rx * .42, iy + ry * .4, rx * .16, ry * .14, 0, 0, TAU)); if (f) fill('#ffffffbb', () => g.arc(ix - s * rx * .1, iy - ry * .66 + drop * .5, 3.4, 0, TAU))
       g.restore()
-      // övre fransraden: tunn vid näsan, tjock utåt, med spets
-      fill(lash, () => { lid(); if (f) { g.lineTo(W + 17, -28 + drop * .5); g.quadraticCurveTo(W + 5, -19 + drop * .5, W + 2, -4 + drop * .6); g.bezierCurveTo(W * .35, -H + 9 + drop, -W * .5, -H * .62 + drop + inn, -W, 14 + inn * .6) } else { g.lineTo(W + 5, -7 + drop * .6); g.bezierCurveTo(W * .3, -H + 1 + drop, -W * .5, -H * .62 + drop + inn, -W, 15 + inn * .6) } })
-      if (f) { for (const [x, y, u, v] of [[W - 12, -30, W + 2, -46], [W - 26, -39, W - 16, -56]]) line(5, lash, () => { g.moveTo(x, y + drop * .6); g.lineTo(u, v + drop * .5) }); line(4, lash, () => { g.moveTo(8, bot + 1); g.quadraticCurveTo(W * .66, bot - 2, W * .9, bot * .35) }); line(3, lash, () => { g.moveTo(W * .72, bot * .72); g.lineTo(W * .86, bot * .98) }) } else line(3.2, lash + 'cc', () => { g.moveTo(-6, bot + 1); g.quadraticCurveTo(W * .5, bot, W * .8, bot * .4) })
-      line(3, low, () => { g.moveTo(-W * .66, -H * .78 + drop * .7); g.quadraticCurveTo(W * .1, -H - 24 + drop * .6, W * .86, -H * .62 + drop * .4) }) // vecket ovanför
-      if (makeup) { g.globalAlpha = .55; line(9, makeup, () => { g.moveTo(-W * .3, -H - 4 + drop * .6); g.quadraticCurveTo(W * .3, -H - 14 + drop * .6, W + 4, -32 + drop * .5) }); g.globalAlpha = 1 }
-      if (!f) line(2.6, low + 'aa', () => { g.moveTo(-W * .5, bot + 13); g.quadraticCurveTo(-4, bot + 19, W * .3, bot + 14) }); brows(e, s)
+      // övre fransraden är en enda mjuk form: hårfin vid näsan, fyllig utåt och avslutad i en liten svepande spets
+      fill(lash, () => { lid(); if (f) { g.bezierCurveTo(W + 5, -13 + drop * .6, W + 11, -16 + drop * .5, W + 16, -23 + drop * .5); g.bezierCurveTo(W + 13, -8 + drop * .5, W + 6, -1 + drop * .6, W - 1, 0 + drop * .6); g.bezierCurveTo(W * .3, -H + 1 + drop, -W * .56, -H * .62 + drop + inn, -W, 16 + inn * .6) } else { g.lineTo(W + 5, -8 + drop * .6); g.bezierCurveTo(W * .3, -H - 1 + drop, -W * .54, -H * .64 + drop + inn, -W, 16 + inn * .6) } })
+      if (f) { fill(lash, () => { g.moveTo(W - 24, -36 + drop * .7); g.quadraticCurveTo(W - 10, -40 + drop * .6, W - 1, -48 + drop * .5); g.quadraticCurveTo(W - 5, -34 + drop * .6, W - 12, -24 + drop * .6) }); line(2.6, fine_, () => { g.moveTo(-2, bot + .5); g.quadraticCurveTo(W * .6, bot, W * .9, bot * .42) }); line(2.2, fine_, () => { g.moveTo(W * .74, bot * .74); g.quadraticCurveTo(W * .84, bot * .86, W * .94, bot * .86) }) } else line(2.4, fine_ + 'bb', () => { g.moveTo(0, bot + 1); g.quadraticCurveTo(W * .5, bot, W * .8, bot * .46) })
+      line(2.2, low, () => { g.moveTo(-W * .5, -H * .86 + drop * .7); g.quadraticCurveTo(W * .16, -H - 25 + drop * .6, W * .86, -H * .62 + drop * .4) }) // vecket ovanför
+      if (makeup) { g.globalAlpha = .45; line(9, makeup, () => { g.moveTo(-W * .3, -H - 5 + drop * .6); g.quadraticCurveTo(W * .3, -H - 17 + drop * .6, W + 4, -34 + drop * .5) }); g.globalAlpha = 1 }
+      brows(e, s)
     }
     function brows(e, s) { // [inre x, inre y, mitt y, yttre y]
-      const up = f ? -82 : -52, [a, m, o] = e === 2 ? [up + 30, up + 8, up - 8] : e === 3 || e === 6 ? [up - 20, up - 6, up + 16] : e === 4 ? [up - 4, up - 20, up - 2] : e === 7 ? s > 0 ? [up - 8, up - 26, up - 10] : [up + 18, up + 12, up + 10] : [up + 6, up - (f ? 10 : 5), up + (f ? 6 : 2)], w = f ? 7 : hag ? 17 : 13
-      fill(brow, () => { g.moveTo(-46, a - w * .5); g.quadraticCurveTo(12, m - w * .6, 56, o); g.quadraticCurveTo(10, m + w * .7, -46, a + w * .5) })
+      const up = f ? -82 : -52, [a, m, o] = e === 2 ? [up + 30, up + 8, up - 8] : e === 3 || e === 6 ? [up - 20, up - 6, up + 16] : e === 4 ? [up - 4, up - 20, up - 2] : e === 7 ? s > 0 ? [up - 8, up - 26, up - 10] : [up + 18, up + 12, up + 10] : [up + 6, up - (f ? 10 : 5), up + (f ? 6 : 2)], w = f ? 5.5 : hag ? 17 : 11
+      fill(hag ? brow : mix(brow, skin, f ? .28 : .14), () => { g.moveTo(-46, a - w * .5); g.quadraticCurveTo(12, m - w * .6, 56, o); g.quadraticCurveTo(10, m + w * .7, -46, a + w * .5) })
     }
     function nose() {
       if (hag) { line(6, low, () => { g.moveTo(-26, 96); g.quadraticCurveTo(-34, 112, -16, 116); g.moveTo(26, 96); g.quadraticCurveTo(34, 112, 16, 116) }); return }
-      if (f) { fill(low + '99', () => g.ellipse(3, 96, 9, 3.6, .1, 0, TAU)); fill('#ffffff77', () => g.ellipse(-2, 76, 3.4, 6, 0, 0, TAU)) } else { line(4.4, low, () => { g.moveTo(10, 30); g.quadraticCurveTo(17, 66, 21, 90); g.quadraticCurveTo(18, 100, 2, 102) }); fill(low + '44', () => { g.moveTo(10, 40); g.lineTo(22, 92); g.lineTo(6, 94) }) }
+      if (f) { line(3.2, low, () => { g.moveTo(-4, 97); g.quadraticCurveTo(2, 100, 8, 96) }); fill('#ffffff88', () => g.ellipse(-2, 78, 3, 5, 0, 0, TAU)) } else { line(3, low + 'cc', () => { g.moveTo(13, 62); g.quadraticCurveTo(17, 78, 19, 90); g.quadraticCurveTo(16, 99, 3, 101) }); fill(low + '2e', () => { g.moveTo(9, 34); g.lineTo(20, 92); g.lineTo(5, 95) }) }
     }
     function mouth(e) {
       const y = f ? 142 : 146, dark = '#6a2630', lip = f ? mix(warm, '#d0405a', makeup ? .6 : .22) : low, w = f ? 25 : hag ? 58 : 33

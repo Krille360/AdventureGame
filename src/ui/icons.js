@@ -19,4 +19,18 @@ const food = {
   hide: c => `<path d="M9 6l5 3h10l5-3 3 5-4 5 1 9 4 4-5 4-5-3H15l-5 3-5-4 4-4 1-9-4-5z" fill="${c}" ${O}/>`, gem: c => `<path d="M19 4l10 12-10 18L9 16z" fill="${c}" ${O}/><path d="M9 16h20M19 4v30" stroke="#241d2e" stroke-width="1.500"/>`,
   scale: c => `<path d="M19 4c9 5 12 14 0 30C7 18 10 9 19 4z" fill="${c}" ${O}/><path d="M19 9v20" stroke="#e8b48a" stroke-width="2"/>`, horn: c => `<path d="M5 12c12 0 19 4 23 16l6-3C30 11 20 4 6 6z" fill="${c}" ${O}/>`,
 }
-export const itemIcon = it => `<svg viewBox="0 0 38 38" aria-hidden="true">${food[it.kind](it.color, it.big)}</svg>`
+Object.assign(food, {
+  fish: c => `<path d="M4 19c6-9 17-10 23-1l7-6v15l-7-6c-6 9-17 7-23-2z" fill="${c}" ${O}/><path d="M12 14c2 3 2 7 0 10M18 14c1 3 1 6 0 9" fill="none" stroke="#0003" stroke-width="2"/><circle cx="9" cy="18" r="1.700" fill="#241d2e"/>`,
+  bread: c => `<path d="M5 24c-2-8 6-13 14-13s16 5 14 13c-1 4-27 4-28 0z" fill="${c}" ${O}/><path d="M13 14l-2 6M19 13l-1 7M25 14l0 6" stroke="#f3d9a4" stroke-width="2.500" stroke-linecap="round"/>`,
+  apple: c => `<path d="M19 13c4-4 13-2 12 8-1 8-7 13-12 10-5 3-11-2-12-10-1-10 8-12 12-8z" fill="${c}" ${O}/><path d="M19 13c0-4 1-6 4-8" fill="none" stroke="#6b4538" stroke-width="2.500" stroke-linecap="round"/><path d="M12 18c0-2 1-3 3-3" stroke="#fff9" stroke-width="2.500" fill="none" stroke-linecap="round"/>`,
+  drink: c => `<path d="M8 13h17v18H8z" fill="#8a6a4c" ${O}/><path d="M25 17h4c3 0 3 9 0 9h-4" fill="none" ${O}/><path d="M7 13c0-6 6-7 9-4 4-4 10-1 10 4z" fill="${c}" ${O}/><path d="M13 17v10M20 17v10" stroke="#0003" stroke-width="2"/>`,
+  wood: c => `<path d="M6 30L28 6l4 3L11 33z" fill="${c}" ${O}/><path d="M19 17l-6-7M22 13l7 3" stroke="#241d2e" stroke-width="3" stroke-linecap="round"/>`,
+  log: c => `<path d="M8 13h20c5 0 5 13 0 13H8z" fill="${c}" ${O}/><ellipse cx="9" cy="19.500" rx="5" ry="6.500" fill="#d9b07a" ${O}/><ellipse cx="9" cy="19.500" rx="2" ry="3" fill="none" stroke="#a87a4a" stroke-width="1.500"/><path d="M17 17h9M19 22h8" stroke="#0003" stroke-width="2"/>`,
+  bark: c => `<path d="M9 5c4 3 14 2 19 0-2 9-1 19 2 28-7-2-14-1-21 1C7 24 11 14 9 5z" fill="${c}" ${O}/><path d="M15 11c1 7 0 13-1 18M22 11c-1 6 0 12 1 17" fill="none" stroke="#0004" stroke-width="2"/>`,
+  leaf: c => `<path d="M6 32C4 16 14 6 32 6c1 17-8 27-26 26z" fill="${c}" ${O}/><path d="M6 32L25 13M13 25l-1-8M18 20l8 0" stroke="#0004" stroke-width="2" fill="none"/>`,
+  stone: c => `<path d="M5 26l5-12 11-5 11 9-2 11-12 3z" fill="${c}" ${O}/><path d="M10 14l8 5 14-1M18 19l0 13" fill="none" stroke="#0003" stroke-width="2"/>`,
+  ore: c => `<path d="M4 27l4-12 10-6 13 6 3 12-13 6z" fill="#5b5563" ${O}/><path d="M12 17l5-4 5 3-2 6-6 1zM23 21l5-2 2 5-4 4-4-2zM10 26l4-1 2 4-4 1z" fill="${c}" ${O}/>`,
+  blade: c => `<path d="M31 4L15 22l-3-3L28 4z" fill="${c}" ${O}/><path d="M9 17l9 8M12 23l-6 8" stroke="#c99a45" stroke-width="4" stroke-linecap="round"/>`,
+  plate: c => `<path d="M9 8l6 3h8l6-3 4 6-4 4v14H9V18l-4-4z" fill="${c}" ${O}/><path d="M19 12v20M12 24h14" stroke="#0003" stroke-width="2"/>`,
+})
+export const itemIcon = it => `<svg viewBox="0 0 38 38" aria-hidden="true">${(food[it.kind] ?? food.gem)(it.color, it.big)}</svg>`

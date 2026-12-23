@@ -18,7 +18,7 @@ const bias = { elf: { humans: [-.42, .78], beastfolk: [-.12, .5], elves: [.5, .4
 const minds = new Map()
 export function mindOf(n) {
   if (n.mind) return n.mind
-  const key = `${n.realm ?? 'empire'}|${n.name}|${round(n.home.x)}|${round(n.home.z)}`; let m = minds.get(key); if (m) return n.mind = m
+  const key = `${n.realm ?? 'empire'}|${n.name}|${round(n.home.x)}|${round(n.home.z)}${n.soul ? '|' + n.soul : ''}`; let m = minds.get(key); if (m) return n.mind = m
   const R = rng(hash(key)), kin = folkOf(n), views = {}, lean = () => (R() + R() + R() - 1.5) / 1.5
   for (const t of TOPICS) { const [a, b] = bias[kin][t] ?? [.05, .8]; views[t] = clamp(a + lean() * b * 1.5, -1, 1) }
   if (n.role === 'guard') views.ruler = Math.max(views.ruler, .1); if (kin === 'elf') views.magic = Math.max(views.magic, -.1)

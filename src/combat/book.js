@@ -3,13 +3,13 @@ import { classes, extras, brewList } from './classes.js'
 import { s, level, mastery, save } from '../core/state.js'
 
 /** [guld, nivå, övning i grundattacken] */
-const steps = [[50, 1, 1], [130, 2, 2], [280, 4, 3], [460, 6, 4], [700, 9, 5], [1600, 13, 7], [2600, 17, 8], [4200, 22, 9]]
+const steps = [[120, 1, 1], [450, 2, 2], [1600, 4, 3], [4200, 6, 4], [9500, 9, 5], [24000, 13, 7], [48000, 17, 8], [95000, 22, 9]]
 const scholar = ['mage', 'alchemist']
 const order = {
   swordsman: ['rmb', 'z', 'moon', 'x', 'c', 'q', 'wave', 'cuts', 'fangs'], knight: ['rmb', 'z', 'x', 'disc', 'c', 'q', 'banner', 'lionroar'], hunter: ['rmb', 'z', 'bomb', 'x', 'c', 'q', 'wolf', 'volley'],
-  mage: ['lance', 'z', 'mend', 'rmb', 'c', 'x', 'q', 'tempest', 'wall', 'well', 'beam'], alchemist: ['firebrew', 'z', 'frostbrew', 'x', 'cask', 'c', 'q', 'mutagen', 'bloom'],
+  mage: ['lance', 'mend', 'z', 'rmb', 'c', 'x', 'q', 'tempest', 'renew', 'purify', 'swift', 'aegis', 'blessing', 'sanctuary', 'wall', 'well', 'beam'], alchemist: ['firebrew', 'z', 'frostbrew', 'x', 'cask', 'c', 'q', 'mutagen', 'bloom'], smith: ['rmb', 'z', 'x', 'c', 'q'],
 }
-const at = { wall: 3, well: 5, wave: 3, fangs: 6, lionroar: 6, volley: 6, beam: 6, bloom: 6 }
+const at = { renew: 0, purify: 1, swift: 2, aegis: 3, blessing: 4, sanctuary: 6, wall: 3, well: 5, wave: 3, fangs: 6, lionroar: 6, volley: 6, beam: 6, bloom: 6 }
 /** Knappar för vanliga förmågor, i den ordning de fylls. T tar även stora anfall. */
 export const ACTS = ['rmb', 'z', 'x', 'c', 'r', 'g', 'v', 't'], ULTS = ['q', 't']
 export const library = {}
@@ -18,7 +18,7 @@ for (const cls of Object.keys(classes)) {
   order[cls].forEach((k, i) => {
     if (!k) return; const n = at[k] ?? i, [gold, lv, prac] = steps[n], brew = k.endsWith('brew') && brewList[k === 'firebrew' ? 1 : 2]
     const skill = brew ? { name: brew.name + ' Flask', icon: 'flask', passive: true, desc: k === 'firebrew' ? 'Learn to brew fire. Switch flasks with the right mouse button. Fire on an acid pool explodes.' : 'Learn to brew frost. Frost on an acid pool crystallises everyone in it.' } : classes[cls].skills[k] ?? extras[cls][k]
-    const only = ['swordsman', 'knight'].includes(cls) && k === 'rmb' ? ['rmb'] : k === 'q' || skill.ult ? ULTS : cls === 'alchemist' ? ACTS.slice(1) : ACTS
+    const only = ['swordsman', 'knight', 'smith'].includes(cls) && k === 'rmb' ? ['rmb'] : k === 'q' || skill.ult ? ULTS : cls === 'alchemist' ? ACTS.slice(1) : ACTS
     L.push({ id: `${cls}.${k}`, k, cls, skill, slots: brew ? [] : only, brew, master: skill.master, need: { gold: scholar.includes(cls) ? Math.round(gold * 1.5 / 10) * 10 : gold, lv, prac: scholar.includes(cls) ? Math.max(0, prac - 2) : prac } })
   })
 }

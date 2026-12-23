@@ -1,11 +1,13 @@
 /** Berättelsen, anslagstavlans uppdrag och belöningar. */
 import { G } from '../core/game.js'
-import { s, save, rank, level } from '../core/state.js'
+import { s, save, level } from '../core/state.js'
 import { shrines, chests, camps, seats } from '../world/map.js'
 import { lairs } from '../actors/enemies.js'
 import { herds } from '../actors/wildlife.js'
 import { spots } from '../world/town.js'
 import { nearest, min, rng } from '../core/math.js'
+import { pay, reward, allowed, step } from './guild.js'
+import { depths } from '../world/depths.js'
 
 /** key: monstertyp, eller ett särskilt mål. lv = från vilken nivå lappen hänger uppe */
 export const jobs = [
@@ -33,27 +35,44 @@ export const jobs = [
   ['No Fur Coats', 'Tuck', '“The poachers sell hats. I recognised one of the hats.”', 'Defeat Trapper Queen Vale', 'poachers-rest', 1, 1700, 'B', 8],
   ['The Grand Tour', 'Skipper Jo', '“Four countries, sixty waystones, one pair of boots. I had a bet with a gull.”', 'Discover waystones', 'gates', 40, 3200, 'A', 6],
   ['Snow Removal', 'Hedda', '“The orcs in the north do not feel the cold. We would like them to feel something.”', 'Defeat General Frostmaul', 'frostmaul-hold', 1, 2300, 'A', 12],
+  ['Something in the Cellar', 'Elsie', '“There is a door in the hill south of town. It was not there last week. Bring me coal from behind it, so I know you were really there.”', 'Bring coal from the Hollow Cellars', 'ore:coal', 8, 60, 'E', 2],
+  ['Red and Shiny', 'Hakon', '“Copper. Any fool can find it, so I am asking you. The Hollow Cellars are full of it.”', 'Bring copper ore', 'ore:copper', 10, 120, 'D', 3],
+  ['Iron Appetite', 'Hakon', '“The King wants two hundred swords. I have iron for a spoon. Second floor and down.”', 'Bring iron ore', 'ore:iron', 12, 420, 'C', 7],
+  ['The King Below', 'Mira', '“Every slime we kill grows back. Something down there is making them. Something large, wearing a crown.”', 'Defeat the King Slime', 'boss:hollow.0', 1, 400, 'D', 4],
+  ['Silver by Moonlight', 'Professor Quill', '“Moonsilver. It hums. It grows where the bones are. I would go myself, but I have a cough.”', 'Bring moonsilver ore', 'ore:silver', 8, 1600, 'B', 14],
+  ['Eight Legs Too Many', 'Juniper', '“I need silk. I do not need to know where you got it, how many eyes it had, or whether it screamed.”', 'Bring spider silk', 'ore:silk', 8, 500, 'C', 9],
+  ['The Song of Mythril', 'Hakon', '“My grandfather held a mythril nail once. He talked about it for the rest of his life. Bring me enough for a sword.”', 'Bring mythril ore', 'ore:mythril', 6, 2700, 'A', 24],
+  ['The Bone Choir', 'Father Lumen', '“They sing down there. On Sundays. In better harmony than my choir. Please make it stop.”', 'Defeat the Bone Cantor', 'boss:crypt.1', 1, 1700, 'B', 16],
+  ['Labyrinth Rent', 'Mira', '“Somebody large with horns lives in the Sunken Labyrinth and has not paid the Crown in six hundred years.”', 'Defeat Asterion', 'boss:abyss.1', 1, 2900, 'A', 28],
+  ['The Lich Who Signs Everything', 'Mira', '“He has declared himself landlord of the afterlife, and sent us an invoice. Rank SS. Do not go alone. Do not go hungry.”', 'Defeat Ossivar the Lich', 'boss:crypt.3', 1, 1, 'SS', 32],
+  ['What Sleeps Beneath', 'Mira', '“There is a fifth floor. We found the map in the hand of the last party. Rank SSS. I am obliged to say that you do not have to.”', 'Defeat the Heart of the Abyss', 'boss:abyss.4', 1, 6000, 'SSS', 40],
+  ['Adamant Ambition', 'Madame Plume', '“Adamantite, darling. It cannot be cut, bent or bought. So naturally I want eight pieces.”', 'Bring adamantite ore', 'ore:adamant', 8, 2, 'SS', 38],
 ].map(([title, npc, text, action, key, n, gold, rank, lv], id) => ({ id, title, npc, text, action, key, n, gold, rank, lv }))
+/** Siffrorna ovan säger hur jobbigt något är jämfört med andra av samma rang. Lönen sätts av gillets taxa. */
+for (const j of jobs) { const same = jobs.filter(q => q.rank === j.rank).map(q => q.gold), a = Math.min(...same), b = Math.max(...same); j.k = b > a ? (j.gold - a) / (b - a) : .6 } for (const j of jobs) j.gold = pay(j.rank, j.k)
 
 /** Löpande uppdrag som fylls på när man tar ner en lapp. */
-const hunts = [['slime', 'crowned slimes', 6, 40, 'F', 1, 'Miller', '“They are in the flour again.”'], ['wolf', 'rime wolves', 6, 75, 'E', 2, 'Shepherd', '“I had forty sheep. I have a very fat wolf.”'], ['goblin', 'goblins', 7, 120, 'D', 3, 'Merchant', '“They pay in buttons. My buttons.”'], ['bandit', 'Redscarf bandits', 6, 190, 'D', 5, 'Courier', '“Letters should arrive with their envelopes.”'], ['golem', 'rune wardens', 3, 260, 'C', 5, 'Scholar', '“Bring notes. Or bruises. Both are data.”'], ['orc', 'orcs', 8, 330, 'C', 7, 'Captain of the Guard', '“Fewer orcs. Any number, as long as it is fewer.”']]
+const hunts = [['slime', 'crowned slimes', 6, 40, 'F', 1, 'Miller', '“They are in the flour again.”'], ['wolf', 'rime wolves', 6, 75, 'E', 2, 'Shepherd', '“I had forty sheep. I have a very fat wolf.”'], ['goblin', 'goblins', 7, 120, 'D', 3, 'Merchant', '“They pay in buttons. My buttons.”'], ['bandit', 'Redscarf bandits', 6, 190, 'D', 5, 'Courier', '“Letters should arrive with their envelopes.”'], ['golem', 'rune wardens', 3, 260, 'C', 5, 'Scholar', '“Bring notes. Or bruises. Both are data.”'], ['orc', 'orcs', 8, 330, 'C', 7, 'Captain of the Guard', '“Fewer orcs. Any number, as long as it is fewer.”'], ['skeleton', 'skeletons', 10, 400, 'C', 11, 'Gravedigger', '“I bury them. They get up. We have an agreement, and they are breaking it.”'], ['spider', 'cave spiders', 10, 400, 'C', 10, 'Weaver', '“I like spiders. I like small spiders.”'], ['crystal', 'crystal golems', 6, 900, 'B', 18, 'Jeweller', '“They are worth more in pieces.”'], ['wraith', 'wraiths', 10, 900, 'B', 22, 'Widow', '“One of them owes me an apology.”'], ['demon', 'abyssal knights', 8, 2000, 'A', 30, 'The Royal Guard', '“We lost a patrol. We would like to lose the reason.”']]
 export function refill() {
   const R = rng(((s.exp | 0) * 31 + s.done * 977 + 7) % 2147483 + 5); s.serial ??= 100
-  while (s.bounties.length < 4) { const L = hunts.filter(h => h[5] <= level() + 2 && !s.bounties.some(b => b.key === h[0])); if (!L.length) break; const [key, what, n, gold, rk, , npc, text] = R.pick(L), k = 1 + level() * .06; s.bounties.push({ id: s.serial++, title: `Bounty: ${what}`, npc, text, action: `Hunt ${what}`, key, n, gold: Math.round(gold * k / 5) * 5, rank: rk, bounty: true }) }
+  while (s.bounties.length < 5) { const L = hunts.filter(h => h[5] <= level() + 2 && step(h[4]) >= step(s.rank) - 2 && !s.bounties.some(b => b.key === h[0])); if (!L.length) break; const [key, what, n, gold, rk, , npc, text] = R.pick(L), k = 1 + level() * .06; const x = .1 + R() * .35 + Math.min(.5, level() * .02), rich = R() < .25; void gold; void k; s.bounties.push({ id: s.serial++, title: `Bounty: ${what}`, npc, text, action: `Hunt ${what}`, key, n: rich ? Math.round(n * 1.6) : n, gold: pay(rk, x + (rich ? .3 : 0)), rank: rk, bounty: true }) }
 }
 const all = () => [...jobs, ...s.bounties]
 export const find = id => all().find(j => j.id === id)
 export const accepted = () => s.accepted.map(find).filter(Boolean)
 /** Lapparna som hänger på tavlan just nu. */
-export const board = () => { refill(); return all().filter(j => !s.accepted.includes(j.id) && !s.contracts[j.id] && (j.bounty || j.lv <= level() + 4)) }
+export const board = () => { refill(); return all().filter(j => !s.accepted.includes(j.id) && !s.contracts[j.id] && (j.bounty || j.lv <= level() + 5)).sort((a, b) => step(a.rank) - step(b.rank)) }
+export const mayTake = c => allowed(c.rank)
 
-const raw = c => c.key === 'gates' ? s.found.length : c.key === 'chests' ? s.loot.length : c.key === 'animals' ? s.observed.length : c.key === 'eaten' ? s.eaten : c.key === 'arena' ? s.arena : c.key === 'rulers' ? s.met.filter(id => ['elf', 'beast', 'human'].includes(id)).length : /^d\d$/.test(c.key) ? s.slain[c.key[1]] ?? 0 : camps.some(k => k.id === c.key) ? s.camps[c.key] ?? 0 : (s.totals[c.key] ?? 0) + ({ orc: s.totals.orcspear, goblin: s.totals.goblinthrower, bandit: s.totals.banditarcher }[c.key] ?? 0)
-const lasting = ['gates', 'chests', 'animals', 'arena', 'rulers']
-export const count = c => min(c.n, Math.max(0, raw(c) - (lasting.includes(c.key) ? 0 : s.base[c.id] ?? 0)))
+const raw = c => c.key.startsWith('ore:') ? s.bag[c.key.slice(4)] ?? 0 : c.key.startsWith('boss:') ? s.deeds?.[c.key] ?? 0 : c.key === 'gates' ? s.found.length : c.key === 'chests' ? s.loot.length : c.key === 'animals' ? s.observed.length : c.key === 'eaten' ? s.eaten : c.key === 'arena' ? s.arena : c.key === 'rulers' ? s.met.filter(id => ['elf', 'beast', 'human'].includes(id)).length : /^d\d$/.test(c.key) ? s.slain[c.key[1]] ?? 0 : camps.some(k => k.id === c.key) ? s.camps[c.key] ?? 0 : (s.totals[c.key] ?? 0) + ({ orc: s.totals.orcspear, goblin: s.totals.goblinthrower, bandit: s.totals.banditarcher }[c.key] ?? 0)
+const fetch = c => c.key.startsWith('ore:'), lasting = ['gates', 'chests', 'animals', 'arena', 'rulers']
+export const count = c => min(c.n, Math.max(0, raw(c) - (lasting.includes(c.key) || fetch(c) ? 0 : s.base[c.id] ?? 0)))
 export const ready = c => count(c) >= c.n
-export function accept(c) { if (s.accepted.length >= 5) return false; s.accepted.push(c.id); s.base[c.id] = raw(c); s.track = c.id; save(); redraw(); return true }
+export function accept(c) { if (s.accepted.length >= 5 || !allowed(c.rank)) return false; s.accepted.push(c.id); s.base[c.id] = raw(c); s.track = c.id; save(); redraw(); return true }
 export function abandon(c) { s.accepted = s.accepted.filter(i => i !== c.id); delete s.base[c.id]; if (s.track === c.id) s.track = null; save(); redraw() }
-export function claim(c) { s.accepted = s.accepted.filter(i => i !== c.id); delete s.base[c.id]; if (c.bounty) s.bounties = s.bounties.filter(b => b.id !== c.id); else s.contracts[c.id] = true; s.done++; s.gold += c.gold; const xp = 80 + Math.round(c.gold * .5); G.earn(xp); if (s.track === c.id) s.track = accepted()[0]?.id ?? null; G.audio.play('quest'); save(); redraw(); return xp }
+export function claim(c) { s.accepted = s.accepted.filter(i => i !== c.id); delete s.base[c.id]; if (c.bounty) s.bounties = s.bounties.filter(b => b.id !== c.id); else s.contracts[c.id] = true; if (fetch(c)) { const id = c.key.slice(4); s.bag[id] -= c.n; if (s.bag[id] <= 0) delete s.bag[id] } s.done++; reward(c.rank); s.gold += c.gold; const xp = xpOf(c); G.earn(xp); if (s.track === c.id) s.track = accepted()[0]?.id ?? null; G.audio.play('quest'); save(); redraw(); return xp }
+/** Erfarenheten följer svårigheten, inte lönen. */
+export const xpOf = c => Math.round([90, 170, 360, 800, 1700, 3400, 5200, 6800, 9000][step(c.rank)] * (.8 + (c.k ?? .3) * .5))
 export const active = () => s.track == null ? null : accepted().find(c => c.id === s.track) ?? null
 export const dragonAt = i => G.enemies.find(e => e.dragon && e.index === i)
 
@@ -73,6 +92,7 @@ export function goal() {
   if (c) {
     if (ready(c)) return desk; if (c.key === 'gates') return P(nearest(shrines.filter((_, i) => !s.found.includes(i)).map(([, x, z]) => ({ x: x + 3, z })), me)); if (c.key === 'chests') return chest(); if (c.key === 'arena') return spots.arenaKeeper
     if (c.key === 'animals') return herds.nearest(a => ['Hare', 'Fox', 'Deer'].includes(a.name) && !s.observed.includes(a.name), me); if (c.key === 'eaten') return herds.nearest(() => true, me); if (c.key === 'rulers') return P(nearest(seats.filter(q => q.capital && !s.met.includes(q.id)).map(q => spots.courts[q.id][s.passes[q.id] ? 'ruler' : 'steward']), me)); if (/^d\d$/.test(c.key)) return P(dragonAt(+c.key[1])); const k = camps.find(q => q.id === c.key); if (k) return k
+    if (/^(ore|boss):/.test(c.key)) return depths.goal(c.key)
     return wild(c.key)
   }
   const q = s.quest; if (q === 1 && s.kills < 3) return wild('slime'); if (q === 2 && !s.run) return wild('golem'); if (q === 3 && !s.win) return P(dragonAt(3)); if (q === 4) return chest(); return q < 2 ? mira : G.npcs.leon.pos
@@ -81,4 +101,4 @@ export function tracker() {
   const c = active(); if (c) return [c.title, ready(c) ? 'Collect your reward from Elsie at the Guild' : `${c.action}  ${count(c)} / ${c.n}`]
   const q = s.quest; return [['A Zero at the Guild', 'Three Stolen Crowns', 'The Knight’s Secret', 'Wrath of the Dragon', 'Hero of Eldoria'][q], ['Find Mira inside the Adventure Guild', s.kills < 3 ? `Defeat crowned slimes  ${s.kills} / 3` : 'Report back to Mira', s.run ? 'Bring the rune to Sir Leon at the castle' : 'Defeat a Rune Warden', s.win ? 'Return to Sir Leon' : 'Face Vesper on Ash Mountain · SSS', s.loot.length >= chests.length ? 'Every chest found' : `Find chests  ${s.loot.length} / ${chests.length}`][q]]
 }
-export function advance(q, gold) { s.quest = q; s.gold += gold; save(); G.audio.play('quest'); G.hud.tell(`Rank ${rank()} · +${gold} gold`) }
+export function advance(q, gold) { s.quest = q; s.gold += gold; save(); G.audio.play('quest'); G.hud.tell(`+${gold} gold`) }

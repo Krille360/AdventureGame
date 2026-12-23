@@ -102,6 +102,7 @@ export const shape = (x, z) => shapes.get(KEY(Math.floor(x / 64), Math.floor(z /
 
 /** Marken själv, utan golv och trappor. */
 export function soil(x, z) {
+  if (x > DEPTH) return -30
   const city = cityBlend(x, z); if (city >= 1) return CITY.h
   let h = rolling(x, z); const S = shape(x, z)
   for (const f of S.flats) { const d = hypot(x - f.x, z - f.z); if (d < f.r + 16) h += (f.h - h) * (1 - smooth((d - f.r) / 16)) }
@@ -134,6 +135,7 @@ export const wet = (x, z) => height(x, z) < WATER + .1
 // ---------- Fredade zoner ----------
 /** Avstånd till närmaste stad eller by. Negativt innebär att man är innanför. */
 export function sanctuary(x, z) {
+  if (x > 2600) return { d: 99, nx: 1, nz: 0 }
   const m = 6, dx = max(CITY.x0 - m - x, x - CITY.x1 - m), dz = max(CITY.back - m - z, z - CITY.z1 - m)
   let d, nx, nz
   if (dx <= 0 && dz <= 0) { d = max(dx, dz); dx > dz ? (nx = Math.sign(x), nz = 0) : (nx = 0, nz = z > -30 ? 1 : -1) }
@@ -142,7 +144,7 @@ export function sanctuary(x, z) {
   for (const c of seats) { if (abs(x - c.x) > c.r + 5 + d || abs(z - c.z) > c.r + 5 + d) continue; const l = hypot(x - c.x, z - c.z); if (l - c.r - 5 < d) { d = l - c.r - 5; nx = (x - c.x) / (l || 1); nz = (z - c.z) / (l || 1) } }
   return { d, nx, nz }
 }
-export const isSafe = p => sanctuary(p.x, p.z).d < 0
+export const isSafe = p => p.x > 2600 ? !!hallAt(p.x, p.z)?.calm : sanctuary(p.x, p.z).d < 0
 
 /** Vilken huvudstad står punkten i? Returnerar landets id. */
 export const cityAt = (x, z, m = 0) => inCity(x, z, m) ? 'empire' : seats.find(c => hypot(x - c.x, z - c.z) < c.r + m)?.realm ?? null
@@ -162,7 +164,7 @@ export function biome(x, z) {
 }
 const wildNames = { snow: 'The Northern Snows', deep: 'The Deepwood', meadow: 'The Open Meadows', mint: 'The Blossom Downs', wheat: 'The Golden Fields', autumn: 'The Amber Hills', elven: 'The Silver Forest', savanna: 'The Rukhara Plains', coast: 'Lastlight Heath' }
 export function zoneName(p) {
-  const { x, z } = p, camp = camps.find(c => hypot(x - c.x, z - c.z) < c.r + 6)
+  const { x, z } = p; if (x > DEPTH) return hallAt(x, z)?.name ?? 'The Deep'; const camp = camps.find(c => hypot(x - c.x, z - c.z) < c.r + 6)
   if (camp) return camp.name
   if (inCity(x, z)) return hypot(x - ARENA.x, z - ARENA.z) < ARENA.r ? 'The Arena' : abs(x - YARD.x) < YARD.a && abs(z - YARD.z) < YARD.b ? 'Training Yard' : z < -152 ? rooms.find(q => q.court === 'empire' && x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1)?.name ?? 'King’s Castle' : 'Lightholm'
   const c = seats.find(c => hypot(x - c.x, z - c.z) < c.r + 6); if (c) return hallAt(x, z)?.name ?? c.name
@@ -190,6 +192,9 @@ export const blocksNear = (x, z) => cells.get(Math.floor(x / 12) * 1000 + Math.f
 export const blocked = (x, z, r = 0) => blocksNear(x, z).some(b => abs(x - b.x) < b.a + r && abs(z - b.z) < b.b + r)
 
 /** Flyttar en punkt med krockar mot hus, träd och havet. Returnerar true vid stopp. */
+/** Allt öster om den här linjen ligger under jord: dungeons och rum som inte får plats i världen. */
+export const DEPTH = 2600
+export const below = p => p.x > DEPTH
 export function move(pos, x, z, r = .37) {
   // korta steg så att snabba rörelser inte hoppar genom väggar
   const n = Math.max(1, Math.ceil(hypot(x, z) / .3))
@@ -202,15 +207,20 @@ export function move(pos, x, z, r = .37) {
     }
   }
   // havet tar emot, men det går att vada en bit ut
-  if (abs(pos.x) > 1000 || abs(pos.z) > 1000) for (let i = 0; i < 40 && shore(pos.x, pos.z) < -9; i++) { const l = hypot(pos.x, pos.z); pos.x -= pos.x / l * .5; pos.z -= pos.z / l * .5 }
+  if (pos.x < DEPTH && (abs(pos.x) > 1000 || abs(pos.z) > 1000)) for (let i = 0; i < 40 && shore(pos.x, pos.z) < -9; i++) { const l = hypot(pos.x, pos.z); pos.x -= pos.x / l * .5; pos.z -= pos.z / l * .5 }
   pos.y = height(pos.x, pos.z)
   return hit
 }
 /** Rum i slotten. De ritas och fylls av palace.js men beter sig som andra byggnader man går in i. */
 export const rooms = []
+/** Våningar under jord, och andra rum som ligger för sig själva. */
+export const caves = []
+export function undeck(L) { for (const d of L) { const i = decks.indexOf(d); if (i >= 0) decks.splice(i, 1); for (const c of deckCells.values()) { const j = c.indexOf(d); if (j >= 0) c.splice(j, 1) } } }
+export function unblock(L) { for (const o of L) { const i = blocks.indexOf(o); if (i >= 0) blocks.splice(i, 1); for (let a = Math.floor((o.x - o.a - 3) / 12); a <= Math.floor((o.x + o.a + 3) / 12); a++) for (let b = Math.floor((o.z - o.b - 3) / 12); b <= Math.floor((o.z + o.b + 3) / 12); b++) { const c = cells.get(a * 1000 + b), j = c ? c.indexOf(o) : -1; if (j >= 0) c.splice(j, 1) } } }
 /** Vilken hall eller vilket rum står punkten i? */
 export function hallAt(x, z) {
   for (const h of halls) { const s = abs(Math.round(h.ry / Q)) % 2, a = (s ? h.d : h.w) / 2, b = (s ? h.w : h.d) / 2; if (abs(x - h.x) < a && abs(z - h.z) < b) return h }
+  if (x > DEPTH) return caves.find(q => x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) ?? null
   for (const q of rooms) if (x > q.x0 && x < q.x1 && z > q.z0 && z < q.z1) return q
   return null
 }

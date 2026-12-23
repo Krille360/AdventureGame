@@ -14,7 +14,7 @@ import { abs, angle, clamp, dist, heading, random, sin, cos, max } from '../core
 
 export const MOVES = ['close', 'back', 'left', 'right', 'lmb', 'rmb', 'z', 'x', 'c', 'q', 'dodge', 'wait']
 const A = MOVES.length, STEP = .28, FAR = ['hunter', 'mage', 'alchemist'], tables = {}
-const table = cls => tables[cls] ??= (() => { const t = new Map(); for (const src of [instinct[cls], s.brains?.[cls]]) for (const k in src ?? {}) t.set(+k, src[k].map(v => v / 10)); return t })()
+const table = cls => tables[cls] ??= (() => { const t = new Map(); for (const src of [instinct[cls] ?? instinct.knight, s.brains?.[cls]]) for (const k in src ?? {}) t.set(+k, src[k].map(v => v / 10)); return t })()
 export function forget() { for (const k in tables) delete tables[k] }
 const row = (cls, k) => { const t = table(cls); let r = t.get(k); if (!r) t.set(k, r = MOVES.map(m => prior(cls, k, m))); return r }
 /** Sunt förnuft innan något är lärt. */
@@ -22,7 +22,7 @@ function prior(cls, k, m) { const r = Math.floor(k / 32) % 5, foe = Math.floor(k
 /** Läget som ett tal: avstånd 5, motståndarens läge 4, eget liv 2, kraft 2, och om den skjuter eller hugger. */
 function sense(f, foe) {
   const l = dist(f.pos, foe.pos) - foe.r, r = l < 2 ? 0 : l < 4.5 ? 1 : l < 9 ? 2 : l < 17 ? 3 : 4, a = foe.action ?? foe.atk, does = foe.guard > .5 ? 3 : foe.held?.draw != null || a && a.t < (a.events?.[0]?.[0] ?? a.hit ?? .4) + .02 && (foe.held?.draw != null || a.events?.length || a.hit) ? 1 : foe.stun > 0 || foe.st?.stun > 0 || a && a.t < (a.lock ?? a.dur ?? 0) ? 2 : 0
-  return ((FAR.includes(foe.clsId) ? 1 : 0) * 5 + r) * 32 + 0 * 16 + does * 4 + (f.life < f.max * .4 ? 2 : 0) + (f.res > f.cls.res.max * .45 ? 1 : 0)
+  return ((FAR.includes(foe.clsId) ? 1 : 0) * 5 + r) * 32 + 0 * 16 + does * 4 + (f.life < f.max * .4 ? 2 : 0) + (f.res > f.pool * .45 ? 1 : 0)
 }
 const can = (f, m) => { if (m === 'close' || m === 'back' || m === 'left' || m === 'right' || m === 'wait') return true; const k = f.slots[m]; return !!k && (f.cd[m] ?? 0) <= 0 && f.res >= (k.cost ?? 0) && !(m === 'rmb' && f.clsId === 'alchemist' && random() < .6) }
 /** skill 0–1: hur ofta den gör det den vet är bäst. */
