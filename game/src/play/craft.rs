@@ -1,0 +1,531 @@
+//! What one eats, drinks, brews, cooks and forges.
+
+use super::combat::*;
+use super::fighter::*;
+use super::fx::*;
+use super::kinds::*;
+use super::wilds::*;
+use super::*;
+use crate::actors::clips::*;
+
+pub fn buff_name(k: &str) -> &'static str {
+    match k {
+        "fed" => "Well Fed",
+        "swift" => "Light Feet",
+        "wolf" => "Wolf’s Bite",
+        "hide" => "Thick Skin",
+        "dragon" => "Dragon’s Heart",
+        "bounce" => "Springy",
+        "haste" => "Blade Dance",
+        "oath" => "Iron Oath",
+        "might" => "Strong",
+        "haste2" => "Quick",
+        "giant" => "Enormous",
+        "flow" => "Flowing",
+        "crit" => "Sharp Senses",
+        "renew" => "Mending",
+        "ward" => "Warded",
+        "rested" => "Well Rested",
+        "kindled" => "Burning Edge",
+        "rimed" => "Frozen Edge",
+        "charged" => "Storm Edge",
+        "feather" => "Featherlight",
+        "stone" => "Stoneskin",
+        "overload" => "Overloaded",
+        "warm" => "Warm",
+        "tiny" => "Tiny",
+        "float" => "Pondskipper",
+        "midas" => "Golden Touch",
+        "luck" => "Lucky",
+        _ => "",
+    }
+}
+pub fn is_food(id: &str) -> bool {
+    gear_of(id).is_none() && item(id).is_some_and(|i| i.kind != "potion" && (i.heal > 0.0 || matches!(i.id, "potato" | "egg" | "flour" | "rice" | "spice")))
+}
+pub fn is_potion(id: &str) -> bool {
+    item(id).is_some_and(|i| i.kind == "potion")
+}
+pub fn is_metal(id: &str) -> bool {
+    gear_of(id).is_some() || item(id).is_some_and(|i| i.kind == "ore" || matches!(i.id, "gem" | "scale"))
+}
+/// Ore, coal, and hides or logs. Grows with the tier.
+pub fn forge_need(t: usize, slot: char) -> Vec<(&'static str, u32)> {
+    let u = t as u32;
+    let mut n = vec![(ORE[t], 3 + (t as f32 * 1.1) as u32 + if slot == 'a' { 2 } else { 0 }), ("coal", 2 + u / 2)];
+    n.push(if slot == 'a' { ("hide", 2 + u / 3) } else { ("log", 1 + u / 4) });
+    if t == 6 || t > 11 {
+        n.push(("scale", if t == 13 { 12 } else if t == 12 { 6 } else { 3 }));
+    }
+    if t > 7 {
+        n.push(("gem", u - 6));
+    }
+    n
+}
+pub fn forge_level(t: usize) -> u32 {
+    ((t as f32 - 1.0) * 1.7).round().clamp(0.0, 20.0) as u32
+}
+
+impl Play {
+    pub fn give(&mut self, id: &str, n: i32) {
+        let k = format!("bag.{id}");
+        let v = (self.s.get(&k) + n as f64).max(0.0);
+        self.s.set(&k, v);
+        if n > 0 {
+            self.loot(item_name(id), n as u32, id);
+        }
+    }
+    /// Meat or fish of any sort, the cheapest first.
+    fn group(&self, k: &str) -> Vec<String> {
+        let mut l: Vec<(String, u32)> = self.s.all("bag.").filter_map(|(id, _)| item(id).map(|i| (id.to_string(), i))).filter(|(id, i)| i.raw && if k == "@fish" { i.fish && !i.cook.is_empty() } else { i.kind == "meat" && id != "dragon" }).map(|(id, i)| (id, i.sell)).collect();
+        l.sort_by_key(|q| q.1);
+        l.into_iter().map(|q| q.0).collect()
+    }
+    pub fn larder(&self, k: &str) -> u32 {
+        if k.starts_with('@') { self.group(k).iter().map(|id| self.s.have(id)).sum() } else { self.s.have(k) }
+    }
+    pub fn stocked(&self, need: &[(&str, u32)]) -> bool {
+        need.iter().all(|(k, n)| self.larder(k) >= *n)
+    }
+    fn spend(&mut self, need: &[(&str, u32)]) {
+        for (k, n) in need {
+            if !k.starts_with('@') {
+                self.give(k, -(*n as i32));
+                continue;
+            }
+            let mut left = *n;
+            for id in self.group(k) {
+                let u = left.min(self.s.have(&id));
+                self.give(&id, -(u as i32));
+                left -= u;
+                if left == 0 {
+                    break;
+                }
+            }
+        }
+    }
+    pub fn prepare(&mut self, d: &Recipe) -> bool {
+        if !self.stocked(d.need) {
+            return false;
+        }
+        self.spend(d.need);
+        self.give(d.id, d.n as i32);
+        if self.men[0].is("hunter") {
+            self.hone("hunter", 0.8);
+        }
+        self.snd("sizzle", None, 1.0);
+        self.earn(6 + (item(d.id).map_or(0, |i| i.sell) as f32 * 0.25) as u32);
+        self.s.add("deed.cooked", 1.0);
+        self.store();
+        true
+    }
+    pub fn hone(&mut self, id: &str, n: f32) {
+        if let Some(l) = self.s.hone(id, n, 20) {
+            self.snd("level", None, 0.8);
+            let c = class(id).craft;
+            self.tell(format!("{c} is now {l}."));
+        }
+    }
+    pub fn cook(&mut self, id: &str) {
+        let n = self.s.have(id);
+        if let (Some(i), true) = (item(id), n > 0) {
+            self.give(id, -(n as i32));
+            self.give(i.cook, n as i32);
+            self.snd("sizzle", None, 1.0);
+            self.store();
+        }
+    }
+    /// The skill a station asks for. Whoever has another calling only knows the basics.
+    pub fn skill_for(&self, brew: bool) -> i32 {
+        let c = if brew { "alchemist" } else { "smith" };
+        if self.men[0].is(c) { self.s.craft(c).0 as i32 } else { -1 }
+    }
+    /// 0 is watery, 3 a masterwork.
+    fn grade(&mut self, lv: u32, bench: f32) -> usize {
+        let k = self.skill_for(true);
+        if k < 0 {
+            return 0;
+        }
+        let x = self.rng.f() * 0.55 + ((k - lv as i32) as f32 * 0.055).clamp(0.0, 0.55) + bench * 0.16 + self.s.stat("sen") * 0.004;
+        if x > 0.98 { 3 } else if x > 0.62 { 2 } else if x > 0.2 { 1 } else { 0 }
+    }
+    pub fn brew(&mut self, b: &Recipe, bench: f32) -> Option<String> {
+        if !self.stocked(b.need) || self.skill_for(true) < b.lv as i32 {
+            return None;
+        }
+        self.spend(b.need);
+        let g = if b.id == "phoenix" { 1 } else { self.grade(b.lv, bench) };
+        let id = if g == 1 { b.id.to_string() } else { format!("{}~{g}", b.id) };
+        self.give(&id, b.n as i32);
+        self.hone("alchemist", 1.2 + b.lv as f32 * 0.35);
+        self.snd("bubble", None, 1.0);
+        self.earn(8 + b.lv * 14);
+        self.s.add("deed.brewed", b.n as f64);
+        self.store();
+        Some(id)
+    }
+    pub fn forge(&mut self, cls: &str, t: usize, slot: char) -> Option<String> {
+        let need = forge_need(t, slot);
+        if !self.stocked(&need) || self.skill_for(false) < forge_level(t) as i32 {
+            return None;
+        }
+        self.spend(&need);
+        let id = format!("{slot}.{cls}.{t}");
+        self.give(&id, 1);
+        self.hone("smith", 2.0 + t as f32 * 1.1);
+        self.snd("anvil", None, 1.0);
+        self.earn((20 + t * t * 26) as u32);
+        self.s.add("deed.forged", 1.0);
+        self.store();
+        Some(id)
+    }
+    /// Three strokes of the hammer, and there it is.
+    pub fn work_forge(&mut self, cls: &'static str, t: usize, slot: char) {
+        self.work = Some(Work::Forge(cls, t, slot));
+        let yaw = self.men[0].yaw;
+        self.act(0, "do.smith", &clips::SMITH, Do { face: Some(yaw), walk: 0.0, lock: 1.6, at: vec![(0.4, 0), (0.95, 1), (1.5, 2)], ..Default::default() });
+    }
+    /// Puts on something smithed, if it is for one's own class and better than what one has.
+    pub fn wear(&mut self, id: &str) -> bool {
+        let Some((slot, c, t)) = gear_of(id) else { return false };
+        if c.id != self.men[0].cls.id || self.s.gear(c.id, slot) >= t || self.s.level() < LEVEL[t] || self.s.have(id) == 0 {
+            return false;
+        }
+        self.give(id, -1);
+        self.s.set(&format!("gear.{}.{slot}", c.id), t as f64);
+        let k = self.men[0].life / self.men[0].max;
+        self.refit();
+        self.men[0].life = (self.men[0].max * k).round();
+        self.snd("equip", None, 1.0);
+        self.store();
+        true
+    }
+    pub fn butcher(&mut self, i: usize) {
+        if self.men[0].busy() {
+            return;
+        }
+        let c = &self.foes[i].c;
+        let y = (c.pos - self.men[0].pos).yaw();
+        let big = c.boss;
+        self.work = Some(Work::Butcher(c.id));
+        self.act(0, "do.butcher", &BUTCHER, Do { face: Some(y), walk: 0.0, still: true, speed: if big { 0.55 } else { 1.0 }, lock: 1.45, at: vec![(0.4, 0), (0.76, 0), (1.12, 0), (1.3, 1)], ..Default::default() });
+    }
+    pub fn eat(&mut self, id: &str) -> bool {
+        let Some(it) = item(id) else { return false };
+        let p = &self.men[0];
+        if it.heal <= 0.0 || self.s.have(id) == 0 || !p.alive || p.busy() {
+            return false;
+        }
+        self.work = Some(Work::Eat(id.to_string()));
+        let c = if matches!(it.kind, "drink" | "jar" | "bowl") { &DRINK } else { &EAT };
+        let yaw = self.men[0].yaw;
+        self.men[0].eats = hand(it.kind);
+        self.act(0, "do.eat", c, Do { face: Some(yaw), walk: 0.55, lock: 1.05, at: vec![(0.45, 0), (0.8, 1)], ..Default::default() });
+        true
+    }
+    /// The cooked food that suits best just now.
+    pub fn eat_best(&mut self) {
+        let mut l: Vec<(&str, f32, f32)> = self.s.all("bag.").filter_map(|(k, _)| item(k).filter(|i| i.heal > 0.0 && !i.raw && i.kind != "potion" && k != "dragon_c").map(|i| (k, i.heal, i.food))).collect();
+        if self.s.get("food") > 80.0 { l.sort_by(|a, b| b.1.total_cmp(&a.1)) } else { l.sort_by(|a, b| b.2.total_cmp(&a.2)) };
+        let Some(id) = l.first().map(|q| q.0.to_string()) else {
+            let raw = self.s.all("bag.").any(|(k, _)| item(k).is_some_and(|i| i.raw));
+            return self.tell(if raw { "Only raw meat. Cook it at a fire, or make camp with 6." } else { "Nothing to eat. Hunt something and carve it." });
+        };
+        self.eat(&id);
+    }
+    pub fn quaff(&mut self, id: &str) {
+        let Some(it) = item(id) else { return };
+        if self.s.have(id) == 0 {
+            return self.tell(format!("You have no {}. Juniper sells it at The Bubbling Cauldron.", it.name));
+        }
+        let p = &self.men[0];
+        if it.heals && p.life >= p.max {
+            return self.tell("You are already at full health.");
+        }
+        if p.busy() || !p.alive {
+            return;
+        }
+        self.work = Some(Work::Drink(id.to_string()));
+        let yaw = p.yaw;
+        self.men[0].eats = "bottle";
+        self.act(0, "do.drink", &DRINK, Do { face: Some(yaw), walk: 0.7, lock: 0.7, speed: 1.35, at: vec![(0.85, 0)], ..Default::default() });
+    }
+    pub fn use_item(&mut self, id: &str) {
+        if is_potion(id) { self.quaff(id) } else { let _ = self.eat(id); }
+    }
+    /// The keys 1 to 4.
+    pub fn quick(&mut self, i: usize) {
+        let id = self.s.word(&format!("quick.{i}")).to_string();
+        if id.is_empty() {
+            return self.tell("Nothing on that key. Put a potion there from your bag.");
+        }
+        self.use_item(&id);
+    }
+    pub fn nourish(&mut self, food: f32, drink: f32) {
+        for (k, v) in [("food", food), ("water", drink)] {
+            let n = (self.s.f(k) + v).clamp(0.0, 100.0);
+            self.s.set(k, n as f64);
+        }
+    }
+    fn buff(&mut self, k: &'static str, t: f32) {
+        if !k.is_empty() {
+            let b = self.men[0].buffs.entry(k).or_insert(0.0);
+            *b = b.max(t);
+        }
+    }
+    /// What happens during a movement that is not a skill: eating, working, building.
+    pub fn odd_deed(&mut self, id: u32, skill: &'static str, e: u8) {
+        if id != 0 {
+            return;
+        }
+        let Some(w) = self.work.clone() else { return };
+        let (p, max) = (self.men[0].pos, self.men[0].max);
+        match (skill, w, e) {
+            ("do.butcher", Work::Butcher(q), 0) => {
+                if let Some(f) = self.foes.iter().find(|f| f.c.id == q) {
+                    let (at, b) = (f.c.pos, f.c.blood);
+                    self.snd("butcher", Some(p), 1.0);
+                    self.fx.chunk(at + v3(0., 0.5, 0.), b, 5, 3.0, 0.07, 0.6);
+                }
+            }
+            ("do.butcher", Work::Butcher(q), _) => {
+                self.work = None;
+                let hunter = self.men[0].is("hunter");
+                let Some(f) = self.foes.iter_mut().find(|f| f.c.id == q && f.c.dead && !f.c.carved) else { return };
+                f.c.carved = true;
+                f.c.corpse = 1.2;
+                let (l, at) = (f.c.yields.clone(), f.c.pos);
+                for (k, lo, hi) in l {
+                    let n = lo + self.rng.below((hi - lo + 1) as usize) as u32;
+                    let two = hunter && item(k).is_some_and(|i| matches!(i.kind, "meat" | "jelly"));
+                    self.give(k, (n * if two { 2 } else { 1 }) as i32);
+                }
+                self.snd("pickup", None, 1.0);
+                self.fx.puff(at, &[0xd8cfbf], Cloud { n: 8, size: 0.35, ..Default::default() });
+                self.store();
+            }
+            ("do.smith", Work::Forge(cls, t, slot), e) => {
+                let yaw = self.men[0].yaw;
+                self.snd("anvil", Some(p), 1.0);
+                self.fx.spark(p + Vec3::heading(yaw) * 0.9 + v3(0., 1.0, 0.), 0xffd27a, 12, 5.0, 0.04, 0.4, None);
+                if e == 2 {
+                    self.work = None;
+                    if let Some(id) = self.forge(cls, t, slot) {
+                        self.notice("Forged", &[sheet::b(item_name(&id)), item_desc(&id)]);
+                    }
+                }
+            }
+            ("do.eat", _, 0) => self.snd("munch", Some(p), 1.0),
+            ("do.eat", Work::Eat(k), _) => {
+                self.work = None;
+                let Some(it) = item(&k).filter(|_| self.s.have(&k) > 0) else { return };
+                self.give(&k, -1);
+                self.snd("munch", Some(p), 1.0);
+                let n = max * it.heal * if self.men[0].is("alchemist") { 1.25 } else { 1.0 };
+                self.heal(0, n, false);
+                self.s.add("eaten", 1.0);
+                self.nourish(it.food, it.drink);
+                self.fx.icon(p + v3(0., 2.2, 0.), Shape::Heart, 0xd9737c, Icon { size: 0.6, life: 0.8, ..Default::default() });
+                let r = self.rng.f();
+                if it.raw && r < if k == "goblin" { 0.7 } else { 0.4 } {
+                    self.men[0].sick = 7.0;
+                    self.tell(if k == "dragon" { "It is still warm. Your stomach disagrees with a legend." } else { "Raw meat. Your stomach files a complaint." });
+                }
+                if k == "goblin_c" {
+                    if r < 0.55 {
+                        self.buff("crit", 75.0);
+                        self.tell("Genius! Critical hits come easily for 75 s.");
+                    } else {
+                        self.men[0].sick = 5.0;
+                        self.tell("That was the other kind of surprise.");
+                    }
+                }
+                if k == "dragon_c" {
+                    self.s.add("vigor", 15.0);
+                    self.refit();
+                    self.tell("Your heart beats like a forge. Permanently +15 life!");
+                    self.fx.pillar(p, 1.0, 6.0, 0xf2a03d, 0.8);
+                }
+                self.buff(it.buff.0, it.buff.1);
+                self.buff(it.also.0, it.also.1);
+                self.store();
+            }
+            ("do.drink", Work::Drink(k), _) => {
+                self.work = None;
+                let Some(it) = item(&k).filter(|_| self.s.have(&k) > 0) else { return };
+                self.give(&k, -1);
+                self.potion(it.id, GRADES[grade_of(&k)].1);
+                self.nourish(it.food, it.drink);
+                self.snd("bubble", Some(p), 1.0);
+                self.fx.puff(p + v3(0., 1., 0.), &[it.colour], Cloud { n: 12, size: 0.22, rise: 2.0, ..Default::default() });
+                self.store();
+            }
+            _ => self.wild_deed(skill, e),
+        }
+    }
+    fn potion(&mut self, id: &str, k: f32) {
+        let (max, pool, p) = (self.men[0].max, self.men[0].pool, self.men[0].pos);
+        match id {
+            "potion" => self.heal(0, max * 0.35 * k, false),
+            "potion2" => self.heal(0, max * 0.7 * k, false),
+            "mana" => self.men[0].gain(pool * 0.5 * k),
+            "mana2" => {
+                self.men[0].gain(pool);
+                self.buff("flow", 12.0 * k);
+            }
+            "might" => self.buff("might", 30.0 * k),
+            "iron_p" => self.buff("hide", 45.0 * k),
+            "swift" => self.buff("haste2", 40.0 * k),
+            "antidote" => {
+                let f = &mut self.men[0];
+                (f.sick, f.burn, f.slow) = (0.0, 0.0, 0.0);
+                self.heal(0, max * 0.1 * k, false);
+            }
+            "ember" => self.s.set("warmth", 100.0),
+            "shade" => self.men[0].hidden = 9.0 * k,
+            "tiny_p" => self.resize("tiny"),
+            "giant_p" => self.resize("giant"),
+            "cloud" => self.buff("feather", 60.0 * k),
+            "float" => self.buff("float", 90.0 * k),
+            "thunder" => {
+                self.men[0].buffs.remove("kindled");
+                self.men[0].buffs.remove("rimed");
+                self.buff("charged", 60.0 * k);
+            }
+            "goldfinger" => {
+                self.buff("midas", 90.0 * k);
+                self.fx.puff(p + v3(0., 1., 0.), &[0xfff2b8, 0xf0c25a, 0xc99a45], Cloud { n: 22, size: 0.35, speed: 3.0, ..Default::default() });
+                self.snd("coin", Some(p), 1.0);
+            }
+            "hiccup" => {
+                self.voice("dragon", "chuff", p, 0.7);
+                self.zone(Zone { kind: "hiccup", owner: 0, pos: p, tied: true, life: 7.0, every: 0.8, ..Default::default() });
+            }
+            "honey_p" => {
+                self.rune(p, 6.0, 0xf0b84a, 8.0, Paint::Alchemy, 0.2);
+                self.dim = self.dim.max(1.0);
+                self.zone(Zone { kind: "honey", owner: 0, pos: p, life: 9.0, every: 0.5, ..Default::default() });
+            }
+            "fizz" => self.dye(),
+            "charm" => {
+                let l: Vec<usize> = (0..self.folk.len()).filter(|i| self.folk[*i].c.active && !self.folk[*i].c.dead && self.folk[*i].role != folk::Role::Guard && (self.folk[*i].c.pos - p).flat() < 12.0).collect();
+                for i in &l {
+                    self.feel(*i, 22.0);
+                    let q = self.folk[*i].c.pos;
+                    self.fx.icon(q + v3(0., 2.3, 0.), Shape::Heart, 0xff9ab8, Icon { size: 0.7, life: 1.4, ..Default::default() });
+                    if self.rng.f() < 0.5 {
+                        let t = self.pick(&["Have you always had such nice elbows?", "I like your boots. I like ALL your boots.", "You should come for dinner. Bring yourself.", "Has anyone told you that you smell of roses?"]);
+                        self.folk[*i].say(t, 3.4);
+                    }
+                }
+                let n = l.len();
+                self.tell(if n > 0 { format!("{n} {} the world of you.", if n == 1 { "person thinks" } else { "people think" }) } else { "You are very charming. Nobody is here to see it.".into() });
+            }
+            "giggle" => {
+                for i in 0..self.folk.len() {
+                    if self.folk[i].c.active && !self.folk[i].c.dead && (self.folk[i].c.pos - p).flat() < 14.0 {
+                        self.feel(i, 5.0);
+                        let t = self.pick(&["Ha! Hahaha! Why is that LAMP so funny?", "Stop it! Stop! Oh, my ribs!", "He he. Turnip."]);
+                        self.folk[i].say(t, 3.4);
+                    }
+                }
+                for m in self.round(0, p, 11.0) {
+                    self.stagger(m.who, if m.boss { 2.0 } else { 3.4 });
+                    self.fx.icon(m.pos + v3(0., m.height + 0.3, 0.), Shape::Star, 0xffe27a, Icon { size: 0.6, spread: 0.6, life: 1.4, ..Default::default() });
+                }
+                self.voice("goblin", "alert", p, 0.8);
+            }
+            "mischief" => match self.round(0, p, 16.0).first().copied() {
+                Some(m) => {
+                    self.transmute(0, m.who);
+                    self.tell("Somebody is having a strange day.");
+                }
+                None => self.tell("The jar rattles. There is nobody here to be mischievous to."),
+            },
+            "mystery" => {
+                let t = match self.rng.below(12) {
+                    0 => { self.buff("giant", 20.0); "You are enormous." }
+                    1 => { self.buff("tiny", 25.0); "Everything else got very big." }
+                    2 => { self.buff("feather", 40.0); "The ground lets go of you." }
+                    3 => { self.heal(0, max, false); "All better. All of it." }
+                    4 => { self.men[0].sick = 8.0; "That was soap." }
+                    5 => { self.dye(); "It was hair dye." }
+                    6 => { self.potion("hiccup", 1.0); "It is coming back UP." }
+                    7 => { self.buff("crit", 90.0); self.buff("might", 60.0); "You feel like a poem about swords." }
+                    8 => { self.buff("midas", 90.0); "Your fingers are going gold." }
+                    9 => {
+                        let n = self.rng.range(20.0, 400.0).round();
+                        self.s.add("gold", n as f64);
+                        self.snd("coin", None, 1.0);
+                        "There were coins at the bottom."
+                    }
+                    10 => { self.men[0].hidden = 12.0; "Where did you go?" }
+                    _ => { self.men[0].vy = 15.0; "UP!" }
+                };
+                self.tell(t);
+            }
+            _ => {}
+        }
+    }
+    fn resize(&mut self, k: &'static str) {
+        self.men[0].buffs.remove("giant");
+        self.men[0].buffs.remove("tiny");
+        self.buff(k, if k == "giant" { 25.0 } else { 45.0 });
+        if k == "giant" {
+            self.buff("might", 25.0);
+        }
+    }
+    /// A new colour of hair, for good.
+    fn dye(&mut self) {
+        let c = *self.rng.pick(&[0xd98a9b, 0x7a5ac0, 0x4f86b8, 0x4c8f7a, 0xb0403d, 0xefe6c8, 0xe0bb5c, 0x8fdc9a, 0xff9ad0, 0x6fd3e8, 0x2a2434, 0xf07a3a]);
+        self.s.look.hair = hex(c);
+        self.men[0].look = self.s.look;
+        let p = self.men[0].pos;
+        self.fx.puff(p + v3(0., 1.6, 0.), &[0xff9ad0, 0x8fdc9a, 0x6fd3e8, 0xffe27a], Cloud { n: 30, size: 0.35, speed: 3.0, ..Default::default() });
+        self.snd("learn", Some(p), 0.7);
+        self.tell("Your scalp tingles. Somebody nearby says “oh.”");
+    }
+    pub fn odd_ticks(&mut self, z: &mut Zone) {
+        match z.kind {
+            "hiccup" => {
+                let (p, y) = (z.pos, self.men[0].aim_yaw);
+                self.snd("fire", Some(p), 1.2);
+                for _ in 0..26 {
+                    let (a, v) = (y + self.rng.range(-0.4, 0.4), self.rng.range(7.0, 15.0));
+                    let (s, up, c) = (self.rng.range(0.16, 0.42), self.rng.range(-1.0, 1.4), *self.rng.pick(&[0xfffbe0, 0xffd27a, 0xf2933d]));
+                    self.fx.drift(p + Vec3::heading(y) * 0.5 + v3(0., 1.55, 0.), Vec3::heading(a) * v + v3(0., up, 0.), s, 0.8, 0.0, 0.5, hex(c), 0.95, Shape::Puff);
+                }
+                for d in [2.0, 4.4, 6.6] {
+                    let q = self.ground(p + Vec3::heading(y) * d);
+                    self.area(0, q, 1.3 + d * 0.28, 24.0, Hit { elem: Elem::Fire, kb: 2.0, stun: 0.15, dot: true, ..Default::default() });
+                }
+            }
+            "honey" => {
+                for m in self.round(0, z.pos, 14.0) {
+                    if let Some(c) = self.creature(m.who) {
+                        c.st.slow = c.st.slow.max(1.4);
+                    }
+                }
+            }
+            "wave" | "scorch" => self.wyrm_zone(z, false),
+            _ => {}
+        }
+    }
+    pub fn odd_ends(&mut self, z: &mut Zone) {
+        if z.kind == "sky" {
+            self.wyrm_zone(z, true);
+        }
+    }
+}
+/// How different sorts of food are held.
+fn hand(kind: &str) -> &'static str {
+    match kind {
+        "meat" | "roast" | "feast" => "meat",
+        "skewer" | "carrot" => "skewer",
+        "bread" | "cheese" | "plate_f" | "pie" | "pancake" => "bread",
+        "fish" => "fish",
+        "drink" | "jar" | "bowl" | "noodles" | "ice" => "mug",
+        "herb" | "leaf" => "leaf",
+        _ => "apple",
+    }
+}

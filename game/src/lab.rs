@@ -23,20 +23,29 @@ pub fn run(args: &[String]) {
     let outfits = [Outfit::Traveller, Outfit::Knight, Outfit::Mage, Outfit::Ranger, Outfit::Gown, Outfit::Villager, Outfit::Smith, Outfit::Guard, Outfit::Raider];
     let colours = [(0x2f4f86, 0x7c4a34), (0x35507f, 0xa53038), (0x5b3f86, 0x2c2440), (0x4d7a4a, 0x35523a), (0x9a2f44, 0x2c2440), (0x6a7f4a, 0x9a5a3a), (0xc9b48a, 0x5a4a4a), (0xa53038, 0x35507f), (0x7a3f34, 0x4a3a34)];
     let hairs = [0x7a4a2c, 0xb93a34, 0x35304a, 0xe8c878, 0x9a5a34, 0x5a3b2a, 0x3a3038, 0xc9763a, 0];
-    let races = [Race::Human, Race::Elf, Race::Orc, Race::Goblin];
+    let races = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast];
     let all: Vec<usize> = get("o").map_or(vec![0], |v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let sexes = get("sex").unwrap_or("f".into());
-    for (i, &o) in all.iter().enumerate() {
+    let list = |k: &str| get(k).map(|v| v.split(',').map(|x| x.parse::<usize>().unwrap()).collect::<Vec<_>>());
+    let (styles, tops, bottoms, legs, shoes, shows) = (list("hair"), list("top"), list("bottom"), list("legs"), list("shoes"), list("show"));
+    let many = [&styles, &tops, &bottoms, &legs, &shoes, &shows].iter().filter_map(|l| l.as_ref().map(|l| l.len())).max().unwrap_or(1).max(all.len());
+    let of = |l: &Option<Vec<usize>>, i: usize, d: usize| l.as_ref().map_or(d, |l| l[i % l.len()]);
+    for i in 0..many {
+        let o = all[i % all.len()];
         for c in sexes.chars() {
             let female = c == 'f';
             let race = races[num("race", 0.0) as usize];
-            let style = get("hair").and_then(|v| v.parse::<usize>().ok()).unwrap_or(if female { i % 5 } else { 5 + i % 3 });
+            let style = of(&styles, i, if female { i % 5 } else { 5 + i % 3 });
             let skin = match race {
                 Race::Orc => hex(0x8fae62),
                 Race::Goblin => hex(0x9cc05a),
                 _ => hex(0xf6d3b8),
             };
-            looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style]), style: hair::STYLES[style].0, ..Default::default() });
+            looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style % 8]), style: hair::STYLES[style], extra: Extra { kin: num("kin", 0.0) as u8, full: num("full", 0.0) > 0.0, horns: num("horns", 0.0), wings: num("wings", 0.0), glasses: num("glasses", 0.0) > 0.0, makeup: num("makeup", 0.0) > 0.0, beard: num("beard", 0.0) > 0.0, ..Default::default() }, ..Default::default() });
+            let w = &mut looks.last_mut().unwrap().wear;
+            if tops.is_some() || get("wear").is_some() || shows.is_some() {
+                *w = Wear { own: num("wear", if tops.is_some() { 2.0 } else { 0.0 }) as u8, top: of(&tops, i, 2) as u8, bottom: of(&bottoms, i, 0) as u8, legs: of(&legs, i, 1) as u8, shoes: of(&shoes, i, 0) as u8, show: of(&shows, i, 1) as u8, chosen: true, cape: get("cape").map(|_| hex(0x7c2f38)), scarf: get("scarf").map(|_| hex(0xa93a3f)), hat: get("hat").is_some(), tier: num("tier", 0.0) as u8, ..Default::default() };
+            }
         }
     }
     let t = std::time::Instant::now();
@@ -45,7 +54,7 @@ pub fn run(args: &[String]) {
     let mut g = Builder::new();
     g.cube(v3(0., -0.5, 0.), v3(60., 1., 60.), hex(0x9fae9a), mat::PLAIN);
     let ground = g.upload();
-    let e = Env { sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: 0., wind: [1., 0.], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1. };
+    let e = Env { sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: 0., wind: [1., 0.], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2] };
     let yaws: Vec<f32> = get("yaw").map_or(if casts.len() > 1 { vec![0.35] } else { vec![0.0, 0.7, 1.57, PI] }, |v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let mut people = Vec::new();
     let gap = num("gap", if view == "face" { 0.42 } else { 0.95 });
@@ -94,7 +103,7 @@ pub fn run(args: &[String]) {
     let k = casts[0].look.scale();
     let (eye, to, fov) = match view.as_str() {
         "face" => (v3(0., b.skull.y * k, 3.2), v3(0., (b.skull.y - 0.02) * k, 0.), 0.18),
-        "bust" => (v3(0., 1.5 * k, 3.2), v3(0., 1.42 * k, 0.), 0.30),
+        "bust" => (v3(0., (b.skull.y - 0.02) * k, 3.2), v3(0., (b.skull.y - 0.12) * k, 0.), 0.30),
         "legs" => (v3(0., 0.8 * k, 3.6), v3(0., 0.62 * k, 0.), 0.36),
         _ => (v3(0., 1.15, 6.), v3(0., 0.92, 0.), num("fov", 0.36)),
     };
@@ -111,35 +120,65 @@ pub fn view(args: &[String]) {
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);
     let t = std::time::Instant::now();
-    let (mut k, _) = town::build();
-    let trees = std::mem::take(&mut k.trees);
-    let lamps = k.lamps.clone();
-    let (still, mut solids) = k.finish();
-    eprintln!("town in {:?}: {} pieces, {} corners", t.elapsed(), still.len(), still.iter().map(|s| s.mesh.count).sum::<usize>());
-    let p = v3(n[0], solids.height(n[0], n[1]), n[1]);
-    let mut g = ground::Ground::new();
-    while g.update(p, true) < 1.0 {
+    let fonts = crate::ui::fonts();
+    let mut world = crate::play::World::new(&fonts[2], &fonts[0]);
+    eprintln!("town in {:?}: {} pieces, {} corners", t.elapsed(), world.built.still.len(), world.built.still.iter().map(|s| s.mesh.count).sum::<usize>());
+    let p = v3(n[0], world.solids.height(n[0], n[1]), n[1]);
+    while world.ground.update(p, true) < 1.0 {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     eprintln!("ground in {:?}", t.elapsed());
-    let mut f = flora::Flora::new(trees);
-    f.update(p, &mut solids, 999);
+    world.flora.update(p, &mut world.solids, 999);
     eprintln!("flora in {:?}", t.elapsed());
     let mut e = sky::env(n[3], 20.0);
-    let mut l: Vec<Vec3> = lamps;
+    let mut l: Vec<Vec3> = world.built.lamps.iter().map(|l| l.pos).collect();
     l.sort_by(|a, b| (*a - p).len().total_cmp(&(*b - p).len()));
     e.lamps = l.iter().take(8).map(|q| [q.x, q.y, q.z, 9.0 * (0.25 + 0.75 * e.night)]).collect();
     let mut s = Scene { focus: p, ..Default::default() };
     let eye = p + v3(0., n.get(4).copied().unwrap_or(1.7), 0.);
     let d = Vec3::heading(n[2]);
     let pitch = n.get(5).copied().unwrap_or(0.0);
-    g.draw(&mut s);
-    f.draw(&mut s);
-    still.iter().for_each(|q| q.draw(&mut s, eye, 900.0));
+    world.draw(&mut s, eye, 3.0, e.night, eye.x > crate::world::map::DEPTH);
     for _ in 0..2 {
         r.frame(&Camera { eye, to: eye + v3(d.x * pitch.cos(), pitch.sin(), d.z * pitch.cos()), fov: 1.0 }, &e, &s);
     }
     shot(&args[1], sw, sh);
     eprintln!("all in {:?}", t.elapsed());
+    w.swap();
+}
+/// --zoo file: every creature that came over from the first game, side by side.
+pub fn zoo(args: &[String]) {
+    use crate::actors::{anim::*, models::*};
+    let mut w = Window::open("Eldoria", 1280, 720).unwrap();
+    gl::load(&w).unwrap();
+    let (sw, sh) = w.size();
+    let mut r = Renderer::new(sw, sh);
+    let models = Models::load();
+    let mut l = Vec::new();
+    let names = args[2..].to_vec();
+    for (i, n) in names.iter().enumerate() {
+        let (n, c) = n.split_once(':').unwrap_or((n, "0"));
+        let mut p = Puppet::new(models.get(n), c.parse().unwrap(), 1.0, i as f32 * 0.17);
+        let at = v3((i as f32 - (names.len() as f32 - 1.0) * 0.5) * if n == "dragon" { 9.0 } else { 2.3 }, 0., 0.);
+        for k in 0..60 {
+            let t = k as f32 / 60.0;
+            let a = Act { speed: if i % 2 == 1 { 3.0 } else { 0.0 }, ..Default::default() };
+            match n {
+                "slime" => p.slime(1.0 / 60.0, at, 0.5, a),
+                "dragon" => p.dragon(1.0 / 60.0, t, Mat4::trs(at, Quat::axis(Vec3::Y, 0.7), Vec3::ONE), Drake { fold: i as f32, ..Default::default() }),
+                "spider" | "broodqueen" => p.spider(1.0 / 60.0, at, 0.5, a),
+                "wraith" => p.wraith(1.0 / 60.0, at, 0.5, a),
+                _ if p.anim.is_some() => p.walk(1.0 / 60.0, t, at, 0.4, Gait { speed: a.speed, ready: true, ..Default::default() }),
+                _ => p.beast(1.0 / 60.0, t, at, 0.9, a),
+            }
+        }
+        l.push((p, at));
+    }
+    let far = if names.iter().any(|n| n.starts_with("dragon")) { 24.0 } else { 9.0 };
+    let mut s = Scene::default();
+    l.iter().for_each(|(p, at)| p.draw(&mut s, *at, [0.0; 4]));
+    let e = crate::world::sky::env(11.0, 3.0);
+    r.frame(&Camera { eye: v3(0., far * 0.22, far), to: v3(0., 1.2, 0.), fov: 0.75 }, &e, &s);
+    shot(&args[1], sw, sh);
     w.swap();
 }

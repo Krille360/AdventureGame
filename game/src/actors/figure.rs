@@ -125,7 +125,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
     let tip = wrist + v3(sn, -cs, 0.0) * 0.21;
     let lo = wrist.min(tip) - v3(0.05, 0.05, 0.06);
     let hi = wrist.max(tip) + v3(0.05, 0.05, 0.085);
-    let wide = 0.095 * b.big + if b.b.race == Race::Human { 0.02 } else { 0.14 * b.big };
+    let wide = 0.095 * b.big + if matches!(b.b.race, Race::Human | Race::Beast) { 0.02 } else { 0.14 * b.big };
     let (bs, hs, fs, ws) = std::thread::scope(|t| {
         let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.22), v3(reach, cut_y + 0.03, 0.26), 0.0085 * fine));
         let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.0042 * fine));
@@ -173,7 +173,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
     other.idx.chunks_mut(3).for_each(|t| t.swap(1, 2));
     m.add(&other, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
     for (i, (g, s)) in wear.iter().zip(&ws).enumerate() {
-        m.add(s, |p, n| vert_(p, n, g.colour, g.mat, 10 + (i as u8 * 23) % 110, NO_FACE));
+        m.add(s, |p, n| vert_(p, n, g.colour, g.mat, 10 + (i as u8 * 23) % 110, if g.mat == mat::NET { let s = b.spot(p); [s.round * 9.0, s.leg * 105.0] } else { NO_FACE }));
     }
     m
 }
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn clothes_have_no_holes() {
         let b = Body::new(Build::default());
-        let d = dress_only(&b, Outfit::Ranger, hex(0x808080), hex(0x808080));
+        let d = dress_only(&b, &crate::actors::person::Look { outfit: Outfit::Ranger, ..Default::default() });
         for (i, g) in d.iter().enumerate().filter(|g| g.1.extra.is_none()) {
             let f = |p: Vec3| {
                 let s = b.spot(p);

@@ -1,5 +1,6 @@
 //! The ground in squares: fine near the hero, coarser far away. Made in the background.
 
+use super::data::SEATS;
 use super::map::*;
 use ink::mesh::*;
 use ink::render::*;
@@ -41,7 +42,6 @@ pub fn colour(x: f64, z: f64, h: f64) -> Rgb {
         match f.kind {
             FlatKind::Camp(_) | FlatKind::Hollow if l < f.r - 3.0 + wob * 2.0 => return hex(0x9a7a5c).lit(0.94 + n2 as f32 * 0.14),
             FlatKind::Stop(_) if l < 9.0 + wob * 2.0 => return hex(0xb98f62),
-            FlatKind::Seat(_) if l < f.r - 4.0 => return hex(0xb9ac98).mix(hex(0xa39a88), n2 as f32),
             _ => {}
         }
     }
@@ -85,12 +85,18 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
         let (x, z) = (x0 + a as f64 * st, z0 + b as f64 * st);
         let k = (b + 1) * w + a + 1;
         let nrm = v3((h[k - 1] - h[k + 1]) as f32, 2.0 * st as f32, (h[k - w] - h[k + w]) as f32).norm();
-        let steep = ease(0.80, 0.66, nrm.y);
-        let c = colour(x, z, h[k]).mix(hex(0x8a8078), steep * 0.85);
+        let c = colour(x, z, h[k]);
         let d = if in_city(x as f32, z as f32, 3.0) { street(x as f32, z as f32) } else { road(x, z) as f32 };
-        // the towns are paved right up to their walls
-        let paved = flats(x, z).iter().any(|f| matches!(f.kind, FlatKind::Seat(_)) && (x - f.x).hypot(z - f.z) < f.r - 6.0);
-        let mut v = vert(v3(x as f32, h[k] as f32 - drop, z as f32), nrm, c, if paved { mat::COBBLES } else { mat::GROUND }, 0);
+        // the capitals of the lands: a square in the middle, streets in a cross, and one round about
+        let seat = flats(x, z).iter().find_map(|f| if let FlatKind::Seat(i) = f.kind { Some(&SEATS[i]).filter(|s| (x - s.x).hypot(z - s.z) < s.r + 4.0) } else { None });
+        let (d, m) = seat.map_or((d, mat::GROUND), |s| {
+            let (dx, dz) = ((x - s.x).abs(), (z - s.z).abs());
+            let l = dx.hypot(dz);
+            let w = if s.realm == Realm::Elf { 2.6 } else { 3.0 };
+            let q = (l - s.core).min(dx.min(dz) - w).min((l - s.r * 0.62).abs() - 2.0).max(l - s.r - 4.0);
+            (q as f32, match s.realm { Realm::Elf => mat::MOON, Realm::Beast => mat::CLAY, Realm::Human => mat::FLAG, _ => mat::COBBLES })
+        });
+        let mut v = vert(v3(x as f32, h[k] as f32 - drop, z as f32), nrm, c, m, 0);
         v.normal[3] = (d / 12.0 * 127.0).clamp(-127.0, 127.0) as i8;
         p.verts.push(v);
         p.verts.len() as u32 - 1

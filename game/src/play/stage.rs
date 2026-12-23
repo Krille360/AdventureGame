@@ -1,0 +1,148 @@
+//! Pictures of people and things for the pages: faces, whole figures and furniture. Each is taken once and kept.
+
+use super::fighter::stance_of;
+use super::scene::{arms, Arms};
+use super::*;
+use crate::actors::clips::*;
+use ink::render::{Camera, Renderer};
+use ink::ui::Ui;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Shot2 {
+    /// Head and shoulders against the sky.
+    Bust,
+    /// From head to toe with the weapon in hand.
+    Figure,
+    /// Somebody of a class in the middle of what they do.
+    Class,
+}
+struct Wish {
+    name: String,
+    look: Look,
+    cls: &'static str,
+    tier: usize,
+    kind: Shot2,
+}
+#[derive(Default)]
+pub struct Stage {
+    wishes: Vec<Wish>,
+    have: HashMap<String, (Look, usize)>,
+    things: Vec<(String, usize, usize, usize)>,
+    pub done: usize,
+}
+/// Even light and one colour behind.
+fn room(back: u32, sun: Vec3) -> Env {
+    let mut e = crate::world::sky::env(12.0, 0.0);
+    let c = hex(back).vec();
+    (e.top, e.low, e.fog, e.ink) = (c, c, 0.0, 1.0);
+    (e.sun, e.sun_col, e.shade) = (sun.norm(), v3(1.0, 0.97, 0.92), v3(0.72, 0.68, 0.80));
+    e.wind = [0.0; 2];
+    // no clouds and no glare in the background
+    e.cloud = -4.0;
+    e.push = [0.0; 4];
+    e
+}
+impl Stage {
+    /// Asks for a picture. It appears under its name as soon as the figure is ready.
+    pub fn want(&mut self, name: &str, look: &Look, cls: &'static str, tier: usize, kind: Shot2) {
+        if self.have.get(name).is_some_and(|h| h.0 == *look && h.1 == tier) || self.wishes.iter().any(|w| w.name == name && w.look == *look && w.tier == tier) {
+            return;
+        }
+        self.wishes.retain(|w| w.name != name);
+        self.wishes.push(Wish { name: name.into(), look: *look, cls, tier, kind });
+    }
+    pub fn want_thing(&mut self, ui: &Ui, k: usize, w: usize, c: usize) -> String {
+        let name = format!("home.{k}.{w}.{c}");
+        if !ui.has_picture(&name) && !self.things.iter().any(|t| t.0 == name) {
+            self.things.push((name.clone(), k, w, c));
+        }
+        name
+    }
+    pub fn forget(&mut self, ui: &mut Ui, start: &str) {
+        self.have.retain(|k, _| !k.starts_with(start));
+        self.wishes.retain(|w| !w.name.starts_with(start));
+        ui.drop_pictures(start);
+    }
+    pub fn busy(&self) -> bool {
+        !self.wishes.is_empty() || !self.things.is_empty()
+    }
+    /// Takes at most one picture. Those who are not made yet have to wait.
+    pub fn work(&mut self, r: &mut Renderer, ui: &mut Ui, a: &assets::Assets) {
+        if let Some((name, k, w, c)) = self.things.pop() {
+            let t = thing(r, a, k, w, c);
+            ui.put_picture(&name, t);
+            return;
+        }
+        let made = self.wishes.iter().position(|w| a.cast(&w.look, if w.kind == Shot2::Figure { 2 } else { 1 }).is_some());
+        let Some(w) = made.map(|i| self.wishes.remove(i)) else { return };
+        let Some(cast) = a.cast(&w.look, 1) else { return };
+        let t = portrait(r, a, cast, &w);
+        self.done += 1;
+        self.have.insert(w.name.clone(), (w.look, w.tier));
+        ui.put_picture(&w.name, t);
+    }
+}
+fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> gl::Texture {
+    let stance = if w.kind == Shot2::Bust || matches!(w.cls, "hunter" | "alchemist") { Stance::None } else { stance_of(crate::play::kinds::class(w.cls).stance) };
+    let (skull, k) = (cast.body.skull.y, cast.look.scale());
+    let mut p = Person::new(cast, stance, 0.31);
+    p.anim.grip = w.kind != Shot2::Bust;
+    p.anim.blink = 9.0;
+    let ready = w.kind == Shot2::Class;
+    let mut t = 1.0;
+    let mut step = |p: &mut Person, n: usize, dt: f32| (0..n).for_each(|_| {
+        t += dt;
+        p.update(dt, t, Gait { ready, ..Default::default() }, Vec3::ZERO, true);
+    });
+    p.yaw = match w.kind {
+        Shot2::Bust => 0.28,
+        _ if w.cls == "hunter" => 0.8,
+        _ => 0.38,
+    };
+    step(&mut p, 40, 0.03);
+    if w.kind == Shot2::Class {
+        let (c, at): (&'static Clip, f32) = match w.cls {
+            "knight" => (&CHOP, 0.3),
+            "hunter" => (&DRAW, 0.5),
+            "mage" => (&RAISE, 0.36),
+            "alchemist" => (&THROW, 0.1),
+            "smith" => (&CHOP, 0.28),
+            _ => (&TWIRL, 0.0),
+        };
+        if at > 0.0 {
+            p.anim.play(c, 1.0);
+            step(&mut p, (at / 0.02) as usize, 0.02);
+        }
+    }
+    let mut s = Scene::default();
+    p.draw(&mut s, 1.0, v3(0., 1.5, 3.));
+    if w.kind != Shot2::Bust && !w.cls.is_empty() {
+        arms(a, &mut s, &p, w.cls, w.tier, Arms { out: !matches!(w.cls, "hunter"), ready: true, held: true });
+    }
+    let head = skull * k;
+    let (size, cam, back) = match w.kind {
+        Shot2::Bust => ((220, 220), Camera { eye: v3(0.2, head + 0.04, 3.1), to: v3(0.0, head - 0.045, 0.0), fov: 0.165 }, 0x6d8fb0),
+        Shot2::Figure => ((420, 600), Camera { eye: v3(0.0, 1.22, 5.6), to: v3(0.0, 0.94 * k, 0.0), fov: 0.415 }, 0x0d2747),
+        Shot2::Class => ((330, 330), Camera { eye: v3(0.0, 1.45, 4.4), to: v3(0.0, 1.14 * k, 0.0), fov: 0.40 }, match w.cls {
+            "swordsman" => 0x8ea37c,
+            "knight" => 0xa08a78,
+            "hunter" => 0x8c9a6a,
+            "mage" => 0x7f86a6,
+            "alchemist" => 0xa5936d,
+            _ => 0x9a8478,
+        }),
+    };
+    r.photo(size.0, size.1, &cam, &room(back, v3(0.5, 1.0, 1.0)), &s)
+}
+/// A piece of furniture as it stands in the catalogue.
+fn thing(r: &mut Renderer, a: &assets::Assets, k: usize, w: usize, c: usize) -> gl::Texture {
+    let f = &furniture::FURNITURE[k];
+    let mut s = Scene::default();
+    let yaw = if f.on_wall >= 0.0 { 0.35 } else { 0.6 };
+    a.home(&mut s, k, w, c, Mat4::trs(Vec3::ZERO, Quat::axis(Vec3::Y, yaw), Vec3::ONE), Vec3::ZERO, [0.0; 4]);
+    let (lo, hi) = a.models.get(&format!("home.{}", f.id)).span();
+    let mid = Quat::axis(Vec3::Y, yaw).rot((lo + hi) * 0.5);
+    let d = (hi - lo).len() * 0.5 / 0.226f32.sin() * 0.98;
+    let up: f32 = if f.flat { 0.95 } else { 0.42 };
+    r.photo(184, 184, &Camera { eye: mid + v3(0., up.sin() * d, up.cos() * d), to: mid, fov: 0.454 }, &room(0xe2d5ba, v3(0.36, 0.72, 0.6)), &s)
+}

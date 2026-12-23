@@ -11,6 +11,7 @@ uniform vec4 uFlash;
 uniform vec4 uLamp[8];
 uniform float uFog, uWet, uGlass;
 uniform vec4 uMood;
+uniform vec4 uCutA, uCutB;
 float lit(vec3 n){
   vec4 s=uShadowMat*vec4(vPos+n*.05,1.); vec3 q=s.xyz*.5+.5;
   float e=max(abs(s.x),abs(s.y)); if(e>.98||q.z>1.) return 1.;
@@ -18,25 +19,35 @@ float lit(vec3 n){
   return mix(o/9.,1.,smoothstep(.85,.98,e));
 }
 void main(){
+  if(dot(vPos,uCutA.xyz)+uCutA.w<0.||dot(vPos,uCutB.xyz)+uCutB.w<0.) discard;
   // leaves right in front of the camera step aside
   if(vMat==6.){ float q=length(vPos-uEye); if(q<2.6&&hash(gl_FragCoord.xy*.37)>smoothstep(1.2,2.6,q)) discard; }
+  if(vMat==19.){ vec2 q=vec2(vUv.x+vUv.y,vUv.x-vUv.y)*.5; vec2 f=abs(fract(q)-.5); if(max(f.x,f.y)<.40) discard; }
   vec3 n=normalize(vNorm); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
-  vec3 c=vCol.rgb; float gloss=0., glow=0., part=vPart;
+  float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart;
   if(vMat==1.){
     if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw); c=mix(c,f.rgb,f.a); }
-  } else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*smoothstep(.10,.02,abs(t-.55)); gloss=.35; }
-  else if(vMat==7.||vMat==8.){
-    vec2 p=vPos.xz; float g=noise(p*.9)*.5+noise(p*3.7)*.5; bool paved=vMat==7.; part=0.;
-    c*=.90+.20*g;
-    if(vMat==8.){ // how near a road is comes with every corner, so the edge stays sharp
-      float d=vCol.a*12.+(noise(p*1.7)-.5)*.9+(noise(p*6.)-.5)*.25; bool city=abs(p.x)<154.&&p.y>-272.&&p.y<162.;
-      vec3 dirt=vec3(.80,.63,.43)*(.88+.22*g);
-      if(city){ float e=vCol.a*12.+(noise(p*3.)-.5)*.10; if(e<0.){ paved=true; c=vec3(.76,.71,.64); } else c=mix(vec3(.60,.54,.47),c,smoothstep(.30,.36,e)); }
-      else c=mix(dirt,mix(dirt,c,.62),smoothstep(2.0,2.15,d)*.8+.2*smoothstep(1.4,1.5,d)), c=mix(c,vCol.rgb*(.90+.20*g),smoothstep(3.1,3.5,d));
-    }
-    if(paved){ // laid stones, each with its own shade
-      vec2 q=p*1.35; q.x+=step(1.,mod(floor(q.y),2.))*.5; vec2 id=floor(q),f=fract(q); float w=noise(p*2.)*.05+.06;
-      float e=min(min(f.x,1.-f.x),min(f.y,1.-f.y)); float far=smoothstep(60.,18.,length(vPos-uEye)); c*=mix(1.,mix(.72,1.,smoothstep(w*.4,w,e))*(.90+.18*hash(id)),.25+.75*far);
+  } else if(vMat==13.) c=texture(uFace,vUv).rgb;
+  else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*smoothstep(.10,.02,abs(t-.55)); gloss=.35; }
+  else if(vMat==7.||vMat==8.||vMat>15.5&&vMat<18.5){
+    // painted ground: broad matt strokes, short ones close by, bare earth where it slopes, and roads whose edges fray
+    vec2 p=vPos.xz, bw=vec2(noise(p*1.7),noise(p.yx*1.7+31.))-.5; part=0.; float up0=n.y; float n2=noise(p*.6+vec2(9.,0.)), n1=noise(p*.11), l=length(vPos-uEye);
+    bool town=vMat!=8., city=abs(p.x)<158.&&p.y>-276.&&p.y<166.;
+    float d=vCol.a*12.+dot(bw,vec2(.55)), at=0.;
+    if(town){ if(d<0.){ bool alt=n2+n1*.5>.85; at=vMat==18.?0.:1.;
+        c=vMat==16.?(alt?vec3(.737,.788,.784):vec3(.839,.855,.839)):vMat==17.?(alt?vec3(.580,.604,.639):vec3(.663,.678,.702)):vMat==18.?(alt?vec3(.659,.451,.290):vec3(.753,.541,.353)):(alt?vec3(.682,.631,.557):vec3(.761,.714,.635)); } }
+    else if(city){ d+=(n2-.5)*.4; if(d<0.){ at=1.; c=n2+n1*.5>.85?vec3(.682,.631,.557):vec3(.761,.714,.635); } else if(d<1.4) c=vec3(.725,.561,.384); }
+    else { d+=(n2-.5)*.9; if(d<3.) c=d>2.3||n2>.7?vec3(.725,.561,.384):vec3(.804,.651,.451); else if(d<6.5) c=mix(c,vec3(.725,.561,.384),.34*(1.-(d-3.)/3.5)*(.5+n2)); }
+    float st=noise(vec2(p.x*.55+p.y*.35,p.y*1.9-p.x*.8)); c*=.965+.07*smoothstep(.54,.58,st)-.05*smoothstep(.76,.8,noise(p*.42+4.));
+    float near=1.-smoothstep(9.,30.,l), pale=smoothstep(.62,.8,dot(c,vec3(.333)));
+    if(at<.5){
+      c*=1.+near*(1.-pale*.7)*(.10*smoothstep(.62,.68,noise(vec2(p.x*7.+p.y*2.,p.y*2.3)))-.10*smoothstep(.66,.72,noise(vec2(p.x*2.1-p.y*.7,p.y*8.))));
+      vec2 pf=fract(p*3.3)-.5; c*=1.-near*.16*step(.955,hash(floor(p*3.3)))*smoothstep(.24,.18,length(pf*vec2(1.,1.5)));
+      c=mix(c,mix(vec3(.40,.30,.23),vec3(.55,.60,.70),pale)*(.85+.3*st),smoothstep(.93,.80,up0)*.62);
+      c+=pale*near*step(.9965,hash(floor(p*26.)+floor(uTime*1.6)))*.7*(1.-uNight*.5);
+    } else { // laid stones, each with its own shade
+      vec2 q=p*1.25+bw*.25; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q),f=fract(q)-.5; float far=smoothstep(14.,46.,l),e=max(abs(f.x),abs(f.y));
+      c*=mix(.88+.2*hash(id),1.,far)*mix(1.-.34*smoothstep(.41,.46,e+.05*noise(p*8.)),.95,far);
     }
     gloss=uWet*.35;
   } else if(vMat==9.) c*=.94+.10*noise(vec2(vPos.y*9.+vPos.x*2.,vPos.z*2.+vPos.x*7.));
@@ -45,7 +56,7 @@ void main(){
     c*=mix(1.,(.86+.24*hash(id))*mix(.62,1.,smoothstep(.0,.16,f.y))*mix(.80,1.,smoothstep(.0,.07,min(f.x,1.-f.x))),far); }
   else if(vMat==12.){ float along=abs(n.x)>abs(n.z)?vPos.z:vPos.x; vec2 q=n.y>.7?vPos.xz*1.1:vec2(along*.9,vPos.y*1.5); q.x+=step(1.,mod(floor(q.y),2.))*.5; vec2 f=fract(q),id=floor(q); float far=smoothstep(90.,30.,length(vPos-uEye));
     c*=mix(1.,(.90+.16*hash(id))*mix(.78,1.,smoothstep(.01,.06,min(min(f.x,1.-f.x)*1.5,min(f.y,1.-f.y)))),far); }
-  else if(vMat==5.){ glow=.25+.9*uNight; c=mix(c*.55,c*1.15,uNight); }
+  else if(vMat==5.){ glow=.62+.38*uNight; c=mix(c*.98,c*1.15,uNight); }
   else if(vMat==10.) glow=1.;
   float ndl=dot(n,uSun); if(vMat==6.) ndl=ndl*.5+.35;
   float sh=smoothstep(-.02,.10,ndl)*lit(n);
@@ -58,13 +69,16 @@ void main(){
   vec3 h=normalize(v+uSun);
   if(vMat==3.){ float r=n.y+(noise(vec2(atan(n.x,n.z)*14.,vPos.y*3.))-.5)*.35; o+=(c*.62+.06)*smoothstep(.12,.04,abs(r-.42))*sh+.05*smoothstep(.12,.05,abs(r-.42)); }
   if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-max(dot(n,v),0.),3.));
-  float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat==6.?0.:vMat==1.?.25:1.);
+  float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:vMat==1.?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);
   o=mix(o,c*1.12,glow);
-  o=mix(o,uFlash.rgb,uFlash.a);
+  o=mix(o,uFlash.rgb,max(uFlash.a,0.));
+  if(vMat==14.){ float s=noise(vec2(vPos.x*5.+vPos.z*7.,vPos.y*2.6+uTime*6.)),t=noise(vec2(vPos.x*9.-vPos.z*5.,vPos.y*1.5+uTime*8.)); o=mix(vec3(.55,.80,.88),vec3(1.),step(.55,s)*.6+.35*step(.62,t))*mix(uShade,uSunCol,.6); see=mix(.45,.85,step(.5,s)); if(s*.6+t*.5<.28) discard; }
+  if(vMat==15.){ vec2 p=vPos.xz; float a=noise(p*1.9+vec2(uTime*.5,uTime*.2)),b=noise(p*2.6-vec2(uTime*.4,-uTime*.3)); vec3 w=normalize(vec3((a-.5)*.4,1.,(b-.5)*.4)); float fr=pow(1.-max(dot(w,v),0.),3.);
+    o=mix(vec3(.30,.62,.70),vec3(.88,.97,1.),vCol.r*vCol.r*vCol.r*.0)*mix(uShade,uSunCol,.7); o=mix(o,sky(reflect(-v,w)),.22+.5*fr); o+=smoothstep(.07,.02,abs(a-b))*.22; see=.90; }
   float d=length(vPos-uEye); float f=1.-exp(-pow(d*uFog,1.6));
   vec3 fd=normalize(vPos-uEye); fd.y=max(fd.y,.0)*.5+.02;
   o=mix(o,sky(normalize(fd)),clamp(f,0.,1.));
-  oCol=vec4(o,uGlass>0.?clamp(vCol.a,0.,1.)*uGlass:1.);
+  oCol=vec4(o,uGlass>0.?see*uGlass:1.);
   oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+vMat*.137));
 }

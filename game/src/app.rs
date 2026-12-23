@@ -1,54 +1,52 @@
-//! The program around the game: window, title, making a hero, pause and settings.
+//! The program around the game: window, title, pages, pictures and sound.
 
-use crate::actors::{anim::*, body::*, hair, outfit::*, person::*};
 use crate::input::Input;
-use crate::play::{folk, foes, foes::Sort, hud, hud::*, Assets, Play, World};
+use crate::lobby::{self, card, Lobby, Wish};
+use crate::play::assets::Assets;
+use crate::play::atlas::Atlas;
+use crate::play::decor::Decor;
+use crate::play::hud::{Hud, Push};
+use crate::play::panels::guards_of;
+use crate::play::sheet::{Desk, Done};
+use crate::play::stage::{Shot2, Stage};
+use crate::play::kinds::Who;
+use crate::play::*;
 use crate::save::*;
-use crate::sound::Bank;
-use crate::world::{map::*, sky};
+use crate::sound::{Around, Bank};
+use crate::ui::*;
+use crate::world::{built::*, data::*, ground::*, map::*};
 use ink::audio::Audio;
-use ink::font::*;
 use ink::platform::*;
 use ink::render::*;
 use ink::ui::*;
 use ink::*;
 use std::rc::Rc;
-use std::sync::mpsc::{channel, Receiver};
-use std::sync::{Arc, Mutex};
 
-const HEAD: usize = 2;
-const BODY: usize = 0;
-const TECH: usize = 1;
-
-#[derive(Clone, Copy, PartialEq)]
-enum Mode {
-    Title,
-    Create,
-    Play,
-    Pause,
-    Settings(bool),
-}
+/// What belongs to the computer and not to a hero.
 struct Settings {
     volume: f32,
+    music: f32,
     /// How finely the picture is drawn, from half the window to a half more.
     fine: f32,
     ink: f32,
     full: bool,
 }
+const SETTINGS: [&str; 4] = ["volume", "music", "fine", "ink"];
 impl Settings {
     fn file() -> std::path::PathBuf {
         data_dir().join("settings.txt")
     }
     fn read() -> Settings {
-        let mut s = Settings { volume: 0.7, fine: 0.5, ink: 0.5, full: false };
+        let mut s = Settings { volume: 0.8, music: 0.6, fine: 0.5, ink: 0.5, full: false };
         for l in std::fs::read_to_string(Self::file()).unwrap_or_default().lines() {
             let Some((k, v)) = l.split_once(' ') else { continue };
-            let n = v.parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0));
-            match (k, n) {
-                ("volume", Some(n)) => s.volume = n,
-                ("fine", Some(n)) => s.fine = n,
-                ("ink", Some(n)) => s.ink = n,
-                ("full", Some(n)) => s.full = n > 0.5,
+            let Some(n) = v.parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0)) else { continue };
+            match k {
+                "volume" => s.volume = n,
+                "music" => s.music = n,
+                "fine" => s.fine = n,
+                "ink" => s.ink = n,
+                "full" => s.full = n > 0.5,
                 _ => {}
             }
         }
@@ -56,12 +54,15 @@ impl Settings {
     }
     fn write(&self) {
         let _ = std::fs::create_dir_all(data_dir());
-        let _ = std::fs::write(Self::file(), format!("volume {}\nfine {}\nink {}\nfull {}\n", self.volume, self.fine, self.ink, self.full as u8));
+        let _ = std::fs::write(Self::file(), format!("volume {}\nmusic {}\nfine {}\nink {}\nfull {}\n", self.volume, self.music, self.fine, self.ink, self.full as u8));
+    }
+    fn all(&mut self) -> [&mut f32; 4] {
+        [&mut self.volume, &mut self.music, &mut self.fine, &mut self.ink]
     }
 }
-enum Made {
-    Folk(usize, Draft),
-    Foe(usize, Sort, bool, Draft),
+/// How finely the picture is drawn: the middle is exactly the size of the window.
+pub fn scale(fine: f32) -> f32 {
+    if fine < 0.5 { lerp(0.5, 1.0, fine * 2.0) } else { lerp(1.0, 1.6, (fine - 0.5) * 2.0) }
 }
 struct App {
     win: Window,
@@ -70,39 +71,32 @@ struct App {
     ui: Ui,
     audio: Audio,
     bank: Bank,
-    assets: Assets,
-    world: World,
-    chart: Chart,
+    assets: Rc<Assets>,
     set: Settings,
-    mode: Mode,
-    play: Option<Play>,
-    // the crowd is sculpted in the background
-    made: Receiver<Made>,
-    waiting: (usize, usize),
-    folk: Vec<Option<Rc<Cast>>>,
-    foes: Vec<Option<(Sort, bool, Rc<Cast>)>>,
-    // the hero on the title and in the mirror
-    look: Look,
-    class: Class,
-    name: String,
-    model: Option<Person>,
-    cast: Option<Rc<Cast>>,
-    sculpting: Option<(Look, Receiver<Draft>)>,
-    spin: f32,
-    near: f32,
-    tab: usize,
+    setting: bool,
+    stage: Stage,
+    lobby: Lobby,
+    /// The world, made ready while one chooses a hero.
+    world: Option<World>,
+    play: Option<Box<Play>>,
+    atlas: Atlas,
+    desk: Desk,
+    hud: Hud,
+    decor: Option<Decor>,
+    /// Someone has been chosen and waits for the world to be ready around them.
+    entering: Option<(Save, u32)>,
+    /// The pointer moves freely, as when one has switched away from the window.
+    free: bool,
+    was: Page,
     time: f32,
-    typing: bool,
-    /// Asked once more before an old hero is replaced.
-    sure: bool,
+    frames: u32,
+    ear: Around,
+    ear_t: f32,
+    bird_t: f32,
+    fire_t: f32,
     quit: bool,
-    stage: Vec3,
     /// The world goes on without being drawn, for long tests.
     blind: bool,
-}
-fn scale(fine: f32) -> f32 {
-    // the middle is exactly the size of the window
-    if fine < 0.5 { lerp(0.5, 1.0, fine * 2.0) } else { lerp(1.0, 1.6, (fine - 0.5) * 2.0) }
 }
 impl App {
     fn new() -> Result<App, String> {
@@ -110,513 +104,499 @@ impl App {
         gl::load(&win)?;
         let size = win.size();
         let r = Renderer::new(size.0, size.1);
-        let fonts: [Font; 3] = [Font::new(include_bytes!("../assets/body.ttf")), Font::new(include_bytes!("../assets/ui.ttf")), Font::new(include_bytes!("../assets/title.ttf"))];
-        let letters: String = (32u8..127).map(|c| c as char).chain("åäöÅÄÖéÉ’‘“”–—…·×•".chars()).collect();
-        let ui = Ui::new(Atlas::new(&[(&fonts[0], 42.0), (&fonts[1], 42.0), (&fonts[2], 76.0)], &letters));
-        let assets = Assets::new();
-        let world = World::new();
-        let (give, made) = channel();
-        let jobs: Vec<(usize, Option<(Sort, bool)>, Look)> = folk::looks().into_iter().enumerate().map(|(i, l)| (i, None, l)).chain(foes::looks().into_iter().enumerate().map(|(i, (s, b, l))| (i, Some((s, b)), l))).collect();
-        let (nf, nm) = (jobs.iter().filter(|j| j.1.is_none()).count(), jobs.iter().filter(|j| j.1.is_some()).count());
-        let total = jobs.len();
-        let jobs = Arc::new(Mutex::new(jobs.into_iter()));
-        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 10) - 1 {
-            let (jobs, give) = (jobs.clone(), give.clone());
-            std::thread::spawn(move || loop {
-                let Some((i, s, l)) = jobs.lock().unwrap().next() else { return };
-                let named = s.is_none() && i < 3;
-                let d = Draft::new(l, if named { 1.3 } else { 1.75 });
-                let m = match s {
-                    None => Made::Folk(i, d),
-                    Some((s, b)) => Made::Foe(i, s, b, d),
-                };
-                if give.send(m).is_err() {
-                    return;
-                }
-            });
+        let mut ui = Ui::new(fonts());
+        for (name, d) in [("title", &include_bytes!("../assets/title.jpg")[..]), ("mira", include_bytes!("../assets/mira.jpg")), ("leon", include_bytes!("../assets/leon.jpg")), ("vesper", include_bytes!("../assets/vesper.jpg"))] {
+            if let Some((w, h, px)) = jpeg::read(d) {
+                ui.set_picture(name, w, h, &px);
+            }
         }
-        let old = Save::read();
-        let look = old.as_ref().map_or_else(Look::default, |s| s.look);
-        let stage = v3(3.2, CITY.h, 27.0);
-        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, world, chart: hud::chart(), set: Settings::read(), mode: Mode::Title, play: None, made, waiting: (0, total), folk: vec![None; nf], foes: vec![None; nm], class: old.as_ref().map_or(Class::Swordsman, |s| s.class), name: old.map_or("Hero".into(), |s| s.name), look, model: None, cast: None, sculpting: None, spin: 0.0, near: 0.0, tab: 0, time: 0.0, typing: false, sure: false, quit: false, stage, blind: false };
+        let assets = Rc::new(Assets::new());
+        for u in &data::UMBRELLAS {
+            let (w, h, px) = parasol_picture(u.3, u.4, u.5);
+            ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
+        }
+        let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
+        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), setting: false, stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
         a.audio.volume(a.set.volume);
+        a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
             a.win.fullscreen();
         }
-        a.sculpt();
         Ok(a)
     }
-    /// Starts on a new figure, unless one is already being made. The latest wish wins.
-    fn sculpt(&mut self) {
-        if self.sculpting.is_none() && self.cast.as_ref().is_none_or(|c| c.look != self.look) {
-            let (give, take) = channel();
-            let l = self.look;
-            std::thread::spawn(move || {
-                let _ = give.send(Draft::new(l, 1.2));
-            });
-            self.sculpting = Some((l, take));
+    fn build(&mut self) {
+        if self.world.is_none() && self.play.is_none() {
+            let f = fonts();
+            let w = World::new(&f[HEAD_F], &f[BODY]);
+            self.atlas = Atlas::new(w.solids.all());
+            self.world = Some(w);
         }
     }
-    fn receive(&mut self) {
-        // one a frame is enough, the pictures of the faces take a moment
-        if let Ok(m) = self.made.try_recv() {
-            self.waiting.0 += 1;
-            match m {
-                Made::Folk(i, d) => self.folk[i] = Some(Rc::new(d.finish(if i < 3 { 384 } else { 224 }))),
-                Made::Foe(i, s, b, d) => self.foes[i] = Some((s, b, Rc::new(d.finish(224)))),
-            }
-            if self.ready() {
-                self.assets.folk = self.folk.iter().flatten().cloned().collect();
-                self.assets.monsters = self.foes.iter().flatten().cloned().collect();
-            }
+    fn begin(&mut self, mut s: Save) {
+        let Some(w) = self.world.take() else { return };
+        for (k, v) in SETTINGS.iter().zip(self.set.all()) {
+            s.set(k, (*v as f64).max(1e-6));
         }
-        if let Some((_, take)) = &self.sculpting {
-            if let Ok(d) = take.try_recv() {
-                let cast = Rc::new(d.finish(640));
-                let mut p = Person::new(cast.clone(), if self.class == Class::Mage { Stance::Staff } else { Stance::None }, 0.3);
-                p.pos = self.stage;
-                if let Some(old) = &self.model {
-                    p.anim.look = old.anim.look;
-                }
-                self.model = Some(p);
-                self.cast = Some(cast);
-                self.sculpting = None;
-                self.sculpt();
-            }
+        s.set("full", self.set.full as u32 as f64);
+        self.stage.forget(&mut self.ui, "card.");
+        self.play = Some(Box::new(Play::new(s, w, self.assets.clone())));
+        self.hud = Hud::default();
+        self.desk = Desk::new();
+        self.was = Page::None;
+        self.free = false;
+    }
+    fn end(&mut self) {
+        let Some(mut p) = self.play.take() else { return };
+        if !p.retired {
+            p.store();
+            let at = p.zone_name.to_string();
+            p.s.say("at", &at);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            p.s.set("played", now as f64);
+            p.s.write();
         }
-    }
-    fn ready(&self) -> bool {
-        self.waiting.0 == self.waiting.1
-    }
-    fn begin(&mut self, s: Save) {
-        let Some(cast) = self.cast.clone().filter(|c| c.look == s.look) else { return };
-        if let Some(p) = &self.play {
-            p.hush(&self.audio);
+        self.decor = None;
+        // the world is built anew for the next one: this one has tents, shops and felled trees in it
+        for k in ["face", "figure", "mug"] {
+            self.stage.forget(&mut self.ui, k);
         }
-        self.play = Some(Play::new(s, cast, &self.assets, &self.world));
-        self.mode = Mode::Play;
-    }
-    fn click(&self) {
-        self.audio.play(&self.bank.click, 0.5, 0.0, 1.0);
+        self.lobby = Lobby::new();
     }
     fn frame(&mut self, dt: f32, input: &Input) {
         self.time += dt;
+        self.frames += 1;
         if input.hit.contains(&key::F11) {
-            self.set.full = !self.set.full;
-            self.win.fullscreen();
-            self.set.write();
+            self.full(!self.set.full);
         }
         self.size = self.win.size();
         let (w, h) = self.size;
         self.r.resize(w, h, scale(self.set.fine));
-        self.receive();
-        self.ui.begin(w, h, Mouse { pos: input.pointer, down: input.buttons[0], clicked: input.pressed[0], wheel: input.wheel });
-        match self.mode {
-            Mode::Title | Mode::Create => self.lobby(dt, input),
-            Mode::Settings(false) => self.lobby(dt, input),
-            _ => self.game(dt, input),
+        self.assets.studio.update(dt);
+        self.ui.begin(w, h, Mouse { pos: input.pointer, down: input.buttons[0], clicked: input.pressed[0], right: input.pressed[1], wheel: input.wheel });
+        if self.play.is_some() { self.game(dt, input) } else { self.front(dt, input) }
+        // portraits come one at a time, so that nothing stutters
+        if !self.blind {
+            self.stage.work(&mut self.r, &mut self.ui, &self.assets);
+            self.r.canvas(w, h);
         }
         self.ui.end();
         if self.ui.sound {
-            self.click();
+            self.bank.play(&self.audio, "ui", 1.0, 0.0, 1.0);
         }
-        let grab = self.mode == Mode::Play && self.play.as_ref().is_some_and(|p| p.talk.is_none() && p.open == Page::None);
+        let grab = !self.free && self.decor.is_none() && self.play.as_ref().is_some_and(|p| p.open == Page::None);
         self.win.grab(grab);
     }
-    fn game(&mut self, dt: f32, input: &Input) {
-        let Some(mut p) = self.play.take() else {
-            self.mode = Mode::Title;
-            return;
-        };
-        let esc = input.hit.contains(&key::ESC);
-        if self.mode == Mode::Play {
-            if input.lost {
-                self.mode = Mode::Pause;
-            } else if p.talk.is_some() {
-                if esc || input.hit.contains(&key::E) && p.talk.as_ref().is_some_and(|t| t.shown > 8.0) {
-                    // the first press shows the whole text, the next one leaves
-                    let t = p.talk.as_mut().unwrap();
-                    if !esc && t.shown < t.text.chars().count() as f32 {
-                        t.shown = 9999.0;
-                    } else {
-                        p.talk = None;
-                    }
-                }
-            } else if p.open != Page::None {
-                if esc || input.hit.contains(&key::E) || input.hit.contains(&key::M) {
-                    p.open = Page::None;
-                }
-            } else if esc {
-                self.mode = Mode::Pause;
-            } else if input.hit.contains(&key::M) {
-                p.open = Page::Map;
-            }
-        } else if esc {
-            self.mode = if self.mode == Mode::Pause { Mode::Play } else { Mode::Pause };
-        }
-        let live = self.mode == Mode::Play;
-        let noise = (&self.audio, &self.bank, 1.0);
-        if live {
-            let busy = p.talk.is_some() || p.open != Page::None;
-            p.update(dt, input, busy, &mut self.world, &self.assets, noise);
-        }
-        if self.blind {
-            self.play = Some(p);
-            return;
-        }
-        let mut env = p.env(&self.world);
-        env.ink = self.set.ink * 2.0;
-        let cam = p.camera();
-        self.r.frame(&cam, &env, &p.scene(&self.world, &self.assets, cam.eye));
-        let view = self.r.view;
-        if live {
-            p.hud(&mut self.ui, &view, &self.world, &self.chart, noise);
-        }
-        self.play = Some(p);
-        match self.mode {
-            Mode::Pause => self.pause(),
-            Mode::Settings(true) => self.settings(true),
-            _ => {}
+    fn full(&mut self, on: bool) {
+        self.set.full = on;
+        self.win.fullscreen();
+        self.set.write();
+        if let Some(p) = &mut self.play {
+            p.s.set("full", on as u32 as f64);
         }
     }
-    fn pause(&mut self) {
+
+    // ---------- before the game ----------
+    fn painting(&mut self, note: &str) {
         let ui = &mut self.ui;
-        let r = rect(ui.w * 0.5 - 260.0, ui.h * 0.5 - 250.0, 520.0, 500.0);
-        window(ui, r);
-        ui.text(ui.w * 0.5, r.y + 90.0, HEAD, 56.0, Align::Mid, INK, "A short rest");
-        let mut hit = 9;
-        for (i, s) in ["Continue", "Settings", "Save and return to title", "Save and quit"].into_iter().enumerate() {
-            if ui.button(rect(r.x + 60.0, r.y + 135.0 + i as f32 * 82.0, 400.0, 62.0), s, 28.0, false) {
-                hit = i;
-            }
+        let (w, h) = (ui.w, ui.h);
+        // the painting covers everything, a little to the right and upwards
+        let k = 1600.0f32 / 900.0;
+        let a = w / h;
+        let (sw, sh) = if a > k { (1.0, k / a) } else { (a / k, 1.0) };
+        let (x, y) = ((1.0 - sw) * 0.6, (1.0 - sh) * 0.3);
+        ui.fill(rect(0., 0., w, h), tint(lobby::INK, 1.0));
+        ui.picture(rect(0., 0., w, h), "title", [x, y, x + sw, y + sh], [1.0; 4]);
+        let x = w * 0.06;
+        for (dx, dy) in [(0.0, 3.0), (3.0, 0.0), (-3.0, 0.0), (0.0, -3.0), (2.0, 2.0), (-2.0, 2.0), (2.0, -2.0), (-2.0, -2.0)] {
+            ui.text(x + dx, h - 178.0 + dy, HEAD_F, 140.0, Align::Left, tint(lobby::INK, 1.0), "Eldoria");
         }
-        match hit {
-            0 => self.mode = Mode::Play,
-            1 => self.mode = Mode::Settings(true),
-            2 | 3 => {
-                if let Some(p) = &mut self.play {
-                    p.store();
-                    p.hush(&self.audio);
-                    self.look = p.save.look;
-                }
-                self.play = None;
-                self.mode = Mode::Title;
-                self.quit = hit == 3;
-                self.sculpt();
+        ui.text(x, h - 178.0, HEAD_F, 140.0, Align::Left, tint(lobby::PAPER, 1.0), "Eldoria");
+        ui.label(x + 4.0, h - 122.0, HEAD_F, 32.0, Align::Left, tint(0xf3dfa8, 1.0), "Rank Zero");
+        ui.label(x + 4.0, h - 84.0, BODY, 15.0, Align::Left, tint(lobby::PAPER, 0.9), note);
+    }
+    fn front(&mut self, dt: f32, input: &Input) {
+        let making = self.lobby.maker.is_some();
+        if !making {
+            self.r.clear();
+            self.r.canvas(self.size.0, self.size.1);
+        }
+        if let Some((s, step)) = &mut self.entering {
+            *step += 1;
+            let (name, step) = (s.name.clone(), *step);
+            let look = lobby::attired(s);
+            self.painting("");
+            let ui = &mut self.ui;
+            let r = rect(ui.w * 0.94 - 410.0, ui.h * 0.5 - 140.0, 410.0, 280.0);
+            card(ui, r);
+            let q = rect(r.x + 140.0, r.y + 30.0, 130.0, 130.0);
+            ui.fill(q, tint(lobby::INK, 1.0));
+            ui.fill(q.inset(3.0), tint(0x6d8fb0, 1.0));
+            self.stage.want("card.now", &look, "", 0, Shot2::Bust);
+            ui.picture(q.inset(3.0), "card.now", [0.0, 1.0, 1.0, 0.0], [1.0; 4]);
+            ui.text(r.x + 205.0, r.y + 200.0, HEAD_F, 25.0, Align::Mid, tint(lobby::INK, 1.0), &name);
+            ui.text(r.x + 205.0, r.y + 236.0, BODY, 15.0, Align::Mid, tint(lobby::INK, 1.0), if self.world.is_some() { "Entering Eldoria…" } else { "The world is still being painted. One moment…" });
+            if step == 3 {
+                self.build();
             }
-            _ => {}
+            let hero = lobby::attired(s_of(&self.entering));
+            // the hero's own figure is made first, so that nobody starts as thin air
+            if step > 3 && self.assets.cast(&hero, 2).is_some() {
+                let (s, _) = self.entering.take().unwrap();
+                self.begin(s);
+            }
+            return;
+        }
+        if making {
+            return self.mirror(dt, input);
+        }
+        let ready = self.world.is_some();
+        self.painting(if ready { concat!("Version ", env!("CARGO_PKG_VERSION")) } else { "Inking the mountains…" });
+        self.bank.update(&self.audio, dt, "town", self.set.music, None);
+        if !ready {
+            // one picture is shown before the slow part begins
+            if self.frames > 2 {
+                self.build();
+            }
+            return;
+        }
+        if self.setting {
+            return self.settings(input);
+        }
+        match self.lobby.roster(&mut self.ui, &mut self.stage) {
+            Wish::Play(slot) => {
+                if let Some(s) = self.lobby.heroes.iter().find(|s| s.slot == slot) {
+                    self.entering = Some((s.clone(), 0));
+                }
+            }
+            Wish::Settings => self.setting = true,
+            Wish::Quit => self.quit = true,
+            Wish::Nothing => {}
         }
     }
-    fn settings(&mut self, inside: bool) {
+    /// Sound and picture, before anyone has been chosen.
+    fn settings(&mut self, input: &Input) {
         let ui = &mut self.ui;
-        let r = rect(ui.w * 0.5 - 380.0, ui.h * 0.5 - 300.0, 760.0, 600.0);
-        window(ui, r);
-        ui.text(ui.w * 0.5, r.y + 88.0, HEAD, 52.0, Align::Mid, INK, "Settings");
+        let r = rect(ui.w * 0.94 - 520.0, ui.h * 0.5 - 215.0, 520.0, 430.0);
+        card(ui, r);
+        ui.text(r.x + 28.0, r.y + 52.0, HEAD_F, 25.0, Align::Left, tint(lobby::INK, 1.0), "Settings");
         let mut change = false;
-        let px = scale(self.set.fine);
-        let labels = [format!("Volume  {} %", (self.set.volume * 100.0).round()), format!("Sharpness  {} %", (px * 100.0).round()), format!("Ink lines  {} %", (self.set.ink * 200.0).round())];
-        for (i, v) in [&mut self.set.volume, &mut self.set.fine, &mut self.set.ink].into_iter().enumerate() {
-            let y = r.y + 150.0 + i as f32 * 92.0;
-            ui.text(r.x + 70.0, y + 10.0, BODY, 28.0, Align::Left, INK, &labels[i]);
-            change |= ui.slider(rect(r.x + 380.0, y - 12.0, 300.0, 28.0), v);
+        for (i, (v, t)) in self.set.all().into_iter().zip(["Sound", "Music", "Sharpness", "Ink lines"]).enumerate() {
+            let y = r.y + 88.0 + i as f32 * 58.0;
+            ui.text(r.x + 28.0, y + 8.0, BOLD, 15.0, Align::Left, tint(lobby::INK, 1.0), t);
+            let k = match i { 2 => scale(*v), 3 => *v * 2.0, _ => *v };
+            ui.text(r.x + 492.0, y + 8.0, BODY, 14.0, Align::Right, tint(lobby::INK, 1.0), &format!("{} %", (k * 100.0).round()));
+            change |= ui.slider(700 + i as u64, rect(r.x + 28.0, y + 20.0, 464.0, 18.0), v, tint(lobby::RED, 1.0), tint(0xcbbd9f, 1.0));
         }
-        if (self.set.fine - 0.5).abs() < 0.03 {
-            self.set.fine = 0.5;
+        let on = self.set.full;
+        let q = rect(r.x + 28.0, r.y + 340.0, 200.0, 42.0);
+        let over = ui.over(q);
+        ui.fill(q, tint(if over { lobby::RED } else { lobby::INK }, 1.0));
+        ui.text(q.x + 100.0, q.y + 26.0, BOLD, 15.0, Align::Mid, tint(lobby::PAPER, 1.0), if on { "Full screen: on" } else { "Full screen: off" });
+        let full = ui.pressed(q);
+        let q = rect(r.x + 392.0, r.y + 340.0, 100.0, 42.0);
+        let over = ui.over(q);
+        ui.fill(q, tint(if over { lobby::INK } else { lobby::RED }, 1.0));
+        ui.text(q.x + 50.0, q.y + 27.0, HEAD_F, 17.0, Align::Mid, tint(lobby::PAPER, 1.0), "Done");
+        if ui.pressed(q) || input.hit.contains(&key::ESC) {
+            self.setting = false;
+            self.set.write();
         }
-        ui.text(r.x + 70.0, r.y + 436.0, BODY, 28.0, Align::Left, INK, "Full screen (F11)");
-        if ui.button(rect(r.x + 380.0, r.y + 400.0, 130.0, 52.0), if self.set.full { "On" } else { "Off" }, 26.0, self.set.full) {
-            self.set.full = !self.set.full;
-            self.win.fullscreen();
-            change = true;
+        if full {
+            self.full(!on);
         }
-        if ui.button(rect(ui.w * 0.5 - 110.0, r.y + r.h - 96.0, 220.0, 56.0), "Done", 27.0, false) {
-            self.mode = if inside { Mode::Pause } else { Mode::Title };
-            change = true;
+        if change {
+            self.audio.volume(self.set.volume);
+        }
+    }
+    fn mirror(&mut self, dt: f32, input: &Input) {
+        self.bank.update(&self.audio, dt, "town", self.set.music, None);
+        let Some(mut m) = self.lobby.maker.take() else { return };
+        m.stand(&self.assets, input, lobby::Maker::covers(self.ui.mouse.pos), dt);
+        let cam = m.camera(self.ui.w / self.ui.h);
+        let mut e = m.env();
+        e.ink = self.set.ink * 2.0;
+        self.r.frame(&cam, &e, &m.scene(&self.assets, cam.eye));
+        match m.panel(&mut self.ui, &mut self.stage, input) {
+            None => self.lobby.maker = Some(m),
+            Some(false) => {}
+            Some(true) => {
+                if let Some(slot) = Save::free_slot() {
+                    let mut s = m.done(slot);
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+                    s.set("played", now as f64);
+                    s.write();
+                    self.lobby.heroes.insert(0, s.clone());
+                    self.entering = Some((s, 0));
+                }
+            }
+        }
+    }
+
+    // ---------- the game ----------
+    fn game(&mut self, dt: f32, input: &Input) {
+        let mut p = self.play.take().unwrap();
+        if input.lost && p.open == Page::None && self.decor.is_none() && p.fallen == 0.0 {
+            p.open = Page::Menu;
+        }
+        // time stands still while the menu lies open, but not while one reads or shops
+        let halt = matches!(p.open, Page::Menu | Page::Settings | Page::Retire | Page::Crystal(_) | Page::Legend(_));
+        if self.decor.is_none() {
+            p.control(input, dt);
+        }
+        if !halt {
+            p.update(dt);
+        }
+        p.look(dt);
+        p.aim();
+        p.reach_out();
+        self.noise(&mut p, dt);
+        // what has been set on the page of settings
+        let mut change = false;
+        for (k, v) in SETTINGS.iter().zip(self.set.all()) {
+            let n = p.s.f(k);
+            change |= (n - *v).abs() > 1e-4;
+            *v = n;
         }
         if change {
             self.audio.volume(self.set.volume);
             self.set.write();
         }
-    }
-    /// The title and the mirror: the hero on the square, with the castle behind.
-    fn lobby(&mut self, dt: f32, input: &Input) {
-        let create = self.mode == Mode::Create;
-        self.world.ground.update(self.stage, false);
-        if (self.time * 3.0) as u32 != ((self.time - dt) * 3.0) as u32 || self.time < 0.1 {
-            self.world.flora.update(self.stage, &mut self.world.solids, 2);
+        if p.s.on("full") != self.set.full {
+            self.full(!self.set.full);
         }
-        let hour = if create { 10.5 } else { 17.6 };
-        let mut env = sky::env(hour, self.time);
+        if let Page::Decor(l) = p.open {
+            p.open = Page::None;
+            p.trail.clear();
+            self.decor = Some(Decor::new(&p, l));
+        }
+        if let Some(mut d) = self.decor.take() {
+            if d.update(&mut p, &mut self.ui, &mut self.stage, input, dt) {
+                self.decor = Some(d);
+            }
+        }
+        if !self.blind {
+            self.draw(&mut p, input, dt);
+        }
+        if p.quit {
+            self.play = Some(p);
+            return self.end();
+        }
+        self.play = Some(p);
+    }
+    fn draw(&mut self, p: &mut Play, input: &Input, dt: f32) {
+        let mut env = p.env();
         env.ink = self.set.ink * 2.0;
-        env.push = [0.0; 4];
-        self.near = damp(self.near, if create { if self.tab == 1 || self.tab == 2 { 1.0 } else { 0.0 } } else { 0.0 }, 4.0, dt);
-        let wide = self.ui.w / self.ui.h;
-        // the hero stands in the free half of the picture
-        let aside = if create { 0.30 } else { -0.32 };
-        let mut s = Scene { focus: self.stage, ..Default::default() };
-        let head = self.model.as_ref().map_or(1.6, |m| m.cast.body.skull.y * m.scale);
-        let sway = (self.time * 0.11).sin() * 0.10;
-        let dist = if create { lerp(4.3, 1.35, self.near) } else { 4.6 };
-        let at = self.stage + v3(0., if create { lerp(head * 0.55, head - 0.01, self.near) } else { head * 0.66 }, 0.);
-        let dir = v3(sway, if create { 0.03 } else { -0.05 }, 1.0).norm();
-        let right = v3(1., 0., 0.);
-        let eye = at + dir * dist;
-        let fov = 0.62;
-        let off = right * (aside * wide * 0.56 * dist * (fov * 0.5f32).tan() * 2.0);
-        let cam = Camera { eye: eye + off, to: at + off, fov };
-        if let Some(m) = &mut self.model {
-            m.yaw = if create { self.spin } else { 0.12 };
-            m.pos = self.stage;
-            m.anim.look = [damp(m.anim.look[0], if create && self.spin.abs() > 0.4 { 0.0 } else { (sway + 0.05) * 1.2 }, 4.0, dt), 0.0];
-            m.anim.stance = if self.class == Class::Mage { Stance::Staff } else { Stance::None };
-            m.anim.grip = self.class == Class::Mage;
-            let wind = v3(0.7 + 0.5 * (self.time * 0.5).sin(), 0., 0.3);
-            m.update(dt, self.time, Gait::default(), wind, true);
+        let cam = Camera { eye: p.view.cam.eye, to: p.view.cam.to, fov: p.view.cam.fov };
+        self.r.frame(&cam, &env, &p.scene(cam.eye));
+        if self.decor.is_some() {
+            return;
         }
-        self.world.ground.draw(&mut s);
-        self.world.flora.draw(&mut s);
-        self.world.still.iter().for_each(|q| q.draw(&mut s, cam.eye, 700.0));
-        if let Some(m) = &self.model {
-            m.draw(&mut s, self.time, cam.eye);
-            self.assets.carry(m, self.class, false, &mut s);
+        let me = fighter::attire(&p.men[0].look, p.men[0].cls.id, p.men[0].tiers[1]);
+        let mut bare = me;
+        bare.extra.helm = false;
+        self.stage.want("face", &bare, "", 0, Shot2::Bust);
+        self.atlas.update(&mut self.ui, p.men[0].pos, p.deep.as_ref());
+        match self.hud.draw(&mut self.ui, p, dt, self.free) {
+            Push::Go(q) => p.go(q),
+            Push::Quick(i) => p.quick(i),
+            Push::Eat => p.eat_best(),
+            Push::Camp => p.open = Page::Camp,
+            Push::Sip => p.sip(),
+            Push::Brolly => {
+                let on = !p.s.on("brolly");
+                p.s.set("brolly", on as u32 as f64);
+            }
+            Push::Lock => self.free = false,
+            Push::Nothing => {}
         }
-        self.r.frame(&cam, &env, &s);
-        drop(s);
-        match self.mode {
-            Mode::Create => self.mirror(dt, input),
-            Mode::Settings(_) => self.settings(false),
-            _ => self.title(),
+        if p.open == Page::None {
+            if self.was != Page::None {
+                self.desk.closed();
+                self.was = Page::None;
+            }
+            return;
         }
-        LAST.with(|l| l.set(input.pointer[0]));
-        if create && input.hit.contains(&key::ESC) && !self.typing {
-            self.mode = Mode::Title;
+        self.free = false;
+        if p.open == Page::Stats {
+            self.stage.want("figure", &me, p.men[0].cls.id, p.men[0].tiers[0], Shot2::Figure);
+        }
+        if let Some(f) = p.host_folk() {
+            self.stage.want("mug", &f.look.clone(), "", 0, Shot2::Bust);
+        }
+        // the letter one came in with does not close the page again at once
+        let fresh = std::mem::discriminant(&self.was) == std::mem::discriminant(&Page::None);
+        if self.was != p.open {
+            self.was = p.open.clone();
+        }
+        let hit = |k: u16| input.hit.contains(&k);
+        if let Some((name, text)) = self.desk.write(input, 24) {
+            self.wrote(p, &name, text);
+        } else if self.desk.typing.is_none() && !fresh {
+            let must = matches!(p.open, Page::Crystal(_) | Page::Legend(_));
+            if hit(key::ESC) && !must {
+                p.close();
+                self.free = false;
+            } else if hit(key::BACKSPACE) && !p.trail.is_empty() {
+                p.back();
+            }
+            for (k, page) in [(key::I, Page::Stats), (key::K, Page::Skills), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::M, Page::Map)] {
+                if hit(k) && !must && p.open != Page::None {
+                    if p.open == page { p.close() } else { p.turn_to(page) }
+                    p.snd("page", None, 0.7);
+                }
+            }
+        }
+        let (Some(s), Some(twin)) = (p.sheet(), p.sheet()) else { return };
+        let more = !p.trail.is_empty();
+        let done = self.desk.show(&mut self.ui, s, p, &mut self.atlas, more, dt, twin);
+        match done {
+            Done::Nothing => {}
+            Done::Back => p.back(),
+            Done::Close => p.close(),
+            Done::Tab(i) => {
+                p.snd("page", None, 0.7);
+                p.turn_to(Play::tab_page(i));
+            }
+            Done::Do(f) => f(p),
+            Done::Slide(f, v) => f(p, v),
+            Done::Travel(i) => p.travel_by_map(i),
+            Done::Wrote(name, text) => self.wrote(p, &name, text),
         }
     }
-    fn title(&mut self) {
-        let ready = self.ready();
-        let had = Save::exists();
-        let ui = &mut self.ui;
-        let x = 150.0;
-        ui.shape(&[[0., 0.], [860., 0.], [560., ui.h], [0., ui.h]], [0.07, 0.04, 0.12, 0.42], [0.07, 0.04, 0.12, 0.62]);
-        ui.label(x, 262.0, HEAD, 148.0, Align::Left, [1.0, 0.95, 0.84, 1.0], "Eldoria");
-        ui.shape(&[[x, 296.0], [x + 250.0, 292.5], [x + 540.0, 296.0], [x + 250.0, 299.5]], GOLD, GOLD);
-        ui.label(x + 4.0, 342.0, BODY, 29.0, Align::Left, [1.0, 0.92, 0.80, 1.0], "A zero at the Guild. 999 999 999 on the back.");
-        let mut hit = 9;
-        let mut y = 420.0;
-        let words: &[(&str, usize)] = if self.sure { &[("Yes, begin anew", 5), ("No, keep my hero", 6)] } else if had { &[("Continue", 0), ("New hero", 1), ("Settings", 2), ("Quit", 3)] } else { &[("New hero", 1), ("Settings", 2), ("Quit", 3)] };
-        if self.sure {
-            ui.label(x, y + 6.0, BODY, 27.0, Align::Left, [1.0, 0.86, 0.80, 1.0], "Your old hero will be replaced when the new one sets out.");
-            y += 34.0;
-        }
-        for (s, k) in words {
-            let off = *k == 0 && (!ready || self.cast.as_ref().is_none_or(|c| c.look != self.look));
-            if ui.button(rect(x, y, 380.0, 66.0), s, 30.0, *k == 0 && !off) && !off {
-                hit = *k;
-            }
-            y += 84.0;
-        }
-        if !ready {
-            let t = self.waiting.0 as f32 / self.waiting.1 as f32;
-            ui.label(x, ui.h - 118.0, BODY, 25.0, Align::Left, [1.0, 0.95, 0.88, 1.0], "Waking the townsfolk…");
-            ui.bar(rect(x, ui.h - 98.0, 380.0, 14.0), t.max(0.03), 0.0, [1.0, 0.86, 0.52, 1.0], [0.90, 0.62, 0.28, 1.0]);
-        }
-        ui.label(ui.w - 40.0, ui.h - 34.0, TECH, 22.0, Align::Right, [1.0, 1.0, 1.0, 0.75], concat!("Version ", env!("CARGO_PKG_VERSION")));
-        match hit {
-            0 => {
-                if let Some(s) = Save::read() {
-                    self.look = s.look;
-                    self.begin(s);
-                }
-            }
-            1 if had => self.sure = true,
-            1 | 5 => {
-                self.sure = false;
-                self.mode = Mode::Create;
-                self.spin = 0.25;
-            }
-            6 => self.sure = false,
-            2 => self.mode = Mode::Settings(false),
-            3 => self.quit = true,
-            _ => {}
+    /// Something was written on a page: so far only the name of a shop.
+    fn wrote(&mut self, p: &mut Play, name: &str, text: String) {
+        if let (Page::Lot(l), "Name") = (&p.open, name) {
+            let k = format!("{}.name", Play::lot_key(*l));
+            p.s.say(&k, &text);
+            p.store();
         }
     }
-    fn mirror(&mut self, dt: f32, input: &Input) {
-        let ready = self.ready();
-        let busy = self.sculpting.is_some();
-        let ui = &mut self.ui;
-        let r = rect(ui.w - 760.0, 40.0, 720.0, ui.h - 80.0);
-        // turn the figure by pulling at it
-        if input.buttons[0] && ui.mouse.pos[0] < r.x - 10.0 && !input.pressed[0] {
-            self.spin += (input.pointer[0] - LAST.with(|l| l.get())) * 0.008;
-        }
-        self.spin += (input.held.contains(&key::RIGHT) as i32 - input.held.contains(&key::LEFT) as i32) as f32 * dt * 2.0;
-        ui.panel(rect(r.x + 4., r.y + 9., r.w, r.h), 24.0, [0.05, 0.02, 0.06, 0.40]);
-        ui.shaded(r, 24.0, PAPER, PAPER2);
-        ui.frame(r, 24.0, 4.0, [0.45, 0.29, 0.27, 1.0]);
-        ui.frame(r.inset(9.0), 16.0, 2.0, [0.86, 0.66, 0.35, 0.8]);
-        let (x, w) = (r.x + 44.0, r.w - 88.0);
-        ui.text(x, r.y + 74.0, HEAD, 46.0, Align::Left, INK, "Who are you?");
-        for (i, s) in ["Hero", "Face", "Hair", "Clothes"].into_iter().enumerate() {
-            if ui.button(rect(x + i as f32 * (w / 4.0), r.y + 98.0, w / 4.0 - 10.0, 50.0), s, 25.0, self.tab == i) {
-                self.tab = i;
-                self.typing = false;
+
+    // ---------- what is heard ----------
+    fn noise(&mut self, p: &mut Play, dt: f32) {
+        let me = p.men[0].pos;
+        let yaw = p.view.yaw;
+        // how loud and from which side
+        let place = |at: Option<Vec3>, reach: f32| {
+            let Some(q) = at else { return Some((1.0, 0.0)) };
+            let d = q - me;
+            let far = d.flat();
+            let k = 1.0 / (1.0 + (far / reach).powi(2));
+            (k > 0.03).then(|| (k, ((-d.x * yaw.cos() + d.z * yaw.sin()) / (far + 6.0)).clamp(-1.0, 1.0) * 0.8))
+        };
+        for (n, at, k, rate) in std::mem::take(&mut p.out) {
+            if let Some((g, pan)) = place(at, 13.0) {
+                self.bank.play(&self.audio, n, g * k, pan, rate);
             }
         }
-        let l = &mut self.look;
-        let mut y = r.y + 196.0;
-        let row = |ui: &mut Ui, y: &mut f32, s: &str, v: &mut f32| {
-            ui.text(x, *y + 8.0, BODY, 25.0, Align::Left, INK, s);
-            ui.slider(rect(x + 250.0, *y - 14.0, w - 262.0, 28.0), v);
-            *y += 54.0;
-        };
-        let swatches = |ui: &mut Ui, y: &mut f32, s: &str, v: &mut Rgb, list: &[u32]| {
-            ui.text(x, *y + 8.0, BODY, 25.0, Align::Left, INK, s);
-            let per = 9;
-            for (i, c) in list.iter().enumerate() {
-                let (cx, cy) = (x + 266.0 + (i % per) as f32 * 41.0, *y + (i / per) as f32 * 41.0);
-                let here = hex(*c) == *v;
-                ui.disc(cx, cy, if here { 19.0 } else { 16.5 }, if here { GOLD } else { [0.45, 0.33, 0.33, 1.0] });
-                ui.disc(cx, cy, 14.5, col(hex(*c), 1.0));
-                if ui.over(rect(cx - 18.0, cy - 18.0, 36.0, 36.0)) && ui.mouse.clicked {
-                    *v = hex(*c);
-                    ui.sound = true;
-                }
+        for (who, what, at, size) in std::mem::take(&mut p.cries) {
+            let big = who == "dragon";
+            if let Some((g, pan)) = place(Some(at), if big { 34.0 } else { 13.0 }) {
+                let k = if !big { 1.0 } else { match what { "snore" => 0.9, "growl" => 1.45, "chuff" => 1.27, "yawn" => 1.45, _ => 2.1 } };
+                self.bank.cry(&self.audio, who, what, g * k, pan, size);
             }
-            *y += 41.0 * list.len().div_ceil(per) as f32 + 17.0;
-        };
-        let cloth = [0x2f4f86, 0xa53038, 0x4d7a4a, 0x5b3f86, 0x7c4a34, 0x2c2440, 0xc08a3a, 0x3f7f82, 0xb0607a, 0xe8dcc4, 0x7a8494, 0x8a2450, 0x35523a, 0xc85a3a, 0x9a7ab8, 0x3a3038, 0x5a8ab0, 0xd8b050];
-        match self.tab {
-            0 => {
-                ui.text(x, y + 8.0, BODY, 25.0, Align::Left, INK, "Name");
-                let b = rect(x + 250.0, y - 28.0, w - 262.0, 50.0);
-                if ui.mouse.clicked {
-                    self.typing = ui.over(b);
-                }
-                ui.panel(b, 10.0, [1.0, 1.0, 1.0, 1.0]);
-                ui.frame(b, 10.0, 2.0, if self.typing { GOLD } else { [0.6, 0.5, 0.5, 0.8] });
-                if self.typing {
-                    if input.hit.contains(&key::BACKSPACE) {
-                        self.name.pop();
-                    }
-                    for c in input.text.chars().filter(|c| !c.is_control()) {
-                        if self.name.chars().count() < 16 {
-                            self.name.push(c);
-                        }
-                    }
-                    if input.hit.contains(&key::ENTER) || input.hit.contains(&key::ESC) {
-                        self.typing = false;
-                    }
-                }
-                let blink = self.typing && (self.time * 2.0).fract() < 0.5;
-                ui.text(b.x + 16.0, b.y + 34.0, BODY, 26.0, Align::Left, INK, &format!("{}{}", self.name, if blink { "|" } else { "" }));
-                y += 62.0;
-                ui.text(x, y + 8.0, BODY, 25.0, Align::Left, INK, "Calling");
-                for (i, (c, s)) in [(Class::Swordsman, "Swordsman"), (Class::Mage, "Mage")].into_iter().enumerate() {
-                    if ui.button(rect(x + 250.0 + i as f32 * 188.0, y - 25.0, 178.0, 48.0), s, 23.0, self.class == c) {
-                        self.class = c;
-                    }
-                }
-                y += 34.0;
-                ui.text(x + 252.0, y + 12.0, BODY, 20.0, Align::Left, [0.42, 0.34, 0.38, 1.0], if self.class == Class::Mage { "Bolts from afar. Frost, fire and storm." } else { "Three cuts, a guard and a leap." });
-                y += 54.0;
-                ui.text(x, y + 8.0, BODY, 25.0, Align::Left, INK, "Body");
-                for (i, s) in ["Woman", "Man"].into_iter().enumerate() {
-                    if ui.button(rect(x + 250.0 + i as f32 * 188.0, y - 25.0, 178.0, 48.0), s, 23.0, l.build.female == (i == 0)) {
-                        let f = i == 0;
-                        if l.build.female != f {
-                            l.build.female = f;
-                            l.style = if f { hair::Style::Long } else { hair::Style::Short };
+        }
+        self.ear_t -= dt;
+        if self.ear_t < 0.0 {
+            self.ear_t = 0.7;
+            let deep = me.x > DEPTH;
+            let inside = indoors(me.x, me.z).is_some();
+            let city = in_city(me.x, me.z, 0.0);
+            let mut water = 99.0f32;
+            if !deep {
+                for i in 0..12 {
+                    for r in [4.0, 10.0, 18.0] {
+                        let q = me + Vec3::heading(i as f32 / 12.0 * TAU) * r;
+                        if r < water && p.w.solids.height(q.x, q.z) < WATER {
+                            water = r;
                         }
                     }
                 }
-                y += 62.0;
-                ui.text(x, y + 8.0, BODY, 25.0, Align::Left, INK, "People");
-                for (i, (k, s)) in [(Race::Human, "Human"), (Race::Elf, "Elf")].into_iter().enumerate() {
-                    if ui.button(rect(x + 250.0 + i as f32 * 188.0, y - 25.0, 178.0, 48.0), s, 23.0, l.build.race == k) {
-                        l.build.race = k;
-                    }
+                if city {
+                    water = water.min((me - v3(PLAZA[0], 0., PLAZA[1])).flat() - 2.0);
                 }
-                y += 64.0;
-                row(ui, &mut y, "Height", &mut l.tall);
-                row(ui, &mut y, "Muscle", &mut l.build.muscle);
-                if l.build.female {
-                    row(ui, &mut y, "Bust", &mut l.build.bust);
-                    row(ui, &mut y, "Hips", &mut l.build.hips);
-                }
-                row(ui, &mut y, "Bottom", &mut l.build.seat);
-                swatches(ui, &mut y, "Skin", &mut l.skin, &[0xfbe3d2, 0xf6d3b8, 0xf2cba8, 0xe8b890, 0xd8a47c, 0xc98a60, 0xa86c48, 0x8a5a40, 0x634030]);
             }
-            1 => {
-                swatches(ui, &mut y, "Eye colour", &mut l.iris, &[0x3f7fc0, 0x4a8a8a, 0x5a9a4a, 0x7a5a3a, 0xa9683a, 0xd8a020, 0x8a5ac0, 0xc04a5a, 0x6a7a8a]);
-                y += 10.0;
-                row(ui, &mut y, "Eye size", &mut l.eyes);
-                row(ui, &mut y, "Eye tilt", &mut l.tilt);
-                row(ui, &mut y, "Brows", &mut l.brows);
-                row(ui, &mut y, "Nose", &mut l.build.nose);
-                row(ui, &mut y, "Mouth", &mut l.mouth);
-                row(ui, &mut y, "Lip colour", &mut l.lips);
-                row(ui, &mut y, "Cheeks", &mut l.build.cheeks);
-                row(ui, &mut y, "Jaw", &mut l.build.jaw);
-                row(ui, &mut y, "Ears", &mut l.build.ears);
-            }
-            2 => {
-                for (i, (k, s)) in hair::STYLES.into_iter().enumerate() {
-                    if ui.button(rect(x + (i % 3) as f32 * (w / 3.0), y - 24.0 + (i / 3) as f32 * 66.0, w / 3.0 - 12.0, 54.0), s, 24.0, l.style == k) {
-                        l.style = k;
-                    }
+            let crowd = p.folk.iter().filter(|f| f.c.active && !f.c.dead && (f.c.pos - me).flat() < 24.0).count() as f32;
+            self.ear = Around { inside, city, high: ((me.y - 10.0) / 45.0).clamp(0.0, 1.0), water: water.max(0.0), crowd, wind: p.wind.flat(), rain: p.sky.rain, roof: inside || p.men[0].umbrella.is_some(), deep };
+        }
+        let mood = self.mood(p);
+        self.bank.update(&self.audio, dt, mood, self.set.music, Some(&self.ear));
+        // single voices from the world itself
+        let r = |a: f32, b: f32| lerp(a, b, ((self.time * 77.7).sin() * 43758.5).fract().abs());
+        self.fire_t -= dt;
+        if self.fire_t < 0.0 {
+            self.fire_t = r(0.25, 0.7);
+            if let Some((q, _)) = p.fires().find(|f| (f.0 - me).flat() < 12.0) {
+                if let Some((g, pan)) = place(Some(q), 13.0) {
+                    self.bank.play(&self.audio, "crackle", g * 0.7, pan, 1.0);
                 }
-                y += 222.0;
-                swatches(ui, &mut y, "Hair colour", &mut l.hair, &[0x7a4a2c, 0x4a3028, 0x2a2430, 0x35304a, 0xe0bd6a, 0xf0e0b8, 0xc9763a, 0xb0403d, 0x8a2430, 0xd8d4d8, 0x9a9088, 0xe88aa0, 0x7a5ab8, 0x4a7ac0, 0x4a9a8a, 0x6a9a4a, 0xf4a0b8, 0xb8d0f0]);
-            }
-            _ => {
-                for (i, (k, s)) in CHOICES.into_iter().enumerate() {
-                    if ui.button(rect(x + (i % 2) as f32 * (w / 2.0), y - 24.0 + (i / 2) as f32 * 66.0, w / 2.0 - 12.0, 54.0), s, 24.0, l.outfit == k) {
-                        l.outfit = k;
-                    }
-                }
-                y += 222.0;
-                swatches(ui, &mut y, "Main colour", &mut l.main, &cloth);
-                swatches(ui, &mut y, "Second colour", &mut l.second, &cloth);
             }
         }
-        let b = r.y + r.h - 84.0;
-        let back = ui.button(rect(x, b, 170.0, 56.0), "Back", 26.0, false);
-        let dice = ui.button(rect(x + 186.0, b, 170.0, 56.0), "Surprise me", 24.0, false);
-        let can = ready && !busy;
-        let go = ui.button(rect(x + w - 262.0, b, 250.0, 56.0), if can { "Set out" } else { "One moment…" }, 27.0, can) && can;
-        ui.label(r.x * 0.5, ui.h - 44.0, BODY, 23.0, Align::Mid, [1.0, 1.0, 1.0, 0.9], "Pull at the figure to turn it");
-        if dice {
-            let mut q = Rng::new((self.time * 1000.0) as u32 | 1);
-            let list: Vec<Look> = folk::looks().into_iter().skip(10).collect();
-            let mut n = list[q.below(list.len())];
-            n.hair = hex(*q.pick(&[0x7a4a2c, 0x2a2430, 0xe0bd6a, 0xc9763a, 0xb0403d, 0xd8d4d8, 0x7a5ab8, 0x4a7ac0]));
-            n.main = hex(*q.pick(&cloth));
-            n.second = hex(*q.pick(&cloth));
-            n.outfit = CHOICES[q.below(CHOICES.len())].0;
-            n.eyes = q.range(0.3, 0.8);
-            n.build.nose = q.range(0.2, 0.6);
-            n.seed = q.u32() % 900;
-            *l = n;
+        self.bird_t -= dt;
+        if self.bird_t < 0.0 && !self.ear.inside && !self.ear.deep && self.ear.rain < 0.4 && self.ear.high < 0.7 {
+            let night = p.night > 0.5;
+            self.bird_t = if night { r(5.0, 14.0) } else { r(1.2, if self.ear.city { 7.0 } else { 5.0 }) };
+            let sea = self.ear.water < 20.0 && !self.ear.city && r(0.0, 1.0) < 0.6;
+            let pan = r(-0.7, 0.7);
+            self.bank.play(&self.audio, if sea { "gull" } else if night { "owl" } else { "bird" }, r(0.2, 0.7), pan, 1.0);
         }
-        if back {
-            self.mode = Mode::Title;
+    }
+    fn mood(&self, p: &Play) -> &'static str {
+        let me = p.men[0].pos;
+        if let Who::Foe(id) = p.boss {
+            return if p.foes.iter().any(|f| f.c.id == id && matches!(f.sort, foes::Sort::Dragon(_))) { "dragon" } else { "battle" };
         }
-        self.sculpt();
-        if go {
-            let name = self.name.trim().to_string();
-            let s = Save { name: if name.is_empty() { "Hero".into() } else { name }, class: self.class, look: self.look, ..Default::default() };
-            s.write();
-            self.begin(s);
-            if let Some(p) = &mut self.play {
-                p.banner = Some(("Eldoria".into(), "Find Mira in the Adventure Guild".into(), 4.5));
-                p.tell("W A S D to walk, Shift to run, Space to jump, F to roll");
-                p.tell("Left button strikes, right button guards. M is the map.");
-            }
+        if p.boss != Who::None || p.hunted() {
+            return "battle";
+        }
+        if p.deep.is_some() {
+            return "peak";
+        }
+        if hall_at(me.x, me.z).is_some_and(|h| matches!(h.id, "guild" | "inn")) {
+            return "guild";
+        }
+        if PEAKS.iter().any(|q| (me - v3(q.x as f32, 0., q.z as f32)).flat() < q.flat as f32 + 45.0) {
+            return "peak";
+        }
+        let day = p.s.f("clock");
+        match p.land {
+            "elf" => "elf",
+            "beast" => "beast",
+            "human" => "coast",
+            _ if p.safe(me) => "town",
+            _ if day > 0.66 && day < 0.92 => "night",
+            _ => "wild",
         }
     }
 }
-thread_local!(static LAST: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) });
-
+fn s_of(e: &Option<(Save, u32)>) -> &Save {
+    &e.as_ref().unwrap().0
+}
+/// An umbrella seen from above, for the shop.
+fn parasol_picture(a: u32, b: u32, motif: &str) -> (u32, u32, Vec<u8>) {
+    let n = 104u32;
+    let mut px = Vec::with_capacity((n * n * 4) as usize);
+    for y in 0..n {
+        for x in 0..n {
+            let (u, v) = ((x as f32 + 0.5) / n as f32 * 2.0 - 1.0, (y as f32 + 0.5) / n as f32 * 2.0 - 1.0);
+            let r = u.hypot(v);
+            let t = (u.atan2(v) / TAU * 16.0).rem_euclid(1.0);
+            let rib = (t - 0.5).abs() < 0.045 / r.max(0.15);
+            let second = hex(if b == 0 { 0xd9a441 } else { b });
+            let k = (u.atan2(v) / TAU * 8.0).rem_euclid(1.0) - 0.5;
+            let on = match motif {
+                "wave" => (r - 0.62 - 0.05 * (k * TAU * 2.0).sin()).abs() < 0.035 || (r - 0.46 - 0.05 * (k * TAU * 2.0).sin()).abs() < 0.022,
+                "flower" => { let (x, y) = (k * r * 0.785 * 2.0, r - 0.62); let q = x.hypot(y); q < 0.10 + 0.035 * (y.atan2(x) * 5.0).cos() && q > 0.03 }
+                "leaf" => { let (x, y) = (k * r * 1.57, r - 0.60); (x * 3.2).hypot(y) < 0.17 }
+                "crane" => { let (x, y) = (k * r * 1.57, r - 0.62); (y + x.abs() * 0.7).abs() < 0.035 && x.abs() < 0.17 || x.abs() < 0.02 && y.abs() < 0.10 }
+                _ => (0.62..0.76).contains(&r),
+            };
+            let col = if r > 0.95 || r < 0.08 { second } else if on { if motif == "flower" { hex(0xfff2f4) } else { second } } else if rib { hex(a).lit(0.72) } else { hex(a).lit(0.92 + 0.16 * t) };
+            px.extend([col.0, col.1, col.2, 255]);
+        }
+    }
+    (n, n, px)
+}
 pub fn run() {
     let mut a = match App::new() {
         Ok(a) => a,
@@ -635,9 +615,7 @@ pub fn run() {
         a.frame(dt, &input);
         a.win.swap();
     }
-    if let Some(p) = &mut a.play {
-        p.store();
-    }
+    a.end();
 }
 /// Plays by itself from a list of instructions and takes pictures along the way, for testing.
 pub fn demo(script: &str) {
@@ -646,15 +624,17 @@ pub fn demo(script: &str) {
     let mut ev = Vec::new();
     let mut held: Vec<Event> = Vec::new();
     let code = |s: &str| match s {
-        "W" => key::W, "A" => key::A, "S" => key::S, "D" => key::D, "E" => key::E, "F" => key::F, "Z" => key::Z, "X" => key::X, "C" => key::C, "H" => key::H, "M" => key::M,
+        "W" => key::W, "A" => key::A, "S" => key::S, "D" => key::D, "E" => key::E, "F" => key::F, "Z" => key::Z, "X" => key::X, "C" => key::C, "M" => key::M,
+        "R" => key::R, "G" => key::G, "V" => key::V, "T" => key::T, "Q" => key::Q, "Y" => key::Y, "U" => key::U, "O" => key::O, "I" => key::I, "K" => key::K, "B" => key::B, "J" => key::J, "P" => key::P,
+        "1" => key::N1, "5" => key::N5, "6" => key::N6, "7" => key::N7, "9" => key::N9,
         "SPACE" => key::SPACE, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE,
         _ => panic!("no key {s}"),
     };
     let text = std::fs::read_to_string(script).unwrap();
     let mut worst = (0.0f32, 0u32, 0.0f32);
-    for l in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+    for l in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let w: Vec<&str> = l.split(' ').collect();
-        let n = |i: usize| w[i].parse::<f32>().unwrap();
+        let n = |i: usize| w[i].parse::<f32>().unwrap_or_else(|_| panic!("a number in {l}"));
         let mut frames = 1;
         let mut fire: Vec<Event> = std::mem::take(&mut held);
         match w[0] {
@@ -666,64 +646,124 @@ pub fn demo(script: &str) {
                 held.push(Event::Key(code(w[1]), false));
             }
             "look" => fire.push(Event::Look(n(1), n(2))),
+            "wheel" => fire.push(Event::Wheel(n(1))),
             "button" => fire.push(Event::Button(n(1) as u8, n(2) == 1.0)),
             "click" => {
                 fire.push(Event::Button(0, true));
                 held.push(Event::Button(0, false));
             }
-            "at" => {
+            "at" | "move" => {
                 // in the units of the interface
-                let k = a.size.1 as f32 / 1080.0;
+                let k = a.size.1 as f32 / HIGH;
                 fire.push(Event::Pointer(n(1) * k, n(2) * k));
-                fire.push(Event::Button(0, true));
-                held.push(Event::Button(0, false));
+                if w[0] == "at" {
+                    fire.push(Event::Button(0, true));
+                    held.push(Event::Button(0, false));
+                }
             }
             "type" => w[1].chars().for_each(|c| fire.push(Event::Char(c))),
             "ready" => {
-                while !a.ready() || a.sculpting.is_some() || a.world.ground.update(a.stage, true) < 1.0 {
-                    a.receive();
-                    std::thread::sleep(std::time::Duration::from_millis(4));
+                // the world, and every figure somebody waits for
+                a.frame(0.01, &input);
+                a.frame(0.01, &input);
+                a.build();
+                let t = std::time::Instant::now();
+                while (a.assets.studio.waiting() > 0 || a.stage.busy()) && t.elapsed().as_secs() < 90 {
+                    input.take(&[]);
+                    a.frame(0.02, &input);
+                    std::thread::sleep(std::time::Duration::from_millis(3));
                 }
+            }
+            "new" => {
+                // class, people, name
+                a.build();
+                let mut s = Save::fresh(w[3], w[1], w[2]);
+                s.slot = 11;
+                s.look = lobby::model_of(kinds::class(w[1]).id);
+                s.set("born", 1.0);
+                a.begin(s);
             }
             "go" => {
-                // x z yaw hour
+                // x z yaw, and perhaps hour and pitch
                 let p = a.play.as_mut().unwrap();
-                p.hero.who.pos = v3(n(1), a.world.solids.height(n(1), n(2)), n(2));
+                p.place(0, n(1), n(2));
                 p.view.yaw = n(3);
-                p.hero.who.yaw = n(3);
-                p.hour = n(4);
-                p.view.pitch = w.get(5).map_or(-0.12, |v| v.parse().unwrap());
-                let q = p.hero.who.pos;
-                while a.world.ground.update(q, true) < 1.0 {
-                    std::thread::sleep(std::time::Duration::from_millis(4));
+                p.men[0].yaw = n(3);
+                if w.len() > 4 {
+                    p.s.set("clock", ((n(4) as f64 - 7.0) / 24.0).rem_euclid(1.0));
+                    p.night = needs::night(p.s.f("clock"));
                 }
-                a.world.flora.update(q, &mut a.world.solids, 999);
+                p.view.pitch = w.get(5).map_or(-0.2, |v| v.parse().unwrap());
+                p.arrive();
             }
-            "set" => {
-                let s = &mut a.play.as_mut().unwrap().save;
-                match w[1] {
-                    "level" => s.level = n(2) as u32,
-                    "gold" => s.gold = n(2) as u32,
-                    "quest" => (s.quest, s.count) = (n(2) as u32, n(3) as u32),
-                    _ => panic!(),
+            "set" => a.play.as_mut().unwrap().s.set(w[1], n(2) as f64),
+            "word" => a.play.as_mut().unwrap().s.say(w[1], w[2]),
+            "open" => {
+                let p = a.play.as_mut().unwrap();
+                p.open = match w[1] {
+                    "stats" => Page::Stats, "skills" => Page::Skills, "bag" => Page::Bag, "journal" => Page::Journal, "party" => Page::Party, "map" => Page::Map, "menu" => Page::Menu,
+                    "board" => Page::Board, "reception" => Page::Reception, "story" => Page::Story, "knight" => Page::Knight, "master" => Page::Master, "tomes" => Page::Tomes, "trainer" => Page::Trainer,
+                    "weapons" => Page::Smithy(true), "armour" => Page::Smithy(false), "inn" => Page::Inn, "kitchen" => Page::Kitchen(true), "arena" => Page::Arena, "stable" => Page::Stable, "camp" => Page::Camp,
+                    "draper" => Page::Draper, "angler" => Page::Angler, "brew" => Page::Brew(true), "forge" => Page::Forge(0, true), "lot" => Page::Lot(0), "decor" => Page::Decor(0), "steward" => Page::Steward,
+                    "guild" => Page::Trade("guild", "The Guild counter".into(), "“Anything.”".into(), true), "food" => Page::Trade("kitchen", "The kitchen".into(), "“Fresh.”".into(), false),
+                    "crystal" => { let g = p.birth(); Page::Crystal(g) }
+                    "legend" => Page::Legend("a goose".into()), "gate" => Page::Gate(0), "wyrm" => Page::Wyrm(4, "Well?".into()), "guard" => Page::Guard, "broker" => Page::Broker,
+                    q => panic!("no page {q}"),
+                };
+            }
+            "shut" => a.play.as_mut().unwrap().close(),
+            "rent" => {
+                a.play.as_mut().unwrap().rent(n(1) as usize);
+            }
+            "deep" => a.play.as_mut().unwrap().enter(n(1) as usize, n(2) as usize),
+            "god" => a.play.as_mut().unwrap().god = true,
+            "learn" => {
+                let p = a.play.as_mut().unwrap();
+                let c = p.men[0].cls.id;
+                for t in data::LIBRARY.iter().filter(|t| t.cls == c) {
+                    p.s.set(&format!("learned.{}", t.id), 1.0);
+                    if let Some(k) = t.slots.iter().find(|k| p.s.word(&format!("slot.{c}.{k}")).is_empty()) {
+                        p.s.say(&format!("slot.{c}.{k}"), t.id);
+                    }
                 }
+                p.refit();
+            }
+            "spawn" => {
+                let p = a.play.as_mut().unwrap();
+                let q = p.men[0].front(n(2), 0.0);
+                let i = p.spawn(Box::leak(w[1].to_string().into_boxed_str()), q.x, q.z, 0);
+                p.foes[i].c.active = true;
+            }
+            "weather" => {
+                let p = a.play.as_mut().unwrap();
+                (p.sky.rain, p.sky.cloud) = (n(1), n(1));
             }
             "say" => {
                 let p = a.play.as_ref().unwrap();
-                let q = p.hero.who.pos;
-                println!("{}: at {:.1} {:.1} life {:.0} level {} xp {} gold {} quest {}/{} foes {} near {} triangles {}", w[1], q.x, q.z, p.hero.life, p.save.level, p.save.xp, p.save.gold, p.save.quest, p.save.count, p.foes.len(), p.foes.iter().filter(|f| !f.dead()).map(|f| (f.pos - q).flat()).fold(999.0, f32::min), a.r.count.get());
+                let h = &p.men[0];
+                println!("{}: at {:.1} {:.1} {:.1} life {:.0}/{:.0} level {} gold {} quest {} foes {} near {:.0} folk {} men {} open {:?} triangles {}", w[1], h.pos.x, h.pos.y, h.pos.z, h.life, h.max, p.s.level(), p.s.get("gold"), p.s.u("quest"), p.foes.len(), p.foes.iter().filter(|f| !f.c.dead).map(|f| (f.c.pos - h.pos).flat()).fold(999.0, f32::min), p.folk.iter().filter(|f| f.c.active).count(), p.men.len(), p.open, a.r.count.get());
+                continue;
+            }
+            "blind" => {
+                // time passes without pictures
+                a.blind = true;
+                for _ in 0..(n(1) * 30.0) as usize {
+                    input.take(&[]);
+                    a.frame(1.0 / 30.0, &input);
+                }
+                a.blind = false;
                 continue;
             }
             "hunt" => {
                 // walks up to the nearest foe and strikes until it falls, or time runs out
-                let t0 = a.time;
                 a.blind = true;
                 let mut k = 0u32;
+                let t0 = a.time;
                 loop {
                     let p = a.play.as_mut().unwrap();
-                    let q = p.hero.who.pos;
-                    let f = p.foes.iter().filter(|f| !f.dead()).min_by(|x, y| (x.pos - q).flat().total_cmp(&(y.pos - q).flat())).map(|f| f.pos - q);
-                    if a.time - t0 > n(1) || p.hero.dead > 0.0 {
+                    let q = p.men[0].pos;
+                    let f = p.foes.iter().filter(|f| !f.c.dead && f.c.active && matches!(f.sort, foes::Sort::Monster(_))).min_by(|x, y| (x.c.pos - q).flat().total_cmp(&(y.c.pos - q).flat())).map(|f| f.c.pos - q);
+                    if a.time - t0 > n(1) || p.fallen > 0.0 {
                         break;
                     }
                     let mut e = vec![Event::Key(key::W, true)];
@@ -735,9 +775,6 @@ pub fn demo(script: &str) {
                         }
                     }
                     k += 1;
-                    if p.hero.life < p.hero.max * 0.3 {
-                        e.push(Event::Key(key::H, k % 20 == 0));
-                    }
                     input.take(&e);
                     a.frame(1.0 / 30.0, &input);
                 }
@@ -769,5 +806,5 @@ pub fn demo(script: &str) {
             a.win.swap();
         }
     }
-    println!("{} pictures, {:.1} ms each, the slowest {:.1} ms", worst.1, worst.2 / worst.1 as f32 * 1000.0, worst.0 * 1000.0);
+    println!("{} pictures, {:.1} ms each, the slowest {:.1} ms", worst.1, worst.2 / worst.1.max(1) as f32 * 1000.0, worst.0 * 1000.0);
 }

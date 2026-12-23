@@ -4,9 +4,11 @@ mod actors;
 mod app;
 mod input;
 mod lab;
+mod lobby;
 mod play;
 mod save;
 mod sound;
+mod ui;
 mod world;
 
 fn main() {
@@ -21,6 +23,7 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("--lab") => lab::run(&args),
         Some("--view") => lab::view(&args),
+        Some("--zoo") => lab::zoo(&args),
         Some("--demo") => app::demo(&args[1]),
         _ => app::run(),
     }

@@ -15,10 +15,22 @@ pub mod mat {
     pub const LEAVES: u8 = 6;
     pub const COBBLES: u8 = 7;
     pub const GROUND: u8 = 8;
+    /// Ground in a town of the elves, the people of the coast and the beastfolk.
+    pub const MOON: u8 = 16;
+    pub const FLAG: u8 = 17;
+    pub const CLAY: u8 = 18;
+    /// Threads with holes between them, drawn from the coordinates that come along.
+    pub const NET: u8 = 19;
     pub const WOOD: u8 = 9;
     pub const GLOW: u8 = 10;
     pub const ROOF: u8 = 11;
     pub const STONE: u8 = 12;
+    /// Takes its colour from a picture, such as a painted sign.
+    pub const PICTURE: u8 = 13;
+    /// Falling water, seen through.
+    pub const FLOW: u8 = 14;
+    /// Water in a basin.
+    pub const POOL: u8 = 15;
 }
 
 #[derive(Clone, Copy, Debug)]

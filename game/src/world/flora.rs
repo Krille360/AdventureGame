@@ -16,8 +16,9 @@ pub enum Kind {
     Acacia,
     Bush,
     Rock,
+    Glowcap,
 }
-const KINDS: [Kind; 6] = [Kind::Broad, Kind::Pine, Kind::Silver, Kind::Acacia, Kind::Bush, Kind::Rock];
+const KINDS: [Kind; 7] = [Kind::Broad, Kind::Pine, Kind::Silver, Kind::Acacia, Kind::Bush, Kind::Rock, Kind::Glowcap];
 
 /// Leaves scattered over a few balls. Each leaf is lit as if it were the ball, which gives soft, whole crowns.
 fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f32, r: &mut Rng) {
@@ -48,6 +49,15 @@ fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f3
         }
     }
 }
+/// The crown of the tree that a whole city lives under.
+pub fn great_crown(b: &mut Builder) {
+    let at = b.verts.len();
+    crown(b, &[[0., 34., 0., 9.5], [10., 29., 3., 7.5], [-9., 30., -4., 8.], [2., 28., -11., 7.5], [-3., 28., 11., 7.5], [8., 26., -8., 5.5], [-9., 25., 8., 5.5]], 4200, 1.15, 0.9, &mut Rng::new(77));
+    for v in &mut b.verts[at..] {
+        let k = v.colour[0] as f32 / 128.0;
+        v.colour = [(0x7c as f32 * k).min(255.) as u8, (0xc4 as f32 * k).min(255.) as u8, (0xa8 as f32 * k).min(255.) as u8, mat::LEAVES];
+    }
+}
 fn trunk(b: &mut Builder, h: f32, r: f32, c: Rgb) {
     b.next().lathe(Vec3::ZERO, &[(r * 1.9, -0.4), (r * 1.35, 0.15), (r, 0.7), (r * 0.80, h * 0.5), (r * 0.55, h)], 8, c, mat::WOOD);
 }
@@ -65,6 +75,12 @@ fn shape(k: Kind, near: bool) -> Builder {
                 b.next().bar(v3(0., 2.7, 0.), v3(-1.0, 3.7, -0.5), 0.12, 0.06, 5, bark(0x7a5648), mat::WOOD);
             }
             crown(&mut b, &[[0., 4.6, 0., 1.75], [1.25, 3.9, 0.3, 1.25], [-1.1, 4.0, -0.5, 1.3], [0.2, 3.8, -1.25, 1.15], [-0.3, 3.7, 1.2, 1.15], [0.6, 5.4, -0.3, 1.0]], q(2300), s(0.165), 0.92, &mut r);
+        }
+        Kind::Glowcap => {
+            for (x, z, h, w) in [(0.0, 0.0, 0.30, 0.17), (0.16, 0.08, 0.20, 0.11), (-0.12, 0.12, 0.15, 0.09)] {
+                b.next().bar(v3(x, 0., z), v3(x, h, z), 0.035, 0.025, 6, hex(0xe6e2ea), mat::PLAIN);
+                b.next().lathe(v3(x, h - 0.03, z), &[(w, 0.0), (w * 0.86, w * 0.35), (w * 0.45, w * 0.66), (0.0, w * 0.74)], 10, Rgb(150, 150, 150), mat::GLOW);
+            }
         }
         Kind::Pine => {
             trunk(&mut b, 5.4, 0.27, bark(0x674a40));
@@ -157,6 +173,22 @@ fn tuft(flower: bool) -> Builder {
 struct Plant {
     kind: Kind,
     at: Inst,
+    /// How often it has been picked from.
+    picks: u32,
+    /// The day it was last picked or cut, and whether it is gone.
+    day: f64,
+    gone: bool,
+}
+/// Something that grows within reach.
+#[derive(Clone, Copy)]
+pub struct Grown {
+    pub key: (i32, i32),
+    pub n: usize,
+    pub kind: Kind,
+    pub pos: Vec3,
+    pub size: f32,
+    pub picks: u32,
+    pub day: f64,
 }
 fn tint(c: Rgb) -> [u8; 4] {
     // half strength means the colour itself, as the leaves are painted in middle grey
@@ -238,14 +270,14 @@ impl Flora {
             let y = if kind == Kind::Rock { y - size * 0.12 } else { y };
             let hit = match kind {
                 Kind::Rock if size > 0.6 => size * 0.92,
-                Kind::Rock | Kind::Bush => 0.0,
+                Kind::Rock | Kind::Bush | Kind::Glowcap => 0.0,
                 Kind::Silver => 0.5,
                 _ => 0.36,
             };
             if hit > 0.0 {
                 solids.block(Block { x, z, a: hit, b: hit, h: if kind == Kind::Rock { size } else { 4.0 }, round: true });
             }
-            o.push(Plant { kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) } });
+            o.push(Plant { kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
         };
         let (x0, z0) = (i as f64 * TILE, j as f64 * TILE);
         for (n, t) in self.city.iter().enumerate().filter(|(_, t)| (t[0] as f64 / TILE).floor() as i32 == i && (t[1] as f64 / TILE).floor() as i32 == j) {
@@ -286,6 +318,13 @@ impl Flora {
                 let k = w.1.iter().find(|k| t <= k.3).unwrap_or(&w.1[0]);
                 let c = hex(*r.pick(k.1));
                 put(solids, &mut r, k.0, fx, fz, c, k.2);
+            }
+            if matches!(biome(x, z), Biome::Deep | Biome::Elven) && n % 2 == 0 {
+                for _ in 0..3 {
+                    let (a, b, s) = (fx + r.range(-2.4, 2.4), fz + r.range(-2.4, 2.4), r.range(0.5, 1.3));
+                    let c = hex(*r.pick(&[0x8fe6e0, 0xb9a6ff, 0xffd8f0]));
+                    put(solids, &mut r, Kind::Glowcap, a, b, c, s);
+                }
             }
         }
         for _ in 0..7 {
@@ -351,9 +390,9 @@ impl Flora {
             if (k.0 - t(p.x)).abs() > n || (k.1 - t(p.z)).abs() > n {
                 continue;
             }
-            for q in l {
+            for q in l.iter().filter(|q| !q.gone) {
                 let d = (q.at.pos - p).flat();
-                if d < self.reach && (q.kind != Kind::Bush || d < 170.0) {
+                if d < self.reach && (q.kind != Kind::Bush || d < 170.0) && (q.kind != Kind::Glowcap || d < 95.0) {
                     lists[q.kind as usize][(d > 62.0) as usize].push(q.at);
                 }
             }
@@ -388,6 +427,48 @@ impl Flora {
         self.grass.fill_instances(&l[0]);
         self.flower.fill_instances(&l[1]);
         self.blades = [l[0].len(), l[1].len()];
+    }
+    /// The nearest thing of some sorts that can be picked or cut.
+    pub fn growing(&self, p: Vec3, r: f32, kinds: &[Kind]) -> Option<Grown> {
+        let t = |v: f32| (v as f64 / TILE).floor() as i32;
+        let mut best: Option<(f32, Grown)> = None;
+        for i in -1..=1 {
+            for j in -1..=1 {
+                let key = (t(p.x) + i, t(p.z) + j);
+                for (n, q) in self.tiles.get(&key).into_iter().flatten().enumerate() {
+                    if q.gone || !kinds.contains(&q.kind) {
+                        continue;
+                    }
+                    let d = (q.at.pos - p).flat() - if q.kind == Kind::Rock { q.at.scale * 0.8 } else { 0.0 };
+                    if d < best.as_ref().map_or(r, |b| b.0) {
+                        best = Some((d, Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day }));
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+    pub fn pick(&mut self, g: &Grown, day: f64) {
+        if let Some(q) = self.tiles.get_mut(&g.key).and_then(|l| l.get_mut(g.n)) {
+            q.picks += 1;
+            q.day = day;
+        }
+    }
+    /// Cuts something down, or lets it stand again. Gives how it looked.
+    pub fn fell(&mut self, g: &Grown, gone: bool, solids: &mut Solids) -> Option<Inst> {
+        let q = self.tiles.get_mut(&g.key)?.get_mut(g.n)?;
+        q.gone = gone;
+        q.picks = 0;
+        let at = q.at;
+        if gone {
+            solids.unblock(at.pos.x, at.pos.z);
+        } else {
+            solids.block(Block { x: at.pos.x, z: at.pos.z, a: 0.36, b: 0.36, h: 4.0, round: true });
+        }
+        Some(at)
+    }
+    pub fn tree(&self, k: Kind) -> &gl::Mesh {
+        &self.near[k as usize]
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>) {
         for (k, c) in self.counts.iter().enumerate() {

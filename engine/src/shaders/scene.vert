@@ -5,7 +5,7 @@ layout(location=2) in vec4 aCol;
 layout(location=3) in uvec4 aBone;
 layout(location=4) in vec4 aWeight;
 layout(location=5) in vec2 aUv;
-uniform mat4 uBones[48];
+uniform mat4 uBones[96];
 #else
 uniform mat4 uModel;
 #endif

@@ -103,6 +103,8 @@ pub struct Drape {
     colour: Rgb,
     trim: Option<Rgb>,
     pleats: f32,
+    /// The other colour of a tartan.
+    check: Option<Rgb>,
     fresh: bool,
     pub part: u8,
 }
@@ -129,13 +131,17 @@ impl Drape {
         let across = if c.closed { c.cols } else { c.cols - 1 };
         let rest: Vec<Vec3> = (0..c.rows).flat_map(|r| (0..c.cols).map(move |q| (q, r))).map(|(q, r)| f(q as f32 / across as f32, r as f32 / (c.rows - 1) as f32)).collect();
         // front, back and hem, with a finer weave than the threads
-        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: gl::Mesh::new::<Vert>(&[], &[], &STATIC), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, fresh: true, part: c.part };
+        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: gl::Mesh::new::<Vert>(&[], &[], &STATIC), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, part: c.part };
         let idx = d.indices();
         d.weave();
         let v = std::mem::take(&mut d.verts);
         d.mesh.refill(&v, Some(&idx));
         d.verts = v;
         d
+    }
+    pub fn check(mut self, c: Rgb) -> Drape {
+        self.check = Some(c);
+        self
     }
     /// The skirt as it hangs just now, for whatever lies on top of it.
     pub fn shell(&self, bones: &[Mat4; LOOSE]) -> Shell {
@@ -350,7 +356,12 @@ impl Drape {
                     let n = normal(&g, r, c);
                     // the bottom of a fold lies in its own shade
                     let deep = if self.pleats > 0.006 && (c + k / 2) % k == 0 { 1.0 - 0.30 * ease(0.02, 0.3, r as f32 / h as f32) } else { 1.0 };
-                    let col = col.lit(deep);
+                    let col = match self.check.filter(|_| !trim) {
+                        // broad stripes both ways, darkest where they cross
+                        Some(o) => col.mix(o, 0.42 * ((c / 4 % 3 == 0) as u32 as f32) + 0.42 * ((r % 7 < 2) as u32 as f32)),
+                        None => col,
+                    }
+                    .lit(deep);
                     front.push(vert(g[r * w + c], n, col, mat::CLOTH, part));
                     back.push(vert(g[r * w + c] - n * 0.005, -n, col.lit(0.80), mat::CLOTH, part));
                 }

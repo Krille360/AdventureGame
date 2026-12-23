@@ -1,0 +1,476 @@
+//! What the hands do: keys and mouse, what lies within reach, and what happens when one takes hold of it.
+
+use super::depths::DUNGEONS;
+use super::furniture::LOTS;
+use super::wild::Breed;
+use super::wilds::{Deed, Offer};
+use super::*;
+use crate::input::Input;
+use ink::platform::key;
+
+const SKILLS: [(u16, &str); 9] = [(key::F, "dodge"), (key::Z, "z"), (key::X, "x"), (key::C, "c"), (key::R, "r"), (key::G, "g"), (key::V, "v"), (key::T, "t"), (key::Q, "q")];
+const PAGES: [(u16, Page); 6] = [(key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills)];
+
+impl Play {
+    /// Reads the keyboard and the mouse. Gives whether anything was opened.
+    pub fn control(&mut self, input: &Input, dt: f32) {
+        let k = |c: u16| input.hit.contains(&c);
+        // a window can always be left the way one came, unless it says otherwise
+        if self.open != Page::None {
+            self.release_all();
+            self.men[0].wish = None;
+            self.men[0].sprint = false;
+            return;
+        }
+        let sens = self.s.f("sens").clamp(0.2, 3.0);
+        let slow = if self.men[0].draw.is_some() { 0.6 } else { 1.0 };
+        self.view.yaw -= input.look[0] * 0.0024 * sens * slow;
+        self.view.pitch = (self.view.pitch - input.look[1] * 0.0021 * sens * slow).clamp(-1.5, 1.5);
+        if input.wheel != 0.0 {
+            if self.first {
+                if input.wheel < 0.0 {
+                    self.first = false;
+                    self.view.far = 3.0;
+                }
+            } else if self.view.far <= 2.41 && input.wheel > 0.0 {
+                self.first = true;
+            } else {
+                self.view.far = (self.view.far - input.wheel * 0.6).clamp(2.4, 15.0);
+            }
+        }
+        let [x, z] = input.axis();
+        let (f, r) = (Vec3::heading(self.view.yaw), v3(-self.view.yaw.cos(), 0., self.view.yaw.sin()));
+        let alive = self.men[0].alive && self.nap.is_none();
+        let wish = f * z + r * x;
+        let run = input.held.contains(&key::LSHIFT);
+        let h = &mut self.men[0];
+        h.wish = (alive && wish.flat() > 0.01).then_some(wish);
+        h.sprint = run && h.wish.is_some() && h.guard <= 0.0 && h.draw.is_none();
+        self.reeling = input.buttons[0] || input.held.contains(&key::E) || input.held.contains(&key::SPACE);
+        if input.lost {
+            self.release_all();
+        }
+        if k(key::ESC) {
+            self.open = Page::Menu;
+            return;
+        }
+        for (c, p) in PAGES {
+            if k(c) {
+                self.open = p;
+                self.snd("page", None, 0.7);
+                return;
+            }
+        }
+        if !alive {
+            return;
+        }
+        if self.angling.is_some() {
+            let pull = input.pressed[0] || k(key::E) || k(key::SPACE);
+            if pull {
+                self.tug();
+            }
+            self.fish(dt, self.reeling);
+            if self.men[0].wish.is_some() && self.angling.as_ref().is_some_and(|a| !matches!(a.state, wilds::Bite::Fight)) {
+                self.angling = None;
+                self.men[0].tool = "";
+            }
+            return;
+        }
+        if k(key::SPACE) {
+            self.jump(0);
+        }
+        for (i, b) in ["lmb", "rmb", "c"].into_iter().enumerate() {
+            if input.pressed[i] {
+                self.press(0, b);
+            }
+            if !input.buttons[i] && self.men[0].held.contains_key(b) && !(b == "c" && input.held.contains(&key::C)) {
+                self.release(0, b);
+            }
+        }
+        for (c, s) in SKILLS {
+            if k(c) {
+                self.press(0, s);
+            }
+            if !input.held.contains(&c) && self.men[0].held.contains_key(s) && !(s == "c" && input.buttons[2]) {
+                self.release(0, s);
+            }
+        }
+        for i in 0..4 {
+            if k(key::N1 + i) {
+                self.quick(i as usize);
+            }
+        }
+        if k(key::N5) {
+            self.eat_best();
+        }
+        if k(key::N6) {
+            self.open = Page::Camp;
+        }
+        if k(key::N7) {
+            self.sip();
+        }
+        if k(key::N9) {
+            self.umbrella();
+        }
+        if k(key::Y) {
+            self.ride();
+        }
+        if k(key::E) {
+            if let Some(o) = self.offers[0].take() {
+                self.take_hold(o.what);
+            }
+        }
+        if k(key::O) {
+            if let Some(o) = self.offers[1].take() {
+                self.take_hold(o.what);
+            }
+        }
+    }
+    fn release_all(&mut self) {
+        let held: Vec<&'static str> = self.men[0].held.keys().copied().collect();
+        for b in held {
+            self.release(0, b);
+        }
+    }
+    fn umbrella(&mut self) {
+        if self.s.word("umbrella").is_empty() {
+            return self.tell("You have no umbrella. The Draper on the market square sells them, and so do most armourers.");
+        }
+        if self.men[0].mount.is_some() {
+            return self.tell("Reins in one hand, umbrella in the other? No.");
+        }
+        let on = !self.s.on("brolly");
+        self.s.set("brolly", on as u32 as f64);
+        self.snd("equip", None, 0.5);
+    }
+
+    // ---------- what is within reach ----------
+    pub fn reach_out(&mut self) {
+        self.offers = [None, None];
+        if self.angling.is_some() || !self.men[0].alive || self.nap.is_some() {
+            return;
+        }
+        let me = &self.men[0];
+        let (p, calm) = (me.pos, me.calm);
+        let up = |q: Vec3| (q.y - p.y).abs() < 3.5;
+        let mut l: Vec<Offer> = Vec::new();
+        let mut offer = |at: Vec3, r: f32, text: &str, what: Deed, other: bool| {
+            let d = (at - p).flat();
+            if d < r && up(v3(at.x, if at.y == 0.0 { p.y } else { at.y }, at.z)) {
+                l.push(Offer { at, d, text: text.into(), what, other });
+            }
+        };
+        let spot = |k: &str| self.w.built.spot(k).pos;
+        if let Some(d) = &self.deep {
+            offer(d.up, 2.8, if d.f > 0 { "Climb to the floor above" } else { "Leave the dungeon" }, Deed::Up, false);
+            if d.f > 0 {
+                offer(d.up, 2.8, "Leave the dungeon", Deed::Leave, true);
+            }
+            let last = d.f + 1 == d.def().floors.len();
+            if d.clear && !last {
+                offer(d.down, 3.0, &format!("Descend to floor {}", d.f + 2), Deed::Down, false);
+            } else if d.clear {
+                offer(d.down, 3.0, "Return to the surface", Deed::Leave, false);
+            } else {
+                offer(d.down, 3.0, "Sealed. The guardian still stands", Deed::Sealed, false);
+            }
+            for (i, n) in d.nodes.iter().enumerate() {
+                offer(n.pos, 2.0, &format!("Mine {}", if n.kind == "gem" { "cave ruby" } else { n.kind }), Deed::Dig(i), false);
+            }
+            for (i, c) in d.chests.iter().enumerate().filter(|c| !c.1 .2) {
+                offer(c.0, 2.2, "Open the coffer", Deed::Coffer(i), false);
+            }
+        } else {
+            for (i, d) in DUNGEONS.iter().enumerate() {
+                offer(self.gate(i).0, 4.6, &format!("Enter {}", d.name), Deed::Gate(i), false);
+            }
+            let inside = hall_at(p.x, p.z).is_some();
+            if calm > 1.5 && me.mount.is_none() {
+                if let Some((t, _)) = self.camp.tent {
+                    offer(t, 2.6, "Sleep in the tent", Deed::SleepTent, false);
+                    offer(t, 2.6, "Pack up the tent", Deed::Strike, true);
+                }
+                if let Some((q, clean)) = self.water_near() {
+                    offer(q, 9.0, if clean { "Drink and fill your waterskins" } else { "Drink from the water" }, Deed::Drink, false);
+                    if !clean && self.s.on("rod") {
+                        offer(q, 9.0, "Cast your line", Deed::Cast, true);
+                    }
+                }
+                if !in_city(p.x, p.z, 0.0) && !inside && p.x < DEPTH {
+                    if let Some((g, tree)) = self.grown_here() {
+                        let tool = self.s.on("tools.knife") || self.s.on("tools.axe");
+                        if tree {
+                            if g.picks < 4 {
+                                offer(g.pos, 9.0, if tool { "Gather leaves and bark" } else { "Pick leaves" }, Deed::Forage, false);
+                            }
+                            offer(g.pos, 9.0, if self.s.on("tools.saw") { "Saw down the tree" } else { "Chop down the tree" }, Deed::Chop, true);
+                        } else {
+                            offer(g.pos, 9.0, match g.kind {
+                                Plant::Bush => "Search the bush for herbs",
+                                Plant::Glowcap => "Pick the glowcap",
+                                _ => "Pick up stones",
+                            }, Deed::Forage, false);
+                        }
+                    }
+                }
+            }
+            // shops of one's own
+            for (i, lot) in LOTS.iter().enumerate() {
+                if (lot.x - p.x).abs() > 16.0 || (lot.z - p.z).abs() > 16.0 {
+                    continue;
+                }
+                let within = lot.has(p, 0.4);
+                if !self.rents(i) {
+                    offer(v3(lot.out[0], 0., lot.out[1]), 3.4, "Read the notice: shop to let", Deed::Lot(i), false);
+                    if within {
+                        offer(p, 3.0, "Read the notice: shop to let", Deed::Lot(i), false);
+                    }
+                    continue;
+                }
+                if !within {
+                    continue;
+                }
+                let mut used = false;
+                for it in self.room(i).map_or(&[][..], |r| &r.items) {
+                    let f = it.def();
+                    let desk = matches!(f.id, "counter" | "corner");
+                    let (x, z) = lot.at(it.x, it.z);
+                    let q = v3(x, 0., z);
+                    if f.what.is_empty() && !desk && f.room == 0 || (q - p).flat() > f.size[0].max(f.size[1]) + 1.5 {
+                        continue;
+                    }
+                    used = true;
+                    let (t, d) = if desk { ("Mind the shop", Deed::Lot(i)) } else if f.room > 0 { ("Stock the shelves", Deed::Shelves(i)) } else {
+                        match f.what {
+                            "forge" => ("Work the forge", Deed::Bench("forge")),
+                            "brew" => ("Brew potions", Deed::Bench("brew")),
+                            "cook" => ("Cook", Deed::Bench("cook")),
+                            _ => ("Sleep", Deed::SleepBed(0)),
+                        }
+                    };
+                    offer(q, 4.0, t, d, false);
+                }
+                if !used {
+                    offer(p, 1.5, "Mind the shop", Deed::Lot(i), false);
+                }
+                offer(p, 9.0, "Furnish", Deed::Furnish(i), true);
+            }
+            // the Guild
+            offer(spot("guild.board"), 3.2, "Read the quest board", Deed::Board, false);
+            offer(spot("hollow.board"), 2.8, "Read the notes", Deed::Board, false);
+            if p.x > DEPTH {
+                offer(spot("office.door"), 2.2, "Go downstairs", Deed::StairDown, false);
+            } else {
+                let open = self.s.u("upstairs") >= 2;
+                offer(spot("guild.stairs"), 1.8, if open { "Go up to the guildmaster" } else { "The stairs" }, Deed::Stair, false);
+                offer(spot("guild.bunk"), 1.7, "Rest on a bunk", Deed::SleepBed(1), false);
+            }
+            // people
+            let fine = self.owed(self.land) > 0.0;
+            let hunted = self.wanted.contains_key(&Who::Man(0));
+            let mut chat = (2.6, None);
+            for f in self.folk.iter().filter(|f| f.c.active && !f.c.dead && f.state == folk::Calm::Calm) {
+                let (d, q) = (f.d, f.c.pos);
+                let gap = (q - p).flat();
+                if gap > 6.0 {
+                    continue;
+                }
+                if f.role == folk::Role::Guard {
+                    if hunted && calm > 1.5 {
+                        offer(q, 5.0, "Surrender", Deed::Bail, false);
+                    } else if fine && !hunted && f.realm == self.land {
+                        offer(q, 3.0, "Pay your fine", Deed::Bail, false);
+                    }
+                }
+                let name = self.name_of(f);
+                if d.named || !d.ruler.is_empty() || !d.court.is_empty() || !d.elder.is_empty() {
+                    offer(q, if d.royal { 5.0 } else { 3.6 }, &format!("Talk to {name}"), Deed::Talk(f.c.id), false);
+                } else if d.keeper && !d.shop.is_empty() {
+                    offer(q, 3.9, &if d.title.is_empty() { name } else { format!("{name}, {}", d.title) }, Deed::Talk(f.c.id), false);
+                } else if gap < chat.0 && f.foe == Who::None && turn(self.view.yaw, (q - p).yaw()).abs() < 1.2 {
+                    chat = (gap, Some((q, name, f.c.id)));
+                }
+            }
+            if let (_, Some((q, name, id))) = chat {
+                offer(q, 2.6, &format!("Talk to {name}"), Deed::Talk(id), false);
+            }
+            for m in self.men.iter().filter(|m| m.id > 0 && m.alive && m.rogue == Who::None && !m.in_bout && m.helper.is_none()) {
+                if m.rival.is_some() || m.mate.is_some() {
+                    offer(m.pos, 3.0, &format!("Talk to {}", m.name), Deed::TalkMan(m.id), false);
+                }
+            }
+            if me.mount.is_none() {
+                for q in self.w.built.row("stalls4") {
+                    offer(q.pos, 2.4, "Pat the horse", Deed::Pat, false);
+                }
+            }
+            for (i, c) in CHESTS.iter().enumerate() {
+                if (c[0] - p.x).abs() < 4.0 && !self.s.on(&format!("chest.{i}")) {
+                    offer(v3(c[0], 0., c[1]), 3.0, "Open chest", Deed::Chest(i), false);
+                }
+            }
+            for (i, w) in SHRINES.iter().enumerate() {
+                if (w.1 + 3.0 - p.x).abs() < 4.0 && self.s.on(&format!("found.{i}")) {
+                    offer(v3(w.1 + 3.0, 0., w.2), 3.0, "Travel by waystone", Deed::Stone(i), false);
+                }
+            }
+        }
+        let sketch = self.s.on("job.4");
+        for f in self.foes.iter().filter(|f| f.c.active && (f.c.pos - p).flat() < 26.0) {
+            let q = f.c.pos;
+            if f.c.lootable() {
+                let big = matches!(f.sort, foes::Sort::Dragon(_));
+                let q = if big { p + (q - p) * ((((q - p).flat() - 6.0).max(0.0)) / (q - p).flat().max(0.1)) } else { q };
+                offer(v3(q.x, 0., q.z), 2.6 + f.c.r, &format!("Carve {}", f.c.name), Deed::Carve(f.c.id), false);
+            }
+            match &f.sort {
+                foes::Sort::Dragon(d) if d.at_peace() && !f.c.dead => {
+                    let far = ((q - p).flat() - 14.0).max(0.0);
+                    offer(p + Vec3::heading(0.0) * far, 8.0, &format!("Speak with {}", f.c.name.split(',').next().unwrap_or("")), Deed::Dragon(d.i), false);
+                }
+                foes::Sort::Animal(_) if sketch && !f.c.dead => {
+                    let id = f.c.name.to_lowercase();
+                    if matches!(id.as_str(), "hare" | "fox" | "deer") && !self.s.on(&format!("sketch.{id}")) {
+                        offer(q, 8.0, &format!("Sketch the {id}"), Deed::Study(f.c.id), false);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if let Some(q) = self.near_fire(5.0) {
+            let own = self.camp.fire.is_some_and(|f| (f.0 - q).flat() < 1.0) || self.w.built.fires.iter().any(|f| (f.village || !f.camp.is_empty()) && (f.pos - q).flat() < 1.0);
+            offer(q, 5.0, if own { "Cook and rest" } else { "Cook" }, Deed::Hearth, false);
+        }
+        for o in l {
+            let i = o.other as usize;
+            if self.offers[i].as_ref().is_none_or(|b| o.d < b.d) {
+                self.offers[i] = Some(o);
+            }
+        }
+    }
+    /// Does what was offered.
+    pub fn take_hold(&mut self, d: Deed) {
+        match d {
+            Deed::Talk(id) => self.talk_to(id),
+            Deed::TalkMan(id) => {
+                let m = self.m(id);
+                let (rival, mate, p) = (m.rival, m.mate, m.pos);
+                let me = self.men[0].pos;
+                self.mm(id).yaw = (me - p).yaw();
+                self.men[0].yaw = (p - me).yaw();
+                if let Some(r) = rival {
+                    let line = party::RIVALS[r].line.to_string();
+                    self.open = Page::Rival(r, line);
+                } else if let Some(i) = mate {
+                    let _ = i;
+                    self.open = Page::Party;
+                }
+            }
+            Deed::Dragon(i) => {
+                let line = if self.standing(i) > 28.0 { "Sit. Tell me what the world is doing without me." } else { "Well? You did not climb all this way to stare at my teeth." };
+                self.open = Page::Wyrm(i, line.into());
+            }
+            Deed::Carve(id) => {
+                if let Some(i) = self.foes.iter().position(|f| f.c.id == id) {
+                    self.butcher(i);
+                }
+            }
+            Deed::Chest(i) => self.open_chest(i),
+            Deed::Stone(_) => self.open = Page::Map,
+            Deed::Board => self.open = Page::Board,
+            Deed::Forage => self.forage(),
+            Deed::Chop => self.chop(),
+            Deed::Drink => self.drink_from(),
+            Deed::Cast => self.cast_line(),
+            Deed::SleepTent => self.open = Page::Rest(true),
+            Deed::SleepBed(_) => self.open = Page::Rest(false),
+            Deed::Strike => self.strike_tent(true),
+            Deed::Feed => self.feed_fire(),
+            Deed::Fire => self.build_fire(),
+            Deed::Hearth => self.open = Page::Kitchen(false),
+            Deed::Up => {
+                if let Some((d, f)) = self.deep.as_ref().map(|d| (d.d, d.f)) {
+                    if f > 0 { self.enter(d, f - 1) } else { self.surface() }
+                }
+            }
+            Deed::Down => {
+                if let Some((d, f)) = self.deep.as_ref().map(|d| (d.d, d.f)) {
+                    self.black = 0.8;
+                    self.enter(d, f + 1);
+                }
+            }
+            Deed::Leave => self.surface(),
+            Deed::Sealed => self.tell("The seal hums. It will not break while its guardian lives."),
+            Deed::Dig(i) => self.dig(i),
+            Deed::Coffer(i) => self.open_coffer(i),
+            Deed::Gate(d) => self.open = Page::Gate(d),
+            Deed::Lot(l) => self.open = Page::Lot(l),
+            Deed::Furnish(l) => self.open = Page::Decor(l),
+            Deed::Shelves(l) => self.open = Page::Shelves(l),
+            Deed::Bench("forge") => {
+                let c = CLASSES.iter().position(|c| c.id == self.men[0].cls.id).unwrap_or(0);
+                self.open = Page::Forge(c, true);
+            }
+            Deed::Bench("brew") => self.open = Page::Brew(true),
+            Deed::Bench(_) => self.open = Page::Kitchen(true),
+            Deed::Study(id) => {
+                let Some(f) = self.foe(id) else { return };
+                let name = f.c.name.clone();
+                self.s.set(&format!("sketch.{}", name.to_lowercase()), 1.0);
+                self.earn(25u32);
+                self.snd("quest", None, 1.0);
+                self.tell(format!("Sketched: {name}"));
+            }
+            Deed::Stair => {
+                if self.s.u("upstairs") >= 2 { self.climb(true, false) } else { self.open = Page::Upstairs }
+            }
+            Deed::StairDown => self.climb(false, false),
+            Deed::Bail => self.open = Page::Guard,
+            Deed::Pat => {
+                let p = self.men[0].pos;
+                if let Some(q) = self.w.built.row("stalls4").into_iter().map(|q| q.pos).min_by(|a, b| (*a - p).flat().total_cmp(&(*b - p).flat())) {
+                    let me = &mut self.men[0];
+                    me.yaw = (q - p).yaw();
+                    me.play(&clips::GATHER, 1.0);
+                    self.snd("snort", Some(q), 1.0);
+                    self.fx.icon(q + v3(0., 2.6, 0.), Shape::Heart, 0xd9737c, Icon { size: 0.6, life: 1.0, ..Default::default() });
+                }
+            }
+        }
+    }
+    fn talk_to(&mut self, id: u32) {
+        let Some(i) = self.folk.iter().position(|f| f.c.id == id) else { return };
+        let (d, q) = (self.folk[i].d, self.folk[i].c.pos);
+        let me = self.men[0].pos;
+        self.men[0].yaw = (q - me).yaw();
+        self.trail.clear();
+        let f = &mut self.folk[i];
+        f.heed = true;
+        if d.job.is_empty() && !d.sit && !d.keeper {
+            f.c.yaw = (me - q).yaw();
+        }
+        f.express(4, 2.0);
+        self.host = Some(id);
+        self.open = self.page_for(i);
+    }
+    fn open_chest(&mut self, i: usize) {
+        self.s.set(&format!("chest.{i}"), 1.0);
+        let c = CHESTS[i];
+        let p = v3(c[0], self.height(c[0], c[1]), c[1]);
+        self.s.add("gold", 45.0);
+        self.earn(40u32);
+        self.snd("coin", Some(p), 1.0);
+        self.fx.spark(p + v3(0., 0.8, 0.), 0xf0d27a, 22, 6.0, 0.06, 0.5, None);
+        self.loot("gold".into(), 45, "");
+        if i % 4 == 1 {
+            self.give("potion", 1);
+        }
+        let n = self.s.all("chest.").count();
+        self.tell(format!("Chest {n} of {}", CHESTS.len()));
+        self.store();
+    }
+    /// What an animal is called in the book of beasts.
+    pub fn breed(id: &str) -> Option<&'static Breed> {
+        super::wild::BREEDS.iter().find(|b| b.name.eq_ignore_ascii_case(id))
+    }
+}

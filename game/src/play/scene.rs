@@ -1,0 +1,405 @@
+//! Everything that is drawn: the world, those who live in it, and the weather around the camera.
+
+use super::depths::*;
+use super::foes::Sort;
+use super::folk::Role;
+use super::*;
+use crate::world::sky;
+
+fn still(mesh: &gl::Mesh, model: Mat4, centre: Vec3, radius: f32) -> Fixed<'_> {
+    Fixed { mesh, model, centre, radius, shadow: true, two_sided: true, flash: [0.0; 4] }
+}
+/// The hour of the light. The day is counted from the morning, and evening comes a little past its middle.
+pub fn sun_hour(d: f32) -> f32 {
+    const K: [(f32, f32); 8] = [(0.0, 7.4), (0.25, 12.5), (0.46, 16.8), (0.56, 19.4), (0.66, 21.2), (0.86, 28.4), (0.94, 30.2), (1.0, 31.4)];
+    let i = K.iter().position(|k| k.0 > d).unwrap_or(7).max(1);
+    let (a, b) = (K[i - 1], K[i]);
+    lerp(a.1, b.1, ((d - a.0) / (b.0 - a.0)).clamp(0.0, 1.0)) % 24.0
+}
+/// Which model somebody of a calling fights with.
+pub fn weapon_of(cls: &str, tier: usize) -> String {
+    match cls {
+        "knight" | "smith" => format!("hammer{tier}"),
+        "hunter" => format!("bow{tier}"),
+        "mage" => format!("staff{tier}"),
+        "alchemist" => "flask".into(),
+        _ => format!("sword{tier}"),
+    }
+}
+
+impl World {
+    /// Everything built, with doors ajar and sails turning.
+    pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, time: f32, night: f32, deep: bool) {
+        let b = &self.built;
+        b.still.iter().for_each(|q| q.draw(s, eye, 900.0));
+        let mut sheet = |mesh, p: Vec3, q: Quat, far: f32| {
+            if (p - eye).flat() < far {
+                s.figures.push(Figure { mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
+            }
+        };
+        for (m, p, yaw) in &b.signs {
+            sheet(m, *p, Quat::axis(Vec3::Y, *yaw), 220.0);
+        }
+        for (i, (p, yaw, m)) in b.hangs.iter().enumerate() {
+            sheet(m, *p, Quat::axis(Vec3::Y, *yaw) * Quat::axis(v3(0., 0., 1.), (time * 1.3 + i as f32 * 2.0).sin() * 0.06), 160.0);
+        }
+        for d in b.doors.iter().filter(|d| (d.pos - eye).flat() < 240.0) {
+            s.fixed.push(still(&b.door_mesh[d.mesh], Mat4::trs(d.pos, Quat::axis(Vec3::Y, d.base - d.side * d.open * 1.7), Vec3::ONE), d.pos, 6.0));
+        }
+        for p in b.pools.iter().filter(|p| (p.centre - eye).len() - p.radius < p.reach) {
+            s.glass.push(still(&p.mesh, Mat4::ID, p.centre, p.radius));
+        }
+        if deep {
+            return;
+        }
+        self.ground.draw(s);
+        self.flora.draw(s);
+        for p in b.mills.iter().filter(|p| (**p - eye).flat() < 560.0) {
+            s.fixed.push(still(&b.sails, Mat4::trs(*p, Quat::axis(v3(0., 0., 1.), time * 0.5), Vec3::ONE), *p, 7.0));
+        }
+        if night > 0.15 && (b.beam - eye).flat() < 700.0 {
+            for k in [0.0, PI] {
+                s.glass.push(Fixed { flash: [1.0, 0.93, 0.72, -(0.05 + night * 0.16)], ..still(&b.ray, Mat4::trs(b.beam, Quat::axis(Vec3::Y, time * 0.5 + k), Vec3::ONE), b.beam, 200.0) });
+            }
+        }
+    }
+}
+
+/// Where somebody has their weapon: drawn, ready to be used, or in hands that are free for it.
+#[derive(Clone, Copy)]
+pub struct Arms {
+    pub out: bool,
+    pub ready: bool,
+    pub held: bool,
+}
+/// The weapon of a class, in the hand or where it rests, and what belongs to it.
+pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str, tier: usize, w: Arms) {
+    let mesh = a.mesh(&weapon_of(cls, tier), 0);
+    let hip = p.cast.rig.at.hip.x;
+    let back = |x: f32, y: f32, z: f32, turn: Quat| p.hold(CHEST) * Mat4::trs(v3(x, y, z), turn, Vec3::ONE);
+    let axis = |a: Vec3, t: f32| Quat::axis(a, t);
+    let (side, z) = (v3(1., 0., 0.), v3(0., 0., 1.));
+    let mut put = |mesh: &'a gl::Mesh, m: Mat4| s.fixed.push(still(mesh, m, p.pos, 2.5));
+    match cls {
+        "swordsman" => {
+            // hangs at the left side, a little back, and swings with the hips
+            let rest = p.hold(HIPS) * Mat4::trs(v3(0.150 + hip * 0.45, 0.115, 0.03), axis(side, PI + 0.62) * axis(z, 0.10), Vec3::ONE);
+            let long = a.models.get(&weapon_of(cls, tier)).span().1.y;
+            put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(1.45, long / 0.99, 1.6)));
+            put(mesh, if w.out { p.hold(WEAPON) } else { rest });
+        }
+        "hunter" => {
+            put(&a.quiver, back(-0.08, 0.14, -0.20, axis(z, -0.4)));
+            put(mesh, if w.out || w.ready { p.hold(HAND_L) * Mat4::at(v3(0., -0.08, 0.02)) } else { back(0.02, 0.10, -0.25, axis(z, 0.7)) });
+        }
+        "knight" => {
+            put(&a.shield, if w.ready { p.hold(FORE_L) * Mat4::trs(v3(0.07, -0.17, 0.0), axis(Vec3::Y, PI / 2.0), Vec3::ONE) } else { back(0.0, 0.08, -0.17, axis(Vec3::Y, PI)) });
+            put(mesh, if w.out { p.hold(WEAPON) } else { back(0.16, 0.36, -0.24, axis(z, PI - 0.5)) });
+        }
+        "alchemist" => {
+            if w.out && w.ready {
+                put(mesh, p.hold(WEAPON));
+            }
+        }
+        "smith" if !w.out => put(mesh, back(0.16, 0.36, -0.22, axis(z, PI - 0.5))),
+        _ if w.out || w.held => put(mesh, p.hold(WEAPON)),
+        _ => put(mesh, back(0.10, 0.10, -0.20, axis(z, 0.4))),
+    }
+}
+
+impl Play {
+    /// The light just now, with clouds, storms and torches.
+    pub fn env(&self) -> Env {
+        let p = self.men[0].pos;
+        let deep = self.deep.as_ref();
+        let mut e = sky::env(sun_hour(self.s.f("clock")), self.time);
+        e.night = self.night;
+        e.wind = [self.wind.x, self.wind.z];
+        let inside = indoors(p.x, p.z).is_some();
+        if let Some(d) = deep {
+            // no sun and no sky down here, only torches
+            let f = hex(d.def().fog).vec();
+            let glow = hex(d.def().light).vec();
+            (e.top, e.low, e.night, e.fog) = (f * 0.8, f, 1.0, 0.021);
+            e.sun_col = glow * 0.16;
+            e.shade = f * 1.5 + v3(0.24, 0.24, 0.29);
+            e.sun = v3(0.3, 0.9, 0.2).norm();
+        } else {
+            let (c, r) = (self.sky.cloud, self.sky.rain);
+            let grey = v3(0.46, 0.52, 0.60) * ((1.0 - 0.72 * self.night) * (1.0 - 0.34 * r));
+            e.top = e.top.lerp(grey, c * 0.85);
+            e.low = e.low.lerp(grey, c * 0.74);
+            e.sun_col = e.sun_col.lerp(v3(0.8, 0.86, 0.95) * e.sun_col.len() * 0.58, c * 0.6) * (1.0 - 0.55 * c);
+            e.shade = e.shade.lerp(grey * 1.05, c * 0.5);
+            e.fog += r * 0.0055;
+            e.wet = if inside { 0.0 } else { r };
+            e.cloud = c;
+            e.flash = self.sky.flash;
+            if self.sky.flash > 0.0 {
+                e.shade += v3(0.5, 0.52, 0.6) * self.sky.flash * if inside { 0.25 } else { 0.8 };
+            }
+        }
+        // the nearest lamps and fires throw light
+        let mut l: Vec<(f32, [f32; 4])> = Vec::new();
+        let by_day: f32 = if inside { 0.62 } else { 0.0 };
+        let dark = by_day.max(e.night);
+        let near = |q: Vec3| (q - p).flat() < 46.0 && (q.y - p.y).abs() < 14.0;
+        if let Some(d) = deep {
+            l.extend(d.lamps.iter().filter(|q| near(**q)).map(|q| ((*q - p).len(), [q.x, q.y, q.z, 13.0 + (self.time * 9.0 + q.x).sin() * 0.6])));
+        } else {
+            l.extend(self.w.built.lamps.iter().filter(|q| near(q.pos)).map(|q| ((q.pos - p).len(), [q.pos.x, q.pos.y, q.pos.z, if inside { 13.0 } else { 8.5 } * dark])));
+            l.extend(self.room_lights().filter(|q| near(q.0)).map(|(q, fire)| ((q - p).len(), [q.x, q.y, q.z, if fire { 9.0 } else { 8.0 } * dark.max(0.35)])));
+        }
+        for (q, size) in self.fires().filter(|q| near(q.0)) {
+            l.push(((q - p).len() - 5.0, [q.x, q.y + 1.0, q.z, (6.0 + size * 4.0) * (0.35 + 0.65 * e.night) * (0.93 + 0.07 * (self.time * 9.0).sin() * (self.time * 5.3).sin())]));
+        }
+        for s in &self.shots {
+            if !s.trail.is_empty() {
+                l.push((0.0, [s.pos.x, s.pos.y, s.pos.z, 5.0]));
+            }
+        }
+        l.retain(|l| l.1[3] > 0.1);
+        l.sort_by(|a, b| a.0.total_cmp(&b.0));
+        e.lamps = l.into_iter().take(8).map(|l| l.1).collect();
+        if inside {
+            // light that has bounced around a room
+            e.shade = e.shade.lerp(v3(0.93, 0.85, 0.78), 0.75);
+        }
+        e.push = [p.x, p.y, p.z, 0.9];
+        let h = &self.men[0];
+        let low = if h.alive && h.life < h.max * 0.25 { 0.5 + (self.time * 5.0).sin() * 0.15 } else { 0.0 };
+        e.hurt = self.pain.max(low).min(1.0).max(if self.fallen > 0.0 { 1.0 } else { 0.0 });
+        e.speed = self.fx.speed;
+        e.dim = (self.dim * 2.0).min(1.0);
+        if let Some(q) = &self.showing {
+            e.cut = q.cut;
+            (e.shade, e.push, e.wet) = (e.shade.lerp(v3(1.0, 0.94, 0.88), 0.5), [0.0; 4], 0.0);
+        }
+        e
+    }
+    pub fn scene<'a>(&'a self, eye: Vec3) -> Scene<'a> {
+        let me = &self.men[0];
+        let deep = me.pos.x > DEPTH;
+        let mut s = Scene { focus: if self.showing.is_some() { self.view.cam.to } else { me.pos }, ..Default::default() };
+        self.w.draw(&mut s, eye, self.time, self.night, deep);
+        if let Some(d) = &self.deep {
+            self.dungeon(&mut s, d, eye);
+        } else if !deep {
+            self.things(&mut s, eye);
+        }
+        self.draw_rooms(&mut s, eye);
+        if let Some(b) = &self.notes {
+            b.draw(&mut s, eye);
+        }
+        // whoever stands in the way of the camera is not drawn
+        let veiled = |p: Vec3| (p - eye).flat() < 1.1 && (p.y + 1.4 - eye.y).abs() < 1.8;
+        for f in &self.men {
+            if f.gone || f.hidden > 0.0 && f.id > 0 || (f.pos - eye).flat() > 120.0 || f.id > 0 && veiled(f.pos) {
+                continue;
+            }
+            if f.id == 0 && (!self.first && self.view.now < 1.0 || self.showing.is_some()) {
+                continue;
+            }
+            self.man(&mut s, f, eye);
+        }
+        for f in &self.folk {
+            if (f.c.pos - eye).flat() > 90.0 || veiled(f.c.pos) {
+                continue;
+            }
+            if let Form::Person(p) = &f.form {
+                p.draw(&mut s, self.time, eye);
+                if f.role == Role::Guard {
+                    s.fixed.push(still(self.a.mesh("spear", 0), p.hold(WEAPON), p.pos, 2.5));
+                }
+                if let Some(u) = f.umbrella {
+                    self.parasol(&mut s, p, u, 1.0);
+                }
+            }
+        }
+        for f in &self.foes {
+            if !f.c.active || (f.c.pos - eye).flat() > 240.0 {
+                continue;
+            }
+            let t = f.c.tint();
+            match &f.form {
+                Form::Person(p) => {
+                    p.draw(&mut s, self.time, eye);
+                    if !f.holds.is_empty() && !f.c.dead {
+                        s.fixed.push(Fixed { flash: t, ..still(self.a.mesh(f.holds, 0), p.hold(WEAPON), p.pos, 2.5) });
+                    }
+                }
+                Form::Puppet(p) => p.draw(&mut s, f.c.pos + v3(0., f.c.height * 0.5, 0.), t),
+                Form::None => {}
+            }
+        }
+        for q in &self.shots {
+            let c = hex(q.colour);
+            let d = q.vel.norm();
+            let m = Mat4::trs(q.pos, Quat::axis(Vec3::Y, d.yaw()) * Quat::axis(v3(1., 0., 0.), -d.y.clamp(-1.0, 1.0).asin()) * Quat::axis(v3(0., 0., 1.), q.spin * q.t), Vec3::ONE * q.size);
+            self.a.put(&mut s, q.prop, m, q.pos, 1.5, c, 1.0);
+        }
+        for t in &self.fx.things {
+            self.a.put(&mut s, t.prop, t.model(), t.p, 6.0, t.c, t.see());
+        }
+        self.camping(&mut s);
+        self.fx.draw(&mut s, eye);
+        self.falling(&mut s, eye);
+        s
+    }
+    /// Somebody who fights, with what they carry.
+    fn man<'a>(&'a self, s: &mut Scene<'a>, f: &'a Fighter, eye: Vec3) {
+        if let Some(h) = &f.mount {
+            h.draw(s, f.pos + v3(0., 1.0, 0.), [0.0; 4]);
+        }
+        let p = match &f.form {
+            Form::Person(p) => p,
+            Form::Puppet(p) => return p.draw(s, f.pos + v3(0., 0.6, 0.), if f.flash > 0.0 { [1.0, 1.0, 1.0, f.flash * 0.6] } else { [0.0; 4] }),
+            Form::None => return,
+        };
+        let glass = matches!(f.helper, Some(Helper::Mirage));
+        p.draw(s, self.time, eye);
+        if glass {
+            return;
+        }
+        if let Some(u) = f.umbrella {
+            self.parasol(s, p, u, p.anim.carry);
+        }
+        if !f.tool.is_empty() || !f.eats.is_empty() {
+            let (name, bone) = if f.tool.is_empty() { (format!("held.{}", f.eats), HAND_R) } else { (format!("tool.{}", f.tool), WEAPON) };
+            if self.a.models.has(&name) {
+                let grip = if bone == HAND_R { p.hold(HAND_R) * Mat4::at(v3(0., -0.09, 0.03)) } else { p.hold(WEAPON) };
+                s.fixed.push(still(self.a.mesh(&name, 0), grip, p.pos, 2.5));
+            }
+        }
+        let tier = if f.id == 0 { self.s.gear(f.cls.id, 'w') } else { (f.level as usize / 5).min(13) };
+        let riding = f.mount.is_some();
+        let busy = !f.tool.is_empty() || !f.eats.is_empty();
+        arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0 && !riding, held: !riding && !busy });
+    }
+    /// An umbrella in the left hand, upright and leaning a little into the wind.
+    fn parasol<'a>(&'a self, s: &mut Scene<'a>, p: &Person, id: &'static str, open: f32) {
+        let Some(m) = self.a.parasols.get(id) else { return };
+        let l = self.wind.flat();
+        let lean = (l / 18.0).min(0.3);
+        let up = (v3(0., 1., 0.) - self.wind * (lean / l.max(0.1))).norm();
+        let hand = p.hold(HAND_L).point(v3(0.0, -0.085, 0.02));
+        let q = Quat::between(Vec3::Y, up);
+        let k = open.max(0.15);
+        s.fixed.push(still(&m.0, Mat4::trs(hand, q, Vec3::ONE * p.scale), hand, 1.5));
+        s.fixed.push(still(&m.1, Mat4::trs(hand + up * 0.65 * p.scale, q, v3(k, 2.4 - 1.4 * k, k) * p.scale), hand, 1.5));
+    }
+    /// Chests, waystones and whatever else stands around in the open.
+    fn things<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
+        for (i, c) in CHESTS.iter().enumerate() {
+            let d = (v3(c[0], 0., c[1]) - eye).flat();
+            if d > 90.0 {
+                continue;
+            }
+            let p = v3(c[0], self.w.solids.height(c[0], c[1]), c[1]);
+            let m = Mat4::trs(p, Quat::axis(Vec3::Y, i as f32 * 1.3), Vec3::ONE);
+            s.fixed.push(still(&self.a.chest[0], m, p, 1.5));
+            s.fixed.push(still(&self.a.chest[1], m * Mat4::trs(v3(0., 0.62, -0.42), Quat::axis(v3(1., 0., 0.), -self.lid(i) * 1.9), Vec3::ONE), p, 1.5));
+        }
+        for (i, w) in SHRINES.iter().enumerate() {
+            let (x, z) = (w.1 + 3.0, w.2);
+            if (v3(x, 0., z) - eye).flat() > 130.0 {
+                continue;
+            }
+            let p = v3(x, self.w.solids.height(x, z), z);
+            let on = self.s.on(&format!("found.{i}"));
+            let m = Mat4::trs(p, Quat::axis(Vec3::Y, if i > 0 && i != 5 { -PI / 2.0 } else { 0.0 }), Vec3::ONE);
+            let dull = if on { [0.0; 4] } else { [0.10, 0.09, 0.14, 0.45] };
+            s.fixed.push(Fixed { flash: dull, ..still(&self.a.stone[0], m, p, 3.0) });
+            let t = self.time;
+            let gem = if on { Mat4::trs(v3(0., 2.0 + (t * 1.6 + i as f32).sin() * 0.12, 0.), Quat::axis(Vec3::Y, t * 1.2), Vec3::ONE) } else { Mat4::at(v3(0., 1.5, 0.)) };
+            s.fixed.push(Fixed { flash: dull, ..still(&self.a.stone[1], m * gem, p, 3.0) });
+        }
+        for f in &self.fallen_trees {
+            let fall = (f.t / 1.4).clamp(0.0, 1.0).powi(2) * PI / 2.0 * 0.97;
+            let sink = if f.t > 3.0 { (f.t - 3.0) * 0.8 } else { 0.0 };
+            if sink > 3.0 {
+                continue;
+            }
+            let side = Quat::axis(Vec3::Y, f.yaw + PI / 2.0).rot(v3(0., 0., 1.));
+            let m = Mat4::trs(f.at.pos - v3(0., sink, 0.), Quat::axis(side, fall) * Quat::axis(Vec3::Y, f.at.yaw), Vec3::ONE * f.at.scale);
+            s.fixed.push(still(self.w.flora.tree(f.kind), m, f.at.pos, 9.0));
+        }
+    }
+    fn dungeon<'a>(&'a self, s: &mut Scene<'a>, d: &'a Deep, eye: Vec3) {
+        d.still.iter().for_each(|q| q.draw(s, eye, 90.0));
+        for n in &d.nodes {
+            if (n.pos - eye).flat() < 60.0 {
+                s.fixed.push(still(self.a.mesh(&format!("vein.{}", n.kind), 0), Mat4::trs(n.pos, Quat::axis(Vec3::Y, n.yaw), Vec3::ONE * n.size), n.pos, 1.5));
+            }
+        }
+        for (p, yaw, open) in &d.chests {
+            if (*p - eye).flat() < 60.0 {
+                let dull = if *open { [0.06, 0.05, 0.05, 0.5] } else { [0.0; 4] };
+                s.fixed.push(Fixed { flash: dull, ..still(self.a.mesh("coffer", 0), Mat4::trs(*p, Quat::axis(Vec3::Y, *yaw), Vec3::ONE), *p, 1.5) });
+            }
+        }
+        // the seal in front of the stairs down
+        if !d.clear && (d.f + 1 < d.def().floors.len()) {
+            let k = 0.35 + 0.08 * (self.time * 2.0).sin();
+            self.a.put(s, Prop::Dome, Mat4::trs(d.seal, Quat::ID, v3(1.6, 2.4, 0.25)), d.seal, 3.0, hex(d.def().light), k);
+        }
+    }
+    /// The fire and the tent, and the line in the water.
+    fn camping<'a>(&'a self, s: &mut Scene<'a>) {
+        if let Some((p, _)) = self.camp.fire {
+            s.fixed.push(still(&self.a.hearth, Mat4::at(p), p, 1.2));
+        }
+        if let Some((p, yaw)) = self.camp.tent {
+            s.fixed.push(still(&self.a.tent, Mat4::trs(p, Quat::axis(Vec3::Y, yaw), Vec3::ONE), p, 3.0));
+        }
+        if let Some(a) = &self.angling {
+            let tip = self.rod_tip();
+            s.fixed.push(still(&self.a.bob, Mat4::at(a.bob), a.bob, 0.4));
+            // the line hangs in a bow between the rod and the float
+            let slack = 0.5 * (1.0 - a.tension.min(1.0));
+            for i in 0..12 {
+                let q = |i: usize| {
+                    let t = i as f32 / 12.0;
+                    tip.lerp(a.bob, t) - v3(0., (t * PI).sin() * slack, 0.)
+                };
+                let (u, v) = (q(i), q(i + 1));
+                s.fixed.push(still(&self.a.thread, Mat4::trs(u, Quat::between(Vec3::Y, (v - u).norm()), v3(1.0, (v - u).len(), 1.0)), u, 0.6));
+            }
+        }
+    }
+    /// Rain and snow in a box that follows the camera.
+    fn falling(&self, s: &mut Scene, eye: Vec3) {
+        let k = self.sky.rain;
+        if k < 0.03 || self.sky.inside {
+            return;
+        }
+        let snow = self.sky.snow;
+        let (n, fall, drift) = if snow { (420, -2.1, 1.1) } else { (620, -19.0, 0.75) };
+        let mut r = Rng::new(77);
+        let t = self.time as f64;
+        let dim = 1.0 - self.night * 0.5;
+        let c = |v: f32| (v * dim) as u8;
+        let wrap = |a: f32, v: f32, e: f32, w: f32| (((a as f64 + v as f64 * t - e as f64) % w as f64 + w as f64) % w as f64) as f32 - w / 2.0 + e;
+        for _ in 0..(n as f32 * k.min(1.0)) as usize {
+            let (a, b, h, j) = (r.f() * 26.0, r.f() * 26.0, r.f() * 14.0, r.f());
+            let p = v3(wrap(a, self.wind.x * drift, eye.x, 26.0), wrap(h, fall, eye.y, 14.0), wrap(b, self.wind.z * drift, eye.z, 26.0));
+            let d = (p - eye).flat();
+            if d < 0.7 {
+                continue;
+            }
+            let i = if snow { Inst { pos: p + v3((t as f32 + j * 9.0).sin() * 0.3, 0., 0.), scale: 0.03 + j * 0.03, yaw: 90.0, tint: [c(244.), c(248.), c(252.), 210] } } else { Inst { pos: p, scale: 0.42, yaw: 20.0, tint: [c(214.), c(228.), c(242.), 105] } };
+            s.sprites.push(i);
+        }
+        if snow {
+            return;
+        }
+        // rings where drops hit the ground
+        let mut ring = Rng::new((self.time * 9.0) as u32 * 31 + 5);
+        for _ in 0..(34.0 * k) as usize {
+            let (a, d) = (ring.f() * TAU, 1.5 + ring.f().powf(0.6) * 11.0);
+            let (x, z) = (self.men[0].pos.x + a.sin() * d, self.men[0].pos.z + a.cos() * d);
+            let y = self.w.solids.height(x, z).max(WATER) + 0.03;
+            s.sprites.push(Inst { pos: v3(x, y, z), scale: 0.05 + ring.f() * 0.05, yaw: 60.0, tint: [c(230.), c(240.), c(248.), 110] });
+        }
+    }
+}

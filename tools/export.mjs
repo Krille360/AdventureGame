@@ -16,7 +16,7 @@ out += list('PEAKS', 'Hill', M.peaks, p => `Hill { x: ${f(p.x)}, z: ${f(p.z)}, h
 out += list('RANGES', 'Hill', M.ranges, p => `Hill { x: ${f(p.x)}, z: ${f(p.z)}, h: ${f(p.h)}, flat: ${f(p.flat)}, slope: ${f(p.slope)} }`)
 out += list('SEATS', 'Seat', M.seats, p => `Seat { name: ${s(p.name)}, realm: ${realm(p.realm)}, x: ${f(p.x)}, z: ${f(p.z)}, r: ${f(p.r)}, core: ${f(p.core)} }`)
 out += list('STOPS', 'Stop', M.stops, p => `Stop { name: ${s(p.name)}, realm: ${realm(p.realm)}, x: ${f(p[0])}, z: ${f(p[1])} }`)
-out += list('CAMPS', 'Camp', M.camps, p => `Camp { name: ${s(p.name)}, kind: ${s(p.kind)}, boss: ${s(p.bossName)}, x: ${f(p.x)}, z: ${f(p.z)}, r: ${f(p.r)}, count: ${p.count} }`)
+out += list('CAMPS', 'Camp', M.camps, p => `Camp { id: ${s(p.id)}, name: ${s(p.name)}, kind: ${s(p.kind)}, boss: ${s(p.bossName)}, x: ${f(p.x)}, z: ${f(p.z)}, r: ${f(p.r)}, count: ${p.count} }`)
 out += list('HALLS', 'Hall', M.halls, p => `Hall { id: ${s(p.id)}, name: ${s(p.name)}, sub: ${s(p.sub ?? '')}, x: ${f(p.x)}, z: ${f(p.z)}, w: ${f(p.w)}, d: ${f(p.d)}, h: ${f(p.h)}, up: ${f(p.up ?? 0)}, turn: ${quarter(p.ry)}, roof: ${c(p.roof)}, wall: ${c(p.wall)} }`)
 out += list('STREETS', '[f32; 5]', M.streets, p => `[${p.map(f).join(', ')}]`)
 out += list('ROADS', '[f64; 4]', M.roads, p => `[${p.map(v => String(+v).includes('.') ? v : v + '.').join(', ')}]`)

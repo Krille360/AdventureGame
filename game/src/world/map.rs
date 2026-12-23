@@ -58,6 +58,7 @@ pub struct Stop {
     pub z: f64,
 }
 pub struct Camp {
+    pub id: &'static str,
     pub name: &'static str,
     pub kind: &'static str,
     pub boss: &'static str,
@@ -354,6 +355,26 @@ impl Solids {
     pub fn deck(&mut self, d: Deck) {
         self.decks.push(d);
     }
+    /// Takes away everything east of a line, blocks and floors.
+    pub fn raze(&mut self, x0: f32) {
+        self.blocks.retain(|k, v| {
+            if (k.0 + 1) as f32 * 12.0 > x0 {
+                v.retain(|b| b.x < x0);
+            }
+            !v.is_empty()
+        });
+        self.decks.retain(|d| d.x0 < x0 - 4.0);
+    }
+    pub fn unblock(&mut self, x: f32, z: f32) {
+        self.blocks.values_mut().for_each(|v| v.retain(|b| (b.x - x).abs() > 0.01 || (b.z - z).abs() > 0.01));
+    }
+    /// The floor something stands on.
+    fn foot(&self, b: &Block) -> f32 {
+        if b.x > DEPTH { self.height(b.x, b.z) } else { soil(b.x, b.z) }
+    }
+    pub fn all(&self) -> impl Iterator<Item = Block> + '_ {
+        self.blocks.iter().flat_map(|(k, l)| l.iter().filter(move |b| ((b.x / 12.0).floor() as i32, (b.z / 12.0).floor() as i32) == *k)).copied()
+    }
     pub fn near(&self, x: f32, z: f32) -> &[Block] {
         self.blocks.get(&((x / 12.0).floor() as i32, (z / 12.0).floor() as i32)).map_or(&[], |v| v)
     }
@@ -399,7 +420,7 @@ impl Solids {
             }
         }
         // the sea lets one wade a little way out, no farther
-        if p.x.abs() > 1000.0 || p.z.abs() > 1000.0 {
+        if p.x < DEPTH && (p.x.abs() > 1000.0 || p.z.abs() > 1000.0) {
             for _ in 0..40 {
                 if shore(p.x as f64, p.z as f64) > -9.0 {
                     break;
@@ -416,7 +437,7 @@ impl Solids {
         for i in 1..=n as usize {
             let t = i as f32 / n;
             let p = from.lerp(to, t);
-            if p.y < self.height(p.x, p.z) + 0.15 || self.near(p.x, p.z).iter().any(|b| b.h > 2.2 && p.y < soil(b.x, b.z) + b.h && (p.x - b.x).abs() < b.a + r && (p.z - b.z).abs() < b.b + r) {
+            if p.y < self.height(p.x, p.z) + 0.15 || self.near(p.x, p.z).iter().any(|b| b.h > 2.2 && p.y < self.foot(b) + b.h && (p.x - b.x).abs() < b.a + r && (p.z - b.z).abs() < b.b + r) {
                 return ((i - 1) as f32 / n).max(0.0);
             }
         }
@@ -424,14 +445,47 @@ impl Solids {
     }
 }
 
+/// The camp of the outcasts, hidden in the wild.
+pub const HOLLOW: (f32, f32, f32) = (-430.0, 110.0, 17.0);
+/// East of here lies nothing but rooms: castles from within, and the dungeons.
+pub const DEPTH: f32 = 2600.0;
+/// Where the floors of the dungeons are laid out, one at a time.
+pub const PIT: f32 = DEPTH + 260.0;
+/// Distance to safe ground, and the way out of it.
+pub fn sanctuary(x: f32, z: f32) -> (f32, Vec3) {
+    let d = haven(x, z);
+    if d > 12.0 {
+        return (d, Vec3::ZERO);
+    }
+    (d, v3(haven(x + 0.5, z) - haven(x - 0.5, z), 0., haven(x, z + 0.5) - haven(x, z - 0.5)).norm())
+}
+/// Which people rule over the town here, if there is one.
+pub fn city_at(x: f32, z: f32, m: f32) -> Option<&'static str> {
+    if in_city(x, z, m) {
+        return Some("empire");
+    }
+    SEATS.iter().find(|c| (x - c.x as f32).hypot(z - c.z as f32) < c.r as f32 + m).map(|c| realm_id(c.realm))
+}
+pub fn realm_id(r: Realm) -> &'static str {
+    match r {
+        Realm::Empire => "empire",
+        Realm::Elf => "elf",
+        Realm::Beast => "beast",
+        Realm::Human => "human",
+    }
+}
 /// Distance to the nearest town or village. Below zero is inside, where no monster goes.
 pub fn haven(x: f32, z: f32) -> f32 {
     let dx = (CITY.x0 - 6.0 - x).max(x - CITY.x1 - 6.0);
     let dz = (CITY.back - 6.0 - z).max(z - CITY.z1 - 6.0);
     let mut d = if dx <= 0.0 && dz <= 0.0 { dx.max(dz) } else { dx.max(0.0).hypot(dz.max(0.0)) };
+    if x > DEPTH {
+        return 99.0;
+    }
     for s in &STOPS {
         d = d.min((x - s.x as f32).hypot(z - s.z as f32) - 25.0);
     }
+    d = d.min((x - HOLLOW.0).hypot(z - HOLLOW.1) - 25.0);
     for s in &SEATS {
         d = d.min((x - s.x as f32).hypot(z - s.z as f32) - s.r as f32 - 5.0);
     }
@@ -507,3 +561,5 @@ mod tests {
         assert!((p.x - 157.6).abs() < 1e-3 && (p.z - 201.0).abs() < 1e-3, "{p:?}");
     }
 }
+/// The names under which the shops of each large town keep their books, in the order of `SEATS`.
+pub const SHOPS_OF: [&str; 8] = ["elf", "beast", "human", "wintermere", "goosegate", "barley-cross", "whitby-hollow", "lunareth"];

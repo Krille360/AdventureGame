@@ -64,7 +64,7 @@ pub struct Anim {
     side: f32,
     sway: f32,
     drop: f32,
-    blink: f32,
+    pub blink: f32,
     /// An expression that passes, and how long it has left.
     pub mood: usize,
     pub mood_for: f32,
@@ -74,6 +74,10 @@ pub struct Anim {
     /// Where to look, in radians away from straight ahead.
     pub look: [f32; 2],
     pub grip: bool,
+    /// Leans into a turn at speed.
+    pub lean: f32,
+    /// How far the left hand holds something up, such as an umbrella.
+    pub carry: f32,
     /// How far the arms are held out to clear a wide skirt.
     pub spread: f32,
     /// Set for one frame when a foot lands.
@@ -81,7 +85,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         self.clip = Some(c);
@@ -273,6 +277,15 @@ impl Anim {
                 }
                 if k.fall != 0.0 {
                     fall = ease(0.15, 0.75, self.t).powi(2) * k.fall;
+                }
+            }
+        }
+        t[HIPS][2] += self.lean;
+        if self.carry > 0.01 {
+            let k = self.carry;
+            for (b, v) in [(ARM_L, [-0.62, -0.25, 0.10]), (FORE_L, [-1.75, 0.0, 0.0]), (HAND_L, [0.25, 0.0, 0.0]), (HAND_L + 1, [0.0, 0.0, -1.25]), (HAND_L + 2, [0.0, 0.0, -1.35]), (HAND_L + 3, [0.10, 0.35, -0.55])] {
+                for j in 0..3 {
+                    t[b][j] = lerp(t[b][j], v[j], k);
                 }
             }
         }

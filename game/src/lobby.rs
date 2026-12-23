@@ -1,0 +1,875 @@
+//! Before the game: the heroes one has, and the mirror where a new one is made.
+
+use crate::actors::{body::*, clips, hair, person::*};
+use crate::play::fx::Prop;
+use crate::input::Input;
+use crate::play::data::CLASSES;
+use crate::play::fighter::{stance_of, uniform};
+use crate::play::icons;
+use crate::play::kinds::class;
+use crate::play::scene::{arms, Arms};
+use crate::play::stage::{Shot2, Stage};
+use crate::play::*;
+use crate::save::*;
+use crate::ui::*;
+use crate::actors::anim::*;
+use ink::mesh::*;
+use ink::platform::key;
+use ink::render::*;
+use ink::ui::*;
+use ink::*;
+use std::rc::Rc;
+
+pub const INK: u32 = 0x241d2e;
+pub const PAPER: u32 = 0xefe6d2;
+pub const PAPER2: u32 = 0xe2d5ba;
+pub const RED: u32 = 0xa93a3f;
+const FINE: u32 = 0x6b5d63;
+
+const SKIN: [u32; 8] = [0xfae0c8, 0xf6d3b8, 0xe8b890, 0xd09a70, 0xa8744c, 0x74503a, 0xdcd4e2, 0xf8dacc];
+const GREEN: [u32; 8] = [0x7f9a5c, 0x6b8a4f, 0x8fa86a, 0x9aa05c, 0x6f8f7a, 0xa08a62, 0x5f7a6a, 0xb0a070];
+const HELL: [u32; 8] = [0xd8a0a0, 0xb9a2b8, 0xc96a5a, 0x8a5a7a, 0xa9b0d0, 0x7a6a9a, 0xe8d6dc, 0x6a4a5a];
+const HAIR: [u32; 12] = [0x2a2434, 0x5a3a2a, 0x8a4a30, 0xc98a5a, 0xe0bb5c, 0xefe6c8, 0xdfe6ea, 0xb0403d, 0xd98a9b, 0x7a5ac0, 0x4f86b8, 0x4c8f7a];
+const EYES: [u32; 8] = [0x4f86b8, 0x5a8a5a, 0x7a5a3a, 0xd9a441, 0xc0453f, 0x8a62b0, 0x4fb0a8, 0x8a8790];
+const CLOTH: [u32; 10] = [0x2d4468, 0x7c2f38, 0x3f6b48, 0x4a4377, 0x7a5a3d, 0xc08a3a, 0x3a3547, 0xd8dcd4, 0x8f6f9a, 0x2f7f84];
+const FUR: [u32; 8] = [0x8a8790, 0xd89a55, 0xc8662f, 0x6b4a34, 0x3a3540, 0xefe4d2, 0xd3a45a, 0xb99a78];
+const HORN: [u32; 6] = [0x2a1f28, 0xe6dcc4, 0x7c2f38, 0xc99a45, 0x4a4377, 0xd8dcd4];
+const EMBER: [u32; 6] = [0xff4a5a, 0xff8a3a, 0xb05aff, 0x4fd0ff, 0x6af07a, 0xffd24a];
+const LEGC: [u32; 6] = [0x2a2434, 0xf4efe6, 0x7c2f38, 0x35507f, 0x5b4a3a, 0x8f6f9a];
+const SHOEC: [u32; 6] = [0x6d4634, 0x2a2434, 0x7c2f38, 0xd8dcd4, 0x35507f, 0xc08a3a];
+type List = &'static [(u8, &'static str)];
+const TOPS: [List; 2] = [&[(0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt")], &[(10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
+const BOTTOMS: [List; 2] = [&[(0, "Pleated miniskirt"), (1, "Tartan miniskirt"), (2, "Swinging miniskirt"), (3, "Leather miniskirt"), (4, "Layered miniskirt"), (5, "Long skirt with slit"), (6, "Shorts"), (7, "High-cut shorts"), (8, "Sarong"), (9, "Ribbon briefs"), (10, "Battle skirt"), (11, "Trousers")], &[(11, "Trousers"), (6, "Shorts")]];
+const LEGS: List = &[(0, "Bare"), (1, "Thigh-highs"), (2, "Garter straps"), (3, "Stockings"), (4, "Fishnet"), (5, "Leather straps")];
+const SHOES: [List; 2] = [&[(0, "Ankle boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Heels"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (0, "Short boots"), (4, "Sandals"), (5, "Barefoot")]];
+const SHOW: [List; 2] = [&[(0, "Covered"), (1, "Fitted"), (2, "Daring"), (3, "Bold")], &[(0, "Buttoned"), (1, "Open collar"), (2, "Open shirt"), (3, "Bare chest")]];
+const KIN: List = &[(1, "Cat"), (2, "Wolf"), (3, "Fox"), (4, "Hare"), (5, "Bear"), (6, "Lion")];
+const NAMES: [[&[&str]; 2]; 5] = [
+    [&["Mira", "Runa", "Sable", "Tamsin", "Elin"], &["Kai", "Alden", "Ivo", "Leif", "Soren"]],
+    [&["Aerin", "Nimue", "Thessaly", "Lirien"], &["Lorien", "Sylas", "Caelum", "Ilphas"]],
+    [&["Tikka", "Saffi", "Nyx", "Zuri"], &["Ruk", "Brann", "Grove", "Hask"]],
+    [&["Ushka", "Shara", "Zelga", "Varka"], &["Gorrak", "Drogh", "Thokk", "Rendar"]],
+    [&["Lilura", "Vesna", "Mirax", "Oriel", "Sethra"], &["Azrik", "Malvo", "Corvin", "Zarel", "Dezmor"]],
+];
+const PEOPLES: [(&str, Race, &str, &str); 5] = [
+    ("human", Race::Human, "Human", "Everywhere, and always late for something."),
+    ("elf", Race::Elf, "Elf", "Long ears, longer opinions. At home in Elowyn."),
+    ("beast", Race::Beast, "Beastfolk", "Ears, tail and claws. At home in Rukhara."),
+    ("orc", Race::Orc, "Orc", "Tusks, shoulders and a short temper. You begin among the outcasts in the wilds: folk fear you, and city guards draw steel on sight."),
+    ("demon", Race::Demon, "Demon", "Horns, wings and a very bad reputation. You begin among the outcasts in the wilds: folk fear you, and city guards draw steel on sight."),
+];
+fn skins(p: usize) -> &'static [u32; 8] {
+    [&SKIN, &SKIN, &SKIN, &GREEN, &HELL][p]
+}
+/// Coat, cape and scarf as each class wears them.
+fn dyes(cls: &str) -> (u32, Option<u32>, Option<u32>) {
+    match cls {
+        "knight" => (0x35507f, Some(0x7c2f38), None),
+        "hunter" => (0x4c6b48, Some(0x3e5a41), Some(0xa93a3f)),
+        "mage" => (0x4a4377, None, None),
+        "alchemist" => (0x7a5a3d, None, Some(0xa93a3f)),
+        "smith" => (0x6b4030, None, Some(0xa93a3f)),
+        _ => (0x2d4468, Some(0x2d4468), Some(0xa93a3f)),
+    }
+}
+/// Somebody of each class for the pictures one chooses from.
+pub fn model_of(cls: &'static str) -> Look {
+    let (f, style, hair, iris) = match cls {
+        "knight" => (true, hair::Style::Braid, 0xe0bb5c, 0x4f86b8),
+        "hunter" => (true, hair::Style::Ponytail, 0x8a4a30, 0x5a8a5a),
+        "mage" => (true, hair::Style::Long, 0x7a5ac0, 0x8a62b0),
+        "alchemist" => (false, hair::Style::Wild, 0xdfe6ea, 0x4fb0a8),
+        "smith" => (false, hair::Style::Short, 0x8a4a30, 0x7a5a3a),
+        _ => (false, hair::Style::Wild, 0x2a2434, 0x4f86b8),
+    };
+    let (coat, cape, scarf) = dyes(cls);
+    let mut l = Look { build: Build { female: f, muscle: if cls == "smith" { 0.9 } else if f { 0.25 } else { 0.5 }, bust: 0.55, ..Default::default() }, hair: hex(hair), iris: hex(iris), style, outfit: uniform(cls), main: hex(coat), second: hex(cape.unwrap_or(0x3a3547)), ..Default::default() };
+    l.wear = Wear { chosen: true, cape: cape.map(hex), scarf: scarf.map(hex), hat: cls == "mage", show: if f { 2 } else { 1 }, ..l.wear };
+    l.extra.beard = cls == "smith";
+    l
+}
+
+/// What the lobby wants done.
+pub enum Wish {
+    Nothing,
+    Play(u32),
+    Settings,
+    Quit,
+}
+pub struct Lobby {
+    pub heroes: Vec<Save>,
+    pub maker: Option<Box<Maker>>,
+    /// Asked twice before a hero is let go.
+    sure: Option<u32>,
+    scroll: f32,
+    pub click: bool,
+}
+fn text_button(ui: &mut Ui, r: Rect, t: &str, main: bool, see: f32) -> bool {
+    let over = ui.over(r);
+    if main {
+        ui.fill(r, tint(if over { INK } else { RED }, see));
+        ui.text(r.x + r.w * 0.5, r.y + r.h * 0.5 + 6.5, HEAD_F, 18.0, Align::Mid, tint(PAPER, see), t);
+    } else {
+        let w = ui.text(r.x + r.w * 0.5, r.y + r.h * 0.5 + 5.0, BOLD, 14.0, Align::Mid, tint(if over { RED } else { INK }, see), t);
+        ui.fill(rect(r.x + (r.w - w) * 0.5, r.y + r.h * 0.5 + 8.0, w, 1.2), tint(if over { RED } else { INK }, see));
+    }
+    ui.pressed(r)
+}
+pub fn card(ui: &mut Ui, r: Rect) {
+    ui.fill(rect(r.x + 9.0, r.y + 9.0, r.w, r.h), tint(INK, 1.0));
+    ui.fill(r, tint(INK, 1.0));
+    ui.fill(r.inset(3.0), tint(PAPER, 1.0));
+}
+impl Lobby {
+    pub fn new() -> Lobby {
+        let mut heroes = Save::heroes();
+        heroes.sort_by(|a, b| b.get("played").total_cmp(&a.get("played")));
+        Lobby { heroes, maker: None, sure: None, scroll: 0.0, click: false }
+    }
+    /// The heroes, over the painting.
+    pub fn roster(&mut self, ui: &mut Ui, stage: &mut Stage) -> Wish {
+        let mut wish = Wish::Nothing;
+        let n = self.heroes.len();
+        let free = Save::free_slot().is_some();
+        let rows = (n + free as usize) as f32;
+        let w = 520.0;
+        let h = (24.0 + 38.0 + 12.0 + rows * 102.0 + 44.0).min(ui.h * 0.92);
+        let r = rect(ui.w - ui.w * 0.06 - w, (ui.h - h) * 0.5, w, h);
+        card(ui, r);
+        ui.text(r.x + 26.0, r.y + 49.0, HEAD_F, 25.0, Align::Left, tint(INK, 1.0), if n > 0 { "Welcome back" } else { "Welcome" });
+        let view = rect(r.x + 3.0, r.y + 68.0, w - 6.0, h - 68.0 - 50.0);
+        let most = (rows * 102.0 - view.h).max(0.0);
+        if view.has(ui.mouse.pos) {
+            self.scroll = (self.scroll - ui.mouse.wheel * 60.0).clamp(0.0, most);
+        }
+        ui.clip(view);
+        let mut y = view.y + 4.0 - self.scroll;
+        let mut gone = None;
+        for s in &self.heroes {
+            let q = rect(r.x + 26.0, y, w - 52.0, 92.0);
+            ui.fill(q, tint(PAPER2, 1.0));
+            let face = rect(q.x + 9.0, q.y + 9.0, 74.0, 74.0);
+            ui.fill(face, tint(0x6d8fb0, 1.0));
+            let name = format!("card.{}", s.slot);
+            stage.want(&name, &attired(s), "", 0, Shot2::Bust);
+            ui.picture(face, &name, [0.0, 1.0, 1.0, 0.0], [1.0; 4]);
+            ui.text(q.x + 97.0, q.y + 33.0, HEAD_F, 19.0, Align::Left, tint(INK, 1.0), &s.name);
+            ui.text(q.x + 97.0, q.y + 54.0, BODY, 13.0, Align::Left, tint(FINE, 1.0), &format!("Level {} {}", s.level(), class(s.cls()).name));
+            let at = s.word("at");
+            ui.text(q.x + 97.0, q.y + 73.0, BODY, 13.0, Align::Left, tint(FINE, 1.0), if at.is_empty() { "Lightholm" } else { at });
+            let play = rect(q.x + q.w - 108.0, q.y + 9.0, 94.0, 46.0);
+            if text_button(ui, play, "Play", true, 1.0) {
+                wish = Wish::Play(s.slot);
+            }
+            let sure = self.sure == Some(s.slot);
+            let del = rect(q.x + q.w - 118.0, q.y + 57.0, 114.0, 30.0);
+            if text_button(ui, del, if sure { "Really delete?" } else { "Delete" }, false, 1.0) {
+                if sure { gone = Some(s.slot) } else { self.sure = Some(s.slot) }
+            }
+            y += 102.0;
+        }
+        if free {
+            let q = rect(r.x + 26.0, y, w - 52.0, 92.0);
+            let over = ui.over(q);
+            ui.fill(q, tint(if over { 0xf6e6bd } else { PAPER2 }, 1.0));
+            ui.fill(rect(q.x + 9.0, q.y + 9.0, 74.0, 74.0), tint(0x6d8fb0, 1.0));
+            ui.text(q.x + 46.0, q.y + 58.0, HEAD_F, 34.0, Align::Mid, tint(PAPER, 1.0), "+");
+            ui.text(q.x + 97.0, q.y + 44.0, HEAD_F, 19.0, Align::Left, tint(INK, 1.0), "New hero");
+            ui.text(q.x + 97.0, q.y + 65.0, BODY, 13.0, Align::Left, tint(FINE, 1.0), &format!("{n} of 12 places used"));
+            if ui.pressed(q) {
+                self.maker = Some(Box::new(Maker::new()));
+            }
+        }
+        ui.unclip();
+        let y = r.y + h - 44.0;
+        if text_button(ui, rect(r.x + 18.0, y, 80.0, 32.0), "Settings", false, 1.0) {
+            wish = Wish::Settings;
+        }
+        if text_button(ui, rect(r.x + w - 74.0, y, 56.0, 32.0), "Quit", false, 1.0) {
+            wish = Wish::Quit;
+        }
+        if let Some(slot) = gone {
+            Save::remove(slot);
+            self.sure = None;
+            self.heroes.retain(|s| s.slot != slot);
+            stage.forget(ui, "card.");
+        }
+        wish
+    }
+}
+/// The clothes of somebody saved, as they wear them.
+pub fn attired(s: &Save) -> Look {
+    let mut l = fighter::attire(&s.look, s.cls(), s.gear(s.cls(), 'a'));
+    l.extra.helm = false;
+    l
+}
+
+// ---------- the mirror ----------
+struct Show {
+    meshes: Vec<gl::Mesh>,
+}
+impl Show {
+    fn new() -> Show {
+        let stone = |b: &mut Builder| {
+            b.bar(v3(0., -0.24, 0.), v3(0., -0.02, 0.), 1.30, 1.34, 48, hex(0x8f869a), mat::STONE);
+            b.next().bar(v3(0., -0.05, 0.), v3(0., 0.0, 0.), 1.12, 1.10, 48, hex(0xc9c0b4), mat::STONE);
+            for i in 0..12 {
+                let a = i as f32 / 12.0 * TAU;
+                b.next().block(v3(a.sin() * 1.22, 0.0, a.cos() * 1.22), Vec3::ONE * 0.09, v3(0.6, a, 0.6), hex(if i % 3 > 0 { 0xd9a441 } else { 0x8fd0ea }), if i % 3 > 0 { mat::METAL } else { mat::GLOW });
+            }
+        };
+        let mut b = Builder::new();
+        stone(&mut b);
+        // mountains far behind, three rows deep
+        let mut m = Builder::new();
+        let mut r = Rng::new(7);
+        for (z, y, a, c) in [(-46.0f32, 1.6f32, 5.4f32, 0x7c93b0), (-36.0, 0.2, 3.6, 0x5f7a94), (-28.0, -1.4, 2.4, 0x47607a)] {
+            let pts: Vec<Vec3> = (0..=26).map(|i| v3((i as f32 - 13.0) * 4.6, y + r.range(0.0, a), z)).collect();
+            for w in pts.windows(2) {
+                let (p, q) = (w[0], w[1]);
+                m.next().quad([v3(p.x, -30.0, z), v3(q.x, -30.0, z), q, p], hex(c), mat::GLOW);
+            }
+        }
+        Show { meshes: vec![b.upload(), m.upload()] }
+    }
+}
+pub struct Maker {
+    pub look: Look,
+    pub cls: usize,
+    people: usize,
+    pub name: String,
+    page: usize,
+    typing: bool,
+    dyed: bool,
+    furred: bool,
+    roll: f32,
+    high: f32,
+    err: String,
+    /// Which palette stands open: hue, colour and light.
+    mix: Option<(&'static str, [f32; 3])>,
+    yaw: f32,
+    pitch: f32,
+    tilt: f32,
+    zoom: f32,
+    z: f32,
+    model: Option<(Person, Look)>,
+    armed: bool,
+    show: Show,
+    rng: Rng,
+    time: f32,
+}
+fn seg(ui: &mut Ui, x: f32, y: &mut f32, w: f32, l: &[(u8, &str)], on: u8) -> Option<u8> {
+    let mut hit = None;
+    let (mut at, mut row) = (0.0, 0.0);
+    for (v, t) in l {
+        let b = ui.width(BOLD, 14.0, t) + 26.0;
+        if at > 0.0 && at + b > w {
+            (at, row) = (0.0, row + 1.0);
+        }
+        let r = rect(x + at, *y + row * 41.0, b, 36.0);
+        let over = ui.over(r);
+        ui.fill(r, tint(if *v == on { INK } else if over { 0xf6e6bd } else { PAPER2 }, 1.0));
+        ui.text(r.x + 13.0, r.y + 23.0, BOLD, 14.0, Align::Left, tint(if *v == on { PAPER } else { INK }, 1.0), t);
+        if ui.pressed(r) {
+            hit = Some(*v);
+        }
+        at += b + 5.0;
+    }
+    *y += (row + 1.0) * 41.0 - 5.0;
+    hit
+}
+fn title(ui: &mut Ui, x: f32, y: &mut f32, t: &str) {
+    ui.text(x, *y + 28.0, BOLD, 14.0, Align::Left, tint(INK, 1.0), t);
+    *y += 40.0;
+}
+fn slide(ui: &mut Ui, id: u64, x: f32, y: &mut f32, w: f32, v: &mut f32) {
+    ui.slider(id, rect(x, *y, w, 18.0), v, tint(RED, 1.0), tint(0xcbbd9f, 1.0));
+    *y += 24.0;
+}
+fn note(ui: &mut Ui, x: f32, y: &mut f32, w: f32, t: &str) {
+    let h = ui.paragraph(x, *y + 8.0, w, BODY, 12.5, 1.4, tint(FINE, 1.0), t);
+    *y += h + 10.0;
+}
+fn from_hsv(c: [f32; 3]) -> Rgb {
+    let f = |n: f32| {
+        let k = (n + c[0] * 6.0) % 6.0;
+        ((c[2] * (1.0 - c[1] * k.min(4.0 - k).clamp(0.0, 1.0))) * 255.0).round() as u8
+    };
+    Rgb(f(5.0), f(3.0), f(1.0))
+}
+fn to_hsv(c: Rgb) -> [f32; 3] {
+    let (r, g, b) = (c.0 as f32 / 255.0, c.1 as f32 / 255.0, c.2 as f32 / 255.0);
+    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+    let d = hi - lo;
+    let h = if d < 1e-4 { 0.0 } else if hi == r { ((g - b) / d).rem_euclid(6.0) } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    [h / 6.0, if hi > 0.0 { d / hi } else { 0.0 }, hi]
+}
+impl Maker {
+    pub fn new() -> Maker {
+        let (coat, cape, scarf) = dyes("swordsman");
+        let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
+        look.wear = Wear { chosen: true, cape: cape.map(hex), scarf: scarf.map(hex), hat: true, ..look.wear };
+        Maker { look, cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
+    }
+    /// How the figure looks with what is chosen now.
+    fn worn(&self) -> Look {
+        let mut l = fighter::attire(&self.look, CLASSES[self.cls].id, 0);
+        // nobody hides the face while it is being made
+        if self.page == 1 {
+            (l.extra.helm, l.wear.hat) = (false, false);
+        }
+        l
+    }
+    /// The figure on its pedestal. Gives what has to be drawn.
+    pub fn stand(&mut self, a: &Rc<assets::Assets>, input: &Input, panel: bool, dt: f32) {
+        self.time += dt;
+        let want = self.worn();
+        let armed = self.page == 3;
+        if self.model.as_ref().is_none_or(|m| m.1 != want) {
+            // one at a time: while one is being made, further wishes wait
+            if let Some(c) = a.studio.latest(&want) {
+                let mut p = Person::new(c, Stance::None, 0.31);
+                if let Some((old, _)) = &mut self.model {
+                    std::mem::swap(&mut p.anim, &mut old.anim);
+                }
+                self.model = Some((p, want));
+            }
+        }
+        if input.buttons[0] && !panel && !input.pressed[0] {
+            self.yaw += input.drag[0] * 0.012;
+            self.pitch = (self.pitch + input.drag[1] * 0.009).clamp(-1.15, 1.35);
+        }
+        if !panel {
+            self.zoom = (self.zoom + input.wheel * 0.16).clamp(0.0, 1.0);
+        }
+        self.z = damp(self.z, self.zoom, 6.0, dt);
+        self.tilt = damp(self.tilt, self.pitch, 12.0, dt);
+        let time = self.time;
+        if let Some((m, _)) = &mut self.model {
+            let c = &CLASSES[self.cls];
+            m.pos = Vec3::ZERO;
+            m.yaw = self.yaw;
+            m.anim.stance = if armed && !matches!(c.id, "hunter" | "alchemist") { stance_of(c.stance) } else { Stance::None };
+            m.anim.grip = armed && c.id != "hunter";
+            if armed != self.armed && armed {
+                m.anim.play(if c.id == "swordsman" { &clips::TWIRL } else if matches!(c.id, "mage" | "alchemist") { &clips::INSPECT } else { &clips::LOOK }, 1.0);
+            }
+            m.update(dt, time, Gait { ready: armed, ..Default::default() }, v3(0.4 + 0.3 * (time * 0.6).sin(), 0., 0.2), true);
+        }
+        self.armed = armed;
+    }
+    pub fn camera(&self, aspect: f32) -> Camera {
+        let (skull, k) = self.model.as_ref().map_or((1.63, 1.0), |(m, l)| (m.cast.body.skull.y, l.scale()));
+        let head = skull * k;
+        // from head to toe, or close to the face
+        let d = lerp(5.3, 1.45, self.z);
+        let y = lerp(0.98 * k, head - 0.02, self.z);
+        let fov = 30.0f32.to_radians();
+        // the figure stands in the free part to the right
+        let off = -0.13 * aspect * 2.0 * d * (fov * 0.5).tan();
+        let dir = v3(0., self.tilt.sin(), self.tilt.cos());
+        let at = v3(off, y, 0.);
+        Camera { eye: at + dir * d, to: at, fov }
+    }
+    pub fn env(&self) -> Env {
+        let mut e = crate::world::sky::env(10.5, self.time);
+        (e.top, e.low) = (hex(0x2b4a7a).vec(), hex(0xe2c8a6).vec());
+        (e.sun, e.sun_col, e.shade) = (v3(0.45, 0.80, 0.70).norm(), v3(1.02, 0.97, 0.90), v3(0.70, 0.68, 0.82));
+        (e.fog, e.cloud, e.push) = (0.0, -0.2, [0.0; 4]);
+        e
+    }
+    pub fn scene<'a>(&'a self, a: &'a assets::Assets, eye: Vec3) -> Scene<'a> {
+        let mut s = Scene::default();
+        let turn = Mat4::trs(Vec3::ZERO, Quat::axis(Vec3::Y, self.yaw * 0.3), Vec3::ONE);
+        for (i, m) in self.show.meshes.iter().enumerate() {
+            s.fixed.push(Fixed { mesh: m, model: if i == 0 { turn } else { Mat4::ID }, centre: Vec3::ZERO, radius: 200.0, shadow: i == 0, two_sided: i > 0, flash: [0.0; 4] });
+        }
+        if let Some((m, _)) = &self.model {
+            m.draw(&mut s, self.time, eye);
+            if self.armed {
+                let c = CLASSES[self.cls].id;
+                arms(a, &mut s, m, c, 0, Arms { out: c != "hunter", ready: true, held: true });
+            }
+        }
+        // sparks that rise around the pedestal
+        for i in 0..26 {
+            let f = i as f32;
+            let r = |k: f32| ((f * 12.9 + k).sin() * 43758.5).fract().abs();
+            let y = (r(1.0) * 3.0 + self.time * (0.2 + r(2.0) * 0.4)) % 3.2;
+            let b = r(3.0) * TAU + y;
+            let d = 1.0 + r(4.0) * 1.8;
+            let p = v3(b.sin() * d, y, b.cos() * d - 0.4);
+            a.put(&mut s, Prop::Glow, Mat4::trs(p, Quat::axis(Vec3::Y, self.time * 2.0), Vec3::ONE * 0.12), p, 0.1, hex([0xffe9a8, 0x8fd0ea, 0xffffff][i % 3]), 1.0);
+        }
+        s
+    }
+    pub fn covers(p: [f32; 2]) -> bool {
+        p[0] < 500.0
+    }
+    fn surprise(&mut self) {
+        let r = &mut self.rng;
+        let p = r.below(5);
+        let f = r.f() < 0.5;
+        let s = !f as usize;
+        self.people = p;
+        self.name = r.pick(NAMES[p][s]).to_string();
+        let mut three = |k: f32| ((r.f() + r.f() + r.f() - 1.5) * 0.35 * k + 0.5).clamp(0.0, 1.0);
+        let l = &mut self.look;
+        l.build = Build { female: f, race: PEOPLES[p].1, jaw: three(1.0), cheeks: three(1.0), nose: three(0.8) - 0.1, ears: three(1.0), chin: three(1.0), point: three(1.0), width: three(1.0), gap: three(1.0), eye_y: three(1.0), mouth_y: three(1.0), wide: three(1.4), ..Default::default() };
+        (l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (three(1.0), three(1.0), three(1.0), three(1.0), three(1.6));
+        let b = &mut l.build;
+        (b.bust, b.seat, b.hips, b.muscle) = (r.f() * 0.9, 0.1 + r.f() * 0.8, 0.2 + r.f() * 0.7, if f { r.f() * 0.6 } else { 0.2 + r.f() * 0.8 });
+        l.skin = hex(skins(p)[r.below(6)]);
+        l.style = styles(f)[r.below(styles(f).len() - 1)].0;
+        l.hair = hex(*r.pick(&HAIR));
+        l.iris = hex(*r.pick(&EYES));
+        l.seed = r.u32() % 900;
+        l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: !f && r.f() < 0.2, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
+        let mut one = |l: List| l[r.below(l.len())].0;
+        let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
+        l.wear = Wear { own: *r.pick(&[0, 1, 2, 2]), top, bottom, legs, shoes, show: r.below(4) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true };
+        l.main = hex(*r.pick(&CLOTH));
+        l.second = l.wear.cape.unwrap_or(hex(*r.pick(&CLOTH)));
+        self.dyed = true;
+    }
+    /// A row of colours, with a palette for any other. Gives the choice; black out of range means none.
+    #[allow(clippy::too_many_arguments)]
+    fn colours(&mut self, ui: &mut Ui, key: &'static str, x: f32, y: &mut f32, w: f32, l: &[u32], now: Option<Rgb>, none: bool) -> Option<Option<Rgb>> {
+        let mut hit = None;
+        let n = l.len() + 1 + none as usize;
+        let per = ((w + 7.0) / 43.0) as usize;
+        for i in 0..n {
+            let r = rect(x + (i % per) as f32 * 43.0, *y + (i / per) as f32 * 43.0, 36.0, 36.0);
+            let c = (i as i32 - none as i32).try_into().ok().and_then(|k: usize| l.get(k)).map(|c| hex(*c));
+            let last = i == n - 1;
+            let on = if last { now.is_some_and(|q| !l.iter().any(|c| hex(*c) == q)) } else { now == c };
+            if on {
+                ui.frame(r.inset(-5.0), 0.0, 4.0, tint(RED, 1.0));
+            }
+            ui.fill(r, tint(INK, 1.0));
+            let q = r.inset(2.0);
+            if last {
+                let m = q.mid();
+                for (k, a) in [0xe2493c, 0xe8b44c, 0x7fa356, 0x4f86b8, 0x8a62b0].into_iter().enumerate() {
+                    let p = |t: f32| { let a = t / 5.0 * TAU; let (s, c) = a.sin_cos(); let d = 16.0 / s.abs().max(c.abs()); [m[0] + s * d, m[1] - c * d] };
+                    let k = k as f32;
+                    ui.shape(&[m, p(k), p(k + 0.5), p(k + 1.0)], tint(a, 1.0), tint(a, 1.0));
+                }
+            } else {
+                ui.fill(q, c.map_or(tint(PAPER2, 1.0), |c| col(c, 1.0)));
+                if c.is_none() {
+                    ui.circle(r.x + 18.0, r.y + 18.0, 8.0, 2.0, tint(INK, 1.0));
+                    ui.line(&[[r.x + 11.0, r.y + 25.0], [r.x + 25.0, r.y + 11.0]], 2.0, tint(INK, 1.0), false);
+                }
+            }
+            if ui.pressed(r) {
+                if last {
+                    self.mix = if self.mix.is_some_and(|m| m.0 == key) { None } else { Some((key, to_hsv(now.unwrap_or(hex(0x888888))))) };
+                } else {
+                    self.mix = None;
+                    hit = Some(c);
+                }
+            }
+        }
+        *y += n.div_ceil(per) as f32 * 43.0 - 3.0;
+        if let Some((_, mut c)) = self.mix.filter(|m| m.0 == key) {
+            // light and depth in the square, hue in the strip below
+            let r = rect(x, *y + 4.0, w, 92.0);
+            let full = from_hsv([c[0], 1.0, 1.0]);
+            ui.fill(r.inset(-2.0), tint(INK, 1.0));
+            for k in 0..24 {
+                let s = |k: f32| k / 24.0;
+                let k = k as f32;
+                let q = rect(r.x + r.w * s(k), r.y, r.w / 24.0 + 0.5, r.h);
+                ui.shaded(q, 0.0, col(Rgb(255, 255, 255).mix(full, s(k + 0.5)), 1.0), [0.0, 0.0, 0.0, 1.0]);
+            }
+            let m = ui.mouse.pos;
+            let mut moved = false;
+            if ui.drag(901, r) {
+                (c[1], c[2]) = (((m[0] - r.x) / r.w).clamp(0.0, 1.0), 1.0 - ((m[1] - r.y) / r.h).clamp(0.0, 1.0));
+                moved = true;
+            }
+            ui.circle(r.x + c[1] * r.w, r.y + (1.0 - c[2]) * r.h, 6.0, 2.0, tint(if c[2] > 0.5 { INK } else { PAPER }, 1.0));
+            let h = rect(x, r.y + r.h + 8.0, w, 16.0);
+            ui.fill(h.inset(-2.0), tint(INK, 1.0));
+            for k in 0..48 {
+                let k = k as f32 / 48.0;
+                ui.fill(rect(h.x + h.w * k, h.y, h.w / 48.0 + 0.5, h.h), col(from_hsv([k, 1.0, 1.0]), 1.0));
+            }
+            if ui.drag(902, h) {
+                c[0] = ((m[0] - h.x) / h.w).clamp(0.0, 0.999);
+                moved = true;
+            }
+            ui.frame(rect(h.x + c[0] * h.w - 3.0, h.y - 3.0, 6.0, h.h + 6.0), 0.0, 2.0, tint(INK, 1.0));
+            if moved {
+                self.mix = Some((key, c));
+                hit = Some(Some(from_hsv(c)));
+            }
+            *y += 134.0;
+        }
+        hit
+    }
+
+    /// Draws the panel. Gives true for a finished hero, false for one who gives up.
+    pub fn panel(&mut self, ui: &mut Ui, stage: &mut Stage, input: &Input) -> Option<bool> {
+        let r = rect(48.0, 27.0, 440.0, ui.h - 54.0);
+        let mut out = None;
+        card(ui, r);
+        // the name, and a die for those who cannot decide
+        let field = rect(r.x + 19.0, r.y + 17.0, 344.0, 50.0);
+        if ui.mouse.clicked {
+            self.typing = ui.over(field);
+        }
+        if self.typing {
+            if input.hit.contains(&key::BACKSPACE) {
+                self.name.pop();
+            }
+            for c in input.text.chars().filter(|c| !c.is_control()) {
+                if self.name.chars().count() < 16 {
+                    self.name.push(c);
+                }
+            }
+            if input.hit.contains(&key::ENTER) || input.hit.contains(&key::ESC) {
+                self.typing = false;
+            }
+            self.err.clear();
+        }
+        ui.fill(field, tint(if self.typing { 0x4f86b8 } else { INK }, 1.0));
+        ui.fill(field.inset(2.0), tint(0xfffaf0, 1.0));
+        let blink = self.typing && (self.time * 2.0).fract() < 0.5;
+        let empty = self.name.is_empty() && !self.typing;
+        ui.text(field.x + 14.0, field.y + 33.0, HEAD_F, 21.0, Align::Left, tint(if empty { 0x9a8f86 } else { INK }, 1.0), &if empty { "Name your hero".into() } else { format!("{}{}", self.name, if blink { "|" } else { "" }) });
+        let dice = rect(r.x + 371.0, r.y + 17.0, 50.0, 50.0);
+        ui.fill(dice, tint(INK, 1.0));
+        ui.icon(dice.inset(8.0), icons::line("dice"), 2.0, tint(PAPER, 1.0));
+        if ui.pressed(dice) {
+            self.surprise();
+        }
+        let nav = r.y + 77.0;
+        ui.fill(rect(r.x + 3.0, nav, r.w - 6.0, 47.0), tint(INK, 1.0));
+        for (i, t) in ["People", "Face", "Clothes", "Class"].into_iter().enumerate() {
+            let q = rect(r.x + 3.0 + i as f32 * 108.5, nav + 2.0, 108.5, 43.0);
+            let on = self.page == i;
+            let over = ui.over(q);
+            ui.fill(q, tint(if on { INK } else if over { 0xf6e6bd } else { PAPER2 }, 1.0));
+            ui.text(q.x + 54.0, q.y + 27.0, HEAD_F, 15.0, Align::Mid, tint(if on { PAPER } else { INK }, 1.0), t);
+            if ui.pressed(q) && !on {
+                (self.page, self.roll, self.mix) = (i, 0.0, None);
+                self.zoom = if i == 1 { 1.0 } else { 0.0 };
+            }
+        }
+        let foot = r.y + r.h - 72.0;
+        let view = rect(r.x + 3.0, nav + 47.0, r.w - 6.0, foot - nav - 47.0 - if self.err.is_empty() { 0.0 } else { 46.0 });
+        let most = (self.high - view.h + 20.0).max(0.0);
+        if view.has(ui.mouse.pos) && ui.mouse.wheel != 0.0 {
+            self.roll -= ui.mouse.wheel * 60.0;
+        }
+        self.roll = self.roll.clamp(0.0, most);
+        ui.clip(view);
+        let (x, w) = (r.x + 21.0, r.w - 48.0);
+        let y0 = view.y + 10.0 - self.roll;
+        let mut y = y0;
+        match self.page {
+            0 => self.people(ui, x, &mut y, w),
+            1 => self.face(ui, x, &mut y, w),
+            2 => self.clothes(ui, x, &mut y, w),
+            _ => self.classes(ui, stage, x, &mut y, w),
+        }
+        self.high = y - y0 + 10.0;
+        ui.unclip();
+        if most > 0.0 {
+            let k = view.h / (view.h + most);
+            let t = rect(r.x + r.w - 13.0, view.y + 4.0, 5.0, view.h - 8.0);
+            ui.panel(t, 2.5, tint(INK, 0.15));
+            ui.panel(rect(t.x, t.y + t.h * (1.0 - k) * self.roll / most, 5.0, t.h * k), 2.5, tint(INK, 0.55));
+            if ui.drag(903, rect(t.x - 5.0, t.y, 15.0, t.h)) {
+                self.roll = (((ui.mouse.pos[1] - t.y) / t.h - k * 0.5) / (1.0 - k)).clamp(0.0, 1.0) * most;
+            }
+        }
+        if !self.err.is_empty() {
+            let q = rect(r.x + 19.0, foot - 44.0, r.w - 38.0, 36.0);
+            ui.fill(q, tint(RED, 1.0));
+            ui.text(q.x + 12.0, q.y + 23.0, BOLD, 13.5, Align::Left, tint(PAPER, 1.0), &self.err);
+        }
+        ui.fill(rect(r.x + 3.0, foot, r.w - 6.0, 2.0), tint(INK, 1.0));
+        if text_button(ui, rect(r.x + 19.0, foot + 18.0, 56.0, 36.0), "Back", false, 1.0) {
+            out = Some(false);
+        }
+        if text_button(ui, rect(r.x + r.w - 125.0, foot + 13.0, 106.0, 46.0), "Begin", true, 1.0) {
+            if self.name.trim().chars().count() < 2 {
+                self.err = "Your hero needs a name of at least two letters.".into();
+                self.typing = true;
+            } else {
+                out = Some(true);
+            }
+        }
+        ui.label(ui.w * 0.96, ui.h * 0.97 - 6.0, BODY, 14.0, Align::Right, tint(PAPER, 1.0), "Drag to turn, or up and down to look from above and below. Scroll to zoom.");
+        if input.hit.contains(&key::ESC) && !self.typing && out.is_none() {
+            out = Some(false);
+        }
+        out
+    }
+    fn people(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
+        let f = self.look.build.female;
+        if let Some(v) = seg(ui, x, y, w, &[(0, "Woman"), (1, "Man")], !f as u8) {
+            let f = v == 0;
+            let l = &mut self.look;
+            l.build.female = f;
+            if !styles(f).iter().any(|s| s.0 == l.style) {
+                l.style = styles(f)[0].0;
+            }
+            l.build.muscle = if f { 0.2 } else { 0.55 };
+            let s = v as usize;
+            for (k, t) in [(&mut l.wear.top, TOPS[s]), (&mut l.wear.bottom, BOTTOMS[s]), (&mut l.wear.shoes, SHOES[s])] {
+                if !t.iter().any(|q| q.0 == *k) {
+                    *k = t[0].0;
+                }
+            }
+            if !f {
+                l.wear.legs = 0;
+            }
+        }
+        title(ui, x, y, "People");
+        let l: Vec<(u8, &str)> = PEOPLES.iter().enumerate().map(|(i, p)| (i as u8, p.2)).collect();
+        if let Some(v) = seg(ui, x, y, w, &l, self.people as u8) {
+            let v = v as usize;
+            self.people = v;
+            let l = &mut self.look;
+            l.build.race = PEOPLES[v].1;
+            if !skins(v).iter().any(|c| hex(*c) == l.skin) {
+                l.skin = hex(skins(v)[if v > 2 { 0 } else { 1 }]);
+            }
+            l.extra.kin = if v == 2 { 1 } else { 0 };
+            l.extra.full = false;
+            (l.extra.horns, l.extra.wings, l.extra.mark) = if v == 4 { (1.0, 0.8, hex(EMBER[0])) } else { (0.0, 0.0, hex(0)) };
+            if v == 2 && !self.furred {
+                self.furred = true;
+                l.extra.fur = hex(*self.rng.pick(&FUR));
+            }
+        }
+        note(ui, x, y, w, PEOPLES[self.people].3);
+        if self.people == 2 {
+            title(ui, x, y, "Kin");
+            if let Some(v) = seg(ui, x, y, w, KIN, self.look.extra.kin) {
+                self.look.extra.kin = v;
+            }
+            title(ui, x, y, "Face");
+            if let Some(v) = seg(ui, x, y, w, &[(0, "Mostly human"), (1, "Full beast")], self.look.extra.full as u8) {
+                self.look.extra.full = v == 1;
+            }
+            title(ui, x, y, "Fur");
+            if let Some(Some(c)) = self.colours(ui, "fur", x, y, w, &FUR, Some(self.look.extra.fur), false) {
+                self.look.extra.fur = c;
+            }
+        }
+        if self.people == 4 {
+            title(ui, x, y, "Horns");
+            let mut v = (self.look.extra.horns - 0.4) / 1.4;
+            slide(ui, 910, x, y, w, &mut v);
+            self.look.extra.horns = 0.4 + v * 1.4;
+            *y += 6.0;
+            if let Some(Some(c)) = self.colours(ui, "horn", x, y, w, &HORN, Some(self.look.extra.horn), false) {
+                self.look.extra.horn = c;
+            }
+            title(ui, x, y, "Wings");
+            let on = if self.look.extra.wings == 0.0 { 0 } else if self.look.extra.wings < 1.0 { 1 } else { 2 };
+            if let Some(v) = seg(ui, x, y, w, &[(0, "Hidden"), (1, "Small"), (2, "Large")], on) {
+                self.look.extra.wings = [0.0, 0.8, 1.15][v as usize];
+            }
+            title(ui, x, y, "Ember in the skin");
+            if let Some(Some(c)) = self.colours(ui, "mark", x, y, w, &EMBER, Some(self.look.extra.mark), false) {
+                self.look.extra.mark = c;
+            }
+        }
+        let l = &mut self.look;
+        let f = l.build.female;
+        let b = &mut l.build;
+        for (i, (t, v)) in [("Height", &mut l.tall), ("Build", &mut b.wide), ("Muscles", &mut b.muscle), ("Bust", &mut b.bust), ("Hips", &mut b.hips), ("Bottom", &mut b.seat)].into_iter().enumerate() {
+            if !f && (i == 3 || i == 4) {
+                continue;
+            }
+            title(ui, x, y, t);
+            slide(ui, 920 + i as u64, x, y, w, v);
+        }
+    }
+    fn face(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
+        title(ui, x, y, "Hair");
+        let f = self.look.build.female;
+        let l: Vec<(u8, &str)> = styles(f).iter().enumerate().map(|(i, s)| (i as u8, s.1)).collect();
+        let on = styles(f).iter().position(|s| s.0 == self.look.style).unwrap_or(0);
+        if let Some(v) = seg(ui, x, y, w, &l, on as u8) {
+            self.look.style = styles(f)[v as usize].0;
+        }
+        title(ui, x, y, "Hair colour");
+        if let Some(Some(c)) = self.colours(ui, "hair", x, y, w, &HAIR, Some(self.look.hair), false) {
+            self.look.hair = c;
+        }
+        title(ui, x, y, "Skin");
+        if let Some(Some(c)) = self.colours(ui, "skin", x, y, w, skins(self.people), Some(self.look.skin), false) {
+            self.look.skin = c;
+        }
+        title(ui, x, y, "Eyes");
+        if let Some(Some(c)) = self.colours(ui, "iris", x, y, w, &EYES, Some(self.look.iris), false) {
+            self.look.iris = c;
+        }
+        title(ui, x, y, "Features");
+        let e = &mut self.look.extra;
+        let mut at = x;
+        for (t, v) in [("Beard", &mut e.beard), ("Make-up", &mut e.makeup), ("Scar", &mut e.scar), ("Glasses", &mut e.glasses)] {
+            if f && t == "Beard" {
+                continue;
+            }
+            let b = ui.width(BOLD, 14.0, t) + 26.0;
+            let q = rect(at, *y, b, 36.0);
+            ui.fill(q, tint(if *v { INK } else { PAPER2 }, 1.0));
+            ui.text(q.x + 13.0, q.y + 23.0, BOLD, 14.0, Align::Left, tint(if *v { PAPER } else { INK }, 1.0), t);
+            if ui.pressed(q) {
+                *v = !*v;
+            }
+            at += b + 5.0;
+        }
+        *y += 36.0;
+        let l = &mut self.look;
+        let b = &mut l.build;
+        let half = (w - 14.0) * 0.5;
+        let mut n = 0u64;
+        for (t, rows) in [
+            ("Head", vec![("Head size", &mut b.head), ("Face width", &mut b.width), ("Ears", &mut b.ears)]),
+            ("Jaw and chin", vec![("Jaw", &mut b.jaw), ("Cheeks", &mut b.cheeks), ("Chin length", &mut b.chin), ("Pointed chin", &mut b.point)]),
+            ("Eyes", vec![("Eye size", &mut l.eyes), ("Distance between eyes", &mut b.gap), ("Eye height", &mut b.eye_y), ("Eye tilt", &mut l.tilt), ("Eyebrows", &mut l.brows)]),
+            ("Nose and mouth", vec![("Nose", &mut b.nose), ("Mouth size", &mut l.mouth), ("Mouth height", &mut b.mouth_y), ("Lip colour", &mut l.lips)]),
+        ] {
+            title(ui, x, y, t);
+            let k = rows.len();
+            for (i, (t, v)) in rows.into_iter().enumerate() {
+                let (cx, cy) = (x + (i % 2) as f32 * (half + 14.0), *y + (i / 2) as f32 * 46.0);
+                ui.text(cx, cy + 10.0, BOLD, 13.0, Align::Left, tint(INK, 1.0), t);
+                let mut q = cy + 18.0;
+                slide(ui, 940 + n, cx, &mut q, half, v);
+                n += 1;
+            }
+            *y += k.div_ceil(2) as f32 * 46.0;
+        }
+        if text_button(ui, rect(x, *y + 2.0, 120.0, 32.0), "Reset the shape", false, 1.0) {
+            let (l, d) = (&mut self.look, Look::default());
+            let b = Build { female: f, race: l.build.race, bust: l.build.bust, muscle: l.build.muscle, hips: l.build.hips, seat: l.build.seat, wide: l.build.wide, ..Default::default() };
+            l.build = b;
+            (l.eyes, l.tilt, l.brows, l.mouth, l.lips) = (d.eyes, d.tilt, d.brows, d.mouth, d.lips);
+        }
+        *y += 40.0;
+    }
+    fn clothes(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
+        let s = !self.look.build.female as usize;
+        title(ui, x, y, "Outfit");
+        if let Some(v) = seg(ui, x, y, w, &[(0, "Made for my class"), (1, "Adventurer’s regalia"), (2, "My own wardrobe")], self.look.wear.own) {
+            self.look.wear.own = v;
+        }
+        if self.look.wear.own == 2 {
+            title(ui, x, y, "Top");
+            if let Some(v) = seg(ui, x, y, w, TOPS[s], self.look.wear.top) {
+                self.look.wear.top = v;
+            }
+            title(ui, x, y, "Bottom");
+            if let Some(v) = seg(ui, x, y, w, BOTTOMS[s], self.look.wear.bottom) {
+                self.look.wear.bottom = v;
+            }
+            title(ui, x, y, "Second colour");
+            if let Some(Some(c)) = self.colours(ui, "accent", x, y, w, &CLOTH, Some(self.look.wear.accent), false) {
+                self.look.wear.accent = c;
+            }
+            if s == 0 {
+                title(ui, x, y, "Legs");
+                if let Some(v) = seg(ui, x, y, w, LEGS, self.look.wear.legs) {
+                    self.look.wear.legs = v;
+                }
+                title(ui, x, y, "Leg colour");
+                if let Some(Some(c)) = self.colours(ui, "leg", x, y, w, &LEGC, Some(self.look.wear.leg), false) {
+                    self.look.wear.leg = c;
+                }
+            }
+            title(ui, x, y, "Shoes");
+            if let Some(v) = seg(ui, x, y, w, SHOES[s], self.look.wear.shoes) {
+                self.look.wear.shoes = v;
+            }
+            title(ui, x, y, "Shoe colour");
+            if let Some(Some(c)) = self.colours(ui, "shoe", x, y, w, &SHOEC, Some(self.look.wear.shoe), false) {
+                self.look.wear.shoe = c;
+            }
+        }
+        title(ui, x, y, if self.look.wear.own == 2 { "How daring" } else { "Style" });
+        if let Some(v) = seg(ui, x, y, w, SHOW[s], self.look.wear.show) {
+            self.look.wear.show = v;
+        }
+        title(ui, x, y, "Coat");
+        if let Some(Some(c)) = self.colours(ui, "coat", x, y, w, &CLOTH, Some(self.look.main), false) {
+            self.look.main = c;
+            self.dyed = true;
+        }
+        title(ui, x, y, "Cape");
+        if let Some(c) = self.colours(ui, "cape", x, y, w, &CLOTH, self.look.wear.cape, true) {
+            self.look.wear.cape = c;
+            self.look.second = c.unwrap_or(self.look.second);
+            self.dyed = true;
+        }
+        title(ui, x, y, "Scarf");
+        if let Some(c) = self.colours(ui, "scarf", x, y, w, &CLOTH, self.look.wear.scarf, true) {
+            self.look.wear.scarf = c;
+            self.dyed = true;
+        }
+        title(ui, x, y, "Helmet, for heavy knights");
+        if let Some(v) = seg(ui, x, y, w, &[(0, "Show my face"), (1, "Wear helmet")], self.look.extra.helm as u8) {
+            self.look.extra.helm = v == 1;
+        }
+        title(ui, x, y, "Hat, for mages");
+        if let Some(v) = seg(ui, x, y, w, &[(1, "Pointy hat"), (0, "No hat")], self.look.wear.hat as u8) {
+            self.look.wear.hat = v == 1;
+        }
+        note(ui, x, y, w, "Armour you buy later changes metal and trim. Your colours stay.");
+    }
+    fn classes(&mut self, ui: &mut Ui, stage: &mut Stage, x: f32, y: &mut f32, w: f32) {
+        *y += 6.0;
+        let c = (w - 16.0) / 3.0;
+        for (i, k) in CLASSES.iter().enumerate() {
+            let r = rect(x + (i % 3) as f32 * (c + 8.0), *y + (i / 3) as f32 * (c + 60.0), c, c + 52.0);
+            let on = i == self.cls;
+            ui.fill(r, tint(if on { RED } else { PAPER2 }, 1.0));
+            let q = r.inset(3.0);
+            let over = ui.over(r);
+            ui.fill(q, tint(if over { 0xf6e6bd } else { PAPER2 }, 1.0));
+            let name = format!("class.{}", k.id);
+            stage.want(&name, &fighter::attire(&model_of(k.id), k.id, 0), k.id, 1, Shot2::Class);
+            ui.fill(rect(q.x, q.y, q.w, q.w), tint(0x8f9688, 1.0));
+            ui.picture(rect(q.x, q.y, q.w, q.w), &name, [0.0, 1.0, 1.0, 0.0], [1.0; 4]);
+            ui.text(q.x + q.w * 0.5, q.y + q.w + 19.0, HEAD_F, 14.0, Align::Mid, tint(INK, 1.0), k.name);
+            ui.text(q.x + q.w * 0.5, q.y + q.w + 36.0, BODY, 12.5, Align::Mid, tint(FINE, 1.0), k.role);
+            if ui.pressed(r) {
+                self.cls = i;
+                self.armed = false;
+                if !self.dyed {
+                    let (coat, cape, scarf) = dyes(k.id);
+                    self.look.main = hex(coat);
+                    self.look.second = hex(cape.unwrap_or(0x3a3547));
+                    (self.look.wear.cape, self.look.wear.scarf) = (cape.map(hex), scarf.map(hex));
+                }
+            }
+        }
+        *y += 2.0 * (c + 60.0);
+        let k = &CLASSES[self.cls];
+        title(ui, x, y, k.tagline);
+        *y += ui.paragraph(x, *y + 6.0, w, BODY, 14.0, 1.45, tint(INK, 1.0), k.about) + 8.0;
+        note(ui, x, y, w, &format!("You begin with one attack: {}. A class is for life. Choose with care.", k.basic.name));
+    }
+    /// The finished hero.
+    pub fn done(&self, slot: u32) -> Save {
+        let c = &CLASSES[self.cls];
+        let mut s = Save::fresh(self.name.trim(), c.id, PEOPLES[self.people].0);
+        s.slot = slot;
+        s.look = self.look;
+        s.look.outfit = uniform(c.id);
+        s.look.extra.helm = self.look.extra.helm && c.id == "knight";
+        s
+    }
+}
+fn styles(female: bool) -> &'static [(hair::Style, &'static str)] {
+    if female { hair::WOMEN } else { hair::MEN }
+}

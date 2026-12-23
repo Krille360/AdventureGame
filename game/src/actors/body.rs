@@ -13,7 +13,10 @@ pub enum Race {
     Elf,
     Orc,
     Goblin,
+    Demon,
+    Beast,
 }
+pub const RACES: [Race; 6] = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast];
 /// What the shape of someone depends on. All of it lies between 0 and 1.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Build {
@@ -27,10 +30,21 @@ pub struct Build {
     pub cheeks: f32,
     pub nose: f32,
     pub ears: f32,
+    /// How long and how pointed the chin is, and how wide and big the head.
+    pub chin: f32,
+    pub point: f32,
+    pub width: f32,
+    pub head: f32,
+    /// How far apart the eyes are, and how high eyes and mouth sit.
+    pub gap: f32,
+    pub eye_y: f32,
+    pub mouth_y: f32,
+    /// Slender or broad, on the whole.
+    pub wide: f32,
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5 }
+        Build { female: true, race: Race::Human, bust: 0.45, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5 }
     }
 }
 
@@ -366,7 +380,7 @@ impl Body {
         // lean the ear out from the head
         let (s, c) = 0.42f32.sin_cos();
         let q = v3(q.x * c + q.z * s, q.y, -q.x * s + q.z * c);
-        let o = if self.b.race == Race::Human {
+        let o = if matches!(self.b.race, Race::Human | Race::Beast) {
             let shell = melt(egg(q, v3(0.004, 0.004, -0.006), v3(0.0060, 0.0265, 0.0165)), egg(q, v3(0.004, -0.021, -0.001), v3(0.0052, 0.0095, 0.0085)), 0.008);
             let rim = (v3((q.y - 0.006) / 1.55, (q.z + 0.007) / 1.0, 0.0).flat_xy() - 0.0145).hypot((q.x - 0.0085) * 1.1) - 0.0026;
             let bowl = egg(q, v3(0.0125, 0.000, -0.002), v3(0.0075, 0.0125, 0.0085));
@@ -374,6 +388,7 @@ impl Body {
         } else {
             let l = match self.b.race {
                 Race::Elf => 0.092,
+                Race::Demon => 0.080,
                 Race::Goblin => 0.130,
                 _ => 0.062,
             };

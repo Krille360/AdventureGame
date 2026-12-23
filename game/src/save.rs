@@ -1,128 +1,342 @@
-//! What is remembered between evenings, as plain lines of text.
+//! What is remembered between evenings, as plain lines of text: numbers and words, each under a name.
 
-use crate::actors::{body::*, hair, outfit::*, person::Look};
+use crate::actors::{body::*, hair, outfit::*, person::{Extra, Look, Wear}};
+use crate::play::kinds::*;
 use ink::*;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Class {
-    Swordsman,
-    Mage,
-}
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Save {
+    /// Which file it belongs to.
+    pub slot: u32,
     pub name: String,
-    pub class: Class,
     pub look: Look,
-    pub level: u32,
-    pub xp: u32,
-    pub gold: u32,
-    pub potions: u32,
-    /// Which part of the story, and how far into it.
-    pub quest: u32,
-    pub count: u32,
-    /// Work taken from the board, and how far it has come.
-    pub job: Option<(usize, u32)>,
-    pub jobs_done: u32,
-    pub blade: u32,
-    pub armour: u32,
-    pub chests: BTreeSet<usize>,
-    pub pos: [f32; 2],
-    pub hour: f32,
+    pub n: BTreeMap<String, f64>,
+    pub t: BTreeMap<String, String>,
 }
-impl Default for Save {
-    fn default() -> Self {
-        Save { name: "Hero".into(), class: Class::Swordsman, look: Look::default(), level: 1, xp: 0, gold: 40, potions: 3, quest: 0, count: 0, job: None, jobs_done: 0, blade: 0, armour: 0, chests: BTreeSet::new(), pos: [0.0, 34.0], hour: 9.0 }
+pub const STATS: [&str; 5] = ["str", "agi", "vit", "int", "sen"];
+/// Practice, how far it can go, craft and how far that can go, by where one practises.
+pub fn school(place: &str) -> (f32, u32, f32, u32) {
+    match place {
+        "boss" => (1.6, 10, 1.6, 20),
+        "dummy" => (1.3, 5, 1.2, 6),
+        "target" => (2.0, 7, 2.0, 11),
+        "spar" => (2.6, 10, 2.8, 20),
+        _ => (0.45, 10, 0.4, 20),
     }
 }
 impl Save {
-    fn file() -> std::path::PathBuf {
-        platform::data_dir().join("save.txt")
+    pub fn fresh(name: &str, cls: &str, people: &str) -> Save {
+        let mut s = Save { name: name.into(), ..Default::default() };
+        for (k, v) in [("gold", 60.), ("bag.potion", 3.), ("bag.bread", 2.), ("food", 100.), ("water", 100.), ("warmth", 100.), ("skin", 3.), ("skins", 1.), ("clock", 0.08), ("found.0", 1.), ("pact", 1.), ("pvp", 1.)] {
+            s.n.insert(k.into(), v);
+        }
+        for (k, v) in [("cls", cls), ("people", people), ("rank", "F"), ("quick.0", "potion"), ("quick.1", "mana")] {
+            s.t.insert(k.into(), v.into());
+        }
+        s
     }
-    pub fn exists() -> bool {
-        Self::file().exists()
+    pub fn get(&self, k: &str) -> f64 {
+        self.n.get(k).copied().unwrap_or(0.0)
+    }
+    pub fn f(&self, k: &str) -> f32 {
+        self.get(k) as f32
+    }
+    pub fn u(&self, k: &str) -> u32 {
+        self.get(k).max(0.0) as u32
+    }
+    pub fn on(&self, k: &str) -> bool {
+        self.get(k) > 0.0
+    }
+    pub fn set(&mut self, k: &str, v: f64) {
+        if v == 0.0 {
+            self.n.remove(k);
+        } else {
+            self.n.insert(k.into(), v);
+        }
+    }
+    pub fn add(&mut self, k: &str, v: f64) -> f64 {
+        let n = self.get(k) + v;
+        self.set(k, n);
+        n
+    }
+    pub fn word(&self, k: &str) -> &str {
+        self.t.get(k).map_or("", |v| v)
+    }
+    pub fn say(&mut self, k: &str, v: &str) {
+        if v.is_empty() {
+            self.t.remove(k);
+        } else {
+            self.t.insert(k.into(), v.into());
+        }
+    }
+    /// Everything whose name starts with something, with the rest of the name.
+    pub fn all<'a>(&'a self, start: &'a str) -> impl Iterator<Item = (&'a str, f64)> + 'a {
+        self.n.range(start.to_string()..).take_while(move |(k, _)| k.starts_with(start)).map(move |(k, v)| (&k[start.len()..], *v))
+    }
+    pub fn words<'a>(&'a self, start: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> + 'a {
+        self.t.range(start.to_string()..).take_while(move |(k, _)| k.starts_with(start)).map(move |(k, v)| (&k[start.len()..], v.as_str()))
+    }
+    pub fn forget(&mut self, start: &str) {
+        self.n.retain(|k, _| !k.starts_with(start));
+        self.t.retain(|k, _| !k.starts_with(start));
+    }
+    pub fn cls(&self) -> &'static str {
+        class(self.word("cls")).id
+    }
+
+    // ---------- growing ----------
+    pub fn xp_for(l: u32) -> f64 {
+        (70.0 * ((l - 1) as f64).powf(1.85)).floor()
+    }
+    pub fn level(&self) -> u32 {
+        let x = self.get("exp");
+        let mut l = 1;
+        while l < 60 && x >= Save::xp_for(l + 1) {
+            l += 1;
+        }
+        l
+    }
+    pub fn stat(&self, k: &str) -> f32 {
+        self.f(&format!("stats.{k}"))
+    }
+    pub fn free_points(&self) -> i32 {
+        (self.level() as i32 - 1) * 3 - STATS.iter().map(|k| self.stat(k) as i32).sum::<i32>()
+    }
+    pub fn gear(&self, cls: &str, slot: char) -> usize {
+        (self.u(&format!("gear.{cls}.{slot}")) as usize).min(COST.len() - 1)
+    }
+    fn climb(mut x: f32, top: u32, need: impl Fn(u32) -> f32) -> (u32, f32) {
+        let mut l = 0;
+        while l < top && x >= need(l) {
+            x -= need(l);
+            l += 1;
+        }
+        (l, if l < top { x / need(l) } else { 1.0 })
+    }
+    /// Skill in one art from 0 to 10, and how far it is to the next step.
+    pub fn mastery(&self, id: &str) -> (u32, f32) {
+        Save::climb(self.f(&format!("mastery.{id}")), 10, |l| 7.0 + l as f32 * 6.0)
+    }
+    /// Skill in a whole craft from 0 to 20: sword, hammer, bow, magic, flasks, the forge and defence.
+    pub fn craft(&self, id: &str) -> (u32, f32) {
+        Save::climb(self.f(&format!("craft.{id}")), 20, |l| 26.0 + l as f32 * 15.0)
+    }
+    /// Gives the new level if practice led to one.
+    pub fn practise(&mut self, id: &str, n: f32, cap: u32) -> Option<u32> {
+        let a = self.mastery(id).0;
+        if a >= cap {
+            return None;
+        }
+        self.add(&format!("mastery.{id}"), n as f64);
+        let b = self.mastery(id).0;
+        (b > a).then_some(b)
+    }
+    pub fn hone(&mut self, id: &str, n: f32, cap: u32) -> Option<u32> {
+        let a = self.craft(id).0;
+        if a >= cap || n <= 0.0 {
+            return None;
+        }
+        self.add(&format!("craft.{id}"), n as f64);
+        let b = self.craft(id).0;
+        (b > a).then_some(b)
+    }
+    pub fn scholar(cls: &str) -> bool {
+        matches!(cls, "mage" | "alchemist")
+    }
+    pub fn power(&self, cls: &str) -> f32 {
+        let (a, b) = if Save::scholar(cls) { ("int", "str") } else { ("str", "int") };
+        let force = 1.0 + self.stat(a) * 0.012 + self.stat(b) * 0.004;
+        let t = self.gear(cls, 'w');
+        (1.0 + (self.level() - 1) as f32 * 0.07) * if Save::scholar(cls) { FOCUS[t] } else { STEEL[t] } * (1.0 + self.craft(cls).0 as f32 * 0.012) * force
+    }
+    pub fn run_speed(&self) -> f32 {
+        1.0 + (self.stat("agi") * 0.004).min(0.25)
+    }
+    pub fn cooldown(&self) -> f32 {
+        1.0 - (self.stat("agi") * 0.005).min(0.3)
+    }
+    pub fn haste(&self) -> f32 {
+        1.0 + (self.stat("agi") * 0.003).min(0.25)
+    }
+    pub fn mend(&self) -> f32 {
+        1.0 + self.stat("vit") * 0.02
+    }
+    pub fn tough(&self) -> f32 {
+        (self.stat("vit") * 0.002).min(0.2)
+    }
+    pub fn regen(&self) -> f32 {
+        1.0 + self.stat("int") * 0.015
+    }
+    pub fn crit(&self) -> f32 {
+        (self.stat("sen") * 0.006).min(0.4)
+    }
+    pub fn crit_power(&self) -> f32 {
+        self.stat("sen") * 0.008
+    }
+    pub fn luck(&self) -> f32 {
+        1.0 + self.stat("sen") * 0.015
+    }
+    /// What a trait gives just now, in words.
+    pub fn effects(&self, k: &str) -> Vec<String> {
+        let sch = Save::scholar(self.cls());
+        match k {
+            "str" => vec![format!("+{:.1} % damage", self.stat("str") * if sch { 0.4 } else { 1.2 })],
+            "agi" => vec![format!("+{:.1} % run speed", (self.run_speed() - 1.0) * 100.0), format!("+{:.1} % attack speed", (self.haste() - 1.0) * 100.0), format!("−{:.1} % cooldowns", (1.0 - self.cooldown()) * 100.0)],
+            "vit" => vec![format!("+{} life", self.stat("vit") * 9.0), format!("−{:.1} % damage taken", self.tough() * 100.0), format!("+{:.0} % healing over time", (self.mend() - 1.0) * 100.0)],
+            "int" => vec![format!("+{:.1} % damage", self.stat("int") * if sch { 1.2 } else { 0.4 }), format!("+{} resource", self.stat("int") * 1.5), format!("+{:.0} % resource recovery", (self.regen() - 1.0) * 100.0)],
+            _ => vec![format!("+{:.1} % critical chance", self.crit() * 100.0), format!("+{:.0} % critical damage", self.crit_power() * 100.0), format!("+{:.0} % luck when gathering and fishing", (self.luck() - 1.0) * 100.0)],
+        }
+    }
+    pub fn knows(&self, id: &str) -> bool {
+        self.on(&format!("learned.{id}"))
+    }
+    /// Born with a skill, it can be weaker or far stronger than what a teacher gives.
+    pub fn gift(&self, id: &str) -> f32 {
+        match self.word(&format!("gift.{id}")) {
+            "F" => 0.7,
+            "E" => 0.85,
+            "C" => 1.3,
+            "B" => 1.7,
+            "A" => 2.4,
+            "S" => 4.0,
+            _ => 1.0,
+        }
+    }
+    pub fn have(&self, id: &str) -> u32 {
+        self.u(&format!("bag.{id}"))
+    }
+
+    // ---------- files ----------
+    fn file(slot: u32) -> std::path::PathBuf {
+        platform::data_dir().join(format!("hero{slot}.txt"))
+    }
+    /// All heroes that live here.
+    pub fn heroes() -> Vec<Save> {
+        (0..12).filter_map(|i| std::fs::read_to_string(Save::file(i)).ok().map(|t| Save { slot: i, ..Save::parse(&t) })).collect()
+    }
+    pub fn remove(slot: u32) {
+        let _ = std::fs::remove_file(Save::file(slot));
+    }
+    pub fn free_slot() -> Option<u32> {
+        (0..12).find(|i| !Save::file(*i).exists())
     }
     pub fn write(&self) {
         let _ = std::fs::create_dir_all(platform::data_dir());
         // to a new file first, so that a power cut cannot take the old one along
-        let tmp = Self::file().with_extension("new");
+        let to = Save::file(self.slot);
+        let tmp = to.with_extension("new");
         if std::fs::write(&tmp, self.text()).is_ok() {
-            let _ = std::fs::rename(&tmp, Self::file());
+            let _ = std::fs::rename(&tmp, to);
         }
     }
-    pub fn read() -> Option<Save> {
-        std::fs::read_to_string(Self::file()).ok().map(|t| Save::parse(&t))
-    }
-    fn text(&self) -> String {
-        let l = &self.look;
-        let b = &l.build;
-        let c = |c: Rgb| format!("{:06x}", (c.0 as u32) << 16 | (c.1 as u32) << 8 | c.2 as u32);
-        let style = hair::STYLES.iter().position(|s| s.0 == l.style).unwrap_or(0);
-        let outfit = CHOICES.iter().position(|s| s.0 == l.outfit).unwrap_or(0);
-        let race = match b.race {
-            Race::Human => 0,
-            Race::Elf => 1,
-            Race::Orc => 2,
-            Race::Goblin => 3,
-        };
-        let mut o = format!(
-            "eldoria 9\nname {}\nclass {}\nlevel {}\nxp {}\ngold {}\npotions {}\nquest {} {}\njobs {}\nblade {}\narmour {}\npos {} {}\nhour {}\n",
-            self.name.replace('\n', " "), self.class as u32, self.level, self.xp, self.gold, self.potions, self.quest, self.count, self.jobs_done, self.blade, self.armour, self.pos[0], self.pos[1], self.hour
-        );
-        if let Some((j, n)) = self.job {
-            o += &format!("job {j} {n}\n");
+    /// A dead hero leaves a line in the book of the fallen and nothing else.
+    pub fn bury(&self, by: &str) {
+        let line = format!("{}\t{}\t{}\t{}\n", self.name, self.level(), class(self.cls()).name, by);
+        use std::io::Write;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(platform::data_dir().join("fallen.txt")) {
+            let _ = f.write_all(line.as_bytes());
         }
-        o += &format!("chests{}\n", self.chests.iter().map(|c| format!(" {c}")).collect::<String>());
-        o += &format!("body {} {race} {} {} {} {} {} {} {} {}\n", b.female as u8, b.bust, b.muscle, b.hips, b.seat, b.jaw, b.cheeks, b.nose, b.ears);
-        o += &format!("face {} {} {} {} {} {}\n", l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall);
-        o += &format!("wear {style} {outfit}\ncolours {} {} {} {} {}\n", c(l.skin), c(l.hair), c(l.iris), c(l.main), c(l.second));
+        let _ = std::fs::remove_file(Save::file(self.slot));
+    }
+    pub fn fallen() -> Vec<[String; 4]> {
+        let t = std::fs::read_to_string(platform::data_dir().join("fallen.txt")).unwrap_or_default();
+        t.lines().filter_map(|l| l.split('\t').map(String::from).collect::<Vec<_>>().try_into().ok()).collect()
+    }
+    pub fn text(&self) -> String {
+        let mut o = format!("eldoria 10\nname {}\n{}", self.name.replace('\n', " "), look_text(&self.look));
+        for (k, v) in &self.n {
+            o += &format!("# {k} {v}\n");
+        }
+        for (k, v) in &self.t {
+            o += &format!("= {k} {}\n", v.replace('\n', " "));
+        }
         o
     }
-    fn parse(t: &str) -> Save {
-        let mut s = Save::default();
+    pub fn parse(t: &str) -> Save {
+        let mut s = Save { name: "Hero".into(), ..Default::default() };
         for line in t.lines() {
             let (k, v) = line.split_once(' ').unwrap_or((line, ""));
-            let n: Vec<f32> = v.split(' ').filter_map(|x| x.parse().ok()).collect();
-            let at = |i: usize, d: f32| n.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
-            let part = |i: usize| at(i, 0.5).clamp(0.0, 1.0);
             match k {
                 "name" => s.name = v.chars().take(20).collect(),
-                "class" => s.class = if at(0, 0.0) == 1.0 { Class::Mage } else { Class::Swordsman },
-                "level" => s.level = at(0, 1.0).clamp(1.0, 60.0) as u32,
-                "xp" => s.xp = at(0, 0.0) as u32,
-                "gold" => s.gold = at(0, 0.0) as u32,
-                "potions" => s.potions = at(0, 0.0) as u32,
-                "quest" => (s.quest, s.count) = (at(0, 0.0) as u32, at(1, 0.0) as u32),
-                "jobs" => s.jobs_done = at(0, 0.0) as u32,
-                "blade" => s.blade = at(0, 0.0).min(3.0) as u32,
-                "armour" => s.armour = at(0, 0.0).min(3.0) as u32,
-                "pos" => s.pos = [at(0, 0.0).clamp(-1900.0, 1900.0), at(1, 34.0).clamp(-1900.0, 1900.0)],
-                "hour" => s.hour = at(0, 9.0).rem_euclid(24.0),
-                "job" => s.job = Some((at(0, 0.0) as usize, at(1, 0.0) as u32)).filter(|j| j.0 < crate::play::JOBS.len()),
-                "chests" => s.chests = n.iter().map(|v| *v as usize).collect(),
-                "body" => {
-                    let race = [Race::Human, Race::Elf, Race::Orc, Race::Goblin][(at(1, 0.0) as usize).min(3)];
-                    s.look.build = Build { female: at(0, 1.0) == 1.0, race, bust: part(2), muscle: part(3), hips: part(4), seat: part(5), jaw: part(6), cheeks: part(7), nose: part(8), ears: part(9) };
-                }
-                "face" => {
-                    let l = &mut s.look;
-                    (l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (part(0), part(1), part(2), part(3), part(4), part(5));
-                }
-                "wear" => {
-                    s.look.style = hair::STYLES[(at(0, 0.0) as usize).min(hair::STYLES.len() - 1)].0;
-                    s.look.outfit = CHOICES[(at(1, 0.0) as usize).min(CHOICES.len() - 1)].0;
-                }
-                "colours" => {
-                    let c: Vec<Rgb> = v.split(' ').filter_map(|x| u32::from_str_radix(x, 16).ok()).map(hex).collect();
-                    if let [a, b, c, d, e] = c[..] {
-                        let l = &mut s.look;
-                        (l.skin, l.hair, l.iris, l.main, l.second) = (a, b, c, d, e);
+                "#" => {
+                    if let Some((k, v)) = v.split_once(' ') {
+                        if let Some(v) = v.parse::<f64>().ok().filter(|v| v.is_finite()) {
+                            s.n.insert(k.into(), v);
+                        }
                     }
                 }
-                _ => {}
+                "=" => {
+                    if let Some((k, v)) = v.split_once(' ') {
+                        s.t.insert(k.into(), v.into());
+                    }
+                }
+                _ => look_line(&mut s.look, k, v),
             }
         }
         s
+    }
+}
+pub fn look_text(l: &Look) -> String {
+    let b = &l.build;
+    let c = |c: Rgb| format!("{:06x}", (c.0 as u32) << 16 | (c.1 as u32) << 8 | c.2 as u32);
+    let style = hair::STYLES.iter().position(|s| *s == l.style).unwrap_or(0);
+    let outfit = CHOICES.iter().position(|s| s.0 == l.outfit).unwrap_or(0);
+    let race = RACES.iter().position(|r| *r == b.race).unwrap_or(0);
+    let mut o = format!("body {} {race} {} {} {} {} {} {} {} {}\n", b.female as u8, b.bust, b.muscle, b.hips, b.seat, b.jaw, b.cheeks, b.nose, b.ears);
+    o += &format!("shape {} {} {} {} {} {} {} {}\n", b.chin, b.point, b.width, b.head, b.gap, b.eye_y, b.mouth_y, b.wide);
+    o += &format!("face {} {} {} {} {} {}\n", l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall);
+    let e = &l.extra;
+    o += &format!("extra {} {} {} {} {}\n", e.kin, e.horns, e.crown as u8, e.helm as u8, e.beard as u8);
+    o += &format!("marks {} {} {} {} {} {} {} {}\n", e.glasses as u8, e.scar as u8, e.makeup as u8, e.full as u8, e.wings, c(e.fur), c(e.horn), c(e.mark));
+    let w = &l.wear;
+    let some = |c_: Option<Rgb>| c_.map_or("none".into(), c);
+    o += &format!("dress {} {} {} {} {} {} {} {} {} {} {} {} {}\n", w.own, w.top, w.bottom, w.legs, w.shoes, w.show, w.hat as u8, w.chosen as u8, c(w.accent), c(w.leg), c(w.shoe), some(w.cape), some(w.scarf));
+    o += &format!("wear {style} {outfit}\ncolours {} {} {} {} {}\n", c(l.skin), c(l.hair), c(l.iris), c(l.main), c(l.second));
+    o
+}
+fn look_line(l: &mut Look, k: &str, v: &str) {
+    let n: Vec<f32> = v.split(' ').filter_map(|x| x.parse().ok()).collect();
+    let at = |i: usize, d: f32| n.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
+    let part = |i: usize| at(i, 0.5).clamp(0.0, 1.0);
+    match k {
+        "body" => {
+            let race = RACES[(at(1, 0.0) as usize).min(RACES.len() - 1)];
+            l.build = Build { female: at(0, 1.0) == 1.0, race, bust: part(2), muscle: part(3), hips: part(4), seat: part(5), jaw: part(6), cheeks: part(7), nose: part(8), ears: part(9), ..l.build };
+        }
+        "face" => (l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (part(0), part(1), part(2), part(3), part(4), part(5)),
+        "extra" => l.extra = Extra { kin: at(0, 0.0).clamp(0.0, 6.0) as u8, horns: at(1, 0.0).clamp(0.0, 2.0), crown: at(2, 0.0) > 0.0, helm: at(3, 0.0) > 0.0, beard: at(4, 0.0) > 0.0, ..l.extra },
+        "shape" => {
+            let b = &mut l.build;
+            (b.chin, b.point, b.width, b.head, b.gap, b.eye_y, b.mouth_y, b.wide) = (part(0), part(1), part(2), part(3), part(4), part(5), part(6), part(7));
+        }
+        "marks" => {
+            let w: Vec<&str> = v.split(' ').collect();
+            let on = |i: usize| w.get(i).is_some_and(|t| *t == "1");
+            let c = |i: usize, d: Rgb| w.get(i).and_then(|t| u32::from_str_radix(t, 16).ok()).map_or(d, hex);
+            let e = &mut l.extra;
+            (e.glasses, e.scar, e.makeup, e.full) = (on(0), on(1), on(2), on(3));
+            e.wings = w.get(4).and_then(|t| t.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 2.0);
+            (e.fur, e.horn, e.mark) = (c(5, e.fur), c(6, e.horn), c(7, e.mark));
+        }
+        "dress" => {
+            let w: Vec<&str> = v.split(' ').collect();
+            let n = |i: usize| w.get(i).and_then(|t| t.parse::<u8>().ok()).unwrap_or(0);
+            let c = |i: usize| w.get(i).and_then(|t| u32::from_str_radix(t, 16).ok()).map(hex);
+            let d = Wear::default();
+            l.wear = Wear { own: n(0).min(2), top: n(1), bottom: n(2), legs: n(3), shoes: n(4), show: n(5).min(3), hat: n(6) > 0, chosen: n(7) > 0, accent: c(8).unwrap_or(d.accent), leg: c(9).unwrap_or(d.leg), shoe: c(10).unwrap_or(d.shoe), cape: c(11), scarf: c(12), tier: 0 };
+        }
+        "wear" => {
+            l.style = hair::STYLES[(at(0, 0.0) as usize).min(hair::STYLES.len() - 1)];
+            l.outfit = CHOICES[(at(1, 0.0) as usize).min(CHOICES.len() - 1)].0;
+        }
+        "colours" => {
+            let c: Vec<Rgb> = v.split(' ').filter_map(|x| u32::from_str_radix(x, 16).ok()).map(hex).collect();
+            if let [a, b, c, d, e] = c[..] {
+                (l.skin, l.hair, l.iris, l.main, l.second) = (a, b, c, d, e);
+            }
+        }
+        _ => {}
     }
 }
 #[cfg(test)]
@@ -130,13 +344,22 @@ mod tests {
     use super::*;
     #[test]
     fn a_save_comes_back_as_it_was() {
-        let mut s = Save { name: "Åsa of Öland".into(), class: Class::Mage, gold: 512, quest: 2, count: 1, job: Some((1, 3)), pos: [12.5, -80.25], ..Default::default() };
-        s.chests.extend([3, 17]);
+        let mut s = Save::fresh("Åsa of Öland", "mage", "elf");
+        s.add("bag.herb", 4.0);
         s.look.build.bust = 0.7;
         s.look.style = hair::Style::Braid;
+        s.say("slot.mage.z", "mage.lance");
         let t = Save::parse(&s.text());
         assert_eq!(t.text(), s.text());
+        assert_eq!(t.all("bag.").count(), 3);
         // and rubbish does no harm
-        assert_eq!(Save::parse("name\nlevel x\nbody NaN 99 7\nwear 900 -4\njob 999 1").look.build.bust, 1.0);
+        assert_eq!(Save::parse("name\n# level x\n#\n= a\nbody NaN 99 7\nwear 900 -4").look.build.bust, 1.0);
+    }
+    #[test]
+    fn levels_follow_experience() {
+        let mut s = Save::default();
+        assert_eq!(s.level(), 1);
+        s.set("exp", Save::xp_for(12));
+        assert_eq!((s.level(), s.free_points()), (12, 33));
     }
 }

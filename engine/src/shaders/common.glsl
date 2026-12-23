@@ -1,4 +1,4 @@
-uniform float uTime, uNight;
+uniform float uTime, uNight, uCloud, uBolt;
 uniform vec3 uSun, uSunCol, uSkyTop, uSkyLow, uShade, uEye;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -10,10 +10,11 @@ vec3 sky(vec3 d){
   if(d.y>.015){
     vec2 p=d.xz/(d.y+.12)*1.5+uTime*.006;
     float n=noise(p)*.55+noise(p*2.3+7.)*.3+noise(p*5.1)*.15;
-    float k=smoothstep(.52,.60,n)*smoothstep(.015,.16,d.y);
+    float g=.52-uCloud*.34, k=smoothstep(g,g+.08,n)*smoothstep(.015,.16,d.y);
     vec3 lit=mix(uSkyLow*1.12+.08,vec3(1.),.55*(1.-uNight)), low=mix(uSkyLow,uShade,.35);
-    c=mix(c,mix(low,lit,smoothstep(.56,.68,n)),k*mix(.92,.45,uNight));
+    c=mix(c,mix(low,lit,smoothstep(g+.04,g+.16+uCloud*.25,n)*(1.-uCloud*.35)),k*mix(.92,.45,uNight));
     if(uNight>.2){ vec2 q=d.xz/(d.y+.3)*90.; float st=step(.9965,hash(floor(q)))*smoothstep(.5,.1,length(fract(q)-.5)); c+=st*uNight*(1.-k); }
   }
+  c+=uBolt*vec3(.5,.52,.6)*.7;
   return c;
 }

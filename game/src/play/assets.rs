@@ -1,0 +1,501 @@
+//! What the game draws with: models, figures that are sculpted when someone is about to be seen, and small things.
+
+use super::fx::*;
+use crate::actors::{models::*, person::*};
+use ink::mesh::*;
+use ink::render::*;
+use ink::*;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex};
+
+type Queue = Arc<(Mutex<Vec<(u8, Look)>>, Condvar)>;
+/// Makes figures in the background, those that matter most first, and keeps them as long as they are used.
+pub struct Studio {
+    queue: Queue,
+    made: Receiver<(u8, Draft)>,
+    done: RefCell<Vec<(Rc<Cast>, f32)>>,
+    asked: RefCell<Vec<(u8, Look)>>,
+    time: Cell<f32>,
+}
+impl Studio {
+    fn new() -> Studio {
+        let queue: Queue = Default::default();
+        let (give, made): (Sender<_>, _) = channel();
+        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 12) - 1 {
+            let (queue, give) = (queue.clone(), give.clone());
+            std::thread::spawn(move || loop {
+                let mut q = queue.0.lock().unwrap();
+                while q.is_empty() {
+                    q = queue.1.wait(q).unwrap();
+                }
+                // the newest wish of the most important sort
+                let i = (0..q.len()).max_by_key(|i| (q[*i].0, *i)).unwrap();
+                let (k, l) = q.remove(i);
+                drop(q);
+                let d = Draft::new(l, [1.95, 1.55, 1.2][k as usize]);
+                if give.send((k, d)).is_err() {
+                    return;
+                }
+            });
+        }
+        Studio { queue, made, done: Default::default(), asked: Default::default(), time: Cell::new(0.0) }
+    }
+    /// `care`: 0 for the crowd, 1 for those one speaks with, 2 for the hero.
+    pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
+        if let Some(c) = self.done.borrow_mut().iter_mut().find(|c| c.0.look == *l) {
+            c.1 = self.time.get();
+            return Some(c.0.clone());
+        }
+        let mut a = self.asked.borrow_mut();
+        if !a.iter().any(|q| q.1 == *l) {
+            a.push((care, *l));
+            self.queue.0.lock().unwrap().push((care, *l));
+            self.queue.1.notify_one();
+        }
+        None
+    }
+    /// The figure somebody is trying things on with. While one is being made no other is begun, so that a pulled
+    /// slider does not leave a hundred wishes behind.
+    pub fn latest(&self, l: &Look) -> Option<Rc<Cast>> {
+        if self.done.borrow().iter().any(|c| c.0.look == *l) || !self.asked.borrow().iter().any(|q| q.0 == 2) {
+            return self.cast(l, 2);
+        }
+        None
+    }
+    pub fn waiting(&self) -> usize {
+        self.asked.borrow().len()
+    }
+    /// Takes in one finished figure and forgets those nobody has looked at for long.
+    pub fn update(&self, dt: f32) {
+        self.time.set(self.time.get() + dt);
+        if let Ok((k, d)) = self.made.try_recv() {
+            self.asked.borrow_mut().retain(|l| l.1 != d.look);
+            let c = Rc::new(d.finish([224, 384, 640][k as usize]));
+            self.done.borrow_mut().push((c, self.time.get()));
+        }
+        let mut d = self.done.borrow_mut();
+        if d.len() > 70 {
+            let t = self.time.get();
+            if let Some(i) = (0..d.len()).filter(|i| Rc::strong_count(&d[*i].0) == 1 && t - d[*i].1 > 40.0).min_by(|a, b| d[*a].1.total_cmp(&d[*b].1)) {
+                d.remove(i);
+            }
+        }
+    }
+}
+pub struct Assets {
+    wares: [gl::Mesh; 3],
+    #[allow(clippy::type_complexity)]
+    kept: RefCell<HashMap<String, Vec<(usize, &'static gl::Mesh)>>>,
+    skins: std::cell::OnceCell<gl::Texture>,
+    pub models: Models,
+    pub studio: Studio,
+    props: HashMap<Prop, gl::Mesh>,
+    pub scabbard: gl::Mesh,
+    pub shield: gl::Mesh,
+    pub quiver: gl::Mesh,
+    /// Each umbrella: shaft and canopy.
+    pub parasols: HashMap<&'static str, (gl::Mesh, gl::Mesh)>,
+    pub chest: [gl::Mesh; 2],
+    pub stone: [gl::Mesh; 2],
+    pub hearth: gl::Mesh,
+    pub tent: gl::Mesh,
+    pub bob: gl::Mesh,
+    pub thread: gl::Mesh,
+}
+const WHITE: Rgb = Rgb(255, 255, 255);
+fn prop(p: Prop) -> Builder {
+    let mut b = Builder::new();
+    let wood = hex(0x6d4634);
+    let z = |t: f32| v3(0., 0., t);
+    match p {
+        Prop::Arrow => {
+            b.bar(z(-0.45), z(0.45), 0.022, 0.022, 5, wood, mat::WOOD).next().bar(z(0.42), z(0.62), 0.055, 0.002, 5, hex(0xd9dde0), mat::METAL);
+            b.next().cube(z(-0.38), v3(0.13, 0.012, 0.18), hex(0xc0453f), mat::CLOTH).cube(z(-0.38), v3(0.012, 0.13, 0.18), hex(0xc0453f), mat::CLOTH);
+        }
+        Prop::Spear => {
+            b.bar(z(-0.95), z(0.95), 0.03, 0.03, 6, wood, mat::WOOD).next().bar(z(0.85), z(1.10), 0.02, 0.075, 6, hex(0x8e939c), mat::METAL).bar(z(1.10), z(1.42), 0.075, 0.002, 6, hex(0x8e939c), mat::METAL);
+        }
+        Prop::Glow | Prop::Orb => {
+            b.ball(Vec3::ZERO, Vec3::ONE * if p == Prop::Glow { 0.16 } else { 1.0 }, WHITE, mat::GLOW, 8);
+        }
+        Prop::Flask => {
+            b.ball(Vec3::ZERO, Vec3::ONE * 0.15, WHITE, mat::GLOW, 8).next().bar(v3(0., 0.12, 0.), v3(0., 0.26, 0.), 0.045, 0.05, 8, hex(0xdfeef0), mat::METAL).next().ball(v3(0., 0.27, 0.), Vec3::ONE * 0.05, hex(0x9a6a44), mat::WOOD, 6);
+        }
+        Prop::Rock => {
+            b.block(Vec3::ZERO, v3(0.8, 0.9, 0.8), v3(0.4, 0.3, 0.5), WHITE, mat::STONE).next().block(Vec3::ZERO, v3(0.85, 0.75, 0.9), v3(1.1, 0.8, 0.2), WHITE, mat::STONE);
+        }
+        Prop::Spike => {
+            b.bar(z(-0.7), z(0.1), 0.02, 0.14, 6, WHITE, mat::GLOW).bar(z(0.1), z(0.85), 0.14, 0.002, 6, WHITE, mat::GLOW);
+        }
+        Prop::Icicle => {
+            b.bar(Vec3::ZERO, v3(0., 1.0, 0.), 0.22, 0.01, 6, WHITE, mat::METAL);
+        }
+        Prop::Wave => {
+            for i in 0..12 {
+                let q = |i: usize| {
+                    let a = (i as f32 / 12.0 - 0.5) * 2.4;
+                    v3(a.sin() * 1.25, 0., a.cos() * 1.25 - 0.9)
+                };
+                let r = |i: usize| 0.012 + 0.09 * (i as f32 / 12.0 * PI).sin();
+                b.bar(q(i), q(i + 1), r(i), r(i + 1), 6, WHITE, mat::GLOW);
+            }
+        }
+        Prop::Star => {
+            for (d, l) in [(v3(0., 1., 0.), 1.0), (v3(1., 0., 0.), 0.6), (z(1.0), 0.6)] {
+                b.next().bar(d * -l, Vec3::ZERO, 0.002, 0.24, 6, WHITE, mat::GLOW).bar(Vec3::ZERO, d * l, 0.24, 0.002, 6, WHITE, mat::GLOW);
+            }
+        }
+        Prop::Anvil => {
+            b.cube(v3(0., 0.12, 0.), v3(0.55, 0.24, 0.42), WHITE, mat::METAL).next().cube(v3(0., 0.34, 0.), v3(0.30, 0.24, 0.24), WHITE, mat::METAL).next().cube(v3(0., 0.56, 0.), v3(0.70, 0.22, 0.34), WHITE, mat::METAL).next().bar(v3(0.34, 0.58, 0.), v3(0.72, 0.62, 0.), 0.13, 0.01, 8, WHITE, mat::METAL);
+        }
+        Prop::Judge => {
+            // a great sword that comes point first
+            b.bar(v3(0., -2.2, 0.), v3(0., -1.5, 0.), 0.01, 0.34, 4, WHITE, mat::GLOW).bar(v3(0., -1.5, 0.), v3(0., 2.4, 0.), 0.34, 0.30, 4, WHITE, mat::GLOW);
+            b.next().cube(v3(0., 2.5, 0.), v3(1.9, 0.26, 0.36), hex(0xe0a840), mat::METAL).next().bar(v3(0., 2.6, 0.), v3(0., 3.5, 0.), 0.11, 0.11, 8, hex(0x5a3a30), mat::WOOD).next().ball(v3(0., 3.6, 0.), Vec3::ONE * 0.2, hex(0xe0a840), mat::METAL, 8);
+        }
+        Prop::Barrel => {
+            b.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.34, 0.0), (0.44, 0.25), (0.46, 0.5), (0.44, 0.75), (0.34, 1.0), (0.0, 1.0)], 14, WHITE, mat::WOOD);
+            for y in [0.14, 0.82] {
+                b.next().lathe(v3(0., y, 0.), &[(0.40, 0.0), (0.455, 0.02), (0.455, 0.07), (0.40, 0.09)], 14, hex(0x6a6470), mat::METAL);
+            }
+        }
+        Prop::Trap | Prop::TrapShut => {
+            let shut = p == Prop::TrapShut;
+            b.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.42, 0.0), (0.42, 0.05), (0.0, 0.06)], 14, hex(0x5b5d68), mat::METAL);
+            for i in 0..12 {
+                let a = i as f32 / 12.0 * TAU;
+                let d = v3(a.sin(), 0., a.cos());
+                let e = if shut { d * 0.10 + v3(0., 0.42, 0.) } else { d * 0.62 + v3(0., 0.16, 0.) };
+                b.next().bar(d * 0.42 + v3(0., 0.03, 0.), e, 0.03, 0.002, 5, hex(0xb8bcc8), mat::METAL);
+            }
+        }
+        Prop::Falcon => {
+            let c = hex(0x8a5a3a);
+            b.ball(Vec3::ZERO, v3(0.10, 0.09, 0.24), c, mat::CLOTH, 8).next().ball(v3(0., 0.05, 0.24), Vec3::ONE * 0.085, hex(0xefe4d0), mat::CLOTH, 8).next().bar(v3(0., 0.04, 0.30), v3(0., 0.0, 0.40), 0.03, 0.002, 5, hex(0xe0a030), mat::PLAIN);
+            for s in [-1.0f32, 1.0] {
+                b.next().quad([v3(s * 0.06, 0.03, 0.14), v3(s * 0.75, 0.16, 0.02), v3(s * 0.70, 0.16, -0.16), v3(s * 0.06, 0.02, -0.12)], c.lit(1.2), mat::CLOTH);
+                b.quad([v3(s * 0.06, 0.02, -0.12), v3(s * 0.70, 0.15, -0.16), v3(s * 0.75, 0.15, 0.02), v3(s * 0.06, 0.02, 0.14)], c.lit(0.9), mat::CLOTH);
+            }
+            b.next().quad([v3(-0.05, 0., -0.2), v3(0.05, 0., -0.2), v3(0.13, 0.01, -0.5), v3(-0.13, 0.01, -0.5)], c, mat::CLOTH);
+        }
+        Prop::Phoenix => {
+            let (a, c) = (hex(0xffd070), hex(0xf2803d));
+            b.ball(Vec3::ZERO, v3(0.34, 0.30, 0.80), a, mat::GLOW, 8).next().ball(v3(0., 0.2, 0.85), Vec3::ONE * 0.26, hex(0xfff0b0), mat::GLOW, 8);
+            for s in [-1.0f32, 1.0] {
+                for i in 0..5 {
+                    let t = i as f32 / 5.0;
+                    b.next().bar(v3(s * 0.25, 0.1, 0.4 - t * 0.5), v3(s * (2.4 - t * 0.9), 0.7 - t * 0.3, 0.1 - t * 1.6), 0.20, 0.01, 5, a.mix(c, t), mat::GLOW);
+                }
+            }
+            for i in -2..=2 {
+                b.next().bar(v3(0., 0., -0.6), v3(i as f32 * 0.4, 0.1, -2.6), 0.16, 0.01, 5, c, mat::GLOW);
+            }
+        }
+        Prop::Bloom => {
+            b.bar(Vec3::ZERO, v3(0., 0.9, 0.), 0.10, 0.07, 8, hex(0x5a9a6a), mat::CLOTH);
+            for i in 0..8 {
+                let a = i as f32 / 8.0 * TAU;
+                let d = v3(a.sin(), 0., a.cos());
+                b.next().bar(v3(0., 0.9, 0.), d * 0.55 + v3(0., 1.35, 0.), 0.05, 0.16, 6, hex(0x8fe0d2), mat::GLOW).bar(d * 0.55 + v3(0., 1.35, 0.), d * 1.0 + v3(0., 1.20, 0.), 0.16, 0.01, 6, hex(0xb9a6ff), mat::GLOW);
+            }
+            b.next().ball(v3(0., 1.1, 0.), Vec3::ONE * 0.20, hex(0xfff2b8), mat::GLOW, 8);
+        }
+        Prop::Banner => {
+            b.bar(Vec3::ZERO, v3(0., 3.4, 0.), 0.05, 0.05, 8, wood, mat::WOOD).next().bar(v3(-0.75, 3.2, 0.), v3(0.75, 3.2, 0.), 0.035, 0.035, 7, hex(0xdba544), mat::METAL).next().ball(v3(0., 3.45, 0.), Vec3::ONE * 0.10, hex(0xdba544), mat::METAL, 8);
+            for (z, f) in [(0.06, 1.0f32), (0.05, -1.0)] {
+                let mut q = [v3(-0.68, 3.2, z), v3(-0.68, 1.5, z), v3(0.68, 1.5, z), v3(0.68, 3.2, z)];
+                if f < 0.0 {
+                    q.reverse();
+                }
+                b.next().quad(q, WHITE, mat::CLOTH);
+            }
+            b.next().ball(v3(0., 2.45, 0.07), v3(0.34, 0.34, 0.02), hex(0xf0c052), mat::METAL, 10);
+        }
+        Prop::Dome => {
+            b.ball(Vec3::ZERO, Vec3::ONE, WHITE, mat::GLOW, 14);
+        }
+        Prop::Shield => shield(&mut b),
+        Prop::Web => {
+            b.ball(Vec3::ZERO, Vec3::ONE * 0.26, WHITE, mat::GLOW, 5);
+            for i in 0..8 {
+                let a = i as f32 / 8.0 * TAU;
+                b.next().bar(Vec3::ZERO, v3(a.sin(), a.cos(), 0.) * 0.5, 0.03, 0.005, 4, WHITE, mat::GLOW);
+            }
+        }
+        Prop::Meat => {
+            b.ball(Vec3::ZERO, v3(0.16, 0.12, 0.12), hex(0xa8503c), mat::CLOTH, 8).next().bar(v3(0.12, 0., 0.), v3(0.32, 0., 0.), 0.03, 0.03, 6, hex(0xf0e6d4), mat::PLAIN);
+        }
+    }
+    b
+}
+/// A round shield, seen from the front along z.
+fn shield(b: &mut Builder) {
+    let n = 22;
+    let at = |i: usize, r: f32, z: f32| {
+        let a = i as f32 / n as f32 * TAU;
+        v3(a.sin() * r, a.cos() * r, z)
+    };
+    for i in 0..n {
+        for (r0, z0, r1, z1) in [(0.0, 0.10, 0.22, 0.085), (0.22, 0.085, 0.40, 0.03)] {
+            b.quad([at(i, r0, z0), at(i, r1, z1), at(i + 1, r1, z1), at(i + 1, r0, z0)], WHITE, mat::WOOD);
+            b.quad([at(i + 1, r0, z0 - 0.02), at(i + 1, r1, z1 - 0.02), at(i, r1, z1 - 0.02), at(i, r0, z0 - 0.02)], hex(0x6d4634), mat::WOOD);
+        }
+        b.next().bar(at(i, 0.40, 0.02), at(i + 1, 0.40, 0.02), 0.026, 0.026, 6, hex(0xdba544), mat::METAL);
+    }
+    b.next().ball(v3(0., 0., 0.10), v3(0.10, 0.10, 0.05), hex(0xdba544), mat::METAL, 8);
+}
+/// Paper on bamboo ribs, painted by the square. The canopy sits around its own middle, a little below its top.
+fn parasol(paper: u32, ring: u32, mark: &str) -> (gl::Mesh, gl::Mesh) {
+    let (wood, dark) = (hex(0xc39a5e), hex(0x3a2a28));
+    let mut s = Builder::new();
+    s.bar(v3(0., -0.14, 0.), v3(0., 0.94, 0.), 0.0125, 0.0125, 8, wood, mat::WOOD).next().bar(v3(0., -0.09, 0.), v3(0., 0.09, 0.), 0.018, 0.018, 8, dark, mat::WOOD);
+    s.next().lathe(v3(0., 0.92, 0.), &[(0.0, 0.0), (0.045, 0.0), (0.03, 0.05), (0.0, 0.06)], 12, dark, mat::WOOD);
+    let gold = hex(0xd9a94a);
+    let colour = |a: f32, t: f32| -> Rgb {
+        let r = t * 254.0;
+        let (x, y) = (a.sin() * r, a.cos() * r);
+        let mut c = hex(paper);
+        if ring > 0 && (121.0..179.0).contains(&r) {
+            c = hex(ring);
+        }
+        let k = |n: f32| (a / TAU * n).fract() - 0.5;
+        match mark {
+            "flower" => {
+                for i in 0..22 {
+                    let (b, q) = (i as f32 * 2.4, 13.0 + (i % 3) as f32 * 7.0);
+                    let m = 60.0 + ((i * 47) % 180) as f32;
+                    let (u, v) = (x - b.sin() * m, y - b.cos() * m);
+                    let l = u.hypot(v);
+                    let petal = (u.atan2(v) * 2.5).cos().abs();
+                    if l < q * (0.45 + 0.75 * petal) {
+                        c = if l < q * 0.25 { gold } else { hex(if i % 3 > 0 { 0xfbf1ea } else { 0xc9566a }) };
+                    }
+                }
+            }
+            "wave" => {
+                let (u, v) = (k(24.0) * TAU / 24.0 * 216.0, r - 216.0);
+                let l = u.hypot(v);
+                if v > -4.0 && (12.0..29.0).contains(&l) && (l / 8.0).fract() > 0.45 {
+                    c = hex(0x8fb0d0);
+                }
+            }
+            "leaf" => {
+                let (u, v) = (k(9.0) * TAU / 9.0 * r, 214.0 - r);
+                let fan = (u.atan2(v + 34.0) * 7.5).cos().abs();
+                if u.hypot(v) < 24.0 + 22.0 * fan {
+                    c = hex(0x2f4f34);
+                }
+            }
+            "crane" => {
+                let (u, v) = (k(5.0) * TAU / 5.0 * r, r - 150.0);
+                let wing = 10.0 + 24.0 * (u.abs() / 58.0 * PI).sin().max(0.0);
+                if u.abs() < 58.0 && (v - 6.0 - u.abs() * 0.12).abs() < wing * 0.42 || u.abs() < 5.0 && (-26.0..44.0).contains(&v) || r > 236.0 {
+                    c = gold;
+                }
+            }
+            _ => {}
+        }
+        if r < 22.0 { hex(0x2a1f28) } else if k(36.0).abs() < 0.035 { c.lit(0.8) } else { c }
+    };
+    let (rings, seg) = (22, 144);
+    let mut b = Builder::new();
+    let at = |i: usize, j: usize| {
+        let (t, a) = (i as f32 / rings as f32, j as f32 / seg as f32 * TAU);
+        let dip = 0.012 * t * (0.5 - 0.5 * (a * 36.0).cos());
+        v3(a.sin() * 0.74 * t, 0.27 * (1.0 - t.powf(1.35)) - dip, a.cos() * 0.74 * t)
+    };
+    for i in 0..rings {
+        for j in 0..seg {
+            let c = colour((j as f32 + 0.5) / seg as f32 * TAU, (i as f32 + 0.5) / rings as f32);
+            let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+            b.quad(q, c, mat::CLOTH);
+            let low = q.map(|p| p - v3(0., 0.004, 0.));
+            b.quad([low[3], low[2], low[1], low[0]], c.lit(0.78), mat::CLOTH);
+        }
+    }
+    for k in 0..18 {
+        let a = k as f32 / 18.0 * TAU;
+        let d = v3(a.sin(), 0., a.cos());
+        b.bar(v3(0., -0.02, 0.), d * 0.33 + v3(0., 0.17, 0.), 0.004, 0.004, 4, wood, mat::WOOD);
+    }
+    (s.upload(), b.upload())
+}
+fn chest() -> [gl::Mesh; 2] {
+    let (wood, gold) = (hex(0x7a4c38), hex(0xc99a45));
+    let mut b = Builder::new();
+    b.cube(v3(0., 0.31, 0.), v3(1.4, 0.62, 0.88), wood, mat::WOOD);
+    let mut l = Builder::new();
+    let round = |b: &mut Builder, x0: f32, x1: f32, r: f32, c: Rgb, m: u8| {
+        for i in 0..12 {
+            let q = |i: usize| (i as f32 / 12.0 * PI).sin_cos();
+            let ((s0, c0), (s1, c1)) = (q(i), q(i + 1));
+            b.quad([v3(x0, s0 * r, 0.42 + c0 * r), v3(x1, s0 * r, 0.42 + c0 * r), v3(x1, s1 * r, 0.42 + c1 * r), v3(x0, s1 * r, 0.42 + c1 * r)], c, m);
+            for x in [x0, x1] {
+                b.tri([v3(x, 0., 0.42), v3(x, s0 * r, 0.42 + c0 * r), v3(x, s1 * r, 0.42 + c1 * r)], c, m);
+            }
+        }
+    };
+    round(&mut l, -0.7, 0.7, 0.44, hex(0x8a5842), mat::WOOD);
+    for x in [-0.5f32, 0.5] {
+        b.next().cube(v3(x, 0.32, 0.), v3(0.13, 0.66, 0.92), gold, mat::METAL);
+        l.next();
+        round(&mut l, x - 0.07, x + 0.07, 0.475, gold, mat::METAL);
+    }
+    b.next().cube(v3(0., 0.55, 0.46), v3(0.22, 0.26, 0.07), hex(0xe3c35a), mat::METAL).next().ball(v3(0., 0.55, 0.), v3(0.6, 0.15, 0.35), hex(0xf0d27a), mat::METAL, 10);
+    [b.upload(), l.upload()]
+}
+fn waystone() -> [gl::Mesh; 2] {
+    let (dark, pale, blue) = (hex(0x7b7386), hex(0x8f869a), hex(0x8fd0ea));
+    let mut b = Builder::new();
+    b.lathe(Vec3::ZERO, &[(0.0, 0.0), (1.15, 0.0), (1.15, 0.36), (0.8, 0.36), (0.8, 0.52), (0.0, 0.52)], 28, dark, mat::STONE);
+    for x in [-1.0f32, 1.0] {
+        b.next().block(v3(x * 0.62, 1.5, 0.), v3(0.34, 2.4, 0.5), v3(0., 0., x * 0.1), dark, mat::STONE);
+        b.next().block(v3(x * 0.63, 1.5, 0.26), v3(0.07, 1.2, 0.03), v3(0., 0., x * 0.1), blue, mat::GLOW);
+    }
+    b.next().block(v3(0., 2.85, 0.), v3(1.5, 0.3, 0.62), v3(0., 0., 0.05), pale, mat::STONE);
+    let mut g = Builder::new();
+    for i in 0..4 {
+        let q = |i: usize| { let (s, c) = (i as f32 * PI / 2.0).sin_cos(); v3(s * 0.25, 0., c * 0.25) };
+        g.tri([q(i), q(i + 1), v3(0., 0.47, 0.)], blue, mat::GLOW);
+        g.tri([q(i + 1), q(i), v3(0., -0.47, 0.)], blue, mat::GLOW);
+    }
+    [b.upload(), g.upload()]
+}
+fn hearth() -> Builder {
+    let mut b = Builder::new();
+    for i in 0..9 {
+        let a = i as f32 / 9.0 * TAU;
+        b.next().block(v3(a.sin() * 0.52, 0.08, a.cos() * 0.52), v3(0.26, 0.20, 0.22), v3(0.2 * a, a, 0.1), hex([0x8b858f, 0x9a949c, 0x7b7580][i % 3]), mat::STONE);
+    }
+    for i in 0..4 {
+        let a = i as f32 / 4.0 * TAU + 0.4;
+        let d = v3(a.sin(), 0., a.cos());
+        b.next().bar(d * 0.42 + v3(0., 0.07, 0.), d * -0.12 + v3(0., 0.34, 0.), 0.06, 0.05, 7, hex(0x6b4a38), mat::WOOD);
+    }
+    b.next().ball(v3(0., 0.08, 0.), v3(0.26, 0.08, 0.26), hex(0xff9a40), mat::GLOW, 8);
+    b
+}
+fn tent() -> Builder {
+    let mut b = Builder::new();
+    let (hide, pole) = (hex(0xc9a878), hex(0x6b4a38));
+    let (h, w, l) = (1.9, 1.45, 1.55);
+    for s in [-1.0f32, 1.0] {
+        let mut wall = |z0: f32, z1: f32, c: Rgb| {
+            let sag = 0.06;
+            let mid = v3(s * (w * 0.5 - sag), h * 0.5, 0.);
+            for (a, b2) in [(v3(0., h, 0.), mid), (mid, v3(s * w, 0.02, 0.))] {
+                let q = [v3(a.x, a.y, z0), v3(a.x, a.y, z1), v3(b2.x, b2.y, z1), v3(b2.x, b2.y, z0)];
+                b.quad(q, c, mat::CLOTH);
+                b.quad([q[3], q[2], q[1], q[0]], c.lit(0.7), mat::CLOTH);
+            }
+        };
+        wall(-l, -l * 0.33, hide);
+        wall(-l * 0.33, l * 0.33, hide.lit(0.92));
+        wall(l * 0.33, l, hide.lit(1.04));
+        for z in [-l - 0.05, l + 0.05] {
+            b.next().bar(v3(s * (w + 0.05), 0., z), v3(-s * 0.18, h + 0.25, z), 0.035, 0.03, 7, pole, mat::WOOD);
+        }
+        // flaps by the way in, tied to the sides
+        let q = [v3(0., h, l), v3(s * w * 0.98, 0.02, l), v3(s * w * 0.62, 0.02, l + 0.04), v3(0., h * 0.92, l + 0.02)];
+        b.next().quad(q, hide.lit(0.85), mat::CLOTH);
+        b.quad([q[3], q[2], q[1], q[0]], hide.lit(0.85), mat::CLOTH);
+    }
+    let back = [v3(-w, 0.02, -l), v3(w, 0.02, -l), v3(0., h, -l)];
+    b.next().tri(back, hide.lit(0.8), mat::CLOTH);
+    b.tri([back[2], back[1], back[0]], hide.lit(0.8), mat::CLOTH);
+    b.next().bar(v3(0., h + 0.02, -l - 0.2), v3(0., h + 0.02, l + 0.2), 0.035, 0.035, 7, pole, mat::WOOD);
+    b.next().cube(v3(0.35, 0.07, -0.1), v3(0.8, 0.12, 2.1), hex(0x7a5a5a), mat::CLOTH).next().ball(v3(0.35, 0.18, -0.95), v3(0.32, 0.09, 0.16), hex(0xe6dcc4), mat::CLOTH, 8);
+    b
+}
+fn bob() -> Builder {
+    let mut b = Builder::new();
+    b.ball(Vec3::ZERO, Vec3::ONE * 0.07, hex(0xd9452f), mat::PLAIN, 8).next().ball(v3(0., -0.03, 0.), v3(0.062, 0.06, 0.062), hex(0xf6efe0), mat::PLAIN, 8).next().bar(v3(0., 0.05, 0.), v3(0., 0.17, 0.), 0.01, 0.008, 5, hex(0x3a2a28), mat::PLAIN);
+    b
+}
+fn thread() -> Builder {
+    let mut b = Builder::new();
+    b.bar(Vec3::ZERO, Vec3::Y, 0.004, 0.004, 4, hex(0xf2ede0), mat::PLAIN);
+    b
+}
+/// Goods as they stand on a shelf: something wrapped, a bottle, or a lump of ore.
+fn ware(kind: u8) -> Builder {
+    let mut b = Builder::new();
+    match kind {
+        1 => {
+            b.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.05, 0.0), (0.075, 0.05), (0.07, 0.13), (0.026, 0.18), (0.024, 0.24), (0.0, 0.24)], 10, WHITE, mat::GLOW).next().lathe(v3(0., 0.24, 0.), &[(0.025, 0.0), (0.025, 0.04), (0.0, 0.04)], 8, hex(0x7a5140), mat::WOOD);
+        }
+        2 => {
+            b.block(v3(0., 0.08, 0.), v3(0.17, 0.15, 0.14), v3(0.5, 0.3, 0.6), WHITE, mat::STONE);
+        }
+        _ => {
+            b.ball(v3(0., 0.08, 0.), v3(0.085, 0.08, 0.085), WHITE, mat::CLOTH, 8).next().ball(v3(0.06, 0.05, 0.06), Vec3::ONE * 0.05, hex(0xc9a878), mat::CLOTH, 6);
+        }
+    }
+    b
+}
+impl Default for Assets {
+    fn default() -> Self {
+        Assets::new()
+    }
+}
+impl Assets {
+    pub fn new() -> Assets {
+        use Prop::*;
+        let props = [Arrow, Glow, Flask, Orb, Rock, Spear, Spike, Icicle, Wave, Star, Anvil, Judge, Barrel, Trap, TrapShut, Falcon, Phoenix, Bloom, Banner, Dome, Shield, Web, Meat].into_iter().map(|p| (p, prop(p).upload())).collect();
+        let mut s = Builder::new();
+        shield(&mut s);
+        let mut q = Builder::new();
+        q.bar(v3(0., -0.24, 0.), v3(0., 0.24, 0.), 0.06, 0.075, 10, hex(0x7a4c30), mat::WOOD);
+        for i in 0..6 {
+            let a = i as f32 * 2.4;
+            let p = v3(a.sin() * 0.035, 0.2, a.cos() * 0.035);
+            q.next().bar(p, p + v3(0., 0.22, 0.), 0.006, 0.006, 4, hex(0xd8c8a0), mat::WOOD).next().cube(p + v3(0., 0.20, 0.), v3(0.03, 0.09, 0.004), hex(0xc0453f), mat::CLOTH);
+        }
+        Assets { models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), shield: s.upload(), quiver: q.upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
+    }
+    pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
+        self.studio.cast(l, care)
+    }
+    pub fn prop(&self, p: Prop) -> &gl::Mesh {
+        &self.props[&p]
+    }
+    /// A small thing somewhere. Those that glow are drawn after the rest; coloured by `c`; `see` below one lets light through.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put<'a>(&'a self, s: &mut Scene<'a>, p: Prop, m: Mat4, centre: Vec3, r: f32, c: Rgb, see: f32) {
+        let f = [c.0 as f32 / 255.0, c.1 as f32 / 255.0, c.2 as f32 / 255.0, -see.clamp(0.02, 1.0)];
+        let clear = see < 0.99;
+        let o = Fixed { mesh: &self.props[&p], model: m, centre, radius: r, shadow: !clear, two_sided: true, flash: f };
+        if clear { &mut s.glass } else { &mut s.fixed }.push(o);
+    }
+    /// The mesh of a model in one of its colours. It stays for as long as the program runs.
+    pub fn mesh(&self, name: &str, colour: usize) -> &'static gl::Mesh {
+        if let Some(m) = self.kept.borrow().get(name).and_then(|l| l.iter().find(|m| m.0 == colour)) {
+            return m.1;
+        }
+        let m: &'static Rc<gl::Mesh> = Box::leak(Box::new(self.models.get(name).still(colour)));
+        self.kept.borrow_mut().entry(name.into()).or_default().push((colour, m));
+        m
+    }
+    pub fn skins(&self) -> &gl::Texture {
+        self.skins.get_or_init(super::shop::paint_skins)
+    }
+    /// A piece of furniture in some wood and some cloth.
+    #[allow(clippy::too_many_arguments)]
+    pub fn home<'a>(&'a self, s: &mut Scene<'a>, k: usize, wood: usize, cloth: usize, m: Mat4, centre: Vec3, flash: [f32; 4]) {
+        use super::furniture::*;
+        let soft = matches!(FURNITURE[k].kind, "seat" | "soft" | "wall") || wood == 0;
+        let v = if cloth > 0 && soft { WOODS.len() + cloth } else { wood };
+        s.fixed.push(Fixed { mesh: self.mesh(&format!("home.{}", FURNITURE[k].id), v), model: m, centre, radius: 2.5, shadow: true, two_sided: true, flash });
+    }
+    pub fn ware<'a>(&'a self, s: &mut Scene<'a>, kind: u8, c: Rgb, m: Mat4, centre: Vec3) {
+        let f = [c.0 as f32 / 255.0, c.1 as f32 / 255.0, c.2 as f32 / 255.0, -1.0];
+        s.fixed.push(Fixed { mesh: &self.wares[kind as usize], model: m, centre, radius: 0.3, shadow: false, two_sided: true, flash: f });
+    }
+    /// A model at a place.
+    pub fn model<'a>(&'a self, s: &mut Scene<'a>, mesh: &'a gl::Mesh, m: Mat4, centre: Vec3, r: f32) {
+        s.fixed.push(Fixed { mesh, model: m, centre, radius: r, shadow: true, two_sided: true, flash: [0.0; 4] });
+    }
+}

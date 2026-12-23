@@ -12,6 +12,8 @@ pub struct Input {
     pub look: [f32; 2],
     pub wheel: f32,
     pub pointer: [f32; 2],
+    /// How far the pointer went since the last picture.
+    pub drag: [f32; 2],
     pub text: String,
     pub close: bool,
     pub lost: bool,
@@ -22,6 +24,7 @@ impl Input {
         self.pressed = [false; 3];
         self.look = [0.0; 2];
         self.wheel = 0.0;
+        let was = self.pointer;
         self.text.clear();
         self.lost = false;
         for e in ev {
@@ -55,6 +58,7 @@ impl Input {
                 _ => {}
             }
         }
+        self.drag = [self.pointer[0] - was[0], self.pointer[1] - was[1]];
     }
     pub fn axis(&self) -> [f32; 2] {
         let k = |a: u16, b: u16| (self.held.contains(&a) || self.held.contains(&b)) as i32 as f32;

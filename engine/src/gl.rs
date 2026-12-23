@@ -22,6 +22,7 @@ macro_rules! functions {
 functions! {
     enable: "glEnable" fn(c: u32);
     disable: "glDisable" fn(c: u32);
+    scissor: "glScissor" fn(x: c_int, y: c_int, w: c_int, h: c_int);
     clear: "glClear" fn(m: u32);
     clear_color: "glClearColor" fn(r: f32, g: f32, b: f32, a: f32);
     viewport: "glViewport" fn(x: c_int, y: c_int, w: c_int, h: c_int);
@@ -87,6 +88,7 @@ pub const TRIANGLES: u32 = 4;
 pub const DEPTH_TEST: u32 = 0x0B71;
 pub const CULL: u32 = 0x0B44;
 pub const BLEND: u32 = 0x0BE2;
+pub const SCISSOR: u32 = 0x0C11;
 pub const OFFSET: u32 = 0x8037;
 const ARRAY: u32 = 0x8892;
 const ELEMENTS: u32 = 0x8893;
@@ -254,6 +256,10 @@ impl Mesh {
             draw_elements(TRIANGLES, self.count as c_int, 0x1405, std::ptr::null());
         }
     }
+    pub fn draw_part(&self, first: u32, n: u32) {
+        bind_vertex_array(self.vao);
+        draw_elements(TRIANGLES, n as c_int, 0x1405, (first as usize * 4) as *const c_void);
+    }
     pub fn fill_instances<I: Copy>(&self, inst: &[I]) {
         upload(ARRAY, self.inst, inst, 0x88E8);
     }
@@ -365,6 +371,12 @@ impl Target {
     pub fn bind(&self) {
         bind_framebuffer(FRAMEBUFFER, self.fbo);
         viewport(0, 0, self.w as c_int, self.h as c_int);
+    }
+}
+impl Target {
+    /// Takes the first colour layer out and throws the rest away.
+    pub fn into_colour(mut self) -> Texture {
+        self.colour.remove(0)
     }
 }
 impl Drop for Target {

@@ -29,6 +29,60 @@ pub struct Look {
     pub brows: f32,
     pub mouth: f32,
     pub seed: u32,
+    pub extra: Extra,
+    pub wear: Wear,
+}
+/// What some have besides a body: ears of an animal, horns, a crown or a helmet.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Extra {
+    /// Cat, wolf, fox, hare, bear, lion.
+    pub kin: u8,
+    pub horns: f32,
+    pub crown: bool,
+    pub helm: bool,
+    pub beard: bool,
+    pub glasses: bool,
+    pub scar: bool,
+    pub makeup: bool,
+    /// The whole head of an animal instead of only its ears.
+    pub full: bool,
+    pub fur: Rgb,
+    pub wings: f32,
+    pub horn: Rgb,
+    /// Lines that glow in the skin of a demon. Black for none.
+    pub mark: Rgb,
+}
+/// Which clothes somebody has chosen, piece by piece, for those who do not wear what their class does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Wear {
+    /// 0 the clothes of the class, 1 an adventurer's regalia, 2 one's own wardrobe.
+    pub own: u8,
+    pub top: u8,
+    pub bottom: u8,
+    pub legs: u8,
+    pub shoes: u8,
+    /// How much skin it shows, 0 to 3.
+    pub show: u8,
+    pub accent: Rgb,
+    pub leg: Rgb,
+    pub shoe: Rgb,
+    pub cape: Option<Rgb>,
+    pub scarf: Option<Rgb>,
+    pub hat: bool,
+    /// How good the armour is. Shows in metal and trim.
+    pub tier: u8,
+    /// Set for those who wear a cape or not by choice, unset for people whose clothes decide.
+    pub chosen: bool,
+}
+impl Default for Wear {
+    fn default() -> Self {
+        Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false }
+    }
+}
+impl Default for Extra {
+    fn default() -> Self {
+        Extra { kin: 0, horns: 0.0, crown: false, helm: false, beard: false, glasses: false, scar: false, makeup: false, full: false, fur: hex(0x8a8790), wings: 0.0, horn: hex(0x2a1f28), mark: hex(0) }
+    }
 }
 impl Default for Look {
     fn default() -> Self {
@@ -48,12 +102,14 @@ impl Default for Look {
             brows: 0.5,
             mouth: 0.5,
             seed: 5,
+            extra: Extra::default(),
+            wear: Wear::default(),
         }
     }
 }
 impl Look {
     pub fn scale(&self) -> f32 {
-        let k = 0.94 + self.tall * 0.12;
+        let k = 1.06 + self.tall * 0.12;
         k * match self.build.race {
             Race::Orc => 1.10,
             Race::Goblin => 0.64,
@@ -70,6 +126,8 @@ pub struct Cast {
     /// The same figure with far fewer corners, for a distance.
     pub low: gl::Mesh,
     pub face: gl::Texture,
+    /// Horns, ears, tails and hats, each on its bone.
+    pub worn: Vec<(usize, gl::Mesh)>,
     strands: Vec<Vec<Vec3>>,
 }
 /// Made away from the graphics card, so that it can be done in the background.
@@ -95,11 +153,11 @@ impl Draft {
         let rig = Rig::new(body.at);
         let l = &self.look;
         let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: false };
-        Cast { mesh: self.model.upload(), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look }
+        Cast { worn: super::extras::worn(&body, l), mesh: self.model.upload(), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
-    dress_only(b, l.outfit, l.main, l.second)
+    dress_only(b, l)
 }
 
 pub struct Person {
@@ -118,7 +176,7 @@ pub struct Person {
 impl Person {
     pub fn new(cast: std::rc::Rc<Cast>, stance: Stance, seed: f32) -> Person {
         let l = &cast.look;
-        let drapes = dress(&cast.body, l.outfit, l.main, l.second).drapes;
+        let drapes = dress(&cast.body, l).drapes;
         let head = cast.rig.inv[HEAD];
         let strands = (!cast.strands.is_empty()).then(|| Strands::new(&cast.strands, &head));
         let loose = vec![Mat4::ID; cast.strands.len() * hair::LINKS];
@@ -194,7 +252,15 @@ impl Person {
         bones.resize(BONES, Mat4::ID);
         let centre = self.pos + v3(0., 1.0, 0.);
         let far = (centre - eye).len() > 15.0;
-        s.figures.push(Figure { mesh: if far { &self.cast.low } else { &self.cast.mesh }, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre });
+        s.figures.push(Figure { mesh: if far { &self.cast.low } else { &self.cast.mesh }, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
+        for (b, mesh) in &self.cast.worn {
+            let mut m = self.m[*b];
+            if *b == HIPS {
+                // tails swing
+                m = m * Mat4::trs(Vec3::ZERO, Quat::axis(Vec3::Y, (time * 2.1 + self.cast.look.seed as f32).sin() * 0.16), Vec3::ONE);
+            }
+            s.fixed.push(Fixed { mesh, model: k * m, centre, radius: 2.5, shadow: true, two_sided: false, flash: self.flash });
+        }
         for d in &self.drapes {
             s.fixed.push(Fixed { mesh: &d.mesh, model: k, centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
         }

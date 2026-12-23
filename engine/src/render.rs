@@ -23,10 +23,19 @@ pub struct Env {
     pub wind: [f32; 2],
     pub wet: f32,
     pub hurt: f32,
+    /// How covered the sky is, and lightning.
+    pub cloud: f32,
+    pub flash: f32,
+    /// Lines along the edges at great speed.
+    pub speed: f32,
+    /// Everything grows dark, as before a mighty blow.
+    pub dim: f32,
     pub lamps: Vec<[f32; 4]>,
     /// Where grass bends away: a point and how far around it.
     pub push: [f32; 4],
     pub ink: f32,
+    /// Whatever lies on the wrong side of these planes is not drawn: a direction and how far along it. All zeros cut nothing.
+    pub cut: [[f32; 4]; 2],
 }
 pub struct Camera {
     pub eye: Vec3,
@@ -50,12 +59,24 @@ pub struct Figure<'a> {
     pub mood: [f32; 4],
     pub flash: [f32; 4],
     pub centre: Vec3,
+    pub radius: f32,
 }
 pub struct Crowd<'a> {
     pub mesh: &'a Mesh,
     pub count: usize,
     pub shadow: bool,
 }
+/// A corner of something painted on the ground or in the air: circles, warnings, pools, pillars, arcs.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Mark {
+    pub pos: Vec3,
+    pub k: [f32; 2],
+    pub colour: [u8; 4],
+    /// Which kind, time from 0 to 1, a number of its own, one more setting.
+    pub par: [f32; 4],
+}
+const MARK: [Attr; 4] = [Attr::F32(0, 3), Attr::F32(1, 2), Attr::U8n(2, 4), Attr::F32(3, 4)];
 #[derive(Default)]
 pub struct Scene<'a> {
     pub fixed: Vec<Fixed<'a>>,
@@ -65,6 +86,7 @@ pub struct Scene<'a> {
     pub sprites: Vec<Inst>,
     /// Things one can see through: the fourth number of each normal says how much there is of them.
     pub glass: Vec<Fixed<'a>>,
+    pub marks: (Vec<Mark>, Vec<u32>),
     /// Middle of the shadows, usually the hero.
     pub focus: Vec3,
 }
@@ -77,6 +99,9 @@ pub struct Renderer {
     sky: Program,
     water: Program,
     sprite: Program,
+    mark: Program,
+    marks: Mesh,
+    rune: Texture,
     post: Program,
     smooth: Program,
     shadow: Target,
@@ -86,9 +111,50 @@ pub struct Renderer {
     empty: Mesh,
     size: (u32, u32),
     pub scale: f32,
+    /// Set while a picture is taken instead of shown.
+    out: Option<Target>,
     pub view: Mat4,
     /// Triangles in the last picture, shadows included.
     pub count: std::cell::Cell<usize>,
+}
+/// Two magic circles drawn by hand, side by side: a wizard's and an alchemist's.
+fn runes() -> Texture {
+    use crate::paint::*;
+    use crate::svg::pen;
+    let mut c = Canvas::new(1024, 512);
+    let white = |c: &mut Canvas, p: &[Seg], w: f32| c.fill(&pen(p, w), Fill::Flat(Rgb(255, 255, 255), 1.0));
+    let poly = |n: usize, r: f32, o: f32, x: f32, y: f32| -> Vec<Seg> { (0..=n).map(|i| (i as f32 / n as f32 * TAU + o).sin_cos()).enumerate().map(|(i, (s, q))| if i == 0 { To(x + s * r, y + q * r) } else { Line(x + s * r, y + q * r) }).collect() };
+    for kind in 0..2 {
+        c.origin = [256.0 + 512.0 * kind as f32, 256.0];
+        let ring = |c: &mut Canvas, r: f32, w: f32| white(c, &poly(72, r, 0., 0., 0.), w);
+        ring(&mut c, 246., 7.);
+        ring(&mut c, 196., 4.);
+        if kind == 1 {
+            white(&mut c, &poly(3, 196., 0., 0., 0.), 5.);
+            white(&mut c, &poly(3, 196., PI, 0., 0.), 5.);
+            ring(&mut c, 98., 4.);
+            white(&mut c, &poly(4, 98., 0., 0., 0.), 5.);
+            for i in 0..6 {
+                let (s, q) = (i as f32 / 6.0 * TAU).sin_cos();
+                white(&mut c, &poly(24, 24., 0., s * 146., q * 146.), 5.);
+                white(&mut c, &poly(3, 13., (i % 2) as f32 * PI, s * 146., q * 146.), 4.);
+            }
+        } else {
+            white(&mut c, &poly(4, 196., 0., 0., 0.), 5.);
+            white(&mut c, &poly(4, 196., PI / 4., 0., 0.), 5.);
+            ring(&mut c, 120., 4.);
+            white(&mut c, &poly(8, 120., 0., 0., 0.), 3.);
+            let star: Vec<Seg> = (0..=16).map(|i| ((i as f32 * PI / 8.).sin_cos(), if i % 2 == 0 { 96. } else { 34. })).enumerate().map(|(i, ((s, q), r))| if i == 0 { To(s * r, q * r) } else { Line(s * r, q * r) }).collect();
+            white(&mut c, &star, 5.);
+        }
+        for i in 0..36i32 {
+            let (s, q) = (i as f32 / 36.0 * TAU).sin_cos();
+            let sign: Vec<Seg> = (0..4i32).map(|k| (((i * 13 + k * 29) % 19 - 9) as f32, (221 + (i * 7 + k * 17) % 25 - 12) as f32)).map(|(x, y)| (x * q + y * s, -x * s + y * q)).enumerate().map(|(k, (x, y))| if k == 0 { To(x, y) } else { Line(x, y) }).collect();
+            white(&mut c, &sign, 4.);
+        }
+    }
+    let px: Vec<u8> = c.px.chunks_exact(4).map(|p| p[3]).collect();
+    Texture::new(1024, 512, Kind::R8, Some(&px), true, true)
 }
 /// The six planes that bound what the camera sees.
 fn planes(m: &Mat4) -> [[f32; 4]; 6] {
@@ -123,6 +189,9 @@ impl Renderer {
             sky: Program::new("sky", full, &format!("{COMMON}{}", include_str!("shaders/sky.frag"))),
             water: Program::new("water", vs, &format!("{COMMON}{}", include_str!("shaders/water.frag"))),
             sprite: Program::new("sprite", include_str!("shaders/sprite.vert"), include_str!("shaders/sprite.frag")),
+            mark: Program::new("mark", include_str!("shaders/mark.vert"), &format!("{COMMON}{}", include_str!("shaders/mark.frag"))),
+            marks: Mesh::new::<Mark>(&[], &[], &MARK),
+            rune: runes(),
             post: Program::new("post", full, &format!("{COMMON}{}", include_str!("shaders/post.frag"))),
             smooth: Program::new("smooth", full, include_str!("shaders/smooth.frag")),
             shadow: Target::new(vec![], Some(Texture::new(SHADOW, SHADOW, Kind::Depth, None, true, false).compare())),
@@ -132,6 +201,7 @@ impl Renderer {
             empty: Mesh::new(&quad, &[0, 1, 2], &[Attr::F32(0, 3)]),
             size: (w, h),
             scale: 1.0,
+            out: None,
             view: Mat4::ID,
             count: Default::default(),
         }
@@ -147,9 +217,18 @@ impl Renderer {
             (self.scene, self.mid) = Self::targets((w as f32 * scale) as u32, (h as f32 * scale) as u32);
         }
     }
+    /// A picture of a scene that is not shown but kept, upside down as the card stores it.
+    pub fn photo(&mut self, w: u32, h: u32, cam: &Camera, e: &Env, s: &Scene) -> Texture {
+        let (a, b) = Self::targets(w * 2, h * 2);
+        let old = (std::mem::replace(&mut self.scene, a), std::mem::replace(&mut self.mid, b), self.view);
+        self.out = Some(Target::new(vec![Texture::new(w, h, Kind::Rgba8, None, true, false)], None));
+        self.frame(cam, e, s);
+        (self.scene, self.mid, self.view) = old;
+        self.out.take().unwrap().into_colour()
+    }
     fn light(p: &Program, e: &Env, eye: Vec3) {
         p.bind().float("uTime", e.time).float("uNight", e.night).vec3("uSun", e.sun).vec3("uSunCol", e.sun_col);
-        p.vec3("uSkyTop", e.top).vec3("uSkyLow", e.low).vec3("uShade", e.shade).vec3("uEye", eye).float("uFog", e.fog);
+        p.vec3("uSkyTop", e.top).vec3("uSkyLow", e.low).vec3("uShade", e.shade).vec3("uEye", eye).float("uFog", e.fog).float("uCloud", e.cloud).float("uBolt", e.flash).vec4("uCutA", e.cut[0]).vec4("uCutB", e.cut[1]);
     }
     /// Everything that casts a shadow or has a colour, drawn with one of two sets of programs.
     fn solid(&self, s: &Scene, prog: [&Program; 3], view: &Mat4, e: &Env, shadow: bool) {
@@ -176,7 +255,7 @@ impl Renderer {
             c.mesh.draw_many(c.count);
         }
         figure.bind().mat("uView", view);
-        for f in s.figures.iter().filter(|f| seen(&pl, f.centre, 3.0) && (!shadow || (f.centre - s.focus).flat() < 30.0)) {
+        for f in s.figures.iter().filter(|f| seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < 30.0)) {
             figure.mats("uBones", &f.bones);
             if !shadow {
                 figure.vec4("uFlash", f.flash).vec4("uMood", f.mood);
@@ -248,6 +327,13 @@ impl Renderer {
             }
             self.fixed.float("uGlass", 0.0);
         }
+        if !s.marks.1.is_empty() {
+            self.marks.refill(&s.marks.0, Some(&s.marks.1));
+            Self::light(&self.mark, e, cam.eye);
+            self.rune.bind(1);
+            self.mark.mat("uView", &view).int("uRune", 1);
+            self.marks.draw();
+        }
         if !s.sprites.is_empty() {
             let f = (cam.to - cam.eye).norm();
             let right = f.cross(Vec3::Y).norm();
@@ -264,12 +350,24 @@ impl Renderer {
         self.scene.colour[1].bind(1);
         self.scene.depth.as_ref().unwrap().bind(2);
         self.post.bind().int("uCol", 0).int("uNorm", 1).int("uDepth", 2).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
-        self.post.float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt);
+        self.post.float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt).float("uSpeed", e.speed).float("uDim", e.dim).float("uTime", e.time);
         self.full();
-        gl::screen(self.size.0, self.size.1);
+        match &self.out {
+            Some(t) => t.bind(),
+            None => gl::screen(self.size.0, self.size.1),
+        }
         self.mid.colour[0].bind(0);
         self.smooth.bind().int("uCol", 0).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
         self.full();
+    }
+    /// Whatever is drawn next goes straight to the window.
+    pub fn canvas(&self, w: u32, h: u32) {
+        gl::screen(w, h);
+    }
+    pub fn clear(&self) {
+        gl::screen(self.size.0, self.size.1);
+        gl::clear_color(0.0, 0.0, 0.0, 1.0);
+        gl::clear(0x4100);
     }
     fn full(&self) {
         self.empty.draw();

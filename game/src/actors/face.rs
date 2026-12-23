@@ -186,7 +186,7 @@ fn eye(c: &mut Canvas, p: &Paint, mood: usize, lash: Rgb, low: Rgb) {
         c.stroke(&[To(q * rx * r0, iy + s * ry * r0), Line(q * rx * r1, iy + s * ry * r1)], 0.7, 0.1, Fill::Flat(if i % 2 == 0 { light } else { dark }, 0.32));
     }
     c.fill(&ellipse(0.0, iy + ry * 0.60, rx * 0.66, ry * 0.34), Fill::Radial([0.0, iy + ry * 0.60], [rx * 0.66, ry * 0.34], vec![(0.0, light.mix(hex(0xffffff), 0.35), 0.85), (1.0, light, 0.0)]));
-    let slit = matches!(p.race, Race::Goblin);
+    let slit = matches!(p.race, Race::Goblin | Race::Demon | Race::Beast);
     c.fill(&ellipse(0.0, iy - 0.2, if slit { 1.6 } else { rx * 0.40 }, ry * 0.44), Fill::Radial([0.0, iy], [rx * 0.40, ry * 0.44], vec![(0.0, hex(0x0c0614), 1.0), (0.8, hex(0x0c0614), 1.0), (1.0, dark, 0.9)]));
     // shade of the lid
     c.fill(&[To(-w - 2.0, -up - 2.0), Line(w + 2.0, -up - 2.0), Line(w + 2.0, -up * 0.42), Quad(0.0, -up * 0.62, -w - 2.0, -up * 0.30)], Fill::Linear([0.0, -up], [0.0, -up * 0.40], vec![(0.0, hex(0x2a1838), 0.55), (1.0, hex(0x2a1838), 0.12)]));

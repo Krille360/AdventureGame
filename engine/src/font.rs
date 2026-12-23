@@ -62,6 +62,26 @@ impl Font {
         let g = *self.map.get(&c).unwrap_or(&0) as usize;
         self.u16(self.hmtx + g.min(self.metrics - 1) * 4) as f32 / self.units
     }
+    /// The letters of a line as shapes, with the baseline's left end at a point and y growing downwards.
+    pub fn line(&self, text: &str, x: f32, y: f32, size: f32) -> Vec<Seg> {
+        let (mut out, mut at, k) = (Vec::new(), 0.0, size / self.units);
+        for c in text.chars() {
+            let mut one = Vec::new();
+            self.outline(*self.map.get(&c).unwrap_or(&0) as usize, &mut one, 0.0, 0.0, [1.0, 1.0]);
+            let f = |a: f32, b: f32| (x + at + a * k, y - b * k);
+            out.extend(one.into_iter().map(|s| match s {
+                To(a, b) => To(f(a, b).0, f(a, b).1),
+                Line(a, b) => Line(f(a, b).0, f(a, b).1),
+                Quad(a, b, c, d) => Quad(f(a, b).0, f(a, b).1, f(c, d).0, f(c, d).1),
+                s => s,
+            }));
+            at += self.advance(c) * size;
+        }
+        out
+    }
+    pub fn width(&self, text: &str, size: f32) -> f32 {
+        text.chars().map(|c| self.advance(c)).sum::<f32>() * size
+    }
     fn outline(&self, g: usize, out: &mut Vec<Seg>, dx: f32, dy: f32, scale: [f32; 2]) {
         let at = |i: usize| if self.long { u32::from_be_bytes(self.data[self.loca + i * 4..][..4].try_into().unwrap()) as usize } else { self.u16(self.loca + i * 2) * 2 };
         let (o, end) = (self.glyf + at(g), self.glyf + at(g + 1));
@@ -159,64 +179,9 @@ impl Font {
         }
     }
 }
-
-pub struct Glyph {
-    /// Place in the atlas.
-    pub uv: [f32; 4],
-    /// Offset from the pen and size, as parts of the letter height.
-    pub off: [f32; 2],
-    pub size: [f32; 2],
-    pub advance: f32,
-}
-/// Letters drawn once into one picture, sharp from small text to headings.
-pub struct Atlas {
-    pub w: usize,
-    pub h: usize,
-    pub px: Vec<u8>,
-    pub glyphs: Vec<HashMap<char, Glyph>>,
-}
-impl Atlas {
-    /// Each font is drawn at its own pixel size.
-    pub fn new(fonts: &[(&Font, f32)], letters: &str) -> Atlas {
-        let (w, h) = (1024usize, 1024usize);
-        let mut a = Atlas { w, h, px: vec![0; w * h], glyphs: Vec::new() };
-        let (mut x, mut y, mut row) = (2usize, 2usize, 0usize);
-        for (f, size) in fonts {
-            let mut set = HashMap::new();
-            let k = size / f.units;
-            for c in letters.chars().filter(|c| f.has(*c)) {
-                let mut path = Vec::new();
-                f.outline(f.map[&c] as usize, &mut path, 0.0, 0.0, [1.0, 1.0]);
-                let pts = path.iter().flat_map(|s| match *s {
-                    To(a, b) | Line(a, b) => vec![(a, b)],
-                    Quad(a, b, c, d) => vec![(a, b), (c, d)],
-                    _ => vec![],
-                });
-                let b = pts.fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p.0), b[1].min(p.1), b[2].max(p.0), b[3].max(p.1)]);
-                let mut g = Glyph { uv: [0.0; 4], off: [0.0; 2], size: [0.0; 2], advance: f.advance(c) };
-                if !path.is_empty() {
-                    let (x0, y1) = ((b[0] * k).floor() - 1.0, (b[3] * k).ceil() + 1.0);
-                    let (gw, gh) = (((b[2] * k).ceil() + 1.0 - x0) as usize, (y1 - (b[1] * k).floor() + 1.0) as usize);
-                    if x + gw + 2 > w {
-                        (x, y, row) = (2, y + row + 2, 0);
-                    }
-                    assert!(y + gh < h, "the letters do not fit");
-                    let c = coverage(&path, gw, gh, |px, py| (px * k - x0, y1 - py * k));
-                    for r in 0..gh {
-                        for q in 0..gw {
-                            a.px[(y + r) * w + x + q] = (c[r * gw + q] * 255.0).round() as u8;
-                        }
-                    }
-                    g.uv = [x as f32 / w as f32, y as f32 / h as f32, (x + gw) as f32 / w as f32, (y + gh) as f32 / h as f32];
-                    g.off = [x0 / size, -y1 / size];
-                    g.size = [gw as f32 / size, gh as f32 / size];
-                    x += gw + 2;
-                    row = row.max(gh);
-                }
-                set.insert(c, g);
-            }
-            a.glyphs.push(set);
-        }
-        a
+impl Font {
+    /// The outline of one letter with its foot on the line, `y` downwards.
+    pub fn letter(&self, c: char, size: f32) -> Vec<Seg> {
+        self.line(&c.to_string(), 0.0, 0.0, size)
     }
 }

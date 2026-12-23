@@ -1,1399 +1,1025 @@
 //! The game itself: the hero, everyone else, and what happens when they meet.
 
-pub mod folk;
+pub mod assets;
+pub mod atlas;
+pub mod brain;
+pub mod combat;
+pub mod craft;
+pub mod decor;
+pub mod data;
+pub mod depths;
+pub mod dragon;
+pub mod fighter;
 pub mod foes;
+pub mod folk;
+pub mod furniture;
 pub mod fx;
+pub mod hands;
 pub mod hud;
-pub mod talk;
+pub mod icons;
+pub mod kinds;
+pub mod market;
+pub mod minds;
+pub mod nav;
+pub mod needs;
+pub mod notes;
+pub mod panels;
+pub mod party;
+pub mod people;
+pub mod quests;
+pub mod scene;
+pub mod sheet;
+pub mod shop;
+pub mod stage;
+pub mod skills;
+pub mod trade;
+pub mod wild;
+pub mod wilds;
+pub mod words;
+pub mod yard;
 
-use crate::actors::{anim::*, beasts::*, body::*, clips, gear::Weapon, hair, person::*, rig::*};
-use crate::input::Input;
+use crate::actors::{anim::*, body::*, clips, extras::*, hair::Style, models::*, outfit::Outfit, person::*, rig::{CHEST, FORE_L, FORE_R, HAND_L, HAND_R, HEAD, HIPS, WEAPON}};
 use crate::save::*;
-use crate::sound::*;
-use crate::world::{build::*, data::*, flora::*, ground::*, map::*, sky, town::Spots};
-use foes::*;
-use folk::*;
+use crate::world::{built::*, data::*, flora::{Flora, Grown, Kind as Plant}, ground::*, map::*};
+use combat::*;
+use data::*;
+use fighter::*;
 use fx::*;
-use ink::audio::Audio;
 use ink::mesh::*;
-use ink::platform::key;
-use ink::render::*;
-use ink::ui::Col;
+use ink::render::{Camera, Env, Figure, Fixed, Scene};
 use ink::*;
+use kinds::*;
+use folk::Folk;
+use words::*;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-pub struct Job {
-    pub title: &'static str,
-    pub text: &'static str,
-    pub goal: &'static str,
-    pub prey: Sort,
-    /// The name of the one that has to fall, or empty for any.
-    pub boss: &'static str,
-    pub n: u32,
-    pub gold: u32,
-    pub xp: u32,
-    pub level: u32,
-}
-/// Work on the board in the Guild.
-pub static JOBS: [Job; 7] = [
-    Job { title: "Slime Season", text: "They are on the bridge again. They do not pay toll. Remove eight.", goal: "Defeat crowned slimes", prey: Sort::Slime, boss: "", n: 8, gold: 60, xp: 70, level: 1 },
-    Job { title: "Teeth in the Dark", text: "Five wolves with frost on their breath and nothing in their stomachs.", goal: "Defeat rime wolves", prey: Sort::Wolf, boss: "", n: 5, gold: 95, xp: 130, level: 2 },
-    Job { title: "Colander Trouble", text: "The goblins of the Warren have taken every pot in the eastern farms. Bring back quiet.", goal: "Defeat goblins", prey: Sort::Goblin, boss: "", n: 7, gold: 130, xp: 190, level: 3 },
-    Job { title: "Chief Snagrat", text: "He signs his letters “King of Pots”. Goblin Warren, to the north-east.", goal: "Defeat Chief Snagrat", prey: Sort::Goblin, boss: "Chief Snagrat", n: 1, gold: 260, xp: 320, level: 4 },
-    Job { title: "Red Scarves", text: "They rob travellers east of the city and are very polite about it.", goal: "Defeat bandits", prey: Sort::Bandit, boss: "", n: 6, gold: 240, xp: 300, level: 5 },
-    Job { title: "Thirty Orcs, One Toothbrush", text: "Bloodtusk Warcamp, by the south road. Thin them out.", goal: "Defeat orc warriors", prey: Sort::Orc, boss: "", n: 6, gold: 360, xp: 460, level: 7 },
-    Job { title: "General Bloodtusk", text: "He has a drum, a plan and no sense of humour. Bring friends or bring potions.", goal: "Defeat General Bloodtusk", prey: Sort::Orc, boss: "General Bloodtusk", n: 1, gold: 900, xp: 900, level: 9 },
-];
-pub const BLADES: [&str; 4] = ["Guild steel", "Ironheart edge", "Moon-forged", "Dawnbreaker"];
-pub const ARMOUR: [&str; 4] = ["Travel clothes", "Hidden mail", "Runed lining", "Dragonweave"];
-pub const PRICES: [u32; 3] = [120, 420, 1100];
-
-pub struct Assets {
-    pub slimes: Vec<gl::Mesh>,
-    pub wolf: Beast,
-    pub warden: gl::Mesh,
-    pub warden_rig: Rc<Rig>,
-    pub weapons: HashMap<Weapon, gl::Mesh>,
-    pub scabbard: gl::Mesh,
-    pub monsters: Vec<(Sort, bool, Rc<Cast>)>,
-    pub folk: Vec<Rc<Cast>>,
-    pub chest: gl::Mesh,
-    pub lid: gl::Mesh,
-    pub dummy: gl::Mesh,
-    pub orb: gl::Mesh,
-}
-impl Assets {
-    /// Draws what somebody of a calling carries. `out` means the blade is drawn.
-    pub fn carry<'a>(&'a self, p: &Person, class: Class, out: bool, s: &mut Scene<'a>) {
-        let mut put = |mesh: &'a gl::Mesh, model: Mat4| s.fixed.push(Fixed { mesh, model, centre: p.pos, radius: 2.5, shadow: true, two_sided: true, flash: [0.0; 4] });
-        if class == Class::Mage {
-            return put(&self.weapons[&Weapon::Staff], p.hold(WEAPON));
-        }
-        let hip = p.cast.rig.at.hip.x;
-        // hangs at the left side, a little back, and swings with the hips
-        let rest = p.hold(HIPS) * Mat4::trs(v3(0.150 + hip * 0.45, 0.115, 0.03), Quat::axis(v3(1., 0., 0.), PI + 0.62) * Quat::axis(v3(0., 0., 1.), 0.10), Vec3::ONE);
-        put(&self.scabbard, rest);
-        put(&self.weapons[&Weapon::Sword], if out { p.hold(WEAPON) } else { rest });
-    }
-    /// The quick part. The figures are filled in as they are finished.
-    pub fn new() -> Assets {
-        let mut stone = Build { female: false, muscle: 1.0, ..Default::default() };
-        stone.jaw = 0.5;
-        let rig = Rig::new(Body::new(stone).at);
-        let wood = hex(0x8a5a3a);
-        let gold = hex(0xdba544);
-        let mut c = Builder::new();
-        c.cube(v3(0., 0.25, 0.), v3(0.95, 0.50, 0.62), wood, mat::WOOD);
-        for x in [-0.36, 0.36] {
-            c.next().cube(v3(x, 0.25, 0.), v3(0.10, 0.53, 0.66), gold, mat::METAL);
-        }
-        c.next().cube(v3(0., 0.42, 0.32), v3(0.16, 0.18, 0.05), gold, mat::METAL);
-        let mut l = Builder::new();
-        l.push(Mat4::trs(v3(-0.475, 0., 0.31), Quat::axis(v3(0., 0., 1.), -PI / 2.0), Vec3::ONE));
-        let half: Vec<(f32, f32)> = vec![(0.0, 0.0), (0.31, 0.0), (0.31, 0.95), (0.0, 0.95)];
-        l.lathe(Vec3::ZERO, &half, 16, wood.lit(1.05), mat::WOOD);
-        l.pop();
-        for x in [-0.36, 0.36] {
-            l.next().push(Mat4::trs(v3(x - 0.05, 0., 0.31), Quat::axis(v3(0., 0., 1.), -PI / 2.0), Vec3::ONE)).lathe(Vec3::ZERO, &[(0.0, 0.0), (0.33, 0.0), (0.33, 0.10), (0.0, 0.10)], 16, gold, mat::METAL).pop();
-        }
-        let mut d = Builder::new();
-        d.lathe(Vec3::ZERO, &[(0.0, 0.0), (0.36, 0.0), (0.34, 0.10), (0.06, 0.16), (0.06, 0.80), (0.0, 0.80)], 10, hex(0x6a4a3a), mat::WOOD);
-        d.next().lathe(v3(0., 0.72, 0.), &[(0.0, 0.0), (0.20, 0.02), (0.26, 0.25), (0.25, 0.55), (0.10, 0.72), (0.0, 0.74)], 12, hex(0xd9bf7c), mat::CLOTH);
-        d.next().ball(v3(0., 1.62, 0.), v3(0.15, 0.17, 0.15), hex(0xe2cb8c), mat::CLOTH, 8);
-        d.next().bar(v3(-0.62, 1.30, 0.), v3(0.62, 1.30, 0.), 0.07, 0.07, 7, hex(0xc9ae6a), mat::CLOTH);
-        for y in [0.95, 1.22] {
-            d.next().lathe(v3(0., y, 0.), &[(0.24, 0.0), (0.275, 0.02), (0.24, 0.05)], 12, hex(0x7a5038), mat::WOOD);
-        }
-        let mut o = Builder::new();
-        o.ball(Vec3::ZERO, Vec3::ONE, Rgb(255, 255, 255), mat::GLOW, 8);
-        Assets {
-            slimes: [0x5b9ec4, 0x6bb0a0, 0x8f86c9].map(|c| slime(hex(c))).into(),
-            wolf: wolf(),
-            warden: golem(&rig),
-            warden_rig: Rc::new(rig),
-            weapons: [Weapon::Sword, Weapon::Staff, Weapon::Axe, Weapon::Spear, Weapon::Dagger, Weapon::Club].into_iter().map(|w| (w, w.build())).collect(),
-            scabbard: crate::actors::gear::scabbard(),
-            monsters: Vec::new(),
-            folk: Vec::new(),
-            chest: c.upload(),
-            lid: l.upload(),
-            dummy: d.upload(),
-            orb: o.upload(),
-        }
-    }
-}
 pub struct World {
-    pub still: Vec<Still>,
+    pub built: Built,
     pub solids: Solids,
     pub ground: Ground,
     pub flora: Flora,
-    pub spots: Spots,
-    pub lamps: Vec<Vec3>,
-    pub chimneys: Vec<Vec3>,
-    pub labels: Vec<(Vec3, &'static str, &'static str)>,
-    /// How far each dummy leans just now.
-    pub dummies: Vec<(Vec3, f32, f32)>,
+    pub ways: nav::Ways,
 }
 impl World {
-    pub fn new() -> World {
-        let (mut k, spots) = crate::world::town::build();
-        let take = |v: &mut Vec<Vec3>| std::mem::take(v);
-        let (lamps, chimneys) = (take(&mut k.lamps), take(&mut k.chimneys));
-        let labels = std::mem::take(&mut k.labels);
-        let trees = std::mem::take(&mut k.trees);
-        let (still, mut solids) = k.finish();
+    pub fn new(title: &font::Font, plain: &font::Font) -> World {
+        let mut built = Built::new(title, plain);
+        let mut solids = std::mem::take(&mut built.solids);
         for c in &CHESTS {
-            solids.block(Block { x: c[0], z: c[1], a: 0.5, b: 0.5, h: 0.7, round: true });
+            solids.block(Block { x: c[0], z: c[1], a: 0.6, b: 0.5, h: 1.0, round: false });
         }
-        for d in &spots.dummies {
-            solids.block(Block { x: d.x, z: d.z, a: 0.35, b: 0.35, h: 1.7, round: true });
+        for s in &SHRINES {
+            solids.block(Block { x: s.1 + 3.0, z: s.2, a: 0.9, b: 0.5, h: 3.4, round: false });
         }
-        let dummies = spots.dummies.iter().map(|p| (*p, 0.0, 0.0)).collect();
-        World { still, solids, ground: Ground::new(), flora: Flora::new(trees), spots, lamps, chimneys, labels, dummies }
+        let trees = std::mem::take(&mut built.trees);
+        World { solids, ground: Ground::new(), flora: Flora::new(trees), ways: nav::Ways::new(), built }
     }
 }
-
-pub struct Hero {
-    pub who: Person,
-    pub class: Class,
-    pub life: f32,
-    pub max: f32,
-    pub mana: f32,
-    pub wind: f32,
-    pub cool: [f32; 3],
-    pub late: f32,
-    vy: f32,
-    pub air: bool,
-    vel: Vec3,
-    combo: usize,
-    again: bool,
-    landed: bool,
-    since: f32,
-    skill: Option<usize>,
-    dodge: f32,
-    dodge_dir: Vec3,
-    pub guard: f32,
-    guard_at: f32,
-    push: Vec3,
-    pub dead: f32,
-    calm: f32,
-    dash: (Vec3, f32),
-}
-pub struct Shot {
-    p: Vec3,
-    v: Vec3,
-    life: f32,
-    dmg: f32,
-    r: f32,
-    size: f32,
-    c: Rgb,
-    chill: bool,
-}
+/// Which way the camera looks and how far away it is.
 pub struct View {
     pub yaw: f32,
     pub pitch: f32,
     pub far: f32,
-    now: f32,
-    pub shake: f32,
-    pivot: Vec3,
+    pub now: f32,
+    pub pivot: Vec3,
     pub fov: f32,
+    /// The camera as it was last worked out.
+    pub cam: Camera,
 }
-pub enum Near {
-    Folk(usize),
+/// What lies open on top of the world.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub enum Page {
+    #[default]
+    None,
+    Menu,
+    Settings,
+    Retire,
+    Bag,
+    Journal,
+    Map,
+    Party,
+    Stats,
+    Skills,
+    // ---------- the Guild ----------
     Board,
-    Chest(usize),
+    Quest(u32),
+    Reception,
+    Backroom,
+    Upstairs,
+    Escort,
+    Master,
+    Help,
+    Story,
+    Knight,
+    // ---------- people ----------
+    Named(u32),
+    Audience(u32, bool),
+    Queen,
+    Elder(u32),
+    Chat(u32, String),
+    /// Someone who has said their last word for now.
+    Said(u32, String),
+    Ask(u32),
+    View(u32, usize),
+    Gifts(u32),
+    Ways(u32),
+    Rival(usize, String),
+    Wyrm(usize, String),
+    Riddle(usize, usize),
+    Oath,
+    // ---------- shops ----------
+    /// Kind of buyer, title, what is said, and whether one sells.
+    Trade(&'static str, String, String, bool),
+    Potions,
+    Tomes,
+    Trainer,
+    Techniques,
+    Teacher,
+    Fireside,
+    Smithy(bool),
+    Tools(bool),
+    Draper,
+    Angler,
+    Inn,
+    Gossip(usize),
+    Stable,
+    Arena,
+    Bets(usize, usize),
+    Steward,
+    Tour,
+    Broker,
+    Guard,
+    // ---------- making things ----------
+    Kitchen(bool),
+    Camp,
+    Forge(usize, bool),
+    Brew(bool),
+    Rest(bool),
+    // ---------- a shop of one's own ----------
+    Lot(usize),
+    EndLease(usize),
+    Shelves(usize),
+    Decor(usize),
+    // ---------- the rest ----------
+    Gate(usize),
+    Crystal(Vec<(&'static str, &'static str)>),
+    Legend(String),
 }
+pub struct Notice {
+    pub title: String,
+    pub lines: Vec<String>,
+    pub t: f32,
+}
+pub type Heard = (&'static str, Option<Vec3>, f32, f32);
+
 pub struct Play {
-    pub save: Save,
-    pub hero: Hero,
-    pub foes: Vec<Foe>,
-    pub folk: Vec<Folk>,
-    shots: Vec<Shot>,
+    pub s: Save,
+    pub w: World,
+    pub a: Rc<assets::Assets>,
+    pub men: Vec<Fighter>,
+    pub foes: Vec<foes::Foe>,
+    pub folk: Vec<folk::Folk>,
     pub fx: Fx,
-    pub view: View,
+    pub rng: Rng,
     pub time: f32,
-    pub hour: f32,
-    pub near: Option<Near>,
-    /// Lines that appear in the middle for a moment.
-    pub tells: Vec<(String, f32)>,
-    pub banner: Option<(String, String, f32)>,
-    pub zone: &'static str,
-    pub talk: Option<talk::Talk>,
-    pub open: hud::Page,
-    pub hitstop: f32,
-    rng: Rng,
-    grow: f32,
-    spawn: f32,
-    camps: HashMap<usize, f32>,
-    chimney: f32,
+    pub night: f32,
+    pub sky: needs::Weather,
+    pub wind: Vec3,
+    pub view: View,
+    pub first: bool,
+    pub god: bool,
+    pub shots: Vec<Shot>,
+    pub zones: Vec<Zone>,
+    /// Places it is wise to walk around, for a while.
+    pub hazards: Vec<(Vec3, f32, f32)>,
+    /// Sounds since the last frame.
+    pub out: Vec<Heard>,
+    pub cries: Vec<(&'static str, &'static str, Vec3, f32)>,
+    pub slowmo: f32,
+    pub shake: f32,
+    pub pain: f32,
+    pub dim: f32,
+    pub lost: Option<(&'static str, f32)>,
+    /// How long the hero has been gone for good, or zero.
+    pub fallen: f32,
+    pub bout: Option<party::Bout>,
+    pub lesson_t: f32,
+    pub ids: u32,
+    pub tokens: HashMap<Who, u32>,
+    pub dens: Vec<foes::Den>,
+    pub den_t: f32,
+    pub folk_t: f32,
+    pub out_there: Vec<bool>,
+    pub rolled: bool,
+    pub brains: brain::Brains,
+    pub drill: Option<yard::Drill>,
+    pub wanted: HashMap<Who, f32>,
+    pub law_where: &'static str,
+    /// Which land one is in.
+    pub land: &'static str,
+    pub scene: Option<(Vec3, f32)>,
+    pub warned: f32,
+    pub calm_t: f32,
+    pub look_t: f32,
+    pub raid_t: f32,
+    pub way: Option<(f32, f32, String)>,
+    pub lives: Vec<party::Life>,
+    pub cup: Vec<usize>,
+    pub cup_foe: Option<usize>,
+    pub next_cup: (f32, usize),
+    pub buddy: Option<u32>,
+    pub work: Option<wilds::Work>,
+    pub angling: Option<wilds::Angle>,
+    pub camp: wilds::Camp,
+    pub fallen_trees: Vec<wilds::Fallen>,
+    pub prowl_t: f32,
+    pub grow_t: f32,
+    pub nap: Option<(f32, bool)>,
+    pub shop_fires: Vec<(Vec3, f32)>,
+    pub deep: Option<depths::Deep>,
+    pub rooms: Vec<shop::Room>,
+
+    // ---------- what is shown ----------
+    pub open: Page,
+    /// The pages one came through.
+    pub trail: Vec<Page>,
+    /// Whom one is dealing with, and how much more they want to talk.
+    pub host: Option<u32>,
+    pub talker: (u32, i32),
+    pub retired: bool,
+    pub selling: bool,
+    /// Set while one furnishes a room.
+    pub notes: Option<notes::Board>,
+    pub showing: Option<decor::Showing>,
+    pub offers: [Option<wilds::Offer>; 2],
+    pub toast: Option<(String, f32)>,
+    pub said: Option<(String, String, f32)>,
+    pub notices: Vec<Notice>,
+    pub gains: Vec<(String, f32)>,
+    /// The name of the place one just came to, a line below it, and the colour.
+    pub banner: Option<(String, String, f32, u32)>,
+    pub zone_name: &'static str,
+    pub black: f32,
+    pub reeling: bool,
+    pub boss: Who,
+    /// A visit upstairs, or a word that comes a moment later.
+    pub later: Vec<(f32, String, String)>,
+    pub quit: bool,
+    lids: Vec<f32>,
     saved: f32,
-    music: Vec<(u32, f32)>,
-    nature: [(u32, f32); 3],
-    step: usize,
-    pub fight: f32,
-    chat: f32,
-    pub mini: hud::Mini,
+    step: f32,
+    smoke_t: f32,
+    was_in: Option<bool>,
 }
-fn full(level: u32, class: Class, armour: u32) -> f32 {
-    let base = if class == Class::Swordsman { 130.0 } else { 100.0 };
-    base + 15.0 * (level - 1) as f32 + 25.0 * armour as f32
-}
-pub fn need(level: u32) -> u32 {
-    40 + level * level * 22
-}
-type Noise<'a> = (&'a Audio, &'a Bank, f32);
+pub const START: f32 = 0.08;
 
 impl Play {
-    pub fn new(save: Save, cast: Rc<Cast>, a: &Assets, w: &World) -> Play {
-        let mut rng = Rng::new((save.xp + save.gold * 7 + 3) | 1);
-        let mut who = Person::new(cast, if save.class == Class::Mage { Stance::Staff } else { Stance::Sword }, 0.3);
-        let p = save.pos;
-        who.pos = v3(p[0], w.solids.height(p[0], p[1]), p[1]);
-        who.yaw = PI;
-        let max = full(save.level, save.class, save.armour);
-        let pivot = who.pos + v3(0., 1.5, 0.);
-        let folk = settle(&a.folk, &w.spots, &mut rng);
-        let hero = Hero { who, class: save.class, life: max, max, mana: 100.0, wind: 100.0, cool: [0.0; 3], late: 1.0, vy: 0.0, air: false, vel: Vec3::ZERO, combo: 0, again: false, landed: true, since: 9.0, skill: None, dodge: 0.0, dodge_dir: Vec3::ZERO, guard: 0.0, guard_at: 0.0, push: Vec3::ZERO, dead: 0.0, calm: 9.0, dash: (Vec3::ZERO, 0.0) };
-        let hour = save.hour;
-        Play {
-            save,
-            hero,
-            foes: Vec::new(),
-            folk,
-            shots: Vec::new(),
-            fx: Fx::new(),
-            view: View { yaw: PI, pitch: -0.16, far: 4.4, now: 4.4, shake: 0.0, pivot, fov: 0.95 },
-            time: 0.0,
-            hour,
-            near: None,
-            tells: Vec::new(),
-            banner: None,
-            zone: "",
-            talk: None,
-            open: hud::Page::None,
-            hitstop: 0.0,
-            rng,
-            grow: 0.0,
-            spawn: 0.0,
-            camps: HashMap::new(),
-            chimney: 0.0,
-            saved: 20.0,
-            music: Vec::new(),
-            nature: [(0, 0.0); 3],
-            step: 0,
-            fight: 0.0,
-            chat: 0.0,
-            mini: hud::Mini::default(),
-        }
+    pub fn new(s: Save, w: World, a: Rc<assets::Assets>) -> Play {
+        let seed = (s.get("exp") as u32).wrapping_mul(31).wrapping_add(s.u("gold") * 7 + s.slot * 977 + 3) | 1;
+        let cls = s.cls();
+        let mut hero = Fighter::new(0, &s.name, cls, s.look, false, s.level());
+        hero.measure(Some(&s));
+        hero.life = hero.max;
+        let sky = needs::Weather::new(&s);
+        let brains = brain::Brains::load(&s);
+        let mut p = Play {
+            men: vec![hero], foes: Vec::new(), folk: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
+            view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
+            first: s.on("first"), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,
+            ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
+            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, fallen_trees: Vec::new(), prowl_t: 60.0, grow_t: 0.0, nap: None, shop_fires: Vec::new(), deep: None, rooms: Vec::new(),
+            open: Page::None, trail: Vec::new(), host: None, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), saved: 6.0, step: 0.0, smoke_t: 0.0, was_in: None,
+            s, w, a,
+        };
+        p.first_steps();
+        p
     }
-    pub fn tell(&mut self, s: impl Into<String>) {
-        self.tells.push((s.into(), 4.2));
-        if self.tells.len() > 4 {
-            self.tells.remove(0);
+    /// Puts everyone in their place before the first picture.
+    fn first_steps(&mut self) {
+        let new = !self.s.on("began");
+        if new {
+            self.s.set("began", 1.0);
+            self.s.set("clock", START as f64);
+            self.s.set("found.0", 1.0);
+            for (k, v) in [("sens", 1.0), ("volume", 0.8), ("music", 0.7), ("zoom", 6.4)] {
+                if !self.s.on(k) {
+                    self.s.set(k, v);
+                }
+            }
+            self.view.far = 6.4;
         }
+        let (x, z) = (self.s.f("x"), self.s.f("z"));
+        let old = !new && (x, z) != (0.0, 0.0) && !self.w.solids.blocked(x, z, 0.3);
+        let (x, z) = if old { (x, z) } else if self.outcast() { let h = self.w.built.spot("hollow.spawn").pos; (h.x, h.z) } else { (0.0, 88.0) };
+        self.place(0, x, z);
+        let yaw = if old { self.s.f("yaw") } else { PI };
+        self.men[0].yaw = yaw;
+        self.view.yaw = yaw;
+        if self.s.f("life") > 0.0 && !new {
+            self.men[0].life = self.s.f("life").min(self.men[0].max);
+        }
+        self.night = needs::night(self.s.f("clock"));
+        self.refit();
+        if self.s.on("tent.r") || self.s.on("tent.x") {
+            let p = v3(self.s.f("tent.x"), 0., self.s.f("tent.z"));
+            self.pitch(p, self.s.f("tent.r"));
+        }
+        self.load_rooms();
+        self.furnish_yard();
+        self.awaken();
+        self.enroll();
+        self.sync_team();
+        self.arrive();
+        self.view.pivot = self.men[0].pos + v3(0., 1.75, 0.);
+        self.zone_name = zone(x, z);
+        self.land = realm_id(realm_at(x as f64, z as f64));
+        if new {
+            let outcast = self.outcast();
+            self.tell(if outcast { "Cinderhollow, camp of the outcasts. Follow the yellow marker to Rook." } else { "Follow the yellow marker to the Adventure Guild. The door is open." });
+        }
+        if !self.s.on("born") {
+            let g = self.birth();
+            self.open = Page::Crystal(g);
+        }
+        self.store();
+    }
+    /// After a journey everything around is made ready at once, instead of growing forth.
+    pub fn arrive(&mut self) {
+        let p = self.men[0].pos;
+        if p.x < DEPTH {
+            for _ in 0..200 {
+                self.w.flora.update(p, &mut self.w.solids, 24);
+                if self.w.ground.update(p, true) >= 1.0 {
+                    break;
+                }
+            }
+        }
+        self.view.pivot = p + v3(0., 1.75, 0.);
+        self.view.now = self.view.far.min(5.0);
+        self.folk_t = 0.0;
+        self.den_t = 0.0;
+        self.was_in = None;
     }
     pub fn store(&mut self) {
-        let p = self.hero.who.pos;
-        self.save.pos = [p.x, p.z];
-        self.save.hour = self.hour;
-        self.save.write();
-    }
-    fn noise(&self, n: Noise, w: &Wave, at: Vec3, gain: f32, rate: f32) {
-        let d = at - self.view.pivot;
-        let l = d.len();
-        if l > 42.0 {
+        if self.fallen > 0.0 || !self.men[0].alive {
             return;
         }
-        let right = v3(-self.view.yaw.cos(), 0., self.view.yaw.sin());
-        let pan = if l > 1.0 { d.dot(right) / l * 0.8 } else { 0.0 };
-        n.0.play(w, gain * n.2 / (1.0 + l * 0.13), pan, rate);
-    }
-    fn power(&self) -> f32 {
-        let s = &self.save;
-        (if s.class == Class::Swordsman { 23.0 } else { 20.0 }) * (1.0 + 0.10 * (s.level - 1) as f32) * (1.0 + 0.22 * s.blade as f32)
-    }
-    pub fn learn(&mut self, xp: u32, n: Noise) {
-        self.save.xp += xp;
-        while self.save.xp >= need(self.save.level) && self.save.level < 60 {
-            self.save.xp -= need(self.save.level);
-            self.save.level += 1;
-            let h = &mut self.hero;
-            h.max = full(self.save.level, self.save.class, self.save.armour);
-            h.life = h.max;
-            h.mana = 100.0;
-            let p = h.who.pos;
-            self.banner = Some((format!("Level {}", self.save.level), "Life restored. You hit harder.".into(), 3.2));
-            self.fx.ring(p, hex(0xffe08a), 2.2, 26);
-            for i in 0..26 {
-                let a = i as f32 * 2.4;
-                self.fx.drift(p + v3(a.sin() * 0.7, 0.1, a.cos() * 0.7), v3(0., 1.6 + (i % 5) as f32 * 0.4, 0.), 0.12, 0.0, -0.4, 1.3, hex(0xffe08a), 1.0, Shape::Spark);
-            }
-            n.0.play(&n.1.level, 0.6 * n.2, 0.0, 1.0);
-        }
-    }
-    /// The nearest foe in front of the hero, as the camera sees it.
-    fn aim(&self, reach: f32, wide: f32) -> Option<usize> {
-        let p = self.hero.who.pos;
-        let score = |f: &Foe| {
-            let d = f.pos - p;
-            let off = turn(self.view.yaw, d.yaw()).abs();
-            let l = d.flat() - f.kind.r;
-            (l < reach && off < wide).then_some(l + off * 2.6)
+        // below ground the entrance is remembered, not the place: the floor is laid anew next time
+        let p = match &self.deep {
+            Some(d) => self.gate(d.d).1,
+            None if self.men[0].pos.x > DEPTH => self.w.built.spot("guild.stairs").pos + v3(1.0, 0., 0.),
+            None => self.men[0].pos,
         };
-        self.foes.iter().enumerate().filter(|f| !f.1.dead()).filter_map(|(i, f)| score(f).map(|s| (i, s))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|f| f.0)
+        for (k, v) in [("x", p.x), ("z", p.z), ("yaw", self.view.yaw), ("life", self.men[0].life), ("zoom", self.view.far)] {
+            self.s.set(k, v as f64);
+        }
+        self.s.set("first", self.first as u32 as f64);
+        self.saved = -1.0;
     }
-    /// Damage to everyone within a shape. Gives how many were hit.
-    #[allow(clippy::too_many_arguments)]
-    fn strike(&mut self, from: Vec3, yaw: f32, reach: f32, half: f32, dmg: f32, push: f32, heavy: bool, chill: bool, n: Noise, w: &mut World) -> usize {
-        let mut hit = 0;
-        for i in 0..self.foes.len() {
-            let f = &self.foes[i];
-            let d = f.pos - from;
-            if f.dead() || d.flat() > reach + f.kind.r || d.y.abs() > 2.6 || half < 3.0 && d.flat() > 0.7 && turn(yaw, d.yaw()).abs() > half {
-                continue;
-            }
-            hit += 1;
-            self.wound(i, dmg, from, push, heavy, chill, n);
-        }
-        for d in &mut w.dummies {
-            let q = d.0 - from;
-            if q.flat() < reach + 0.4 && (half >= 3.0 || turn(yaw, q.yaw()).abs() < half) {
-                hit += 1;
-                d.1 = 0.5;
-                d.2 = q.yaw();
-                let p = d.0 + v3(0., 1.2, 0.);
-                self.fx.pop(p + v3(0., 0.7, 0.), format!("{}", dmg.round()), [1.0, 0.95, 0.8, 1.0], 30.0);
-                self.fx.puff(p, hex(0xe8d08a), 5, 0.18, 1.6);
-                self.noise(n, &n.1.hit[0], p, 0.6, 1.0);
-            }
-        }
-        if hit > 0 {
-            self.hitstop = if heavy { 0.085 } else { 0.045 };
-            self.view.shake = self.view.shake.max(if heavy { 0.30 } else { 0.12 });
-        }
-        hit
+
+    // ---------- things that are told ----------
+    pub fn tell(&mut self, t: impl Into<String>) {
+        self.toast = Some((t.into(), 3.2));
     }
-    #[allow(clippy::too_many_arguments)]
-    fn wound(&mut self, i: usize, dmg: f32, from: Vec3, push: f32, heavy: bool, chill: bool, n: Noise) {
-        let crit = self.rng.f() < 0.12;
-        let dmg = dmg * self.rng.range(0.92, 1.08) * if crit { 1.8 } else { 1.0 };
-        let f = &mut self.foes[i];
-        if chill {
-            f.chill(2.6);
-        }
-        let last = f.hurt(dmg, from, push, heavy || crit);
-        let (mid, head, blood, sort) = (f.mid(), f.head(), hex(f.kind.blood), f.kind.sort);
-        self.fight = 6.0;
-        self.fx.burst(mid, if chill { hex(0x9fe0ff) } else { hex(0xfff0c0) }, if heavy { 0.75 } else { 0.5 });
-        self.fx.sparks(mid, blood.mix(hex(0xffffff), 0.25), if heavy { 12 } else { 7 }, 4.5);
-        self.fx.pop(head, format!("{}{}", dmg.round(), if crit { "!" } else { "" }), if crit { [1.0, 0.62, 0.22, 1.0] } else { [1.0, 0.97, 0.88, 1.0] }, if crit { 46.0 } else { 32.0 });
-        let r = self.rng.range(0.9, 1.12);
-        self.noise(n, &n.1.hit[(r * 100.0) as usize % 2], mid, 0.9, r);
-        if sort == Sort::Slime {
-            self.noise(n, &n.1.squish, mid, 0.5, r);
-        } else if sort == Sort::Warden {
-            self.noise(n, &n.1.stone, mid, 0.5, r * 1.3);
-        }
-        if last {
-            self.felled(i, n);
+    /// Advice, given at most twice.
+    pub fn hint(&mut self, key: &str, t: &str) {
+        let k = format!("tip.{key}");
+        if self.s.get(&k) < 2.0 {
+            self.s.add(&k, 1.0);
+            self.tell(t);
         }
     }
-    fn felled(&mut self, i: usize, n: Noise) {
-        let f = &self.foes[i];
-        let (k, name, boss, p, camp) = (f.kind, f.name.clone(), f.boss, f.mid(), f.camp);
-        let m = if boss { 5 } else { 1 };
-        let gold = (k.gold as f32 * self.rng.range(0.7, 1.4)) as u32 * m;
-        self.save.gold += gold;
-        self.fx.puff(p, hex(k.blood), 14, 0.35, 2.4);
-        self.fx.pop(p + v3(0., 1.0, 0.), format!("+{} xp", k.xp * m), [0.62, 0.86, 1.0, 1.0], 26.0);
-        self.noise(n, &n.1.coin, p, 0.5, 1.0);
-        if self.rng.f() < 0.07 || boss {
-            self.save.potions += 1;
-            self.tell("Found a healing potion");
-        }
-        if let (true, Some(c)) = (boss, camp) {
-            self.camps.insert(c, self.time + 900.0);
-        }
-        self.learn(k.xp * m, n);
-        // the story
-        if self.save.quest == 1 && k.sort == Sort::Slime && self.save.count < 3 {
-            self.save.count += 1;
-            self.tell(if self.save.count < 3 { format!("Stolen crowns: {} of 3", self.save.count) } else { "All three crowns. Report back to Mira.".into() });
-            if self.save.count == 3 {
-                n.0.play(&n.1.quest, 0.5 * n.2, 0.0, 1.0);
-            }
-        }
-        if self.save.quest == 2 && k.sort == Sort::Warden && self.save.count == 0 {
-            self.save.count = 1;
-            self.tell("The rune comes loose. Bring it to Sir Leon at the castle.");
-            n.0.play(&n.1.quest, 0.5 * n.2, 0.0, 1.0);
-        }
-        if let Some((j, c)) = &mut self.save.job {
-            let job = &JOBS[*j];
-            if job.prey == k.sort && (job.boss.is_empty() || job.boss == name) && *c < job.n {
-                *c += 1;
-                let line = if *c < job.n { format!("{}: {} of {}", job.title, c, job.n) } else { format!("{} is done. Collect the reward at the board.", job.title) };
-                if *c == job.n {
-                    n.0.play(&n.1.quest, 0.5 * n.2, 0.0, 1.0);
-                }
-                self.tell(line);
-            }
+    pub fn shout(&mut self, who: impl Into<String>, t: impl Into<String>) {
+        self.said = Some((who.into(), t.into(), 3.6));
+    }
+    pub fn notice(&mut self, title: &str, lines: &[String]) {
+        self.notices.push(Notice { title: title.into(), lines: lines.to_vec(), t: 0.0 });
+    }
+    pub fn loot(&mut self, name: String, n: u32, _id: &str) {
+        self.gains.push((format!("+{n} {name}"), 3.0));
+        if self.gains.len() > 6 {
+            self.gains.remove(0);
         }
     }
-    fn hurt_hero(&mut self, dmg: f32, from: Vec3, push: f32, foe: Option<usize>, n: Noise) {
-        let h = &mut self.hero;
-        if h.dead > 0.0 || h.dodge > 0.08 {
-            if h.dodge > 0.08 && h.dead == 0.0 {
-                let p = h.who.pos + v3(0., 2.0, 0.);
-                self.fx.pop(p, "Dodged".into(), [0.75, 0.95, 1.0, 1.0], 26.0);
-            }
+    pub fn earn(&mut self, xp: impl Into<f64>) {
+        let l = self.s.level();
+        self.s.add("exp", xp.into());
+        let now = self.s.level();
+        if now <= l {
             return;
         }
-        let d = from - h.who.pos;
-        let facing = turn(h.who.yaw, d.yaw()).abs() < 1.3;
-        let p = h.who.pos + v3(0., 1.3, 0.);
-        let mut dmg = dmg * (1.0 - 0.09 * self.save.armour as f32);
-        if h.guard > 0.5 && facing {
-            if self.time - h.guard_at < 0.24 {
-                // just in time: nothing gets through and the other one reels
-                self.fx.burst(p + d.norm() * 0.6, hex(0xfff3b0), 1.0);
-                self.fx.sparks(p + d.norm() * 0.6, hex(0xffe08a), 16, 6.0);
-                self.noise(n, &n.1.parry, p, 1.0, 1.0);
-                if let Some(f) = foe {
-                    self.foes[f].stagger(1.3);
-                }
-                self.hero.mana = (self.hero.mana + 20.0).min(100.0);
-                self.hitstop = 0.11;
-                self.fx.pop(p + v3(0., 0.9, 0.), "Parry!".into(), [1.0, 0.9, 0.5, 1.0], 38.0);
+        let f = &mut self.men[0];
+        f.level = now;
+        f.measure(Some(&self.s));
+        f.life = f.max;
+        let (p, mage) = (f.pos, f.is("mage"));
+        self.snd("level", None, 1.0);
+        let name = self.s.name.clone();
+        self.notice("Level up", &[format!("{name} has reached level {now}."), format!("+{} ability points. Open Stats with I.", (now - l) * 3)]);
+        self.fx.pillar(p, 1.2, 7.0, 0xf0d27a, 0.9);
+        self.rune(p, 2.4, 0xf0d27a, 1.4, Paint::Magic, 1.0);
+        if now >= 5 && l < 5 && mage {
+            self.refit();
+            self.tell("Your sidestep has become Blink.");
+        }
+    }
+    pub fn safe(&self, p: Vec3) -> bool {
+        haven(p.x, p.z) < 0.0
+    }
+    pub fn in_town(&self) -> bool {
+        let p = self.men[0].pos;
+        city_at(p.x, p.z, 0.0).is_some()
+    }
+    /// Someone has beaten a monster, an animal or a person.
+    pub fn on_kill(&mut self, id: u32, o: Hit) {
+        let Some(f) = self.foe(id) else { return };
+        let (mut xp, mut gold, p, boss, part) = (f.c.xp as f32, f.c.gold as f32, f.c.pos, f.c.boss, (f.c.by_me / f.c.max).min(1.0));
+        let kind = f.kind().map(|k| k.id);
+        let animal = matches!(f.sort, foes::Sort::Animal(_));
+        let wyrm = if let foes::Sort::Dragon(d) = &f.sort { Some(d.i) } else { None };
+        let Who::Man(by) = o.src else { return };
+        // the prey of another adventurer: a share for whoever helped
+        let (rival, follows) = { let m = self.m(by); (m.rival, m.follow > self.time) };
+        if rival.is_some() && !follows {
+            if let Some(r) = rival {
+                self.s.add(&format!("rival.{r}.xp"), xp as f64 * 0.5);
+            }
+            if part < 0.15 {
                 return;
             }
-            dmg *= 0.25;
-            self.fx.sparks(p + d.norm() * 0.5, hex(0xffe08a), 6, 4.0);
-            self.noise(n, &n.1.parry, p, 0.5, 0.8);
+            (xp, gold) = ((xp * part).round(), (gold * part).round());
         }
-        let h = &mut self.hero;
-        h.life -= dmg;
-        h.calm = 0.0;
-        h.push -= v3(d.x, 0., d.z).norm() * push;
-        h.who.flash = [1.0, 0.35, 0.30, 0.6];
-        h.who.anim.mood = crate::actors::face::PAIN;
-        h.who.anim.mood_for = 0.5;
-        if h.guard < 0.5 && h.skill.is_none() && dmg > 6.0 {
-            h.who.anim.play(&clips::HURT, 1.0);
-            h.landed = true;
-            h.again = false;
+        if self.men[0].is("alchemist") {
+            self.men[0].gain(14.0);
         }
-        self.view.shake = self.view.shake.max(0.35);
-        self.fight = 7.0;
-        self.fx.pop(p + v3(0., 0.8, 0.), format!("{}", dmg.round()), [1.0, 0.36, 0.32, 1.0], 34.0);
-        let female = self.save.look.build.female;
-        self.noise(n, if female { &n.1.hurt } else { &n.1.grunt }, p, 0.7, 1.0);
-        if self.hero.life <= 0.0 {
-            self.hero.life = 0.0;
-            self.hero.dead = 0.01;
-            self.hero.guard = 0.0;
-            self.hero.skill = None;
-            self.hero.who.anim.play(&clips::DIE, 1.0);
-            n.0.play(&n.1.death, 0.8 * n.2, 0.0, 1.0);
+        if self.men[0].buff("midas") {
+            gold *= 2.0;
+            self.fx.spark(p, 0xf0d27a, 16, 5.0, 0.05, 0.5, None);
         }
-    }
-    pub fn drink(&mut self, n: Noise) {
-        if self.hero.dead > 0.0 {
+        self.s.add("gold", gold as f64);
+        self.earn(xp);
+        if gold > 0.0 {
+            self.loot(format!("gold, {xp} XP"), gold as u32, "");
+        }
+        if animal {
+            self.s.add("total.animal", 1.0);
             return;
         }
-        if self.save.potions == 0 {
-            return self.tell("No potions left. Doctor Verdigris sells more.");
+        let land = self.land;
+        self.fame(land, if boss { 4.0 } else { 0.12 });
+        if let Some(k) = kind {
+            self.s.add(&format!("total.{k}"), 1.0);
+            if k == "slime" {
+                self.s.add("kills", 1.0);
+            }
+            if k == "golem" {
+                self.s.add("run", 1.0);
+            }
         }
-        if self.hero.life >= self.hero.max - 1.0 {
-            return self.tell("You are already in full health.");
+        if let Some(i) = wyrm {
+            self.s.add("total.dragon", 1.0);
+            if i == 3 {
+                self.give("dragon", 2);
+                self.give("scale", 3);
+                self.shout("Vesper", "“Enough. You fight like someone who returns things. Bring me my child.” She leaves a shed tail behind.");
+            } else {
+                let name = dragon::WYRMS[i].name;
+                self.tell(format!("{name} is slain. The whole continent felt it."));
+                if i == 4 {
+                    self.s.set("pact", 0.0);
+                    self.notice("The sky is empty", &["Aurelion is dead. The mountain above Lightholm is quiet for the first time in four hundred years.".into(), "Nobody in the city is quite sure whether to cheer.".into()]);
+                }
+            }
         }
-        self.save.potions -= 1;
-        let heal = 45.0 + self.hero.max * 0.35;
-        self.hero.life = (self.hero.life + heal).min(self.hero.max);
-        let p = self.hero.who.pos;
-        for i in 0..14 {
-            let a = i as f32 * 2.4;
-            self.fx.drift(p + v3(a.sin() * 0.5, 0.3, a.cos() * 0.5), v3(0., 1.5, 0.), 0.10, 0.0, -0.2, 0.9, hex(0x8af0a0), 1.0, Shape::Spark);
-        }
-        self.fx.pop(p + v3(0., 2.0, 0.), format!("+{}", heal.round()), [0.55, 1.0, 0.62, 1.0], 34.0);
-        n.0.play(&n.1.drink, 0.6 * n.2, 0.0, 1.0);
+        self.store();
     }
-    fn rise(&mut self, w: &World) {
-        let lost = self.save.gold * 8 / 100;
-        self.save.gold -= lost;
-        let g = w.spots.counters.iter().find(|c| c.0 == "guild").map_or(v3(0., CITY.h, 34.), |c| c.2);
-        let h = &mut self.hero;
-        h.who.pos = v3(g.x + 3.0, CITY.h, g.z);
-        h.who.yaw = PI / 2.0;
-        h.who.anim.clip = None;
-        h.life = h.max;
-        h.mana = 100.0;
-        h.dead = 0.0;
-        h.air = false;
-        h.vy = 0.0;
-        h.push = Vec3::ZERO;
-        self.view.yaw = PI / 2.0;
-        self.view.pivot = h.who.pos + v3(0., 1.5, 0.);
-        self.foes.clear();
-        self.tell(if lost > 0 { format!("Mira drags you home to the Guild. {lost} gold went to the healer.") } else { "Mira drags you home to the Guild.".into() });
+    /// The hero gets up again: out of the ring, out of a cell, or not at all.
+    pub fn respawn(&mut self) {
+        if self.men[0].arrested {
+            self.men[0].arrested = false;
+            let at = self.law_where;
+            let fine = self.s.get("gold").min(self.owed(at));
+            self.s.add("gold", -fine);
+            self.s.set(&format!("debts.{at}"), 0.0);
+            self.wanted.clear();
+            self.shots.clear();
+            self.zones.clear();
+            let f = &mut self.men[0];
+            f.life = (f.max * 0.6).round();
+            (f.burn, f.sick, f.slow) = (0.0, 0.0, 0.0);
+            self.jail();
+            self.arrive();
+            let line = if self.outcast() { "They throw you out through the gate. Something hits the ground beside you. It is you.".into() } else if at == "empire" { format!("You wake up in the City Gaol. They kept {fine} gold and your dignity.") } else { format!("You wake up outside the gates of {}. They kept {fine} gold.", seat_of(at)) };
+            self.tell(line);
+            self.store();
+            return;
+        }
+        if self.fallen > 0.0 {
+            // nobody comes back from this
+            self.men[0].alive = false;
+            self.men[0].down_t = 1e9;
+            let by = match self.men[0].last_foe {
+                Who::None if !self.men[0].bane.is_empty() => self.men[0].bane.into(),
+                w => self.name_at(w),
+            };
+            self.s.bury(&by);
+            self.open = Page::Legend(by);
+            return;
+        }
+        let f = &mut self.men[0];
+        f.life = f.life.max(f.max * 0.4);
+        f.immune = 2.0;
+    }
+    pub fn name_at(&self, w: Who) -> String {
+        match w {
+            Who::None => "the wild".into(),
+            Who::Man(i) => self.men.iter().find(|m| m.id == i).map_or("the wild".into(), |m| m.name.clone()),
+            Who::Foe(i) => self.foe(i).map_or("the wild".into(), |f| f.c.name.clone()),
+            Who::Folk(i) => self.folk.iter().find(|f| f.c.id == i).map_or("the wild".into(), |f| self.name_of(f)),
+        }
+    }
+    /// Through a waystone. Only those who stand close by come along.
+    pub fn travel_to(&mut self, x: f32, z: f32) {
+        if self.men[0].pos.x > DEPTH {
+            return self.tell("The waystones cannot hear you down here.");
+        }
+        let p = self.men[0].pos;
+        let mates: Vec<u32> = self.men.iter().filter(|m| m.id > 0 && m.mate.is_some() && m.rogue == Who::None && (m.pos - p).flat() < 14.0).map(|m| m.id).collect();
+        self.dismount(0);
+        self.black = 1.1;
+        self.place(0, x, z);
+        self.arrive();
+        self.view.yaw = PI;
+        let q = self.men[0].pos;
+        self.fx.pillar(q, 1.0, 6.0, 0x8fd0ea, 0.6);
+        self.snd("blink", None, 1.0);
+        for id in mates {
+            let dx = self.rng.range(-1.0, 1.0);
+            self.place(id, x + dx, z + 1.5);
+        }
+        self.store();
+    }
+    /// The stairs between the Guild and the guildmaster's office.
+    pub fn climb(&mut self, up: bool, led: bool) {
+        self.black = 1.1;
+        let (d, s) = (self.w.built.spot("office.door").pos, self.w.built.spot("guild.stairs").pos);
+        if up {
+            self.place(0, d.x, d.z - 0.8);
+        } else {
+            self.place(0, s.x + 1.0, s.z);
+        }
+        self.arrive();
+        let yaw = if up { PI } else { PI / 2.0 };
+        self.men[0].yaw = yaw;
+        self.view.yaw = yaw;
+        self.snd("door", None, 1.0);
+        if led {
+            self.later.push((0.9, "Elsie".into(), "“This is the one,” she says, and closes the door very quietly.".into()));
+        }
         self.store();
     }
 
-    /// One moment of the world. `busy` means a window is open and the hands are elsewhere.
-    pub fn update(&mut self, dt: f32, input: &Input, busy: bool, w: &mut World, a: &Assets, n: Noise) {
-        let real = dt;
-        let dt = if self.hitstop > 0.0 {
-            self.hitstop -= dt;
-            dt * 0.06
-        } else {
-            dt
-        };
+    // ---------- one moment of the world ----------
+    pub fn update(&mut self, raw: f32) {
+        self.slowmo = (self.slowmo - raw).max(0.0);
+        let dt = raw * if self.slowmo > 0.0 { 0.18 } else { 1.0 };
         self.time += dt;
-        self.hour = (self.hour + dt / 60.0) % 24.0;
-        self.fight -= dt;
-        self.chat = if self.talk.is_some() { (self.chat + real * 2.6).min(1.0) } else { 0.0 };
-        let wind = v3(0.8 + 0.7 * (self.time * 0.43).sin(), 0.0, 0.45 + 0.5 * (self.time * 0.31).cos());
-        let free = !busy && self.hero.dead == 0.0;
-        if !busy {
-            self.view.yaw -= input.look[0] * 0.0024;
-            self.view.pitch = (self.view.pitch - input.look[1] * 0.0021).clamp(-1.35, 1.05);
-            self.view.far = (self.view.far - input.wheel * 0.45).clamp(1.7, 9.0);
-        }
-        self.steer(dt, input, free, w, n);
-        self.fight(dt, input, free, w, n);
-        let p = self.hero.who.pos;
-        let h = &mut self.hero;
-        let ready = self.fight > 0.0;
-        let gait = Gait { speed: h.vel.flat(), air: h.air, guard: h.guard, ready };
-        h.who.anim.grip = ready || h.who.anim.clip.is_some_and(|c| c.hit > 0.0) || h.class == Class::Mage;
-        h.who.anim.stance = if h.class == Class::Mage { Stance::Staff } else if ready || h.guard > 0.1 { Stance::Sword } else { Stance::None };
-        for f in &mut h.who.flash {
-            *f = damp(*f, 0.0, 12.0, dt);
-        }
-        h.who.update(dt, self.time, gait, wind - h.vel * 0.55, true);
-        if h.who.anim.step && !h.air {
-            self.step += 1;
-            let stone = in_city(p.x, p.z, 0.0) && street(p.x, p.z) < 0.3 || hall_at(p.x, p.z).is_some();
-            let s = if stone { &n.1.step } else { &n.1.grass };
-            let r = 0.92 + 0.16 * self.rng.f();
-            self.noise(n, &s[self.step % 2], p, 0.38, r);
-            if gait.speed > 6.5 && !stone {
-                self.fx.puff(p + v3(0., 0.1, 0.), hex(0xd8c8a0), 2, 0.12, 0.5);
-            }
-        }
-        if self.hero.who.anim.trailing() && self.hero.class == Class::Swordsman {
-            let (e0, e1) = Weapon::Sword.edge();
-            let (a, b) = (self.hero.who.at(WEAPON, v3(0., e0, 0.)), self.hero.who.at(WEAPON, v3(0., e1, 0.)));
-            self.fx.blade(a, b);
-        }
-        for d in &mut w.dummies {
-            d.1 = (d.1 - dt).max(0.0);
-        }
-        self.others(dt, w, a, wind, n);
-        self.fly(dt, w, n);
-        self.moods(dt, w, n);
-        self.fx.eye = self.camera().eye;
+        self.s.add("age", dt as f64);
+        self.w.ways.refresh();
+        let t = self.time;
+        self.hazards.retain(|h| h.2 > t);
+        self.lesson_t -= dt;
+        self.weather(dt);
+        self.umbrellas();
+        self.fighter(0, dt);
+        self.party_update(dt);
+        self.law(dt);
+        self.drill_update(dt);
+        self.foes_update(dt);
+        self.folk_update(dt);
+        self.press_apart();
+        self.fly(dt);
+        self.needs(dt);
+        self.wilds_update(dt);
+        self.trade_update(dt);
+        self.shops_update();
+        self.depths_update(dt);
+        self.wrath(dt);
+        self.clock(dt);
+        self.places(dt);
+        self.moods(dt);
+        self.fx.eye = self.view.cam.eye;
         self.fx.update(dt);
-        self.look(real, w);
-        self.touch(input, free, w, n);
-        self.tells.iter_mut().for_each(|t| t.1 -= real);
-        self.tells.retain(|t| t.1 > 0.0);
-        if let Some(b) = &mut self.banner {
-            b.2 -= real;
-            if b.2 < 0.0 {
-                self.banner = None;
+        self.shake = (self.shake - raw * 1.7).max(0.0);
+        self.pain = (self.pain - raw * 1.8).max(0.0);
+        self.dim = (self.dim - raw).max(0.0);
+        self.black = (self.black - raw).max(0.0);
+        if self.fallen > 0.0 {
+            self.fallen += raw;
+        }
+        if let Some(l) = &mut self.lost {
+            l.1 += raw;
+            if l.1 > 3.4 {
+                self.lost = None;
             }
         }
-        let z = zone(p.x, p.z);
-        if z != self.zone {
-            // a new name on the map, unless something more important is shown
-            if self.banner.is_none() && !z.is_empty() {
-                self.banner = Some((z.into(), if haven(p.x, p.z) < 0.0 { "Safe ground".into() } else { String::new() }, 2.6));
-            }
-            self.zone = z;
+        for l in [self.toast.as_mut().map(|t| &mut t.1), self.said.as_mut().map(|t| &mut t.2), self.banner.as_mut().map(|t| &mut t.2)].into_iter().flatten() {
+            *l -= raw;
         }
-        if self.hero.dead > 0.0 {
-            self.hero.dead += real;
-            if self.hero.dead > 4.6 {
-                self.rise(w);
-            }
-        }
-        self.saved -= real;
-        if self.saved < 0.0 && self.fight <= 0.0 && self.hero.dead == 0.0 && !self.hero.air {
-            self.saved = 25.0;
-            self.store();
-        }
-        self.grow -= real;
-        if self.grow < 0.0 {
-            self.grow = 0.35;
-            w.flora.update(p, &mut w.solids, 1);
-        }
-        w.ground.update(p, false);
-    }
-    fn steer(&mut self, dt: f32, input: &Input, free: bool, w: &World, n: Noise) {
-        let h = &mut self.hero;
-        let (f, r) = (Vec3::heading(self.view.yaw), v3(-self.view.yaw.cos(), 0., self.view.yaw.sin()));
-        let [x, z] = if free { input.axis() } else { [0.0; 2] };
-        let mut want = f * z + r * x;
-        let run = free && input.held.contains(&key::LSHIFT) && h.wind > 1.0 && h.guard < 0.5 && z > -0.1;
-        let wade = h.who.pos.y < WATER - 0.35;
-        let mut top = if run { 8.4 } else { 5.0 };
-        if wade {
-            top *= 0.55;
-        }
-        if h.guard > 0.3 {
-            top = 2.2;
-        }
-        let striking = h.who.anim.clip.is_some_and(|c| c.hit > 0.0 && h.who.anim.t < c.dur * 0.72);
-        if striking {
-            top = if h.air { 3.0 } else { 1.0 };
-        }
-        want *= top;
-        if run && want.flat() > 1.0 {
-            h.wind = (h.wind - 9.0 * dt).max(0.0);
-        } else {
-            h.wind = (h.wind + 24.0 * dt).min(100.0);
-        }
-        // roll out of the way
-        if free && input.hit.contains(&key::F) && h.dodge <= 0.0 && h.wind > 18.0 && !h.air {
-            h.wind -= 18.0;
-            h.dodge = 0.46;
-            h.dodge_dir = if want.flat() > 0.1 { want.norm() } else { Vec3::heading(h.who.yaw) * -1.0 };
-            let back = want.flat() <= 0.1;
-            if !back {
-                h.who.yaw = h.dodge_dir.yaw();
-            }
-            h.who.anim.play(if back { &clips::FLIP } else { &clips::ROLL }, 1.0);
-            h.skill = None;
-            h.landed = true;
-            h.again = false;
-            let p = h.who.pos;
-            self.noise(n, &n.1.roll, p, 0.7, 1.0);
-            self.fx.puff(p + v3(0., 0.15, 0.), hex(0xd8c8a0), 6, 0.22, 1.2);
-        }
-        let h = &mut self.hero;
-        let k = if h.air { 2.2 } else { 11.0 };
-        if h.dodge > 0.0 {
-            h.dodge -= dt;
-            h.vel = h.dodge_dir * lerp(4.0, 11.5, (h.dodge / 0.46).clamp(0.0, 1.0));
-        } else {
-            h.vel = h.vel.lerp(want, 1.0 - (-k * dt).exp());
-        }
-        if h.dash.1 > 0.0 {
-            h.dash.1 -= dt;
-            let v = h.dash.0 * dt;
-            w.solids.walk(&mut h.who.pos, v.x, v.z, 0.36);
-        }
-        if free && input.hit.contains(&key::SPACE) && !h.air && h.dodge <= 0.0 && !striking {
-            h.vy = 6.6;
-            h.air = true;
-            let p = h.who.pos;
-            self.noise(n, &n.1.swing[1], p, 0.25, 0.7);
-        }
-        let h = &mut self.hero;
-        let v = (h.vel + h.push) * dt;
-        h.push *= (-7.0 * dt).exp();
-        w.solids.walk(&mut h.who.pos, v.x, v.z, 0.36);
-        // nobody walks through anybody
-        for f in self.foes.iter().filter(|f| !f.dead()) {
-            let d = h.who.pos - f.pos;
-            let (l, room) = (d.flat(), f.kind.r * 0.75 + 0.32);
-            if l < room && l > 0.01 && d.y.abs() < 1.5 && h.dodge <= 0.0 {
-                let q = d * ((room - l) / l);
-                w.solids.walk(&mut h.who.pos, q.x, q.z, 0.36);
+        self.toast.take_if(|t| t.1 <= 0.0);
+        self.said.take_if(|t| t.2 <= 0.0);
+        self.banner.take_if(|t| t.2 <= 0.0);
+        self.gains.iter_mut().for_each(|g| g.1 -= raw);
+        self.gains.retain(|g| g.1 > 0.0);
+        if let Some(n) = self.notices.first_mut() {
+            n.t += raw;
+            if n.t > 5.0 {
+                self.notices.remove(0);
             }
         }
-        let g = w.solids.height(h.who.pos.x, h.who.pos.z);
-        if h.air {
-            h.vy -= 18.0 * dt;
-            h.who.pos.y += h.vy * dt;
-            if h.who.pos.y <= g {
-                h.who.pos.y = g;
-                h.air = false;
-                let fast = -h.vy;
-                h.vy = 0.0;
-                if fast > 5.0 && h.skill.is_none() {
-                    h.who.anim.play(&clips::LAND, 1.5);
-                    let p = h.who.pos;
-                    self.fx.puff(p + v3(0., 0.1, 0.), hex(0xd8c8a0), 5, 0.2, 1.0);
-                    self.noise(n, &n.1.step[0], p, 0.7, 0.8);
-                }
+        let mut now = Vec::new();
+        self.later.retain_mut(|l| {
+            l.0 -= raw;
+            if l.0 <= 0.0 {
+                now.push((l.1.clone(), l.2.clone()));
             }
-        } else if g < h.who.pos.y - 0.6 {
-            h.air = true;
-            h.vy = 0.0;
-        } else {
-            h.who.pos.y = damp(h.who.pos.y, g, 22.0, dt);
-        }
-        let h = &mut self.hero;
-        if h.dodge <= 0.0 && !striking {
-            let to = if h.guard > 0.3 { Some(self.view.yaw) } else if want.flat() > 0.3 { Some(want.yaw()) } else { None };
-            if let Some(y) = to {
-                h.who.yaw += turn(h.who.yaw, y) * (1.0 - (-13.0 * dt).exp());
-            }
-        }
-        // the head turns to where the camera looks, as far as a neck goes
-        let off = turn(h.who.yaw, self.view.yaw);
-        let look = if off.abs() < 1.5 && self.fight <= 0.0 { off.clamp(-0.8, 0.8) } else { 0.0 };
-        h.who.anim.look[0] = damp(h.who.anim.look[0], look, 5.0, dt);
-        h.who.anim.look[1] = damp(h.who.anim.look[1], if look != 0.0 { (-self.view.pitch * 0.5).clamp(-0.4, 0.4) } else { 0.0 }, 5.0, dt);
-    }
-    fn fight(&mut self, dt: f32, input: &Input, free: bool, w: &mut World, n: Noise) {
-        let sword = self.hero.class == Class::Swordsman;
-        {
-            let h = &mut self.hero;
-            h.calm += dt;
-            h.since += dt;
-            for c in &mut h.cool {
-                *c = (*c - dt).max(0.0);
-            }
-            h.mana = (h.mana + dt * if sword { 6.5 } else { 9.0 }).min(100.0);
-            if h.calm > 6.0 && h.dead == 0.0 {
-                h.life = (h.life + h.max * 0.035 * dt).min(h.max);
-            }
-            h.late = damp(h.late, h.life / h.max, 3.0, dt).max(h.life / h.max);
-            let g = free && input.buttons[1] && h.skill.is_none() && h.dodge <= 0.0;
-            if g && h.guard < 0.1 {
-                h.guard_at = self.time;
-            }
-            h.guard = damp(h.guard, g as u8 as f32, 18.0, dt);
-        }
-        if free && input.hit.contains(&key::H) {
-            self.drink(n);
-        }
-        let power = self.power();
-        // new blows
-        if free && input.pressed[0] && self.hero.dodge <= 0.12 && self.hero.skill.is_none() {
-            let busy = self.hero.who.anim.clip.is_some_and(|c| c.hit > 0.0) && self.hero.since < 9.0;
-            if busy && !(self.hero.landed && self.hero.who.anim.t > self.hero.who.anim.clip.map_or(0.0, |c| c.dur * 0.62)) {
-                self.hero.again = true;
-            } else {
-                self.swing(n);
-            }
-        }
-        for (i, k) in [key::Z, key::X, key::C].into_iter().enumerate() {
-            if free && input.hit.contains(&k) && self.hero.skill.is_none() && self.hero.dodge <= 0.0 {
-                self.cast(i, n);
-            }
-        }
-        // where the running clip lands
-        let Some(clip) = self.hero.who.anim.clip.filter(|c| c.hit > 0.0 || c.spin[2] > 0.0) else {
-            self.hero.skill = None;
-            return;
-        };
-        let t = self.hero.who.anim.t;
-        let (p, yaw) = (self.hero.who.pos, self.hero.who.yaw);
-        if let Some(s) = self.hero.skill {
-            match (sword, s) {
-                (true, 1) => {
-                    // the whirl cuts several times on its way around
-                    if t > 0.12 + self.hero.combo as f32 * 0.20 && self.hero.combo < 4 {
-                        self.hero.combo += 1;
-                        self.strike(p, yaw, 2.7, 4.0, power * 0.85, 3.0, false, false, n, w);
-                        self.noise(n, &n.1.swing[0], p, 0.8, 1.2);
-                    }
-                }
-                _ if t >= clip.hit && !self.hero.landed => {
-                    self.hero.landed = true;
-                    match (sword, s) {
-                        (true, 0) => {
-                            let r = self.strike(p, yaw, 3.6, 0.75, power * 2.0, 7.0, true, false, n, w);
-                            self.view.shake = self.view.shake.max(if r > 0 { 0.4 } else { 0.1 });
-                        }
-                        (true, _) => {
-                            self.strike(p + Vec3::heading(yaw) * 1.2, yaw, 4.2, 4.0, power * 2.9, 8.0, true, false, n, w);
-                            let q = p + Vec3::heading(yaw) * 1.2;
-                            self.fx.ring(q, hex(0xe8d8b0), 4.2, 30);
-                            self.fx.ring(q, hex(0xffe08a), 2.6, 18);
-                            self.noise(n, &n.1.boom, q, 1.0, 1.0);
-                            self.view.shake = 0.7;
-                        }
-                        (false, 0) => {
-                            self.strike(p, yaw, 5.2, 4.0, power * 1.5, 5.0, true, true, n, w);
-                            self.fx.ring(p, hex(0x9fe0ff), 5.2, 36);
-                            for i in 0..40 {
-                                let a = i as f32 * 2.399;
-                                let d = 5.0 * ((i as f32 + 0.5) / 40.0).sqrt();
-                                self.fx.drift(p + v3(a.sin() * d, 0.15, a.cos() * d), v3(0., 1.4, 0.), 0.20, -0.1, 0.8, 0.8, hex(0xc8f0ff), 0.95, Shape::Spark);
-                            }
-                            self.noise(n, &n.1.parry, p, 0.8, 0.6);
-                            self.noise(n, &n.1.boom, p, 0.6, 1.5);
-                        }
-                        (false, 1) => {
-                            let from = self.muzzle();
-                            let v = self.toward(from, 30.0) * 15.0;
-                            self.shots.push(Shot { p: from, v, life: 2.4, dmg: power * 3.0, r: 3.4, size: 0.34, c: hex(0xff8a3c), chill: false });
-                            self.noise(n, &n.1.cast, p, 1.0, 0.7);
-                        }
-                        (false, _) => {
-                            // lightning on up to four of them
-                            let mut list: Vec<(f32, usize)> = self.foes.iter().enumerate().filter(|f| !f.1.dead()).map(|(i, f)| ((f.pos - p).flat(), i)).filter(|f| f.0 < 17.0).collect();
-                            list.sort_by(|a, b| a.0.total_cmp(&b.0));
-                            if list.is_empty() {
-                                self.tell("Nothing near enough for lightning.");
-                                self.hero.cool[2] = 1.0;
-                                self.hero.mana += 45.0;
-                            }
-                            for (_, i) in list.into_iter().take(4) {
-                                let q = self.foes[i].mid();
-                                self.fx.bolt(q);
-                                self.fx.burst(q, hex(0xcfe0ff), 1.3);
-                                self.wound(i, power * 2.2, p, 4.0, true, false, n);
-                            }
-                            self.noise(n, &n.1.boom, p, 0.9, 1.25);
-                            self.view.shake = 0.5;
-                        }
-                    }
-                }
-                _ => {}
-            }
-            return;
-        }
-        if t >= clip.hit && !self.hero.landed && self.hero.since < 9.0 {
-            self.hero.landed = true;
-            if sword {
-                let m = [1.0, 1.1, 1.75][self.hero.combo];
-                let half = [1.25, 1.25, 0.8][self.hero.combo];
-                self.strike(p, yaw, 2.45, half, power * m, [2.6, 2.6, 6.5][self.hero.combo], self.hero.combo == 2, false, n, w);
-            } else {
-                let from = self.muzzle();
-                let v = self.toward(from, 26.0) * 25.0;
-                self.shots.push(Shot { p: from, v, life: 1.3, dmg: power, r: 0.0, size: 0.15, c: hex(0x7fd6ff), chill: false });
-                self.fx.burst(from, hex(0x7fd6ff), 0.35);
-                self.noise(n, &n.1.cast, p, 0.5, 1.3);
-            }
-        }
-        if self.hero.again && self.hero.landed && t > clip.dur * 0.60 {
-            self.swing(n);
-        }
-    }
-    fn muzzle(&self) -> Vec3 {
-        self.hero.who.at(WEAPON, v3(0., 1.08, 0.))
-    }
-    /// Straight at whatever is aimed at, or where the camera looks.
-    fn toward(&self, from: Vec3, reach: f32) -> Vec3 {
-        if let Some(i) = self.aim(reach, 0.38) {
-            return (self.foes[i].mid() - from).norm();
-        }
-        let v = &self.view;
-        let d = v3(v.yaw.sin() * v.pitch.cos(), v.pitch.sin(), v.yaw.cos() * v.pitch.cos());
-        (self.view.pivot + d * 22.0 - from).norm()
-    }
-    fn face_foe(&mut self, reach: f32) {
-        let mut yaw = self.view.yaw;
-        let mut step = 0.35;
-        if let Some(i) = self.aim(reach, 1.3) {
-            let d = self.foes[i].pos - self.hero.who.pos;
-            yaw = d.yaw();
-            step = (d.flat() - self.foes[i].kind.r - 0.9).clamp(0.0, 1.7);
-        }
-        self.hero.who.yaw = yaw;
-        self.hero.dash = (Vec3::heading(yaw) * (step / 0.13), 0.13);
-    }
-    fn swing(&mut self, n: Noise) {
-        let sword = self.hero.class == Class::Swordsman;
-        let h = &mut self.hero;
-        h.combo = if h.since < 0.95 { (h.combo + 1) % if sword { 3 } else { 2 } } else { 0 };
-        h.since = 0.0;
-        h.again = false;
-        h.landed = false;
-        let c = h.combo;
-        if sword {
-            self.face_foe(4.4);
-            self.fx.trail_colour = [hex(0xbfe4ff), hex(0xbfe4ff), hex(0xffdf8a)][c];
-            self.hero.who.anim.play([&clips::SLASH1, &clips::SLASH2, &clips::SLASH3][c], 1.0);
-        } else {
-            self.hero.who.yaw = self.aim(26.0, 0.38).map_or(self.view.yaw, |i| (self.foes[i].pos - self.hero.who.pos).yaw());
-            self.hero.who.anim.play([&clips::BOLT1, &clips::BOLT2][c], 1.0);
-        }
-        self.fight = self.fight.max(2.2);
-        let p = self.hero.who.pos;
-        if sword {
-            self.noise(n, &n.1.swing[c % 2], p, 0.7, [1.0, 1.08, 0.82][c]);
-        }
-    }
-    fn cast(&mut self, i: usize, n: Noise) {
-        let sword = self.hero.class == Class::Swordsman;
-        let (cost, cool) = [[(20.0, 3.5), (32.0, 6.0), (50.0, 12.0)], [(26.0, 5.0), (34.0, 4.5), (45.0, 9.0)]][!sword as usize][i];
-        if self.hero.cool[i] > 0.0 {
-            return;
-        }
-        if self.hero.mana < cost {
-            return self.tell(if sword { "Not enough spirit." } else { "Not enough mana." });
-        }
-        self.hero.mana -= cost;
-        self.hero.cool[i] = cool;
-        self.hero.skill = Some(i);
-        self.hero.landed = false;
-        self.hero.again = false;
-        self.hero.combo = 0;
-        self.fight = self.fight.max(3.0);
-        let p = self.hero.who.pos;
-        if sword {
-            self.face_foe(7.0);
-            self.fx.trail_colour = [hex(0xffb070), hex(0x9fe0ff), hex(0xffe08a)][i];
-            let c: &'static Clip = [&clips::LUNGE, &clips::SPIN, &clips::SKYFALL][i];
-            self.hero.who.anim.play(c, 1.0);
-            let yaw = self.hero.who.yaw;
-            match i {
-                0 => self.hero.dash = (Vec3::heading(yaw) * 26.0, 0.17),
-                1 => self.hero.dash = (Vec3::heading(yaw) * 4.0, 0.8),
-                _ => {
-                    self.hero.vy = 8.0;
-                    self.hero.air = true;
-                    self.hero.dash = (Vec3::heading(yaw) * 4.4, 0.6);
-                }
-            }
-            self.noise(n, &n.1.swing[1], p, 0.9, 0.75);
-        } else {
-            self.hero.who.yaw = self.view.yaw;
-            let c: &'static Clip = [&clips::SLAM, &clips::RAISE, &clips::CHANNEL][i];
-            self.hero.who.anim.play(c, [1.3, 1.3, 1.7][i]);
-            self.noise(n, &n.1.cast, p, 0.7, [0.8, 0.9, 1.1][i]);
-        }
-    }
-    fn fly(&mut self, dt: f32, w: &World, n: Noise) {
-        let mut shots = std::mem::take(&mut self.shots);
-        shots.retain_mut(|s| {
-            s.life -= dt;
-            let steps = 3;
-            for _ in 0..steps {
-                s.p += s.v * (dt / steps as f32);
-                let hit = self.foes.iter().position(|f| !f.dead() && (f.mid() - s.p).flat() < f.kind.r + 0.25 && (s.p.y - f.pos.y) < f.kind.tall * 1.15 && s.p.y > f.pos.y - 0.2);
-                let wall = s.p.y < w.solids.height(s.p.x, s.p.z) || w.solids.near(s.p.x, s.p.z).iter().any(|b| s.p.y < soil(b.x, b.z) + b.h && (s.p.x - b.x).abs() < b.a && (s.p.z - b.z).abs() < b.b);
-                if hit.is_some() || wall || s.life < 0.0 {
-                    let from = s.p - s.v * 0.05;
-                    if s.r > 0.0 {
-                        for i in 0..self.foes.len() {
-                            if !self.foes[i].dead() && (self.foes[i].mid() - s.p).len() < s.r + self.foes[i].kind.r {
-                                self.wound(i, s.dmg, from, 6.0, true, s.chill, n);
-                            }
-                        }
-                        self.fx.burst(s.p, hex(0xffd08a), 2.2);
-                        self.fx.puff(s.p, hex(0xff8a3c), 18, 0.7, 3.2);
-                        self.fx.puff(s.p, hex(0x6a5a5a), 8, 0.8, 1.8);
-                        self.fx.sparks(s.p, hex(0xffc060), 22, 8.0);
-                        self.noise(n, &n.1.boom, s.p, 1.0, 1.0);
-                        self.view.shake = self.view.shake.max(0.5);
-                    } else if let Some(i) = hit {
-                        self.wound(i, s.dmg, from, 2.0, false, s.chill, n);
-                    } else {
-                        self.fx.sparks(s.p, s.c, 6, 3.0);
-                    }
-                    return false;
-                }
-            }
-            let big = s.r > 0.0;
-            self.fx.drift(s.p, s.v * -0.04, s.size * if big { 1.5 } else { 1.2 }, -0.6, 0.0, if big { 0.45 } else { 0.24 }, s.c, 0.8, if big { Shape::Puff } else { Shape::Spark });
-            true
+            l.0 > 0.0
         });
-        shots.append(&mut self.shots);
-        self.shots = shots;
-    }
-    fn others(&mut self, dt: f32, w: &World, a: &Assets, wind: Vec3, n: Noise) {
-        let p = self.hero.who.pos;
-        let hero = (self.hero.dead == 0.0 && haven(p.x, p.z) > -1.0).then_some(p);
-        let near: Vec<(Vec3, f32)> = self.foes.iter().filter(|f| !f.dead()).map(|f| (f.pos, f.kind.r * 0.8)).collect();
-        let mut deeds = Vec::new();
-        let mut foes = std::mem::take(&mut self.foes);
-        for (i, f) in foes.iter_mut().enumerate() {
-            let far = (f.pos - p).flat();
-            let mut noise = |pick: &dyn Fn(&Bank) -> Wave, at: Vec3, g: f32, r: f32| self.noise(n, &pick(n.1), at, g, r);
-            f.update(dt, self.time, i, hero, &w.solids, &near, wind, far < 13.0, &mut deeds, &mut noise);
-            if matches!(f.mind, Mind::Chase | Mind::Strike(..)) && far < 22.0 {
-                self.fight = self.fight.max(2.0);
+        for (a, b) in now {
+            self.shout(a, b);
+        }
+        // at most every sixth second the hero is written down
+        self.step += raw;
+        if self.saved < 0.0 && self.step > 1.0 || self.step > 6.0 {
+            self.step = 0.0;
+            self.store();
+            self.saved = 1.0;
+            if self.fallen == 0.0 {
+                self.s.write();
             }
         }
-        self.foes = foes;
-        for d in deeds {
-            let Deed::Blow { from, dmg, push, foe } = d;
-            self.hurt_hero(dmg, from, push, Some(foe), n);
+        let p = self.men[0].pos;
+        if p.x < DEPTH {
+            self.w.ground.update(p, false);
+            self.w.flora.update(p, &mut self.w.solids, 1);
         }
-        self.foes.retain(|f| !matches!(f.mind, Mind::Dead(t) if t > 5.0) && (f.pos - p).flat() < 150.0);
-        self.spawn -= dt;
-        if self.spawn < 0.0 {
-            self.spawn = 1.1;
-            self.populate(w, a);
-        }
-        let mut folk = std::mem::take(&mut self.folk);
-        for f in &mut folk {
-            f.update(dt, self.time, p, &w.solids, wind, &mut self.rng, self.fight > 0.0);
-        }
-        self.folk = folk;
     }
-    fn make(&mut self, a: &Assets, s: Sort, boss: bool, p: Vec3) -> Option<Foe> {
-        let k = kind(s);
-        let form = match s {
-            Sort::Slime => Form::Slime { mesh: self.rng.below(a.slimes.len()), hop: self.rng.f() * 6.0 },
-            Sort::Wolf => Form::Wolf { phase: self.rng.f() * 6.0, turn: [Vec3::ZERO; W_BONES], bones: Vec::new() },
-            Sort::Warden => Form::Warden { rig: a.warden_rig.clone(), anim: Box::new(Anim::new(false, Stance::None, self.rng.f())), bones: Vec::new() },
-            _ => {
-                let l: Vec<&Rc<Cast>> = a.monsters.iter().filter(|m| m.0 == s && m.1 == boss).map(|m| &m.2).collect();
-                if l.is_empty() {
-                    return None;
+    /// Names of places, chests that open, waystones that wake, doors that open by themselves.
+    fn places(&mut self, dt: f32) {
+        let p = self.men[0].pos;
+        for (i, l) in self.lids.iter_mut().enumerate() {
+            if self.s.on(&format!("chest.{i}")) {
+                *l = (*l + dt * 3.0).min(1.0);
+            }
+        }
+        if p.x < DEPTH {
+            for i in 0..SHRINES.len() {
+                let (name, x, z) = SHRINES[i];
+                let q = v3(x + 3.0, 0., z);
+                if (q - p).flat() < 5.0 && !self.s.on(&format!("found.{i}")) {
+                    self.s.set(&format!("found.{i}"), 1.0);
+                    let g = self.ground(q);
+                    self.snd("quest", None, 1.0);
+                    self.fx.pillar(g, 1.2, 8.0, 0x8fd0ea, 0.9);
+                    self.tell(format!("Waystone discovered: {name}"));
+                    self.store();
                 }
-                let c = l[self.rng.below(l.len())].clone();
-                let st = if s == Sort::Orc { Stance::Axe } else { Stance::Sword };
-                Form::Person(Box::new(Person::new(c, st, self.rng.f())))
             }
+        }
+        let mut creak = Vec::new();
+        for d in &mut self.w.built.doors {
+            let far = (d.mid - p).flat();
+            let near = far < 4.2 || far < 40.0 && self.folk.iter().any(|f| f.c.active && !f.c.dead && (f.c.pos - d.mid).flat() < 2.4);
+            if near && !d.was && d.side > 0.0 && far < 40.0 {
+                creak.push(d.mid);
+            }
+            d.was = near;
+            d.open = damp(d.open, near as u32 as f32, 5.0, dt);
+        }
+        for q in creak {
+            self.snd("door", Some(q), 1.0);
+        }
+        // the land and the place one walks into
+        let land = if p.x > DEPTH { self.land } else { realm_id(realm_at(p.x as f64, p.z as f64)) };
+        let z = match &self.deep {
+            Some(d) => d.def().name,
+            None => zone(p.x, p.z),
         };
-        Some(Foe::new(k, form, p, &mut self.rng))
+        if land != self.land {
+            self.land = land;
+            self.zone_name = z;
+            let (name, sub, c) = land_of(land);
+            self.banner = Some((name.into(), sub.into(), 4.0, c));
+            self.snd("horn", None, 0.35);
+        } else if z != self.zone_name {
+            self.zone_name = z;
+            let den = CAMPS.iter().find(|c| c.name == z);
+            let sub = match den {
+                Some(c) if self.s.get(&format!("fallen.{}", c.id)) <= self.s.get("age") => format!("Enemy camp · Rank {}", kind(boss_kind(c.kind)).rank),
+                _ if self.safe(p) => "Safe ground".into(),
+                _ => String::new(),
+            };
+            if !z.is_empty() {
+                self.banner = Some((z.into(), sub, 2.6, 0xfff6e4));
+            }
+        }
+        // whoever is the greatest danger just now
+        let boss = |f: &&foes::Foe| f.c.boss && f.c.active && !f.c.dead && (f.c.pos - p).flat() < 75.0 && match &f.sort {
+            foes::Sort::Dragon(d) => d.angry(),
+            _ => f.fighting(),
+        };
+        self.boss = self.foes.iter().filter(boss).min_by(|a, b| (a.c.pos - p).flat().total_cmp(&(b.c.pos - p).flat())).map_or(Who::None, |f| f.who());
+        if self.boss == Who::None {
+            if let Some(b) = self.bout.as_ref().filter(|b| b.two[0] == 0) {
+                self.boss = Who::Man(b.two[1]);
+            }
+        }
     }
-    /// Keeps the wilds inhabited: camps where they are marked, and strays in between.
-    fn populate(&mut self, w: &World, a: &Assets) {
-        let p = self.hero.who.pos;
-        for (i, c) in CAMPS.iter().enumerate() {
-            let d = (c.x as f32 - p.x).hypot(c.z as f32 - p.z);
-            let there = self.foes.iter().filter(|f| f.camp == Some(i)).count();
-            if d < 105.0 && there == 0 && self.camps.get(&i).is_none_or(|t| *t < self.time) {
-                self.camps.insert(i, self.time + 240.0);
-                let s = match c.kind {
-                    "orc" => Sort::Orc,
-                    "goblin" => Sort::Goblin,
-                    _ => Sort::Bandit,
-                };
-                for j in 0..(c.count / 3).clamp(5, 9) {
-                    let ang = j as f32 * 2.399;
-                    let r = c.r as f32 * self.rng.range(0.2, 0.75);
-                    let (x, z) = (c.x as f32 + ang.sin() * r, c.z as f32 + ang.cos() * r);
-                    if let Some(mut f) = self.make(a, s, false, v3(x, w.solids.height(x, z), z)) {
-                        f.camp = Some(i);
-                        self.foes.push(f);
+    /// How far a chest stands open.
+    pub fn lid(&self, i: usize) -> f32 {
+        self.lids[i]
+    }
+    /// Bodies take up room: nobody walks through anybody.
+    fn press_apart(&mut self) {
+        struct Body {
+            w: Who,
+            p: Vec3,
+            r: f32,
+            give: f32,
+            h: f32,
+            air: f32,
+            dash: bool,
+        }
+        let me = self.men[0].pos;
+        let mut l: Vec<Body> = Vec::new();
+        for f in self.men.iter().filter(|f| f.alive) {
+            l.push(Body { w: f.who(), p: f.pos, r: if f.mount.is_some() { 0.75 } else { 0.4 } * if f.buff("giant") { 1.5 } else { 1.0 }, give: if f.id == 0 { 0.5 } else { 0.7 }, h: f.height, air: f.air, dash: f.dash.is_some() });
+        }
+        for f in self.folk.iter().filter(|f| f.c.active && !f.c.dead && (f.c.pos - me).flat() < 50.0) {
+            let firm = f.d.keeper || f.d.sit || f.d.named || f.d.always || f.role == folk::Role::Guard && f.foe == Who::None && f.d.walk.is_empty();
+            l.push(Body { w: f.who(), p: f.c.pos, r: 0.4, give: if firm { 0.0 } else { 0.06 }, h: 2.0, air: 0.0, dash: false });
+        }
+        for f in self.foes.iter().filter(|f| f.c.active && !f.c.dead && f.fly.is_none() && f.c.air < 2.5) {
+            let c = &f.c;
+            let mut add = |p, r, give| l.push(Body { w: f.who(), p, r, give, h: c.height, air: c.air, dash: false });
+            match &f.sort {
+                foes::Sort::Dragon(_) => {
+                    add(c.pos, 2.9, 0.0);
+                    add(c.pos + Vec3::heading(c.yaw) * 3.1, 1.8, 0.0);
+                }
+                foes::Sort::Dummy(_) => add(c.pos, c.r, 0.0),
+                foes::Sort::Animal(_) => add(c.pos, c.r * 0.75, 0.7),
+                _ => add(c.pos, c.r * 0.85, (0.55 / c.weight.max(0.1)).min(0.6)),
+            }
+        }
+        let n = l.len();
+        for i in 0..n {
+            for j in i + 1..n {
+                let (a, b) = (&l[i], &l[j]);
+                if a.w == b.w || a.air > 2.2 || b.air > 2.2 || (a.dash || b.dash) && matches!((a.w, b.w), (Who::Man(_), Who::Foe(_)) | (Who::Foe(_), Who::Man(_))) {
+                    continue;
+                }
+                let r = a.r + b.r;
+                let d = (a.p - b.p).scale(v3(1., 0., 1.));
+                if d.x.abs() > r || d.z.abs() > r || (a.p.y - b.p.y).abs() > a.h.max(b.h) * 0.85 {
+                    continue;
+                }
+                let gap = d.flat();
+                let sum = a.give + b.give;
+                if gap >= r || sum == 0.0 {
+                    continue;
+                }
+                let d = if gap < 0.001 { v3((i as f32 * 2.4).sin(), 0., (i as f32 * 2.4).cos()) } else { d * (1.0 / gap) };
+                let push = d * (r - gap);
+                let (ka, kb) = (a.give / sum, b.give / sum);
+                l[i].p += push * ka;
+                l[j].p -= push * kb;
+            }
+        }
+        // a dragon has two bodies but gives way to nobody, so the first entry of everyone is enough
+        for b in &l {
+            if b.give == 0.0 {
+                continue;
+            }
+            let (p, air, r) = match b.w {
+                Who::Man(id) => {
+                    let Some(f) = self.men.iter_mut().find(|m| m.id == id) else { continue };
+                    (&mut f.pos, f.air, 0.32)
+                }
+                w => {
+                    let Some(c) = self.creature(w) else { continue };
+                    let (air, r) = (c.air, (c.r * 0.7).min(1.0));
+                    let (mut p, to) = (c.pos, b.p);
+                    if (to - p).flat() > 0.002 {
+                        let (dx, dz) = (to.x - p.x, to.z - p.z);
+                        self.w.solids.walk(&mut p, dx, dz, r);
+                        p.y = self.w.solids.height(p.x, p.z) + air;
+                        if let Some(c) = self.creature(w) {
+                            c.pos = p;
+                        }
                     }
+                    continue;
                 }
-                let (x, z) = (c.x as f32, c.z as f32 - 2.4);
-                if let Some(f) = self.make(a, s, true, v3(x, w.solids.height(x, z), z)) {
-                    let mut f = f.lead(c.boss);
-                    f.camp = Some(i);
-                    self.foes.push(f);
+            };
+            let q = *p;
+            let (dx, dz, y) = (b.p.x - q.x, b.p.z - q.z, q.y);
+            if dx.hypot(dz) > 0.002 {
+                self.w.solids.walk(p, dx, dz, r);
+                if air > 0.0 {
+                    p.y = y;
                 }
-            } else if there > 0 {
-                self.camps.insert(i, self.camps.get(&i).copied().unwrap_or(0.0).max(self.time + 200.0));
             }
         }
-        let strays = self.foes.iter().filter(|f| f.camp.is_none() && !f.dead()).count();
-        if strays >= 9 {
+    }
+    /// Who has an umbrella up: never in a fight, on horseback, in the water or below a roof.
+    fn umbrellas(&mut self) {
+        let wet = self.sky.rain > 0.25 && !self.sky.inside;
+        let mine = data::UMBRELLAS.iter().find(|u| u.0 == self.s.word("umbrella")).map(|u| u.0);
+        let up = self.s.on("brolly") && !self.sky.inside && self.bout.is_none();
+        let h = &mut self.men[0];
+        let ok = up && h.alive && h.mount.is_none() && h.calm > 1.2 && !h.busy() && h.guard <= 0.0;
+        h.umbrella = if ok { mine } else { None };
+        for f in &mut self.folk {
+            let own = 1 + ((f.d.x * 12.9 + f.d.z * 78.2).sin().abs() * 1000.0) as usize;
+            let has = own % 5 < 3 && f.role != folk::Role::Guard && !f.d.walk.is_empty();
+            f.umbrella = (wet && has && f.state == folk::Calm::Calm && !f.c.dead).then(|| data::UMBRELLAS[own % 5].0);
+        }
+    }
+    /// Leaves, fireflies, smoke from the chimneys: small life in the air.
+    fn moods(&mut self, dt: f32) {
+        let p = self.men[0].pos;
+        let deep = p.x > DEPTH;
+        self.smoke_t -= dt;
+        if self.smoke_t < 0.0 && !deep {
+            self.smoke_t = 0.32;
+            self.pin_notes();
+            let w = v3(0.5, 1.1, 0.25) + self.wind * 0.1;
+            for c in self.w.built.chimneys.iter().filter(|c| (**c - p).flat() < 90.0) {
+                if self.rng.f() < 0.55 {
+                    let s = self.rng.range(0.3, 0.55);
+                    self.fx.drift(*c, w, s * 0.7, s * 0.4, 0.0, 3.4, hex(0xc9c3c0), 0.8, Shape::Puff);
+                }
+            }
+        }
+        let caul = self.w.built.spot("cauldron").pos;
+        if (caul - p).flat() < 14.0 && self.rng.f() < dt * 9.0 {
+            self.fx.puff(caul, &[0xc9e27a, 0xa6d25a], Cloud { n: 1, size: 0.14, rise: 1.1, speed: 0.25, spread: 0.4, life: 1.0, ..Default::default() });
+        }
+        for (q, size) in self.fires().collect::<Vec<_>>() {
+            if (q - p).flat() < 45.0 && self.rng.f() < dt * 14.0 {
+                self.fx.flame(q, size);
+            }
+        }
+        if self.sky.inside {
             return;
         }
-        let ang = self.rng.f() * TAU;
-        let d = self.rng.range(34.0, 66.0);
-        let (x, z) = (p.x + ang.sin() * d, p.z + ang.cos() * d);
-        let h = soil(x, z);
-        if haven(x, z) < 14.0 || h < WATER + 0.6 || w.solids.blocked(x, z, 1.5) || shore(x as f64, z as f64) < 14.0 || CAMPS.iter().any(|c| (c.x as f32 - x).hypot(c.z as f32 - z) < c.r as f32 + 10.0) {
-            return;
+        let b = if p.y > 34.0 { Biome::Snow } else { biome(p.x as f64, p.z as f64) };
+        let snow = b == Biome::Snow;
+        let r = &mut self.rng;
+        let at = v3(p.x + r.range(-22.0, 22.0), 0., p.z + r.range(-22.0, 22.0));
+        let (k, h, c, spin) = (r.f(), r.range(2.0, 9.0), r.below(3), r.range(0.0, 6.0));
+        let y = self.w.solids.height(at.x, at.z);
+        if self.sky.rain < 0.5 && k < dt * 16.0 {
+            let l: [u32; 3] = match b {
+                Biome::Snow => [0xf4f8fa; 3],
+                Biome::Autumn | Biome::Wheat => [0xd0843a, 0xc2622f, 0xdba545],
+                Biome::Savanna => [0xd8b56a, 0xc9a35a, 0xa89048],
+                Biome::Elven => [0xa8d8c0, 0xd8f5ff, 0xdccb86],
+                Biome::Coast => [0xb18fbd, 0xdfe6ea, 0x9a78ac],
+                Biome::Deep => [0x7aa05a, 0x93b052, 0x6b8a4a],
+                _ => [0xefb9bf, 0xf2ccd0, 0x93b052],
+            };
+            let v = self.wind * 0.6 + v3(spin.sin() * 0.3, if snow { -1.3 } else { -0.62 }, spin.cos() * 0.3);
+            if snow { self.fx.mote(v3(at.x, y + h, at.z), v, 0.06, h / 1.3, l[c]) } else { self.fx.leaf(v3(at.x, y + h, at.z), v, h / 0.62, l[c]) }
         }
-        let home = x.hypot(z);
-        let night = !(5.5..20.5).contains(&self.hour);
-        // the farther from the capital, the worse the company
-        let t = self.rng.f() + (home / 900.0).min(0.9);
-        let grove = x > 60.0 && z < -60.0 && home < 330.0;
-        let b = biome(x as f64, z as f64);
-        let s = if grove && self.rng.f() < 0.34 {
-            Sort::Warden
-        } else if home < 260.0 && !night {
-            if self.rng.f() < 0.80 { Sort::Slime } else { Sort::Wolf }
-        } else if night || b == Biome::Snow || b == Biome::Deep {
-            if self.rng.f() < 0.65 { Sort::Wolf } else { Sort::Goblin }
-        } else {
-            match () {
-                _ if t < 0.5 => Sort::Slime,
-                _ if t < 0.8 => Sort::Wolf,
-                _ if t < 1.1 => Sort::Goblin,
-                _ if t < 1.35 => Sort::Bandit,
-                _ if t < 1.7 => Sort::Orc,
-                _ => Sort::Warden,
-            }
-        };
-        let pack = match s {
-            Sort::Wolf => 1 + self.rng.below(3),
-            Sort::Goblin | Sort::Slime => 1 + self.rng.below(3),
-            _ => 1,
-        };
-        for j in 0..pack {
-            let q = v3(x + j as f32 * 1.6, 0., z + (j % 2) as f32 * 1.8);
-            let q = v3(q.x, w.solids.height(q.x, q.z), q.z);
-            if let Some(f) = self.make(a, s, false, q) {
-                self.foes.push(f);
-            }
-        }
-    }
-    /// Smoke, leaves, fireflies, the fountain, and what one hears.
-    fn moods(&mut self, dt: f32, w: &World, n: Noise) {
-        let p = self.hero.who.pos;
-        let night = sky::env(self.hour, 0.0).night;
-        self.chimney -= dt;
-        if self.chimney < 0.0 {
-            self.chimney = 0.11;
-            for c in &w.chimneys {
-                if (*c - p).flat() < 85.0 && self.rng.f() < 0.17 {
-                    let s = self.rng.range(0.25, 0.45);
-                    self.fx.drift(*c, v3(0.5, 1.1, 0.25), s, 0.42, -0.1, 3.6, hex(0xd4cecc), 0.42, Shape::Puff);
-                }
-            }
-            for f in &w.spots.fire {
-                if (*f - p).flat() < 40.0 {
-                    let s = self.rng.range(0.10, 0.22);
-                    self.fx.drift(*f + v3(self.rng.range(-0.25, 0.25), -0.3, self.rng.range(-0.25, 0.25)), v3(0., 1.6, 0.), s, -0.10, -0.6, 0.8, hex(0xffa040), 0.85, Shape::Puff);
-                }
-            }
-            let d = v3(PLAZA[0], CITY.h, PLAZA[1]);
-            if (d - p).flat() < 55.0 {
-                for i in 0..8 {
-                    let a = i as f32 / 8.0 * TAU;
-                    self.fx.drift(d + v3(0., 4.0, 0.), v3(a.sin() * 1.15, 2.4, a.cos() * 1.15), 0.075, 0.05, 6.5, 0.95, hex(0xd8f0ff), 0.8, Shape::Puff);
-                    self.fx.drift(d + v3(a.sin() * 1.9, 2.45, a.cos() * 1.9), v3(a.sin() * 0.9, 0.3, a.cos() * 0.9), 0.085, 0.08, 6.0, 0.8, hex(0xc4e6fa), 0.75, Shape::Puff);
-                }
-            }
-            if hall_at(p.x, p.z).is_none() {
-                let (x, z) = (p.x + self.rng.range(-16., 16.), p.z + self.rng.range(-16., 16.));
-                let y = soil(x, z);
-                if night > 0.5 {
-                    self.fx.drift(v3(x, y + self.rng.range(0.4, 1.8), z), v3(self.rng.range(-0.4, 0.4), 0.15, self.rng.range(-0.4, 0.4)), 0.055, 0.0, -0.02, 2.6, hex(0xf6f3a0), 1.0, Shape::Spark);
-                } else {
-                    let c = match biome(x as f64, z as f64) {
-                        Biome::Autumn | Biome::Wheat => hex(0xd89a4a),
-                        Biome::Snow => hex(0xffffff),
-                        Biome::Mint => hex(0xf4b8c4),
-                        _ => hex(0xa8c86a),
-                    };
-                    self.fx.drift(v3(x, y + self.rng.range(2.5, 6.0), z), v3(0.9, -0.5, 0.5), 0.055, 0.0, 0.10, 4.5, c, 0.9, Shape::Puff);
-                }
-            }
-        }
-        // tunes fade into each other
-        if self.music.is_empty() {
-            for i in 0..4 {
-                match n.1.tune(i) {
-                    Some(t) => self.music.push((n.0.repeat(&t, 0.0), 0.0)),
-                    None => {
-                        self.music.clear();
-                        break;
-                    }
-                }
-            }
-        }
-        let which = if self.fight > 0.0 && self.foes.iter().any(|f| matches!(f.mind, Mind::Chase | Mind::Strike(..))) {
-            3
-        } else if night > 0.6 {
-            2
-        } else if in_city(p.x, p.z, 10.0) {
-            0
-        } else {
-            1
-        };
-        for (i, m) in self.music.iter_mut().enumerate() {
-            m.1 = damp(m.1, if i == which { 1.0 } else { 0.0 }, if i == 3 { 1.4 } else { 0.6 }, dt);
-            n.0.gain(m.0, m.1 * 0.55 * n.2);
-        }
-        let inside = hall_at(p.x, p.z).is_some();
-        let calls = [(&n.1.wind, if inside { 0.04 } else { 0.16 + (p.y * 0.006).clamp(0.0, 0.3) }), (&n.1.birds, if inside { 0.1 } else { 1.0 - night }), (&n.1.crickets, if inside { 0.0 } else { night })];
-        for (s, (wave, g)) in self.nature.iter_mut().zip(calls) {
-            if s.0 == 0 {
-                s.0 = n.0.repeat(wave, 0.0);
-            }
-            s.1 = damp(s.1, g, 1.0, dt);
-            n.0.gain(s.0, s.1 * n.2);
-        }
-    }
-    /// Silences everything that repeats, when the game is left.
-    pub fn hush(&self, a: &Audio) {
-        self.music.iter().for_each(|m| a.stop(m.0));
-        self.nature.iter().for_each(|m| a.stop(m.0));
-    }
-    fn look(&mut self, dt: f32, w: &World) {
-        let tall = self.hero.who.cast.body.skull.y * self.hero.who.scale;
-        let v = &mut self.view;
-        let p = self.hero.who.pos + v3(0., tall - 0.10, 0.);
-        let k = 1.0 - (-18.0 * dt).exp();
-        v.pivot = if (v.pivot - p).len() > 6.0 { p } else { v3(lerp(v.pivot.x, p.x, k), lerp(v.pivot.y, p.y, k * 0.6), lerp(v.pivot.z, p.z, k)) };
-        let d = v3(v.yaw.sin() * v.pitch.cos(), v.pitch.sin(), v.yaw.cos() * v.pitch.cos());
-        let right = v3(-v.yaw.cos(), 0., v.yaw.sin());
-        let side = v.pivot + right * 0.42 * (v.far / 4.4).min(1.2);
-        let t = w.solids.clear(v.pivot, side, 0.18);
-        let side = v.pivot.lerp(side, t);
-        let want = v.far * w.solids.clear(side, side - d * v.far, 0.22);
-        v.now = if want < v.now { damp(v.now, want, 26.0, dt) } else { damp(v.now, want, 4.0, dt) };
-        v.shake = damp(v.shake, 0.0, 7.0, dt);
-        let sprint = ((self.hero.vel.flat() - 5.5) / 3.0).clamp(0.0, 1.0);
-        v.fov = damp(v.fov, 0.95 + sprint * 0.10, 5.0, dt);
-    }
-    pub fn camera(&self) -> Camera {
-        let c = self.walk_camera();
-        let Some(t) = self.talk.as_ref().filter(|_| self.chat > 0.0) else { return c };
-        // beside the hero, looking at whoever speaks
-        let f = &self.folk[t.who].who;
-        let (a, b) = (self.hero.who.pos, f.pos);
-        let d = (b - a).scale(v3(1., 0., 1.)).norm();
-        let side = v3(-d.z, 0., d.x);
-        let head = b + v3(0., f.cast.body.skull.y * f.scale - 0.02, 0.);
-        let eye = head - d * 1.55 + side * 0.62 + v3(0., 0.06, 0.);
-        // the paper covers the lower part, so she stands a little above the middle
-        let to = head + v3(0., -0.24, 0.) + side * 0.05;
-        let k = ease(0.0, 1.0, self.chat);
-        Camera { eye: c.eye.lerp(eye, k), to: c.to.lerp(to, k), fov: lerp(c.fov, 0.72, k) }
-    }
-    fn walk_camera(&self) -> Camera {
-        let v = &self.view;
-        let d = v3(v.yaw.sin() * v.pitch.cos(), v.pitch.sin(), v.yaw.cos() * v.pitch.cos());
-        let right = v3(-v.yaw.cos(), 0., v.yaw.sin());
-        let t = self.time * 46.0;
-        let s = v.shake * v.shake * 0.22;
-        let shake = right * (t.sin() * s) + v3(0., (t * 1.3).cos() * s, 0.);
-        let c = v.pivot + right * 0.42 * (v.far / 4.4).min(1.2) * (v.now / v.far).min(1.0) + shake;
-        Camera { eye: c - d * v.now.max(0.35), to: c + d, fov: v.fov }
-    }
-    fn touch(&mut self, input: &Input, free: bool, w: &World, n: Noise) {
-        let p = self.hero.who.pos;
-        let mut best = 2.9;
-        self.near = None;
-        for (i, f) in self.folk.iter().enumerate() {
-            let d = (f.who.pos - p).flat();
-            // a counter between two people is no hindrance to a chat
-            let reach = if matches!(f.role, Role::Keeper(_)) { d - 1.2 } else { d };
-            if reach < best {
-                best = reach;
-                self.near = Some(Near::Folk(i));
-            }
-        }
-        if let Some(g) = HALLS.iter().find(|h| h.id == "guild") {
-            // the board hangs on the long wall
-            let q = Quat::axis(Vec3::Y, g.yaw()).rot(v3(-g.w * 0.5 + 1.2, 0., 1.0));
-            let d = (q.x + g.x - p.x).hypot(q.z + g.z - p.z);
-            if d < best.min(2.4) {
-                best = d;
-                self.near = Some(Near::Board);
-            }
-        }
-        for (i, c) in CHESTS.iter().enumerate() {
-            let d = (c[0] - p.x).hypot(c[1] - p.z);
-            if d < best.min(2.2) && !self.save.chests.contains(&i) {
-                best = d;
-                self.near = Some(Near::Chest(i));
-            }
-        }
-        let _ = w;
-        if !free || !input.hit.contains(&key::E) {
-            return;
-        }
-        match self.near {
-            Some(Near::Folk(i)) => self.start_talk(i, n),
-            Some(Near::Board) => {
-                self.open = hud::Page::Board;
-                n.0.play(&n.1.click, 0.5 * n.2, 0.0, 1.0);
-            }
-            Some(Near::Chest(i)) => {
-                self.save.chests.insert(i);
-                let gold = 18 + self.rng.below(40) as u32 + (CHESTS[i][0].hypot(CHESTS[i][1]) * 0.05) as u32;
-                self.save.gold += gold;
-                let luck = self.rng.f() < 0.45;
-                if luck {
-                    self.save.potions += 1;
-                }
-                self.tell(if luck { format!("The chest held {gold} gold and a potion") } else { format!("The chest held {gold} gold") });
-                let q = v3(CHESTS[i][0], soil(CHESTS[i][0], CHESTS[i][1]) + 0.6, CHESTS[i][1]);
-                self.fx.sparks(q, hex(0xffe08a), 22, 3.4);
-                self.learn(15, n);
-                n.0.play(&n.1.coin, 0.8 * n.2, 0.0, 1.0);
-                self.store();
-            }
-            None => {}
+        if (self.night > 0.35 || b == Biome::Elven) && !snow && k > 1.0 - dt * 9.0 {
+            self.fx.mote(v3(at.x, y + 0.6 + h * 0.1, at.z), v3(spin.sin() * 0.4, 0.12, spin.cos() * 0.4), 0.045, 2.4, 0xf3f0a0);
         }
     }
 
-    pub fn env(&self, w: &World) -> Env {
-        let mut e = sky::env(self.hour, self.time);
-        let p = self.hero.who.pos;
-        let inside = hall_at(p.x, p.z).is_some();
-        let mut l: Vec<Vec3> = w.lamps.iter().filter(|q| (**q - p).flat() < 46.0).copied().collect();
-        l.sort_by(|a, b| (*a - p).len().total_cmp(&(*b - p).len()));
-        let by_day: f32 = if inside { 0.62 } else { 0.0 };
-        e.lamps = l.iter().take(7).map(|q| [q.x, q.y, q.z, if inside { 13.0 } else { 8.5 } * by_day.max(e.night)]).filter(|q| q[3] > 0.1).collect();
-        for s in &self.shots {
-            e.lamps.insert(0, [s.p.x, s.p.y, s.p.z, if s.r > 0.0 { 8.0 } else { 4.0 }]);
-        }
-        e.lamps.truncate(8);
-        if inside {
-            // light that has bounced around a room
-            e.shade = e.shade.lerp(v3(0.93, 0.85, 0.78), 0.75);
-        }
-        e.push = [p.x, p.y, p.z, 0.9];
-        let h = &self.hero;
-        e.hurt = if h.dead > 0.0 { 1.0 } else { ease(0.34, 0.08, h.life / h.max) * (0.62 + 0.25 * (self.time * 4.0).sin()) };
-        e
-    }
-    pub fn scene<'a>(&'a self, w: &'a World, a: &'a Assets, eye: Vec3) -> Scene<'a> {
-        let mut s = Scene { focus: self.hero.who.pos, ..Default::default() };
-        w.ground.draw(&mut s);
-        w.flora.draw(&mut s);
-        for q in &w.still {
-            q.draw(&mut s, eye, 900.0);
-        }
-        // too close to see past, the hero steps out of the picture
-        let close = (eye - self.view.pivot).len() < 0.55 || self.talk.is_some() && self.chat > 0.3;
-        if !close {
-            self.hero.who.draw(&mut s, self.time, eye);
-            self.arms(&self.hero, a, &mut s);
-        }
-        for f in &self.folk {
-            if (f.who.pos - eye).flat() < 80.0 {
-                f.who.draw(&mut s, self.time, eye);
-                if f.role == Role::Guard {
-                    s.fixed.push(Fixed { mesh: &a.weapons[&Weapon::Spear], model: f.who.hold(WEAPON), centre: f.who.pos, radius: 2.5, shadow: true, two_sided: true, flash: [0.0; 4] });
-                }
+    // ---------- the camera ----------
+    pub fn look(&mut self, dt: f32) {
+        let deep = self.deep.as_ref().map(|d| d.roof(self.men[0].pos));
+        let p = &self.men[0];
+        let v = &mut self.view;
+        let up = if p.mount.is_some() { 1.1 } else { 0.0 } + if p.buff("giant") { 0.9 } else { 0.0 };
+        let hall = indoors(p.pos.x, p.pos.z);
+        let roof = deep.or(hall.map(|h| h.0 + h.1));
+        let fast = self.fx.speed;
+        let rush = p.sprint && p.vel.flat() > 7.0;
+        if self.first && !p.buff("giant") {
+            let head = p.person().map_or(p.pos.y + 1.6, |q| q.at(HEAD, v3(0., 0.13, 0.)).y);
+            let y = if (v.pivot.y - head).abs() > 0.6 { head } else { damp(v.pivot.y, head, 26.0, dt) };
+            v.pivot = v3(p.pos.x, y, p.pos.z) + Vec3::heading(v.yaw) * 0.13;
+            v.now = 0.0;
+            v.fov = damp(v.fov, 1.29 + if rush { 0.09 } else { 0.0 } - if p.draw.is_some() { 0.24 } else { 0.0 }, 9.0, dt);
+        } else {
+            let to = p.pos + v3(0., 1.75 + up - p.air * 0.3, 0.);
+            let k = 1.0 - (-22.0 * dt).exp();
+            v.pivot = if (v.pivot - to).len() > 6.0 { to } else { v3(lerp(v.pivot.x, to.x, k), lerp(v.pivot.y, to.y, k * 0.6), lerp(v.pivot.z, to.z, k)) };
+            let boss = self.boss != Who::None;
+            let dragon = matches!(self.boss, Who::Foe(i) if self.foes.iter().any(|f| f.c.id == i && matches!(f.sort, foes::Sort::Dragon(_))));
+            let mut want = v.far + if dragon { 6.0 } else if boss { 2.0 } else { 0.0 } + if p.mount.is_some() { 1.6 } else { 0.0 } - if p.draw.is_some() { 2.2 } else { 0.0 };
+            if hall.is_some() {
+                want = want.min(5.2);
             }
+            // looking up, the camera stays down by the ground and turns towards the sky instead
+            let pitch = v.pitch.min(0.42);
+            let d = v3(v.yaw.sin() * pitch.cos(), pitch.sin(), v.yaw.cos() * pitch.cos());
+            let right = v3(-v.yaw.cos(), 0., v.yaw.sin());
+            let out = if p.draw.is_some() { 1.0 } else { 0.62 };
+            let t = self.w.solids.clear(v.pivot, v.pivot + right * out, 0.18);
+            let side = v.pivot + right * out * t;
+            want = want.max(1.0);
+            let mut len = want * self.w.solids.clear(side, side - d * want, 0.22);
+            if let Some(r) = roof.filter(|_| d.y < -0.01) {
+                len = len.min(((r - 0.5 - side.y) / -d.y).max(0.7));
+            }
+            v.now = if len < v.now { damp(v.now, len, 22.0, dt) } else { damp(v.now, len, 4.0, dt) };
+            v.fov = damp(v.fov, 0.98 + fast * 0.157 + if p.mount.is_some() && p.vel.flat() > 13.0 { 0.14 } else if rush { 0.07 } else { 0.0 }, 9.0, dt);
         }
-        for f in &self.foes {
-            f.draw(&mut s, a, self.time, eye);
-        }
-        for q in &self.shots {
-            let mut c = [q.c.0 as f32 / 255.0, q.c.1 as f32 / 255.0, q.c.2 as f32 / 255.0, 0.65];
-            c[0] = c[0].min(1.0);
-            s.fixed.push(Fixed { mesh: &a.orb, model: Mat4::trs(q.p, Quat::ID, Vec3::ONE * q.size), centre: q.p, radius: 1.0, shadow: false, two_sided: false, flash: c });
-        }
-        for (i, c) in CHESTS.iter().enumerate() {
-            let p = v3(c[0], 0., c[1]);
-            if (p - eye).flat() > 70.0 {
+        self.fx.speed = (self.fx.speed - dt * 2.6).max(0.0);
+        let v = &self.view;
+        let d = v3(v.yaw.sin() * v.pitch.cos(), v.pitch.sin(), v.yaw.cos() * v.pitch.cos());
+        let right = v3(-v.yaw.cos(), 0., v.yaw.sin());
+        let low = v.pitch.min(0.42);
+        let back = v3(v.yaw.sin() * low.cos(), low.sin(), v.yaw.cos() * low.cos());
+        let k = self.shake * self.shake * 0.9 + self.shake * 0.12;
+        let t = self.time * 61.0;
+        let jolt = right * ((t.sin() + (t * 2.3).sin()) * 0.25 * k) + v3(0., ((t * 1.7).cos() + (t * 2.9).sin()) * 0.25 * k, 0.);
+        let breath = v3(0., (self.time * 1.1).sin() * 0.012, 0.);
+        let first = self.first && !self.men[0].buff("giant");
+        let eye = if first { v.pivot + jolt * 0.5 } else { v.pivot + right * if self.men[0].draw.is_some() { 1.0 } else { 0.62 } * (v.now / 2.0).min(1.0) - back * v.now.max(0.35) + jolt + breath };
+        let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
+        let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
+        self.view.cam = Camera { eye, to: eye + d, fov: self.view.fov };
+    }
+    /// Whom the hero points at, and where.
+    pub fn aim(&mut self) {
+        let cam = Mat4::perspective(self.view.cam.fov, 1.7, 0.1, 200.0) * Mat4::look(self.view.cam.eye, self.view.cam.to);
+        let (yaw, p) = (self.view.yaw, self.men[0].pos);
+        let (mut best, mut score, mut near, mut nd) = (Who::None, 0.11, Who::None, 1e9);
+        let friends: Vec<Who> = self.foes_of(0);
+        for w in self.prey(0) {
+            let Some(m) = self.mark(w) else { continue };
+            let d = (m.pos - p).flat();
+            if d > 65.0 {
                 continue;
             }
-            let p = v3(c[0], w.solids.height(c[0], c[1]), c[1]);
-            let yaw = i as f32 * 1.7;
-            let open = self.save.chests.contains(&i);
-            let m = Mat4::trs(p, Quat::axis(Vec3::Y, yaw), Vec3::ONE);
-            let lid = m * Mat4::trs(v3(0., 0.50, -0.31), Quat::axis(v3(1., 0., 0.), if open { -1.9 } else { 0.0 }), v3(1.0, 0.75, 1.0));
-            for (mesh, model) in [(&a.chest, m), (&a.lid, lid)] {
-                s.fixed.push(Fixed { mesh, model, centre: p, radius: 1.5, shadow: true, two_sided: true, flash: [0.0; 4] });
+            let hostile = friends.contains(&w);
+            let off = turn(yaw, (m.pos - p).yaw()).abs();
+            if off < 1.4 && d < 24.0 && hostile && d + off * 6.0 < nd {
+                nd = d + off * 6.0;
+                near = w;
+            }
+            let (x, y, z) = cam.project(m.mid());
+            if z > 1.0 || z < -1.0 {
+                continue;
+            }
+            let e = if hostile { 0.0 } else { 0.035 } + ((x * 1.7).hypot(y) - (m.r + 0.5) / d.max(4.0) * 1.4).max(0.0);
+            if e < score {
+                (score, best) = (e, w);
             }
         }
-        for d in &w.dummies {
-            let k = (d.1 * 22.0).sin() * d.1 * 0.7;
-            let m = Mat4::trs(d.0, Quat::axis(Vec3::Y, d.2) * Quat::axis(v3(1., 0., 0.), k), Vec3::ONE);
-            s.fixed.push(Fixed { mesh: &a.dummy, model: m, centre: d.0, radius: 2.0, shadow: true, two_sided: false, flash: [0.0; 4] });
+        let c = &self.view.cam;
+        let ray = (c.to - c.eye).norm();
+        let mut at = c.eye + ray * 60.0;
+        let mut d = 4.0;
+        while d < 60.0 {
+            let q = c.eye + ray * d;
+            if q.y < self.w.solids.height(q.x, q.z) {
+                at = q;
+                break;
+            }
+            d += 1.2;
         }
-        self.fx.draw(&mut s, eye);
-        s
+        let f = &mut self.men[0];
+        (f.aim_yaw, f.target, f.near, f.aim_at) = (yaw, best, near, at);
     }
-    /// The weapon: in the hand when it is needed, otherwise in its scabbard.
-    fn arms<'a>(&'a self, h: &'a Hero, a: &'a Assets, s: &mut Scene<'a>) {
-        a.carry(&h.who, h.class, h.who.anim.grip, s);
+}
+/// The leader of a camp of some sort.
+pub fn boss_kind(kind: &str) -> &'static str {
+    match kind {
+        "goblin" => "chief",
+        "orc" => "general",
+        "bandit" => "banditking",
+        _ => "general",
     }
-    /// What to do next, in a few words, and where.
-    pub fn quest(&self) -> (&'static str, String, Option<Vec3>) {
-        let s = &self.save;
-        let at = |r: Role| self.folk.iter().find(|f| f.role == r).map(|f| f.who.pos);
-        match (s.quest, s.count) {
-            (0, _) => ("A Zero at the Guild", "Find Mira inside the Adventure Guild".into(), at(Role::Mira)),
-            (1, c) if c < 3 => ("Three Stolen Crowns", format!("Defeat crowned slimes outside the walls  {c} / 3"), Some(v3(0., 0., 205.))),
-            (1, _) => ("Three Stolen Crowns", "Report back to Mira".into(), at(Role::Mira)),
-            (2, 0) => ("The Knight’s Secret", "Defeat a Rune Warden in Crystal Grove".into(), Some(v3(210., 0., -118.))),
-            (2, _) => ("The Knight’s Secret", "Bring the rune to Sir Leon at the castle".into(), at(Role::Leon)),
-            _ => ("Wrath of the Dragon", "Vesper has not moved to this version yet. Take work from the board!".into(), None),
-        }
+}
+pub fn seat_of(realm: &str) -> &'static str {
+    match realm {
+        "elf" => "Sylvanor",
+        "beast" => "Thornfang",
+        "human" => "Lastlight Keep",
+        _ => "Lightholm",
     }
-    pub fn style_name(&self) -> &'static str {
-        hair::STYLES.iter().find(|s| s.0 == self.save.look.style).map_or("", |s| s.1)
-    }
-    pub fn colour(&self) -> Col {
-        [1.0; 4]
+}
+/// A land's name, what is said at its border, and its colour.
+pub fn land_of(id: &str) -> (&'static str, &'static str, u32) {
+    match id {
+        "elf" => ("Elowyn", "Realm of the Elves", 0x8fd0bd),
+        "beast" => ("Rukhara", "Clans of the Beastfolk", 0xedbb7a),
+        "human" => ("Lastlight", "Kingdom at the Edge of the World", 0xa5bde4),
+        _ => ("The Eldorian Empire", "Welcome back across the border", 0xe0a79a),
     }
 }
