@@ -75,6 +75,7 @@ pub struct Anim {
     pub look: [f32; 2],
     pub grip: bool,
     pub left_grip: bool,
+    pub handle: f32,
     /// Leans into a turn at speed.
     pub lean: f32,
     /// How far the left hand holds something up, such as an umbrella.
@@ -86,7 +87,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         self.clip = Some(c);
@@ -251,7 +252,8 @@ impl Anim {
             let peak = 2.0 + 5.0 * (cycle * 37.17 + self.own + sgn).sin().abs();
             let close = (1.0 - ((clock - cycle * 9.0 - peak) / 0.94).powi(2)).max(0.0).powi(2);
             let curl = idle * (0.15 + 0.07 * (clock * 1.7).sin() + 0.74 * close);
-            let (a, b) = if grip { (1.34, 1.48) } else { (0.31 + run_hand + curl, 0.42 + run_hand + curl * 0.93) };
+            let spread = if h == HAND_R { ((self.handle - 0.012) / 0.024).clamp(0.,1.) } else { 0.2 };
+            let (a, b) = if grip { (1.25 - 0.47 * spread, 1.48 - 0.29 * spread) } else { (0.31 + run_hand + curl, 0.42 + run_hand + curl * 0.93) };
             // fingers bend towards the palm, which looks inwards
             t[h + 1] = [0.0, 0.0, -sgn * a];
             t[h + 2] = [0.0, 0.0, -sgn * b];

@@ -32,7 +32,7 @@ void main(){
   vec2 o[4]=vec2[4](vec2(1,0),vec2(-1,0),vec2(0,1),vec2(0,-1));
   float near=d, slope=0.;
   for(int i=0;i<4;i++){ vec2 p=vUv+o[i]*uPx*w; float q=lin(p); vec4 m=texture(uNorm,p); if(m.a==0.&&q<d||leaf&&m.a>0.&&m.a<.016&&abs(q-d)<1.4){ q=d; m=n; } near=min(near,q); slope+=q-d;
-    g=max(g,1.-dot(n.xyz*2.-1.,m.xyz*2.-1.)); if(m.a>0.&&n.a>0.) id=max(id,step(.004,abs(m.a-n.a))); }
+    g=max(g,1.-dot(n.xyz*2.-1.,m.xyz*2.-1.)); if(m.a>0.&&n.a>0.) id=max(id,smoothstep(.012,.065,abs(m.a-n.a))*smoothstep(.0007,.005,abs(d-q)/max(.3,d))); }
   e=smoothstep(.008,.022,abs(slope)/max(near,.3)/(1.+near*.03));
   // Close-ups expose every strand and trim ID. Keep the silhouette,
   // but use depth and curvature instead of outlining each material seam.

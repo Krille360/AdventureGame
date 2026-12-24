@@ -6,6 +6,7 @@ layout(location=3) in uvec4 aBone;
 layout(location=4) in vec4 aWeight;
 layout(location=5) in vec2 aUv;
 uniform mat4 uBones[96];
+uniform vec4 uContact[4];
 #else
 uniform mat4 uModel;
 #endif
@@ -34,6 +35,20 @@ void main(){
   mat4 m=uBones[aBone.x]*aWeight.x+uBones[aBone.y]*aWeight.y+uBones[aBone.z]*aWeight.z+uBones[aBone.w]*aWeight.w;
   vUv=aUv;
   vec4 p=m*vec4(aPos,1.); vNorm=mat3(m)*aNorm.xyz;
+  // Only palm, phalanges and thumb can contact the handle. Apply after
+  // blending bones so transitional poses and shadow meshes use the same limit.
+  uint joint=aBone.x;
+  if((joint>=12u&&joint<=15u)||(joint>=6u&&joint<=9u)){
+    int j=joint>=12u?0:2;
+    vec4 grip=uContact[j];
+    if(grip.w>0.){
+      vec3 axis=uContact[j+1].xyz;
+      float t=clamp(dot(p.xyz-grip.xyz,axis)/max(dot(axis,axis),1e-8),-.055,.055);
+      vec3 offset=p.xyz-grip.xyz-t*axis;
+      float d=length(offset);
+      if(d<grip.w && d>1e-6) p.xyz+=offset*((grip.w-d)/d);
+    }
+  }
 #elif defined(INST)
   float c=cos(iYaw),s=sin(iYaw); mat3 r=mat3(c,0,-s,0,1,0,s,0,c);
   vec4 p=vec4(r*aPos*iPos.w+iPos.xyz,1.); vNorm=r*aNorm.xyz; if(vMat==6.||vMat==0.) vCol.rgb*=iTint.rgb*2.;

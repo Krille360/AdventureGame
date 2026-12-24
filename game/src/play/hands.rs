@@ -94,7 +94,7 @@ impl Play {
         }
         let [x, z] = input.axis();
         let (f, r) = (Vec3::heading(self.view.yaw), v3(-self.view.yaw.cos(), 0., self.view.yaw.sin()));
-        let alive = self.men[0].alive && self.nap.is_none();
+        let alive = self.men[0].alive;
         let wish = f * z + r * x;
         let run = input.held.contains(&key::LSHIFT);
         let h = &mut self.men[0];
@@ -211,7 +211,7 @@ impl Play {
     // ---------- what is within reach ----------
     pub fn reach_out(&mut self) {
         self.offers = [None, None];
-        if self.angling.is_some() || !self.men[0].alive || self.nap.is_some() {
+        if self.angling.is_some() || !self.men[0].alive {
             return;
         }
         let me = &self.men[0];
@@ -236,6 +236,9 @@ impl Play {
                 offer(c.0, 2.2, "Open the coffer", Deed::Coffer(i), false);
             }
         } else {
+            if self.at_inn_bed() {
+                offer(v3(27.27, p.y, 25.31), 2.45, "Guest bed · rest and log out", Deed::SleepBed(2), false);
+            }
             let inside = hall_at(p.x, p.z).is_some();
             if calm > 1.5 && me.mount.is_none() {
                 if let Some((t, _)) = self.camp.tent {
@@ -434,8 +437,8 @@ impl Play {
             Deed::Chop => self.chop(),
             Deed::Drink => self.drink_from(),
             Deed::Cast => self.cast_line(),
-            Deed::SleepTent => self.open = Page::Rest(true),
-            Deed::SleepBed(_) => self.open = Page::Rest(false),
+            Deed::SleepTent => self.open = Page::Rest(false),
+            Deed::SleepBed(kind) => self.open = Page::Rest(kind == 2),
             Deed::Strike => self.strike_tent(true),
             Deed::Feed => self.feed_fire(),
             Deed::Fire => self.build_fire(),

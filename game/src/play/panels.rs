@@ -461,6 +461,9 @@ impl Play {
             c
         }).collect();
         let mut body = vec![Block::Soft(format!("{} gold. Buy or cook food. Assign meals and waterskins to 1–9. H makes camp.", money(s.get("gold"))))];
+        if self.inn_key() {
+            body.push(Block::Soft(format!("Sleeping Griffin · brass room key · {:.1} game hours left", self.inn_hours())));
+        }
         body.push(if cards.is_empty() { Block::P("Empty. Kill something, then press E beside it to carve it.".into()) } else { Block::Cards(cards) });
         let mut opts = vec![button("Make camp", |p| p.go(Page::Camp)),
             button("Sew waterskin · 2 hides", |p| {

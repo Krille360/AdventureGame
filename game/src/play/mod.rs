@@ -241,7 +241,8 @@ pub struct Play {
     pub fallen_trees: Vec<wilds::Fallen>,
     pub prowl_t: f32,
     pub grow_t: f32,
-    pub nap: Option<(f32, bool)>,
+    pub inn_walk: usize,
+    pub inn_open: bool,
     pub shop_fires: Vec<(Vec3, f32)>,
     pub deep: Option<depths::Deep>,
     next_floor: Option<(usize, depths::Raw)>,
@@ -297,10 +298,11 @@ impl Play {
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
-            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, fallen_trees: Vec::new(), prowl_t: 60.0, grow_t: 0.0, nap: None, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
+            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, fallen_trees: Vec::new(), prowl_t: 60.0, grow_t: 0.0, inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), saved: 6.0, step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
+        p.setup_inn();
         p.first_steps();
         p
     }
@@ -322,6 +324,10 @@ impl Play {
         let old = !new && (x, z) != (0.0, 0.0) && !self.w.solids.blocked(x, z, 0.3);
         let (x, z) = if old { (x, z) } else if self.outcast() { let h = self.w.built.spot("hollow.spawn").pos; (h.x, h.z) } else { (0.0, 88.0) };
         self.place(0, x, z);
+        if (25.5..30.83).contains(&x) && (23.48..26.8).contains(&z) && !self.inn_open {
+            self.w.solids.unblock(29.56,24.0);
+            self.inn_open = true;
+        }
         let yaw = if old { self.s.f("yaw") } else { PI };
         self.men[0].yaw = yaw;
         self.view.yaw = yaw;
@@ -333,6 +339,14 @@ impl Play {
         if self.s.on("tent.r") || self.s.on("tent.x") {
             let p = v3(self.s.f("tent.x"), 0., self.s.f("tent.z"));
             self.pitch(p, self.s.f("tent.r"));
+        }
+        if self.s.on("inn.rest") {
+            self.s.set("inn.rest", 0.0);
+            let hero = &mut self.men[0];
+            hero.life = hero.max;
+            hero.res = hero.pool;
+            hero.buffs.insert("rested", 600.0);
+            self.tell("Well rested · full health and resource, 25% faster recovery for ten minutes.");
         }
         self.load_rooms();
         self.furnish_yard();
@@ -613,6 +627,7 @@ impl Play {
         self.depths_update(dt);
         self.wrath(dt);
         self.clock(dt);
+        self.inn_lock();
         self.places(dt);
         self.moods(dt);
         self.fx.eye = self.view.cam.eye;

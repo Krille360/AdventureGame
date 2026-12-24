@@ -106,6 +106,8 @@ pub struct Assets {
     pub chest: [gl::Mesh; 2],
     pub stone: [gl::Mesh; 2],
     pub hearth: gl::Mesh,
+    pub guest_room: gl::Mesh,
+    pub guest_door: gl::Mesh,
     pub stairs: gl::Mesh,
     pub tent: gl::Mesh,
     pub bob: gl::Mesh,
@@ -465,7 +467,22 @@ impl Assets {
             let h = (12-j) as f32 * 0.14;
             stairs.next().cube(v3(0.,h*0.5,-(j as f32+0.5)/12.), v3(2.9,h,1./12.), hex(if j%2==0 {0x74695e} else {0x807467}), mat::PLAIN);
         }
-        Assets { stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
+        let mut room = Builder::new();
+        let timber = hex(0x643a29);
+        for (x,z,w,d,y,h) in [(27.27,24.,3.04,0.14,2.60,5.20),(30.39,25.32,0.14,2.64,2.60,5.20),(29.56,24.,1.54,0.14,3.83,2.74)] {
+            room.next().cube(v3(x,y,z),v3(w,h,d),hex(0xe4c79e),mat::PLAIN);
+            room.next().cube(v3(x,y-h*0.5+0.12,z),v3(w+0.012,0.24,d+0.038),timber,mat::WOOD);
+        }
+        for x in [25.88,27.28,28.79,30.39] {
+            room.next().cube(v3(x,2.59,24.),v3(0.16,5.18,0.23),timber,mat::WOOD);
+        }
+        room.next().cube(v3(29.56,2.55,24.),v3(1.75,0.20,0.25),timber,mat::WOOD);
+        room.next().cube(v3(29.41,0.014,25.34),v3(1.4,0.025,1.7),hex(0x963c41),mat::CLOTH);
+        let mut door = Builder::new();
+        door.cube(v3(29.56,1.22,24.),v3(1.51,2.44,0.11),hex(0x955337),mat::WOOD);
+        for y in [0.26,2.18] { door.next().cube(v3(29.56,y,24.),v3(1.5,0.1,0.14), timber,mat::WOOD); }
+        door.next().ball(v3(30.08,1.1,23.90),Vec3::ONE*0.085,hex(0xe2af55),mat::METAL,12);
+        Assets { guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)

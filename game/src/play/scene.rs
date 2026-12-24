@@ -33,7 +33,7 @@ impl World {
         b.still.iter().for_each(|q| q.draw(s, eye, 900.0));
         let mut sheet = |mesh, p: Vec3, q: Quat, far: f32| {
             if (p - eye).flat() < far {
-                s.figures.push(Figure { shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
+                s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
             }
         };
         for (m, p, yaw) in &b.signs {
@@ -64,6 +64,16 @@ impl World {
     }
 }
 
+// Bind collision volumes to the same transforms used for visible props.
+fn contact(s: &mut Scene, pose: Mat4, left: bool, radius: f32) {
+    if let Some(f) = s.figures.last_mut() {
+        let i = if left { 2 } else { 0 };
+        let c = pose.pos();
+        let d = pose.dir(Vec3::Y);
+        f.contact[i] = [c.x,c.y,c.z,(radius + 0.0015)*d.len()];
+        f.contact[i+1] = [d.x,d.y,d.z,0.];
+    }
+}
 /// Where somebody has their weapon: drawn, ready to be used, or in hands that are free for it.
 #[derive(Clone, Copy)]
 pub struct Arms {
@@ -77,6 +87,14 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
     let back = |x: f32, y: f32, z: f32, turn: Quat| p.hold(CHEST) * Mat4::trs(v3(x, y, z), turn, Vec3::ONE);
     let axis = |a: Vec3, t: f32| Quat::axis(a, t);
     let (side, z) = (v3(1., 0., 0.), v3(0., 0., 1.));
+    if w.out || w.held && !matches!(cls, "swordsman" | "hunter" | "knight" | "smith" | "alchemist") {
+        let bottle = p.hold(HAND_R) * Mat4::trs(p.socket(false),axis(side, PI*0.5),Vec3::ONE);
+        if cls == "hunter" {
+            contact(s, p.hold(HAND_L)*Mat4::at(p.socket(true)), true, 0.016);
+        } else if cls != "alchemist" || w.ready {
+            contact(s, if cls == "alchemist" { bottle } else { p.hold(WEAPON) }, false, p.anim.handle);
+        }
+    }
     let mut put = |mesh: &'a gl::Mesh, m: Mat4| s.fixed.push(still(mesh, m, p.pos, 2.5));
     match cls {
         "swordsman" => {
@@ -92,7 +110,7 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         }
         "hunter" => {
             put(&a.quiver, back(-0.08, 0.14, -0.20, axis(z, -0.4)));
-            put(mesh, if w.out || w.ready { p.hold(HAND_L) * Mat4::at(v3(0., -0.08, 0.02)) } else { back(0.02, 0.10, -0.25, axis(z, 0.7)) });
+            put(mesh, if w.out || w.ready { p.hold(HAND_L) * Mat4::at(p.socket(true)) } else { back(0.02, 0.10, -0.25, axis(z, 0.7)) });
         }
         "knight" => {
             put(&a.shield, if w.ready { p.hold(FORE_L) * Mat4::trs(v3(0.07, -0.17, 0.0), axis(Vec3::Y, PI / 2.0), Vec3::ONE) } else { back(0.0, 0.08, -0.17, axis(Vec3::Y, PI)) });
@@ -100,12 +118,12 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         }
         "alchemist" => {
             if w.out && w.ready {
-                put(mesh, p.hold(HAND_R) * Mat4::trs(v3(0.035,-0.076,0.), axis(side,PI*0.5),Vec3::ONE));
+                put(mesh, p.hold(HAND_R) * Mat4::trs(p.socket(false), axis(side,PI*0.5),Vec3::ONE));
             }
         }
         "smith" if !w.out => put(mesh, back(0.16, 0.36, -0.22, axis(z, PI - 0.5))),
         "mage" if w.out || w.held => {
-            put(mesh, p.hold(WEAPON) * Mat4::at(v3(0.021,0.,-0.007)));
+            put(mesh, p.hold(WEAPON));
         }
         _ if w.out || w.held => put(mesh, p.hold(WEAPON)),
         _ => put(mesh, back(0.10, 0.10, -0.20, axis(z, 0.4))),
@@ -209,6 +227,15 @@ impl Play {
         }
         self.stair_view(&mut s, eye);
         self.draw_rooms(&mut s, eye);
+        let bed = self.ground(v3(27.27,0.,25.31));
+        if (eye - bed).flat() < 65.0 {
+            let base = Mat4::at(v3(0.,bed.y,0.));
+            self.a.model(&mut s, &self.a.guest_room, base, bed, 7.);
+            if !self.inn_open { self.a.model(&mut s, &self.a.guest_door, base, bed, 6.); }
+            if let Some(k) = super::furniture::FURNITURE.iter().position(|f| f.id == "bed") {
+                self.a.home(&mut s,k,0,0,Mat4::trs(bed,Quat::axis(Vec3::Y,PI*0.5),Vec3::ONE),bed,[0.;4]);
+            }
+        }
         if let Some(b) = &self.notes {
             b.draw(&mut s, eye);
         }
@@ -303,8 +330,9 @@ impl Play {
             let (name, bone) = if f.tool.is_empty() { (format!("held.{}", f.eats), HAND_R) } else { (format!("tool.{}", f.tool), WEAPON) };
             if self.a.models.has(&name) {
                 let grip = if f.eats == "bottle" {
-                    p.hold(HAND_R) * Mat4::trs(v3(0.035,-0.076,0.), Quat::axis(v3(1.,0.,0.),PI*0.5),Vec3::ONE)
-                } else if bone == HAND_R { p.hold(HAND_R) * Mat4::at(v3(0., -0.09, 0.03)) } else { p.hold(WEAPON) };
+                    p.hold(HAND_R) * Mat4::trs(p.socket(false), Quat::axis(v3(1.,0.,0.),PI*0.5),Vec3::ONE)
+                } else if bone == HAND_R { p.hold(HAND_R) * Mat4::at(p.socket(false)) } else { p.hold(WEAPON) };
+                contact(s, grip, false, p.anim.handle);
                 s.fixed.push(still(self.a.mesh(&name, 0), grip, p.pos, 2.5));
             }
         }
@@ -319,8 +347,9 @@ impl Play {
         let l = self.wind.flat();
         let lean = (l / 18.0).min(0.3);
         let up = (v3(0., 1., 0.) - self.wind * (lean / l.max(0.1))).norm();
-        let hand = p.hold(HAND_L).point(v3(0.0, -0.085, 0.02));
+        let hand = p.hold(HAND_L).point(p.socket(true));
         let q = Quat::between(Vec3::Y, up);
+        contact(s, Mat4::trs(hand,q,Vec3::ONE*p.scale),true,0.012);
         let k = open.max(0.15);
         s.fixed.push(still(&m.0, Mat4::trs(hand, q, Vec3::ONE * p.scale), hand, 1.5));
         s.fixed.push(still(&m.1, Mat4::trs(hand + up * 0.65 * p.scale, q, v3(k, 2.4 - 1.4 * k, k) * p.scale), hand, 1.5));

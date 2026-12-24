@@ -271,6 +271,7 @@ impl App {
         }
         p.graphics = self.set.graphics;
         p.w.flora.lod = p.graphics.lod;
+        p.w.ground.ultra = p.graphics.surfaces >= 3;
         let mut adjusted;
         let input = if self.set.invert {
             adjusted = input.clone();

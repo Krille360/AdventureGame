@@ -365,6 +365,41 @@ impl Play {
         }
         let f = &self.folk[i];
         let (mut v, mut y) = (0.0, f.c.yaw);
+        if f.d.shop == "inn" && self.inn_walk != 0 && f.state == Calm::Calm {
+            // Around the west end of the bar, then back by the same route.
+            let route = [(30.96,25.0),(30.96,23.04),(29.62,23.04),(30.96,23.04),(30.96,25.0),(34.5,25.0)];
+            let step = self.inn_walk;
+            let (x,z) = route[step - 1];
+            let delta = v3(x, f.c.pos.y, z) - f.c.pos;
+            let waiting = step <= 3 && d > 6.0;
+            let reached = delta.flat() <= 0.09;
+            if d > 18.0 && step <= 3 {
+                self.inn_walk = 7 - step;
+            } else if reached && step == 3 {
+                if d < 2.3 && hero.z < 24.0 && self.men[0].alive {
+                    if self.pay(40) {
+                        let until = self.s.get("day") + self.s.get("clock") + 1.0;
+                        self.s.set("inn.until", until);
+                        self.s.set("inn.used", 0.0);
+                        self.inn_lock();
+                        self.folk[i].say("Your key. Through here, on the left. Rest well!", 4.0);
+                        self.tell("Brass key received · use E at the bed to log out.");
+                        self.store();
+                    }
+                    self.inn_walk = 4;
+                }
+            } else if reached { self.inn_walk = (step + 1) % 7; }
+            let f = &mut self.folk[i];
+            if step == 1 && f.playing(&WIPE) { f.stop(); }
+            let moving = !waiting && !reached && go > 0.0;
+            let speed = if moving { 1.45f32.min(delta.flat() / dt.max(0.001)) } else { 0.0 };
+            let facing = if moving { delta.yaw() } else { (hero - f.c.pos).yaw() };
+            f.c.yaw += turn(f.c.yaw, facing) * (1.0 - (-10.0 * dt).exp());
+            f.vel = delta.norm() * speed;
+            f.c.physics(dt, f.vel, &self.w.solids);
+            f.heed = false;
+            return self.stand_up(i, dt, speed);
+        }
         let homebound = !f.d.walk.is_empty() && f.role != Role::Guard && (self.night > 0.55 && !f.owl || self.sky.rain > 0.4);
         let panic = f.role != Role::Guard && f.state == Calm::Calm && !f.d.keeper && !f.d.named && !f.d.sit && self.scene.is_some_and(|s| (s.0 - f.c.pos).flat() < 15.0);
         if go == 0.0 {

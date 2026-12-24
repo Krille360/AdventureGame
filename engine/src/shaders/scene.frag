@@ -112,31 +112,45 @@ void main(){
     float st=noise(vec2(p.x*.55+p.y*.35,p.y*1.9-p.x*.8)); c*=.965+.07*smoothstep(.54,.58,st)-.05*smoothstep(.76,.8,noise(p*.42+4.));
     float near=1.-smoothstep(9.,30.,l), pale=smoothstep(.62,.8,dot(c,vec3(.333)));
     if(at<.5){
-      if(uSurfaces>2.5 && l<32.){
-        float patchiness=noise(p*.94+bw)*.65+noise(p*4.3)*.35;
-        float soil=visible(p*21.)*(noise(p*21.+bw)-.5);
-        vec2 cell=p*5.4+bw*.48;
-        vec2 delta=fract(cell)-.5;
-        float seed=hash(floor(cell));
-        float rock=step(.82,seed)*(1.-smoothstep(.085,.18,length(delta*vec2(.8,1.45))));
-        float fade=1.-smoothstep(10.,32.,l);
-        c*=1.+fade*(.22*soil+.21*(patchiness-.5));
-        c=mix(c,vec3(.48,.43,.35)*(.85+.28*seed),rock*fade*.76*(1.-pale));
-        n=normalize(n+fade*vec3(delta.x,0.,delta.y)*rock*2.6);
+      if(uSurfaces>2.5){
+        // Rotated octaves avoid the square lattice of world-space value noise.
+        mat2 turn=mat2(.8,.6,-.6,.8);
+        vec2 uv=turn*p+bw*.09;
+        float footprint=max(length(dFdx(p)),length(dFdy(p)));
+        float fine=1.-smoothstep(.006,.026,footprint);
+        float mid=1.-smoothstep(.018,.075,footprint);
+        float fade=1.-smoothstep(15.,52.,l);
+        float mottling=noise(uv*1.35)*.6+noise(turn*uv*4.9)*.4;
+        float grains=(noise(uv*37.)-.5)*fine;
+        float ridges=abs(noise(turn*uv*12.)-.5)-.24;
+        c*=1.+fade*(.22*(mottling-.5)+.31*grains+.24*ridges*mid);
+        vec2 cell=turn*uv*5.4;
+        vec2 id=floor(cell);
+        float seed=hash(id);
+        vec2 local=fract(cell)-.5+(vec2(hash(id+31.),hash(id+17.))-.5)*.44;
+        float width=clamp(footprint*4.,.012,.15);
+        float dist=length(local*vec2(.88,1.32));
+        float rock=smoothstep(.72,.93,seed)*(1.-smoothstep(.14-width,.14+width,dist))*mid*fade;
+        c=mix(c,vec3(.48,.43,.35)*(.85+.28*seed),rock*.75*(1.-pale));
+        vec2 slope=vec2(dFdx(ridges),dFdy(ridges))*mid;
+        vec3 dx=dFdx(vPos),dy=dFdy(vPos);
+        vec3 grainNormal=dx*inversesqrt(max(dot(dx,dx),1e-9))*slope.x+dy*inversesqrt(max(dot(dy,dy),1e-9))*slope.y;
+        n=normalize(n+vec3(local.x,0.,local.y)*rock*2.1-grainNormal*.48*fade);
       }
       c*=1.+near*(1.-pale*.7)*(.10*smoothstep(.62,.68,noise(vec2(p.x*7.+p.y*2.,p.y*2.3)))-.10*smoothstep(.66,.72,noise(vec2(p.x*2.1-p.y*.7,p.y*8.))));
-      vec2 pf=fract(p*3.3)-.5; c*=1.-near*.16*step(.955,hash(floor(p*3.3)))*smoothstep(.24,.18,length(pf*vec2(1.,1.5)));
-      c=mix(c,mix(vec3(.40,.30,.23),vec3(.55,.60,.70),pale)*(.85+.3*st),smoothstep(.93,.80,up0)*.62);
-      c+=pale*near*step(.9965,hash(floor(p*26.)+floor(uTime*1.6)))*.7*(1.-uNight*.5);
+      vec2 pf=fract(p*3.3)-.5; c*=1.-near*.16*step(.955,hash(floor(p*3.3)))*(1.-smoothstep(.18,.24,length(pf*vec2(1.,1.5))))*visible(p*3.3);
+      c=mix(c,mix(vec3(.40,.30,.23),vec3(.55,.60,.70),pale)*(.85+.3*st),(1.-smoothstep(.80,.93,up0))*.62);
+      c+=pale*near*visible(p*26.)*step(.9965,hash(floor(p*26.)))*.28*(1.-uNight*.5);
     } else { // laid stones, each with its own shade
       vec2 q=p*1.25+bw*.25; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q),f=fract(q)-.5; float far=smoothstep(14.,46.,l),e=max(abs(f.x),abs(f.y));
       float edge=e+.038*noise(p*8.);
-      float grout=smoothstep(.43,.48,edge);
+      float aa=clamp(max(length(dFdx(p)),length(dFdy(p)))*.80,.022,.13);
+      float grout=smoothstep(.455-aa,.455+aa,edge);
       c*=mix(.88+.2*hash(id),1.,far)*mix(1.-.34*grout,.95,far);
       if(detail>0.){
         vec2 bevel=sign(f)*smoothstep(vec2(.365),vec2(.48),abs(f));
         n=normalize(n+detail*vec3(bevel.x,0.,bevel.y)*.65*(1.-grout));
-        c*=1.+detail*(.12*(noise(p*16.)-.5)+.07*dot(bevel,uSun.xz));
+        c*=1.+detail*(.12*((noise(p*16.)-.5)*visible(p*16.))+.07*dot(bevel,uSun.xz));
       }
     }
     if(detail>0.){
@@ -147,11 +161,21 @@ void main(){
     }
     gloss=uWet*(.22+.56*smoothstep(.46,.79,n2));
   } else if(vMat==9.) c*=.94+.10*noise(vec2(vPos.y*9.+vPos.x*2.,vPos.z*2.+vPos.x*7.));
-  else if(vMat==11.){ // rows of tiles, every other row shifted
-    float along=abs(n.x)>abs(n.z)?vPos.z:vPos.x; vec2 q=vec2(along*2.6,vPos.y*3.1); q.x+=step(1.,mod(floor(q.y),2.))*.5; vec2 f=fract(q),id=floor(q); float far=smoothstep(75.,25.,length(vPos-uEye));
-    c*=mix(1.,(.86+.24*hash(id))*mix(.62,1.,smoothstep(.0,.16,f.y))*mix(.80,1.,smoothstep(.0,.07,min(f.x,1.-f.x))),far); }
-  else if(vMat==12.){ float along=abs(n.x)>abs(n.z)?vPos.z:vPos.x; vec2 q=n.y>.7?vPos.xz*1.1:vec2(along*.9,vPos.y*1.5); q.x+=step(1.,mod(floor(q.y),2.))*.5; vec2 f=fract(q),id=floor(q); float far=smoothstep(90.,30.,length(vPos-uEye));
-    c*=mix(1.,(.90+.16*hash(id))*mix(.78,1.,smoothstep(.01,.06,min(min(f.x,1.-f.x)*1.5,min(f.y,1.-f.y)))),far); }
+  else if(vMat==11.||vMat==12.){
+    // Filter the continuous coordinates before staggering rows. Differentiating
+    // fract() or the shifted UVs produces false edges at every tile boundary.
+    vec2 grid=wall*(vMat==11.?vec2(2.6,3.1):vec2(.9,1.5));
+    vec2 width=clamp(fwidth(grid)*.65,vec2(.009),vec2(.23));
+    float vis=visible(grid);
+    grid.x+=.5*mod(floor(grid.y),2.);
+    vec2 cell=fract(grid);
+    vec2 border=min(cell,1.-cell);
+    vec2 seams=smoothstep(vec2(.032)-width,vec2(.032)+width,border);
+    float tile=hash(floor(grid))-.5;
+    float shade=vMat==11.?(.96+.19*tile)*(.83+.17*seams.x)*(.70+.30*smoothstep(-width.y,.16+width.y,cell.y))
+                           :(1.+.14*tile)*(.78+.22*seams.x*seams.y);
+    c*=mix(1.,shade,vis*(1.-smoothstep(32.,90.,range)));
+  }
   else if(vMat==3.){
     // combed strands, finer than any corner of the shape, that fade out when they get narrower than a pixel
     vec2 fw=fwidth(vUv); float x=vUv.x, y=vUv.y;
@@ -212,16 +236,17 @@ void main(){
       gloss=.1*detail;
     } else if(vMat==11.||vMat==12.||vMat==0.){
       vec2 q=wall*(vMat==11.?vec2(2.6,3.1):vec2(.9,1.5));
+      float tileDetail=detail*visible(q);
       q.x+=.5*mod(floor(q.y),2.);
       vec2 f=fract(q)-.5;
       if(vMat!=0.){
         vec2 lip=sign(f)*smoothstep(vec2(.38),vec2(.49),abs(f));
         vec3 tangent=abs(n.x)>abs(n.z)?vec3(0,0,1):vec3(1,0,0);
-        n=normalize(n+detail*.32*(lip.x*tangent+lip.y*(abs(n.y)>.75?vec3(0,0,1):vec3(0,1,0))));
+        n=normalize(n+tileDetail*.25*(lip.x*tangent+lip.y*(abs(n.y)>.75?vec3(0,0,1):vec3(0,1,0))));
         c*=1.+detail*.13*(noise(wall*6.)-.5);
         if(vMat==11.){
           float lipShade=smoothstep(.22,.46,f.y);
-          c*=1.+detail*(.19*lipShade-.10*(1.-smoothstep(-.45,-.29,f.y)));
+          c*=1.+tileDetail*(.19*lipShade-.10*(1.-smoothstep(-.45,-.29,f.y)));
         }
       }
       c*=1.+detail*(.11*(noise(wall*18.)-.5)*visible(wall*18.)+.13*(noise(wall*1.7)-.5));

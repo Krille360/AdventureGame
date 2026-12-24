@@ -801,7 +801,7 @@ impl Play {
             f.gain(f.cls.regen * regen * dt * calm);
         }
         if f.calm > 7.0 && !hungry {
-            f.life += f.max * 0.048 * dt * mend;
+            f.life += f.max * 0.048 * dt * mend * if f.buff("rested") { 1.25 } else { 1.0 };
         }
         if f.buff("renew") {
             f.life += f.max * 0.035 * dt;
@@ -1068,6 +1068,10 @@ impl Play {
             p.scale = p.cast.look.scale() * big;
             p.anim.stance = if sheathed || class.id == "alchemist" || class.id == "hunter" { Stance::None } else { stance };
             p.anim.grip = !f.eats.is_empty() || !(sheathed && f.tool.is_empty()) || p.anim.clip.is_some_and(|c| c.hit > 0.0);
+            let handle = if !f.tool.is_empty() { format!("tool.{}", f.tool) }
+                else if !f.eats.is_empty() { format!("held.{}", f.eats) }
+                else { super::scene::weapon_of(class.id, f.tiers[0]) };
+            p.anim.handle = if a.models.has(&handle) { a.models.get(&handle).handle.max(0.012) } else { 0.016 };
             p.anim.left_grip = class.id == "hunter" && (fighting || gait.ready);
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;

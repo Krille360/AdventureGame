@@ -363,6 +363,9 @@ impl Person {
         } else {
             self.springs = [Spring::default(); 4];
         }
+        // The socket follows the palm, while the blade keeps its animated direction.
+        let offset = m[HAND_R].point(self.socket(false)) - m[WEAPON].pos();
+        m[WEAPON] = Mat4::at(offset) * m[WEAPON];
         self.m = m;
         let body = limbs(&self.cast.body, &m);
         let floor = self.pos.y / self.scale;
@@ -389,6 +392,11 @@ impl Person {
         self.m[bone].point(p) * self.scale
     }
     /// A matrix that places something in a bone, in the world.
+    pub fn socket(&self, left: bool) -> Vec3 {
+        let scale = if self.cast.look.build.female { 1.0 } else { 1.13 };
+        let r = if left { 0.016 } else { self.anim.handle };
+        v3((0.020 * scale + r) * if left { -1. } else { 1. }, -0.076 * scale, 0.)
+    }
     pub fn hold(&self, bone: usize) -> Mat4 {
         Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale) * self.m[bone]
     }
@@ -410,7 +418,7 @@ impl Person {
         } else {
             &self.cast.mesh
         };
-        s.figures.push(Figure { shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
+        s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
         for (b, mesh) in &self.cast.worn {
             let mut m = self.m[*b];
             if *b == HIPS && self.cast.look.extra.tail() {

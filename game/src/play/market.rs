@@ -184,13 +184,9 @@ impl Play {
                 }).collect();
                 Sheet::new("The Dry Side", vec![Block::P("“Oiled paper, split bamboo and a great deal of patience. The rain hates me.”".into()), self.wallet(), Block::Soft("An umbrella keeps the rain off, so you stay warm for longer. Press 0 to open it or fold it. It folds by itself when a fight starts.".into()), Block::List(l)], vec![]).wide()
             }
-            Page::Inn => Sheet::new("The Sleeping Griffin", vec![Block::P("“Bed, stew or gossip? The stew is the risky one.”".into()), self.wallet()], vec![
-                button("Sleep till morning · 40 gold", |p| {
-                    if p.pay(40) {
-                        p.close();
-                        p.sleep(false);
-                    }
-                }),
+            Page::Inn => Sheet::new("The Sleeping Griffin", vec![Block::P("“Follow me around the counter for your key. Log out at the guest bed for a rested bonus once per stay.”".into()), self.wallet()], vec![
+                button(if self.inn_key() { "Room rented · key in bag" } else { "Rent room · 24 game hours · 40 gold" }, Play::rent_inn)
+                    .off(self.inn_key() || self.inn_walk != 0),
                 button("Sit down · stew and water · 12 gold", Play::dine),
                 button("Food and drink", |p| p.go(Page::Trade("kitchen", "The kitchen at the Griffin".into(), "“Hunters bring it in, I cook it, you eat it. If the hunters are slow, so is the kitchen. Bring me meat and I will pay for it.”".into(), false))),
                 button("Use the kitchen · 5 gold", |p| {
@@ -258,10 +254,10 @@ impl Play {
             Page::Camp => self.camp_page(),
             Page::Brew(bench) => self.brew_page(bench),
             Page::Forge(cls, weapon) => self.forge_page(cls, weapon),
-            Page::Rest(tent) => Sheet::new("Sleep", vec![Block::P("Until morning? You wake up hungry, but rested.".into())], vec![button("Sleep until morning", move |p| {
-                p.close();
-                p.sleep(tent);
-            }), button("Stay awake", |p| p.close())]),
+            Page::Rest(guest) => Sheet::new("Rest and log out", vec![Block::P(if guest && !self.s.on("inn.used") {
+                "Return with full health and class resource, plus 25% faster health recovery outside combat for ten minutes. Once per rental. Time will not skip ahead."
+            } else { "Save here and return to the title screen. Time will not skip ahead." }.into())],
+                vec![button("Save and log out", move |p| p.bed_logout(guest)), button("Stay awake", |p| p.close())]),
             Page::Lot(l) => self.lot_page(l),
             Page::EndLease(l) => Sheet::new("End the lease?", vec![Block::P("Your goods and the till come with you. The furniture stays.".into())], vec![button("Keep the shop", |p| p.back()), button("End it", move |p| {
                 p.leave_shop(l);

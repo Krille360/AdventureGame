@@ -161,7 +161,8 @@ pub struct Ground {
     jobs: Sender<Job>,
     done: Receiver<(Job, Patch)>,
     pub far: i32,
-    requested: Option<(i32, i32, i32)>,
+    pub ultra: bool,
+    requested: Option<(i32, i32, i32, bool)>,
 }
 /// How many squares of the finest kind a tile is cut into at a distance in tiles.
 fn detail(d: i32) -> usize {
@@ -188,14 +189,14 @@ impl Ground {
                 }
             });
         }
-        Ground { tiles: HashMap::new(), asked: HashMap::new(), jobs, done, far: 13, requested: None }
+        Ground { tiles: HashMap::new(), asked: HashMap::new(), jobs, done, far: 13, ultra: false, requested: None }
     }
     /// Asks for what is missing and takes in what is ready. Gives how much of it is done.
     pub fn update(&mut self, p: Vec3, wait: bool) -> f32 {
         let (ci, cj) = ((p.x / SIZE).floor() as i32, (p.z / SIZE).floor() as i32);
         let f = self.far;
-        if self.requested != Some((ci, cj, f)) {
-            self.requested = Some((ci, cj, f));
+        if self.requested != Some((ci, cj, f, self.ultra)) {
+            self.requested = Some((ci, cj, f, self.ultra));
             let mut want: Vec<Job> = Vec::new();
             for i in ci - f..=ci + f {
                 for j in cj - f..=cj + f {
@@ -203,7 +204,7 @@ impl Ground {
                     if (i - ci).pow(2) + (j - cj).pow(2) > f * f {
                         continue;
                     }
-                    let n = detail(d);
+                    let n = if self.ultra && d <= 1 { 80 } else { detail(d) };
                     if self.asked.get(&(i, j)) != Some(&n) {
                         want.push((i, j, n));
                     }

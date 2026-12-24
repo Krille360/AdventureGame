@@ -236,35 +236,55 @@ impl Play {
         }
         self.store();
     }
-    pub fn sleep(&mut self, tent: bool) {
-        if self.foes.iter().any(|e| !e.c.dead && e.c.active && e.fighting()) {
-            return self.tell("Not while something is trying to eat you.");
-        }
-        self.nap = Some((0.0, tent));
+    pub fn inn_hours(&self) -> f64 {
+        room_hours(&self.s)
     }
-    /// The dark part of a night has passed.
-    pub fn wake_up(&mut self, tent: bool) {
-        if tent && self.camp.fire.is_none() && self.rng.f() < 0.22 {
-            self.s.set("clock", 0.75);
-            self.tell("Something is outside the tent.");
-            return self.prowl(3);
+    pub fn inn_key(&self) -> bool { self.inn_hours() > 0.0 }
+    pub fn setup_inn(&mut self) {
+        for (x,z,a,b,h) in ROOM_BLOCKS {
+            self.w.solids.block(crate::world::map::Block { x,z,a,b,h,round:false });
         }
-        let hours = ((1.0 - self.s.f("clock")) * 24.0).rem_euclid(24.0);
-        self.dawn();
-        self.s.set("clock", 0.02);
-        for _ in 0..(hours * 60.0 / 45.0 * 1.0) as usize {
-            self.trade_hour();
+        self.inn_lock();
+    }
+    pub fn inn_lock(&mut self) {
+        let p = self.men[0].pos;
+        // Never close the door on a guest or lock them inside after expiry.
+        let open = self.inn_key() || ((25.5..30.83).contains(&p.x) && (23.48..26.8).contains(&p.z) && self.inn_open);
+        if open == self.inn_open { return; }
+        self.inn_open = open;
+        if open { self.w.solids.unblock(29.56,24.0); }
+        else { self.w.solids.block(crate::world::map::Block { x:29.56,z:24.0,a:0.78,b:0.07,h:5.2,round:false }); }
+    }
+    pub fn rent_inn(&mut self) {
+        if self.inn_key() || self.inn_walk != 0 { return; }
+        if self.s.get("gold") < 40.0 { return self.tell("You need 40 gold to rent a room."); }
+        if !self.hands_free() { return self.tell("Dismount and finish what you are doing first."); }
+        self.close();
+        self.inn_walk = 1;
+        self.tell("Follow Old Tam around the counter. Pay 40 gold when he hands you the key.");
+    }
+    pub fn at_inn_bed(&self) -> bool {
+        let p = self.men[0].pos;
+        self.inn_key() && (25.7..30.32).contains(&p.x) && (24.07..26.65).contains(&p.z)
+            && (p - v3(27.27,0.,25.31)).flat() < 2.45
+    }
+    pub fn bed_logout(&mut self, guest: bool) {
+        if !self.hands_free() || self.men[0].in_bout || self.foes.iter().any(|e| !e.c.dead && e.c.active && e.fighting()) {
+            return self.tell("You cannot rest during a fight or another action.");
         }
-        for (k, v) in [("food", 1.6), ("water", 2.0)] {
-            let n = (self.s.f(k) - hours * v).max(4.0);
-            self.s.set(k, n as f64);
+        if guest && !self.at_inn_bed() { return self.tell("You need a valid room key and must stand beside the guest bed."); }
+        let bonus = guest && !self.s.on("inn.used");
+        self.close();
+        if bonus {
+            self.s.set("inn.rest", 1.0);
+            self.s.set("inn.used", 1.0);
         }
-        self.s.set("warmth", 100.0);
-        let p = &mut self.men[0];
-        (p.life, p.res) = (p.max, p.pool);
-        p.buffs.insert("rested", 600.0);
-        self.tell("You sleep until morning. Rested, and a little hungry.");
         self.store();
+        if self.s.write() { self.quit = true; }
+        else {
+            if bonus { self.s.set("inn.rest", 0.0); self.s.set("inn.used", 0.0); }
+            self.tell("Could not save. You are still signed in.");
+        }
     }
     /// Water within reach, and whether it is clean.
     pub fn water_near(&self) -> Option<(Vec3, bool)> {
@@ -417,7 +437,7 @@ impl Play {
                 }
                 self.snd("land", Some(p), 1.0);
                 self.fx.puff(g + v3(0., 0.5, 0.), &[0xcbb99c], Cloud { n: 14, size: 0.5, speed: 2.0, ..Default::default() });
-                self.tell("Your tent is up. Step inside to keep warm, or sleep until morning.");
+                self.tell("Your tent is up. Step inside to keep warm, or save and log out.");
                 self.store();
             }
             ("do.water", Work::Water(w, clean)) => {
@@ -703,5 +723,46 @@ impl Play {
             true
         });
         self.fallen_trees = l;
+    }
+}
+
+const ROOM_BLOCKS: [(f32,f32,f32,f32,f32); 3] = [
+    (27.27,24.0,1.52,0.07,5.2), (30.39,25.32,0.07,1.39,5.2),
+    (27.27,25.31,1.19,0.78,0.8),
+];
+
+fn room_hours(save: &Save) -> f64 {
+    (save.get("inn.until") - save.get("day") - save.get("clock")).max(0.0) * 24.0
+}
+
+#[cfg(test)]
+mod lodging_tests {
+    use super::*;
+    #[test]
+    fn rent_crosses_dawn_without_advancing_time() {
+        let mut s = Save::default();
+        s.set("clock", 0.875);
+        s.set("inn.until", 1.875);
+        assert_eq!(room_hours(&s), 24.0);
+        let mut t = Save::parse(&s.text());
+        assert_eq!(t.get("clock"), 0.875);
+        t.set("day", 1.);
+        t.set("clock", 0.125);
+        assert_eq!(room_hours(&t), 18.0);
+        t.set("clock", 0.875);
+        assert_eq!(room_hours(&t), 0.);
+    }
+    #[test]
+    fn key_opens_the_door_but_leaves_the_wall_and_bed_solid() {
+        let mut world = Solids::default();
+        for (x,z,a,b,h) in ROOM_BLOCKS {
+            world.block(crate::world::map::Block {x,z,a,b,h,round:false});
+        }
+        world.block(crate::world::map::Block {x:29.56,z:24.,a:0.78,b:0.07,h:5.2,round:false});
+        assert!(world.blocked(29.56,24.,0.35));
+        world.unblock(29.56,24.);
+        for i in 0..24 { assert!(!world.blocked(29.56,23.1+i as f32*0.1,0.35)); }
+        assert!(world.blocked(27.27,24.,0.35));
+        assert!(world.blocked(27.27,25.31,0.35));
     }
 }

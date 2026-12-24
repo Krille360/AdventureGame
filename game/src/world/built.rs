@@ -33,7 +33,8 @@ impl Still {
             if let Some(coarse) = &self.coarse {
                 let reach = [14., 22., 31., 46.][s.graphics.lod.min(3) as usize];
                 s.fixed.push(item(if distance > reach { coarse } else { &self.mesh }, false));
-                s.casters.push(item(coarse, true));
+                // Match close architectural silhouettes to the geometry casting the shadow.
+                s.casters.push(item(if s.graphics.shadows >= 2 && distance < reach { &self.mesh } else { coarse }, true));
             } else {
                 s.fixed.push(item(&self.mesh, true));
             }

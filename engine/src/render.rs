@@ -80,6 +80,7 @@ pub struct Fixed<'a> {
     pub flash: [f32; 4],
 }
 pub struct Figure<'a> {
+    pub contact: [[f32;4];4],
     pub shadow_mesh: Option<&'a Mesh>,
     pub mesh: &'a Mesh,
     pub bones: Vec<Mat4>,
@@ -350,6 +351,7 @@ impl Renderer {
         figure.bind().mat("uView", view);
         for f in s.figures.iter().filter(|f| seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < 30.0)) {
             figure.mats("uBones", &f.bones);
+            figure.vec4s("uContact", &f.contact);
             if !shadow {
                 figure.vec4("uFlash", f.flash).vec4("uMood", f.mood);
                 if let Some(t) = f.face {

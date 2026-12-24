@@ -19,6 +19,7 @@ pub struct Model {
     pub height: f32,
     /// For things to eat and drink: how far it is from the grip to the end that goes to the mouth.
     pub top: f32,
+    pub handle: f32,
     names: Vec<String>,
     parent: Vec<usize>,
     local: Vec<Vec3>,
@@ -190,7 +191,7 @@ impl Models {
                 clays.push((name.clone(), c.clay));
             }
             let part: Vec<u8> = piece.iter().map(|k| ((k * 37) & 127) as u8).collect();
-            let mut m = Model { name, height: e[0], top: e[0], names, parent, local: bones.iter().map(|b| b.2).collect(), world, pos, normal, glow, cloth, bones: ids, weights, palette, tint, tri, part, made: RefCell::default(), worn: RefCell::default(), rig: None, oven: None, stays, puffs, moved: None };
+            let mut m = Model { name, handle: 0.0, height: e[0], top: e[0], names, parent, local: bones.iter().map(|b| b.2).collect(), world, pos, normal, glow, cloth, bones: ids, weights, palette, tint, tri, part, made: RefCell::default(), worn: RefCell::default(), rig: None, oven: None, stays, puffs, moved: None };
             // Centre the neck between the fingers, with the wider body below the fist.
             if matches!(m.name.as_str(), "held.bottle" | "flask") {
                 let (lo, hi) = m.span();
@@ -207,6 +208,21 @@ impl Models {
                 let scale = (0.215 / h).clamp(0.45, 1.4);
                 for v in &mut m.pos { *v = (*v - v3(centre.x,anchor,centre.z)) * scale; }
                 m.top = (hi.y-anchor)*scale;
+            }
+            // Slice the handle through its authored pivot. Long shafts may
+            // have no vertices near the hand, so intersect triangle edges.
+            if m.names.len() <= 2 {
+                let mut radius = 0.0f32;
+                for face in m.tri.chunks_exact(3) {
+                    for i in 0..3 {
+                        let a = m.pos[face[i] as usize];
+                        let b = m.pos[face[(i+1)%3] as usize];
+                        if a.y * b.y <= 0.0 && (b.y-a.y).abs() > 0.00001 {
+                            radius = radius.max(a.lerp(b, -a.y/(b.y-a.y)).flat());
+                        }
+                    }
+                }
+                m.handle = radius.clamp(0.012, 0.036);
             }
             m.person();
             m
@@ -670,6 +686,6 @@ impl Puppet {
         };
         let reach = [12., 18., 26., 40.][s.graphics.lod.min(3) as usize];
         let far = (s.focus - centre).len() > reach * self.scale.max(1.0) + self.height() * 4.0;
-        s.figures.push(Figure { shadow_mesh: Some(&self.mesh[1]), mesh: &self.mesh[far as usize], bones, face: None, mood: [1.0, 1.0, 0.0, 0.0], flash, centre, radius: (self.height() * 1.6).max(3.0) });
+        s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: Some(&self.mesh[1]), mesh: &self.mesh[far as usize], bones, face: None, mood: [1.0, 1.0, 0.0, 0.0], flash, centre, radius: (self.height() * 1.6).max(3.0) });
     }
 }
