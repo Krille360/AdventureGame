@@ -473,13 +473,13 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             chains.points.push(string(v3(0., -0.065, -0.105), v3(0., -0.065 - 0.41 * k, -0.125)));
         }
         Style::Ponytail => chains.points.push(string(v3(0., 0.055, -0.135), v3(0., -0.33, -0.175))),
-        Style::Braid => chains.points.push(string(v3(0.073, -0.036, 0.017), v3(0.070, -0.34, 0.135))),
+        Style::Braid => chains.points.push(string(v3(0.084 * b.girth(), -0.078, 0.025), v3(0.070, -0.34, 0.135))),
         Style::Side => chains.points.push(string(v3(0.088, 0.020, -0.055), v3(0.135, -0.36, -0.030))),
         Style::Twin => for s in [-1.0, 1.0] {
             chains.points.push(string(v3(s * 0.098, 0.060, -0.062), v3(s * 0.175, -0.44, -0.085)));
         },
         Style::LowTwin => for s in [-1.0, 1.0] {
-            chains.points.push(string(v3(s * 0.074, -0.036, -0.010), v3(s * 0.082, -0.35, 0.120)));
+            chains.points.push(string(v3(s * 0.084 * b.girth(), -0.078, 0.025), v3(s * 0.082, -0.35, 0.120)));
         },
         Style::Drill => for s in [-1.0, 1.0] {
             chains.points.push(string(v3(s * 0.088, -0.010, 0.020), v3(s * 0.112, -0.27, 0.095)));
@@ -572,7 +572,6 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         }
         Style::Braid => {
             h.cap(0.0115, soft);
-            h.skirt(5, 1.35, 3.05, 1.18, 0.154, 0.022, [0.008, 0.009], -0.32, false);
             h.braid(0, 16, 1.12);
             h.frame(-0.090, 0.0135);
             h.fringe(9, 0.106, 0.45, 0.0170);
@@ -657,23 +656,6 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         Style::HalfUp | Style::Crown => {
             h.cap(0.0110, soft);
             h.fall(style, 0.381, 0.161);
-            let tie = v3(0., 0.050, -0.112);
-            for i in 0..9 {
-                for s in [-1.0, 1.0] {
-                    let t = i as f32 / 8.0;
-                    let root = h.on_scalp(s * lerp(0.40, 2.30, t), lerp(1.12, 0.35, ease(0.0, 0.8, t)));
-                    h.lock(&Lock { root, dir: tie - root, keep: 9.0, len: (tie - root).len() * 1.10, width: 0.0175, thick: 0.0060, lift: [0.0115, 0.0150], curl: [0.0, 0.0], free: false });
-                }
-            }
-            if style == Style::HalfUp {
-                h.band(tie + v3(0., 0., -0.012), 0.0150);
-                for s in [-1.0, 1.0] {
-                    h.plait(|t| { let a = lerp(0.95, 2.75, t) * s; (a, lerp(0.42, 0.18, t)) }, 11, 0.0125);
-                }
-            } else {
-                // a braid that goes all the way round like a crown
-                h.plait(|t| (lerp(-PI, PI, t), 0.62 + 0.10 * (lerp(-PI, PI, t)).cos()), 26, 0.0145);
-            }
             h.fringe(9, 0.106, 0.45, 0.0170);
             h.frame(-0.100, 0.0130);
         }
@@ -701,7 +683,6 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         }
         Style::LowTwin => {
             h.cap(0.0115, soft);
-            h.skirt(5, 1.35, 3.05, 1.18, 0.154, 0.022, [0.008, 0.009], -0.32, false);
             h.braid(0, 17, 1.05);
             h.braid(1, 17, 1.05);
             h.frame(-0.090, 0.0135);
@@ -759,25 +740,41 @@ impl Hair<'_> {
     /// Long locks that swing from side to side on their way down.
     /// Each section runs from a buried root to its own hem. Sample the dome
     /// independently of length so very long hair still curves around the ear.
+    // Shared comb for loose and braided sections, in head space.
+    fn comb(&self, yaw: f32, up: f32, lift: f32) -> Vec3 {
+        let mut p = Self::shell(yaw, up, lift);
+        p.x *= self.b.girth();
+        p
+    }
+
     fn fall(&mut self, style: Style, hem: f32, front_hem: f32) {
         let n = if self.fine < 2.0 { 14 } else { 10 };
         for s in [-1.0,1.0] {
+            let braided = matches!(style, Style::HalfUp | Style::Crown);
+            // Reserve the first three back sections for the weave. The rest
+            // sprout below the part, with no second sweep over the crown.
+            let loose = if braided { n - 3 } else { n };
             for i in 0..n+2 {
+                if braided && (2..5).contains(&i) {
+                    self.plait(style, s, i - 2);
+                    continue;
+                }
                 let front = i < 2;
-                let u = (i as f32 - 1.5) / n as f32;
+                let u = (i as f32 - 1.5 - (n - loose) as f32) / loose as f32;
                 let a = if front { 1.04 + 0.17 * i as f32 } else { lerp(1.62,PI,u) };
                 let jitter = self.seed.range(-1.,1.);
                 let length = if front { front_hem * (0.88 + 0.12*i as f32) }
                     else { hem * (0.9 + 0.1*u) };
                 let end = length * (1. + jitter * if style==Style::Layers {0.24} else if style==Style::Hime {0.012} else {0.055});
                 let mut path = Vec::new();
+                let up = if front || !braided { 1.48 }
+                    else if style == Style::Crown { 0.62 + 0.10*a.cos() }
+                    else { lerp(0.43, 0.18, u) };
                 let steps = if self.fine < 2. { 16 } else { 10 };
                 for j in 0..=steps {
                     let t = j as f32 / steps as f32;
                     let yaw = s * (a + 0.055*(1.-t) + 0.018*jitter);
-                    let mut q = Self::shell(yaw, 1.48*(1.-t), lerp(0.001,0.010+0.001*jitter,ease(0.,0.55,t)));
-                    q.x *= self.b.girth();
-                    path.push(q);
+                    path.push(self.comb(yaw, up*(1.-t), lerp(0.001,0.010+0.001*jitter,ease(0.,0.55,t))));
                 }
                 let start = path[steps];
                 let steps = ((end + 0.03)/0.010).ceil() as usize;
@@ -811,34 +808,125 @@ impl Hair<'_> {
                     }
                     path.push(p);
                 }
-                let width = if front {0.014} else {0.023 * (14. / n as f32)};
+                let width = if front {0.014} else {0.023 * (14. / loose as f32)};
                 self.dress(&path,width,0.0075);
             }
         }
     }
-    /// A braid that hangs from one of the strings.
-    fn braid(&mut self, k: usize, n: usize, fat: f32) {
-        let b = self.b;
-        let pts = self.chains.points[k].clone();
-        let along = bend(pts.iter().map(|p| (*p - b.skull) * (1.0 / b.big)).collect());
-        let z = along(1.0);
-        self.weave(along, n, 0.020 * fat, true);
-        self.band(z + v3(0., -0.010, 0.), 0.0110);
-        for i in 0..5 {
-            let g = i as f32 / 5.0 * TAU;
-            self.lock(&Lock { root: z + v3(g.sin() * 0.004, -0.012, g.cos() * 0.004), dir: v3(g.sin() * 0.3, -1.0, g.cos() * 0.3), keep: 0.02, len: 0.06, width: 0.008, thick: 0.006, lift: [0.0, 0.0], curl: [0.0, 0.0], free: true });
+    /// Keep a single indexed strip and continuous strand coordinates from
+    /// the parting through every crossing, including the ends below the tie.
+    fn braided_lock(&mut self, samples: &[(Vec3, f32, f32)], lane: usize) {
+        let sides = if self.fine > 1.4 { 6u32 } else { 10 };
+        self.part = (self.part + 29) & 127;
+        let mut across = Vec3::ZERO;
+        let mut length = 0.;
+        let first = self.m.verts.len() as u32;
+        for (i, &(p, width, depth)) in samples.iter().enumerate() {
+            let prev = samples[i.saturating_sub(1)].0;
+            let next = samples[(i+1).min(samples.len()-1)].0;
+            let axis = (next-prev).norm();
+            length += (p-prev).len();
+            // Transport the section through bends without flipping at a crossing.
+            let radial = (p-v3(0.,0.030,-0.014)).norm();
+            let comb = radial.cross(axis).norm();
+            if i == 0 { across = comb; }
+            let projected = across - axis*axis.dot(across);
+            across = if projected.len() < 0.001 { comb } else { projected.norm() };
+            if width > depth*1.6 {
+                across = across.lerp(comb*across.dot(comb).signum(),0.55).norm();
+            }
+            let out = axis.cross(across);
+            for j in 0..sides {
+                let (sin,cos) = (TAU*j as f32/sides as f32).sin_cos();
+                let q = p + across*(cos*width) + out*(sin*depth);
+                let normal = (across*(cos*depth) + out*(sin*width)).norm();
+                let tone = self.colour.lit(0.95 + 0.04*(lane%3) as f32);
+                self.strand(q, normal, tone, [lane as f32*13. + cos*4., length*9.]);
+                if i > 0 {
+                    let row = first + (i as u32-1)*sides;
+                    let (a,b) = (row+j,row+(j+1)%sides);
+                    self.m.idx.extend([a,b,a+sides,b,b+sides,a+sides]);
+                }
+            }
         }
     }
-    /// A braid laid around the head. `at` gives the direction for each part of it.
-    fn plait(&mut self, at: impl Fn(f32) -> (f32, f32), n: usize, r: f32) {
-        let path = (0..=n * 3).map(|i| {
-            let (yaw, up) = at(i as f32 / (n * 3) as f32);
-            self.on_scalp(yaw, up) + ray(yaw, up) * (0.008 + r * 0.42)
-        }).collect();
-        self.weave(bend(path), n, r, false);
+
+    // Two neighbouring locks travel together in each of the three bundles.
+    fn braid(&mut self, k: usize, n: usize, fat: f32) {
+        let b = self.b;
+        let along = bend(self.chains.points[k].iter().map(|p| (*p-b.skull)/b.big).collect());
+        let sign = along(0.).x.signum();
+        let single = self.chains.points.len() == 1;
+        if !single { self.front = Some(true); }
+        for lane in 0..6 {
+            let u = (lane as f32+0.5)/6.;
+            let yaw = if single { lerp(TAU-1.30,1.30,u) } else { sign*lerp(PI,1.30,u) };
+            let mut path = Vec::new();
+            let radius = 0.020*fat;
+            let offset = |t: f32| {
+                let a = TAU*((n as f32/4.).round()*t + (lane/2) as f32/3.);
+                let r = radius*(1.-0.44*t);
+                v3(sign*(0.66*a.sin()+0.36*((lane%2) as f32-0.5)),0.,0.44*(2.*a).sin())*r
+            };
+            // Sweep behind the ear first, then turn under it towards the shoulder.
+            for j in 0..32 {
+                let t = j as f32/32.;
+                let back = lerp(yaw, sign*(2.62-0.51*u), ease(0.06,0.71,t));
+                let angle = lerp(back, sign*1.14, ease(0.65,1.,t));
+                let p = self.comb(angle, lerp(1.43,-1.13,t), lerp(0.001,0.009,ease(0.,0.32,t)));
+                let gather = ease(0.53,1.,t);
+                let p = p.lerp(along(0.),ease(0.78,1.,t)) + offset(0.)*gather;
+                let w = if single { 0.032 } else { 0.018 };
+                path.push((p,lerp(w*(0.24+0.76*ease(0.,0.40,t)),radius*0.34,gather),0.007));
+            }
+            for j in 0..=n*6 {
+                let t = j as f32/(n*6) as f32;
+                let w = radius*0.34*(1.-0.44*t);
+                path.push((along(t)+offset(t),w,w));
+            }
+            for j in 1..=8 {
+                let t = j as f32/8.;
+                let p = along(1.)+offset(1.)*(1.+0.65*t*t)-v3(0.,t*(0.048+0.012*u),0.);
+                let w = radius*0.19*(1.-0.98*t*t);
+                path.push((p,w,w));
+            }
+            self.braided_lock(&path,lane);
+        }
+        self.front = None;
+        self.band(along(1.),0.011);
+    }
+
+    fn plait(&mut self, style: Style, sign: f32, lane: usize) {
+        let crown = style == Style::Crown;
+        let start = if crown { 0.0_f32 } else { 1.08 };
+        let height = |a: f32| if crown { 0.62+0.10*a.cos() }
+            else { lerp(0.52,0.18,(a-start)/(PI-start)) };
+        let r = if crown { 0.0145 } else { 0.0125 };
+        let root = if crown { 0.10 } else { 0.62 };
+        let yaw = root + lane as f32*0.31;
+        let mut path = Vec::new();
+        for j in 0..16 {
+            let t = j as f32/16.;
+            let a = lerp(yaw,start,ease(0.,1.,t));
+            let p = self.comb(sign*a,lerp(1.48,height(start)+(lane as f32-1.)*0.095,t),lerp(0.001,0.008,ease(0.,0.65,t)));
+            path.push((p,0.005+0.011*(PI*t).sin(),0.005));
+        }
+        let steps = if crown { 84 } else { 60 };
+        for j in 0..=steps {
+            let t = j as f32/steps as f32;
+            let a = lerp(start,PI,t);
+            let phase = TAU*(t*steps as f32/24.+lane as f32/3.);
+            let pull = ease(0.,0.09,t)*ease(1.,0.90,t);
+            let up = height(a)+phase.sin()*r*6.5*pull
+                + (lane as f32-1.)*0.095*ease(0.09,0.,t);
+            let lift = 0.006 + pull*r*(0.56+0.43*(2.*phase).sin());
+            let w = r*0.48*(1.-0.94*ease(0.93,1.,t));
+            path.push((self.comb(sign*a,up,lift),w,w));
+        }
+        self.braided_lock(&path,lane);
     }
     // A three-strand plait traces a figure eight across the centreline.
-    fn weave(&mut self, path: impl Fn(f32) -> Vec3, n: usize, radius: f32, hanging: bool) {
+    fn weave(&mut self, path: impl Fn(f32) -> Vec3, n: usize, radius: f32) {
         let steps = n * 6;
         let rings = if self.fine > 1.4 { 5u32 } else { 8 };
         for strand in 0..3 {
@@ -847,10 +935,10 @@ impl Hair<'_> {
             for i in 0..=steps {
                 let t = i as f32 / steps as f32;
                 let axis = (path(t + 0.002) - path(t - 0.002)).norm();
-                let side = axis.cross(if hanging { v3(0.,0.,1.) } else { path(t).norm() }).norm();
+                let side = axis.cross(path(t).norm()).norm();
                 let outward = axis.cross(side);
                 let angle = TAU * ((n as f32 / 4.0).round() * t + strand as f32 / 3.0);
-                let r = radius * if hanging { 1.0 - 0.44 * t } else { 1.0 };
+                let r = radius;
                 let centre = path(t) + side * (angle.sin() * r * 0.65)
                     + outward * ((2.0 * angle).sin() * r * 0.43);
                 for j in 0..rings {
@@ -915,13 +1003,51 @@ impl Hair<'_> {
             let a = TAU * 2.15 * t;
             let r = 0.034 * (1.0 - t) + 0.002;
             tie + v3(r * a.sin(), height * r * a.cos(), -0.006 - 0.033*t)
-        }, 24, 0.014, false);
+        }, 24, 0.014);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn braids_run_from_the_parting_to_their_ends_in_one_mesh_per_lock() {
+        let b = Body::new(Build { race: Race::Elf, ears: 1., ..Default::default() });
+        for fine in [1., 2.2] {
+            for style in [Style::Braid, Style::LowTwin, Style::HalfUp, Style::Crown] {
+                let mut m = Model::default();
+                grow(&mut m, &b, style, hex(0xf3dd94), 17, fine, 0., 0);
+                // Connected components by triangle indices, independent of vertex order.
+                let mut parent: Vec<_> = (0..m.verts.len()).collect();
+                let root = |p: &[usize], mut i: usize| {
+                    while p[i] != i { i = p[i]; }
+                    i
+                };
+                for tri in m.idx.chunks_exact(3) {
+                    for &index in &tri[1..] {
+                        let a = root(&parent, tri[0] as usize);
+                        let other = root(&parent,index as usize);
+                        parent[other.max(a)] = other.min(a);
+                    }
+                }
+                let mut spans = std::collections::BTreeMap::new();
+                for (i,v) in m.verts.iter().enumerate() {
+                    let p = (v.v.pos-b.skull)/b.big;
+                    assert!(p.len().is_finite());
+                    let span = spans.entry(root(&parent,i)).or_insert((false,false));
+                    span.0 |= p.y > 0.118 && scalp(p).abs() < 0.008;
+                    span.1 |= match style {
+                        Style::Braid | Style::LowTwin => p.y < -0.375,
+                        Style::Crown => p.z < -0.095 && p.y > 0.072,
+                        _ => p.z < -0.115 && p.y > 0.036,
+                    };
+                }
+                let count = spans.values().filter(|&&(top,end)| top && end).count();
+                assert_eq!(count, if style == Style::LowTwin {12} else {6}, "{style:?} {fine}");
+            }
+        }
+    }
 
     #[test]
     fn temples_are_pinned_and_forelocks_never_follow_back_guides() {
