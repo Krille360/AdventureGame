@@ -401,7 +401,7 @@ impl Play {
             return;
         }
         self.s.set(&format!("learned.{}", t.id), 1.0);
-        let free = t.slots.iter().copied().find(|k| self.s.word(&format!("slot.{}.{k}", t.cls)).is_empty());
+        let free = t.bindings().find(|k| self.s.word(&format!("slot.{}.{k}", t.cls)).is_empty());
         if let Some(k) = free {
             self.s.say(&format!("slot.{}.{k}", t.cls), t.id);
         }

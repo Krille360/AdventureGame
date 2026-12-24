@@ -2,7 +2,7 @@ in vec2 vUv;
 out vec4 oCol;
 uniform sampler2D uCol, uNorm, uDepth;
 uniform vec2 uPx;
-uniform float uAO;
+uniform float uAO, uPreview;
 uniform vec4 uShafts;
 uniform float uNear, uFar, uInk, uHurt, uSpeed, uDim;
 float lin(vec2 p){ float z=texture(uDepth,p).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
@@ -24,7 +24,7 @@ void main(){
       float weight=1.-smoothstep(reach,reach*2.,max(abs(left),abs(right)));
       obscured+=weight*smoothstep(.002+.001*d,.003+reach*.52,left+right);
     }
-    c*=1.-vec3(.42,.46,.49)*obscured/float(pairs)*(1.-smoothstep(23.,70.,d))*c4.a;
+    c*=1.-vec3(.42,.46,.49)*(1.-.52*uPreview)*obscured/float(pairs)*(1.-smoothstep(23.,70.,d))*c4.a;
   }
   // ink where the depth jumps, the surface folds or one part meets another
   float w=mix(1.25,.7,smoothstep(8.,70.,d))*uInk, e=0., g=0., id=0.;
@@ -34,10 +34,14 @@ void main(){
   for(int i=0;i<4;i++){ vec2 p=vUv+o[i]*uPx*w; float q=lin(p); vec4 m=texture(uNorm,p); if(m.a==0.&&q<d||leaf&&m.a>0.&&m.a<.016&&abs(q-d)<1.4){ q=d; m=n; } near=min(near,q); slope+=q-d;
     g=max(g,1.-dot(n.xyz*2.-1.,m.xyz*2.-1.)); if(m.a>0.&&n.a>0.) id=max(id,step(.004,abs(m.a-n.a))); }
   e=smoothstep(.008,.022,abs(slope)/max(near,.3)/(1.+near*.03));
+  // Close-ups expose every strand and trim ID. Keep the silhouette,
+  // but use depth and curvature instead of outlining each material seam.
+  id*=1.-uPreview;
+  g*=1.-.31*uPreview;
   float ink=max(e,max(smoothstep(.75,1.1,g)*.7,id*.85))*(1.-smoothstep(60.,170.,near));
   if(n.a==0.||uInk<=.001) ink=0.; ink*=c4.a;
   vec3 dark=c*.22+vec3(.035,.022,.05);
-  c=mix(c,dark,ink*.88);
+  c=mix(c,dark,ink*(.88-.28*uPreview));
   float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=c*(1.+c*.12)/(1.+c*.10);
   // Integrate light through gaps in foreground silhouettes. Cull this
   // pass altogether when the sun is behind the camera or hidden by cloud.

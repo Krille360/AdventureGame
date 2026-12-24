@@ -882,6 +882,10 @@ impl Pen<'_, '_> {
 }
 /// A picture of some goods.
 pub fn goods(ui: &mut Ui, r: Rect, id: &str, see: f32) {
+    if id == "waterskin" {
+        ui.icon(r.inset(6.0), icons::line("drop"), 2.0, tint(0x56bddd, see));
+        return;
+    }
     if let Some((slot, c, t)) = gear_of(id) {
         let metal = GEMS[t].0;
         let _ = c;

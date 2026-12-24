@@ -14,7 +14,6 @@ use super::*;
 
 pub const PARDON: f32 = 30.0;
 const TRIBUTE: u32 = 750_000;
-const EXTRA: [&str; 7] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7"];
 const KEYS: [(&str, &str); 18] = [("lmb", "LMB"), ("rmb", "RMB"), ("z", "Z"), ("x", "X"), ("c", "C"), ("r", "R"), ("g", "G"), ("v", "V"), ("t", "T"), ("q", "Q"), ("dodge", "F"), ("f1", "F1"), ("f2", "F2"), ("f3", "F3"), ("f4", "F4"), ("f5", "F5"), ("f6", "F6"), ("f7", "F7")];
 fn key_name(k: &str) -> &'static str {
     KEYS.iter().find(|q| q.0 == k).map_or("", |q| q.1)
@@ -376,7 +375,7 @@ impl Play {
     /// Puts a skill on a key. What lay there trades places if it may. The same key again takes it off.
     fn assign(&mut self, t: &'static Tome, key: &'static str) {
         let slot = |k: &str| format!("slot.{}.{k}", t.cls);
-        let keys = ["rmb", "z", "x", "c", "r", "g", "v", "t", "q", "f1", "f2", "f3", "f4", "f5", "f6", "f7"];
+        let keys = BINDINGS;
         let was = keys.iter().copied().find(|k| self.s.word(&slot(k)) == t.id);
         let other = self.s.word(&slot(key)).to_string();
         if let Some(w) = was {
@@ -385,7 +384,7 @@ impl Play {
         if was != Some(key) {
             self.s.say(&slot(key), t.id);
             if let Some(w) = was {
-                if tome(&other).is_some_and(|o| o.slots.contains(&w) || EXTRA.contains(&w)) {
+                if tome(&other).is_some_and(|o| o.bindings().any(|k| k == w)) {
                     self.s.say(&slot(w), &other);
                 }
             }
@@ -401,7 +400,7 @@ impl Play {
         let mut known = vec![one(basic, &c.basic, "LMB")];
         for t in LIBRARY.iter().filter(|t| t.cls == c.id && s.knows(t.id)) {
             let mut a = one(t.id, &t.skill, "");
-            a.acts = t.slots.iter().chain(EXTRA.iter().filter(|_| !t.slots.is_empty() && !t.skill.passive)).map(|k| button(key_name(k), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
+            a.acts = t.bindings().map(|k| button(key_name(k), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
             known.push(a);
         }
         known.push(one(fighter::dodge(c.id), &c.dodge, "F"));

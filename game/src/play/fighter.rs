@@ -364,11 +364,11 @@ impl Play {
                 if self.s.word(&format!("gift.{}", t.id)).is_empty() || !self.s.knows(t.id) {
                     continue;
                 }
-                let keys = ["rmb", "z", "x", "c", "r", "g", "v", "t", "q", "f1", "f2", "f3", "f4", "f5", "f6", "f7"];
+                let keys = BINDINGS;
                 if keys.iter().any(|k| self.s.word(&format!("slot.{cls}.{k}")) == t.id) {
                     continue;
                 }
-                if let Some(k) = t.slots.iter().copied().find(|k| self.s.word(&format!("slot.{cls}.{k}")).is_empty()) {
+                if let Some(k) = t.bindings().find(|k| self.s.word(&format!("slot.{cls}.{k}")).is_empty()) {
                     self.s.say(&format!("slot.{cls}.{k}"), t.id);
                 }
             }
@@ -377,7 +377,7 @@ impl Play {
         let s = &self.s;
         let cls = s.cls();
         let mut l: Vec<(&'static str, &'static str)> = Vec::new();
-        for k in ["rmb", "z", "x", "c", "r", "g", "v", "t", "q", "f1", "f2", "f3", "f4", "f5", "f6", "f7"] {
+        for k in BINDINGS {
             if let Some(t) = tome(s.word(&format!("slot.{cls}.{k}"))).filter(|t| s.knows(t.id)) {
                 l.push((k, t.id));
             }

@@ -401,7 +401,9 @@ impl Person {
         let centre = self.pos + v3(0., 1.0, 0.);
         let distance = (centre - eye).len() / self.scale.max(0.1);
         let lod = s.graphics.lod.min(3) as usize;
-        let mesh = if distance > [8., 11., 14., 19.][lod] {
+        let mesh = if s.preview {
+            &self.cast.mesh
+        } else if distance > [8., 11., 14., 19.][lod] {
             &self.cast.low
         } else if distance > [3.1, 3.9, 4.8, 6.8][lod] {
             self.cast.medium.as_ref().unwrap_or(&self.cast.mesh)

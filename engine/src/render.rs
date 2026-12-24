@@ -124,6 +124,7 @@ pub struct Scene<'a> {
     /// Middle of the shadows, usually the hero.
     pub focus: Vec3,
     pub graphics: Graphics,
+    pub preview: bool,
 }
 
 pub struct Renderer {
@@ -458,7 +459,7 @@ impl Renderer {
             [sx * 0.5 + 0.5, sy * 0.5 + 0.5, fade * (1. - e.night) * (1. - e.cloud), 0.]
         } else { [0.; 4] };
         self.post.vec4("uShafts", shafts).vec3("uSunCol", e.sun_col);
-        self.post.float("uAO", gfx.occlusion as f32).float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt).float("uSpeed", e.speed).float("uDim", e.dim).float("uTime", e.time);
+        self.post.float("uPreview", if s.preview { 1.0 } else { 0.0 }).float("uAO", gfx.occlusion as f32).float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt).float("uSpeed", e.speed).float("uDim", e.dim).float("uTime", e.time);
         self.full();
         match &self.out {
             Some(t) => t.bind(),

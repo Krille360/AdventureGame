@@ -169,6 +169,14 @@ pub fn kind(id: &str) -> &'static Kind {
 pub fn class(id: &str) -> &'static ClassDef {
     CLASSES.iter().find(|c| c.id == id).unwrap_or(&CLASSES[0])
 }
+pub const EXTRA_SLOTS: [&str; 7] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7"];
+pub const BINDINGS: [&str; 16] = ["rmb", "z", "x", "c", "r", "g", "v", "t", "q", "f1", "f2", "f3", "f4", "f5", "f6", "f7"];
+impl Tome {
+    pub fn bindings(&self) -> impl Iterator<Item = &'static str> {
+        let extra = !self.slots.is_empty() && !self.skill.passive;
+        self.slots.iter().copied().chain(EXTRA_SLOTS.into_iter().filter(move |_| extra))
+    }
+}
 pub fn tome(id: &str) -> Option<&'static Tome> {
     LIBRARY.iter().find(|t| t.id == id)
 }

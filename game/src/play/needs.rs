@@ -277,7 +277,7 @@ impl Play {
             self.remind(1, 90.0, if water < 1.0 { "You are dying of thirst. Find water." } else { "You are thirsty. Use a waterskin on 1–9." });
         }
         if warmth < 45.0 && bite > 0.18 {
-            self.remind(2, 80.0, if warmth < 1.0 { "You are freezing to death. Find a fire." } else { "You are getting cold. Build a fire with 6, or find a roof." });
+            self.remind(2, 80.0, if warmth < 1.0 { "You are freezing to death. Find a fire." } else { "You are getting cold. Build a fire with H, or find a roof." });
         }
         // empty meters gnaw at life, slowly and without mercy
         let empty = (food <= 0.0) as u32 + (water <= 0.0) as u32 + (warmth <= 0.0) as u32;

@@ -396,7 +396,7 @@ impl Play {
         } else {
             y = self.post(i, dt, d, hero);
         }
-        if v > 0.0 && d < 2.1 {
+        if v > 0.0 && d < 2.1 && self.folk[i].role != Role::Guard {
             let toward = (hero - self.folk[i].c.pos).yaw();
             let delta = turn(toward, y);
             let clearance = (0.87 / d.max(0.87)).asin();
