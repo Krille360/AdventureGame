@@ -23,15 +23,21 @@ float lit(vec3 n){
   q.z-=.00017+.00030*slope;
   if(uShadows<1.5) return mix(texture(uShadow,q),1.,smoothstep(.85,.98,e));
   vec2 texel=1./vec2(textureSize(uShadow,0));
-  int radius=uShadows>2.5?2:1;
-  float sum=0., total=0.;
-  for(int x=-radius;x<=radius;x++) for(int y=-radius;y<=radius;y++){
-    vec2 k=vec2(x,y);
-    float weight=1./(1.+.65*dot(k,k));
-    sum+=weight*texture(uShadow,vec3(q.xy+k*texel,q.z));
-    total+=weight;
+  // Hardware bilinear comparison combines four neighbouring depths per tap.
+  // A separable tent uses nine filtered taps for the wide Ultra penumbra.
+  float sum=0.;
+  if(uShadows>2.5){
+    for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++){
+      float weight=(x==0?2.:1.)*(y==0?2.:1.);
+      sum+=weight*texture(uShadow,vec3(q.xy+vec2(x,y)*1.48*texel,q.z));
+    }
+    sum*=.0625;
+  } else {
+    vec2 h=texel*.63;
+    sum=.25*(texture(uShadow,vec3(q.xy+h,q.z))+texture(uShadow,vec3(q.xy-h,q.z))+
+             texture(uShadow,vec3(q.xy+vec2(h.x,-h.y),q.z))+texture(uShadow,vec3(q.xy+vec2(-h.x,h.y),q.z)));
   }
-  return mix(sum/total,1.,smoothstep(.85,.98,e));
+  return mix(sum,1.,smoothstep(.85,.98,e));
 }
 // Filter the fine motifs before they shrink to less than one pixel.
 float visible(vec2 uv){
@@ -199,7 +205,7 @@ void main(){
     }
   }
   float ndl=dot(n,uSun); if(vMat==6.) ndl=ndl*.5+.35;
-  float shadow=lit(n);
+  float shadow=ndl<-.3 && uLighting>=1.?0.:lit(n);
   float sh=smoothstep(-.02,.10,ndl)*shadow;
   if(uLighting>1.5){
     float diffuse=clamp(.24+.87*ndl,0.,1.);
@@ -278,7 +284,11 @@ void main(){
     // At sea level distant ridges recede into haze.
     f=max(f,.42*(1.-smoothstep(0.,90.,vPos.y)));
   }
-  o=mix(o,sky(normalize(fd)),clamp(f,0.,1.));
+  // Atmospheric perspective needs the horizon colour, not a second cloud march.
+  vec3 fogDir=normalize(fd);
+  vec3 haze=mix(uSkyLow,uSkyTop,1.-exp(-max(fogDir.y,0.)*3.2));
+  haze+=uSunCol*(.18*pow(max(dot(fogDir,uSun),0.),18.))*(1.-uNight);
+  o=mix(o,haze+uBolt*vec3(.35,.36,.42),clamp(f,0.,1.));
   oCol=vec4(o,uGlass>0.?see*uGlass:1.);
   oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+(skin?1.:vMat)*.137));
 }

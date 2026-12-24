@@ -78,7 +78,7 @@ impl Board {
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
         if (AT.0 - eye).flat() < 40.0 {
-            s.figures.push(Figure { mesh: &self.mesh, bones: vec![Mat4::ID], face: Some(&self.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: AT.0, radius: 4.0 });
+            s.figures.push(Figure { shadow_mesh: None, mesh: &self.mesh, bones: vec![Mat4::ID], face: Some(&self.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: AT.0, radius: 4.0 });
         }
     }
 }

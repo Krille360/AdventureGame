@@ -77,6 +77,7 @@ pub struct Fixed<'a> {
     pub flash: [f32; 4],
 }
 pub struct Figure<'a> {
+    pub shadow_mesh: Option<&'a Mesh>,
     pub mesh: &'a Mesh,
     pub bones: Vec<Mat4>,
     pub face: Option<&'a Texture>,
@@ -88,7 +89,9 @@ pub struct Figure<'a> {
 }
 pub struct Crowd<'a> {
     pub mesh: &'a Mesh,
-    pub count: usize,
+    pub instances: &'a [Inst],
+    pub height: f32,
+    pub radius: f32,
     pub shadow: bool,
 }
 /// A corner of something painted on the ground or in the air: circles, warnings, pools, pillars, arcs.
@@ -107,7 +110,7 @@ pub struct Scene<'a> {
     pub fixed: Vec<Fixed<'a>>,
     pub figures: Vec<Figure<'a>>,
     pub crowds: Vec<Crowd<'a>>,
-    pub water: Vec<&'a Mesh>,
+    pub water: Vec<(&'a Mesh, Vec3, f32)>,
     pub sprites: Vec<Inst>,
     /// Things one can see through: the fourth number of each normal says how much there is of them.
     pub glass: Vec<Fixed<'a>>,
@@ -132,6 +135,7 @@ pub struct Renderer {
     smooth: Program,
     shadow: Target,
     graphics: Graphics,
+    visible: std::cell::RefCell<Vec<Inst>>,
     scene: Target,
     mid: Target,
     quad: Mesh,
@@ -225,6 +229,7 @@ impl Renderer {
             post: Program::new("post", full, &format!("{COMMON}{}", include_str!("shaders/post.frag"))),
             smooth: Program::new("smooth", full, include_str!("shaders/smooth.frag")),
             graphics: Graphics::default(),
+            visible: Default::default(),
             shadow: Self::shadow_map(Graphics::default().shadow_size()),
             scene,
             mid,
@@ -304,9 +309,20 @@ impl Renderer {
             crowd.vec4("uFlash", [0.0; 4]);
         }
         gl::disable(gl::CULL);
+        // Filter separately for each eye and the light. An off-screen tree
+        // can still cast a visible shadow, or be visible to player two.
+        let mut visible = self.visible.borrow_mut();
         for c in s.crowds.iter().filter(|c| !shadow || c.shadow) {
-            self.count.set(self.count.get() + c.mesh.count / 3 * c.count);
-            c.mesh.draw_many(c.count);
+            visible.clear();
+            visible.extend(c.instances.iter().copied().filter(|i| {
+                let centre = i.pos + Vec3::Y * (c.height * i.scale);
+                seen(&pl, centre, c.radius * i.scale)
+            }));
+            if !visible.is_empty() {
+                c.mesh.fill_instances(&visible);
+                self.count.set(self.count.get() + c.mesh.count / 3 * visible.len());
+                c.mesh.draw_many(visible.len());
+            }
         }
         figure.bind().mat("uView", view);
         for f in s.figures.iter().filter(|f| seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < 30.0)) {
@@ -317,8 +333,9 @@ impl Renderer {
                     t.bind(1);
                 }
             }
-            self.count.set(self.count.get() + f.mesh.count / 3);
-            f.mesh.draw();
+            let mesh = if shadow { f.shadow_mesh.unwrap_or(f.mesh) } else { f.mesh };
+            self.count.set(self.count.get() + mesh.count / 3);
+            mesh.draw();
         }
         gl::enable(gl::CULL);
     }
@@ -340,7 +357,8 @@ impl Renderer {
         gl::depth_mask(1);
         gl::disable(gl::BLEND);
         let gfx = self.graphics;
-        if gfx.shadows != 0 {
+        let shadows = if self.out.is_some() { 0 } else { gfx.shadows };
+        if shadows != 0 {
             self.shadow.bind();
             gl::clear(0x100);
             gl::enable(gl::OFFSET);
@@ -355,7 +373,7 @@ impl Renderer {
         self.shadow.depth.as_ref().unwrap().bind(0);
         for p in [&self.fixed, &self.figure, &self.crowd] {
             Self::light(p, e, cam.eye);
-            p.float("uLighting", gfx.lighting as f32).float("uShadows", gfx.shadows as f32)
+            p.float("uLighting", gfx.lighting as f32).float("uShadows", shadows as f32)
                 .float("uSurfaces", gfx.surfaces as f32).float("uWater", gfx.water as f32);
             p.int("uShadow", 0).int("uFace", 1).mat("uShadowMat", &sv).float("uWet", e.wet);
             let mut l = [[0f32; 4]; 8];
@@ -376,7 +394,10 @@ impl Renderer {
         if !s.water.is_empty() {
             Self::light(&self.water, e, cam.eye);
             self.water.float("uWater", gfx.water as f32).float("uRain", e.wet).mat("uView", &view).mat("uModel", &Mat4::ID);
-            s.water.iter().for_each(|m| m.draw());
+            let pl = planes(&view);
+            for (mesh, centre, radius) in &s.water {
+                if seen(&pl, *centre, *radius) { mesh.draw(); }
+            }
         }
         if !s.glass.is_empty() {
             self.fixed.bind().float("uGlass", 0.85).vec4("uFlash", [0.0; 4]);

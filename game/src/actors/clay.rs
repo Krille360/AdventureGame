@@ -244,7 +244,7 @@ pub fn bake(l: Vec<Vec<Clay>>) -> Vec<Arc<Oven>> {
     let ovens: Vec<Arc<Oven>> = l.iter().map(|_| Arc::new(Oven { done: Mutex::new(None), bell: Condvar::new() })).collect();
     let jobs: Vec<Job> = ovens.iter().cloned().zip(l).rev().collect();
     let jobs = Arc::new(Mutex::new(jobs));
-    let n = std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).clamp(1, 6);
+    let n = std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).clamp(1, 3);
     for _ in 0..n {
         let jobs = jobs.clone();
         std::thread::spawn(move || {

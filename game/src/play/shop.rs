@@ -419,7 +419,7 @@ impl Play {
                 self.a.ware(s, *kind, hex(*c), Mat4::trs(*p, Quat::axis(Vec3::Y, *yaw), Vec3::ONE), *p);
             }
             if let Some(m) = &r.paper {
-                s.figures.push(Figure { mesh: m, bones: vec![Mat4::ID], face: Some(self.a.skins()), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: v3(lot.x, lot.y + 1.5, lot.z), radius: 9.0 });
+                s.figures.push(Figure { shadow_mesh: None, mesh: m, bones: vec![Mat4::ID], face: Some(self.a.skins()), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: v3(lot.x, lot.y + 1.5, lot.z), radius: 9.0 });
             }
         }
     }

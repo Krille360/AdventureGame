@@ -329,6 +329,30 @@ pub struct Block {
     pub h: f32,
     pub round: bool,
 }
+impl Block {
+    /// Smallest horizontal displacement that separates a circle from this obstacle.
+    fn contact(&self, x: f32, z: f32, radius: f32) -> Option<(f32, f32)> {
+        let (x, z) = (x - self.x, z - self.z);
+        let (dx, dz, r) = if self.round {
+            (x, z, self.a + radius)
+        } else {
+            if x.abs() >= self.a + radius || z.abs() >= self.b + radius { return None; }
+            let dx = x - x.clamp(-self.a, self.a);
+            let dz = z - z.clamp(-self.b, self.b);
+            if dx == 0. && dz == 0. {
+                let (u, v) = (self.a + radius - x.abs(), self.b + radius - z.abs());
+                return Some(if u < v { (u.copysign(x), 0.) } else { (0., v.copysign(z)) });
+            }
+            (dx, dz, radius)
+        };
+        let d2 = dx*dx + dz*dz;
+        if d2 >= r*r { return None; }
+        if d2 < 1e-14 { return Some((r, 0.)); }
+        let k = r / d2.sqrt() - 1.;
+        Some((dx*k, dz*k))
+    }
+}
+
 /// A floor above the ground, or a ramp along z when the two heights differ.
 #[derive(Clone, Copy)]
 pub struct Deck {
@@ -343,7 +367,7 @@ pub struct Deck {
 #[derive(Default)]
 pub struct Solids {
     blocks: std::collections::HashMap<(i32, i32), Vec<Block>>,
-    decks: Vec<Deck>,
+    decks: std::collections::HashMap<(i32, i32), Vec<Deck>>,
 }
 impl Solids {
     pub fn block(&mut self, b: Block) {
@@ -355,7 +379,12 @@ impl Solids {
         }
     }
     pub fn deck(&mut self, d: Deck) {
-        self.decks.push(d);
+        let cell = |v: f32| (v / 12.).floor() as i32;
+        for i in cell(d.x0)..=cell(d.x1) {
+            for j in cell(d.z0)..=cell(d.z1) {
+                self.decks.entry((i, j)).or_default().push(d);
+            }
+        }
     }
     /// Takes away everything east of a line, blocks and floors.
     pub fn raze(&mut self, x0: f32) {
@@ -365,7 +394,10 @@ impl Solids {
             }
             !v.is_empty()
         });
-        self.decks.retain(|d| d.x0 < x0 - 4.0);
+        self.decks.retain(|_, decks| {
+            decks.retain(|d| d.x0 < x0 - 4.0);
+            !decks.is_empty()
+        });
     }
     pub fn unblock(&mut self, x: f32, z: f32) {
         self.blocks.values_mut().for_each(|v| v.retain(|b| (b.x - x).abs() > 0.01 || (b.z - z).abs() > 0.01));
@@ -381,11 +413,13 @@ impl Solids {
         self.blocks.get(&((x / 12.0).floor() as i32, (z / 12.0).floor() as i32)).map_or(&[], |v| v)
     }
     pub fn blocked(&self, x: f32, z: f32, r: f32) -> bool {
-        self.near(x, z).iter().any(|b| if b.round { (x - b.x).hypot(z - b.z) < b.a + r } else { (x - b.x).abs() < b.a + r && (z - b.z).abs() < b.b + r })
+        self.near(x, z).iter().any(|b| b.contact(x, z, r).is_some())
     }
     pub fn height(&self, x: f32, z: f32) -> f32 {
         let mut h = soil(x, z);
-        for d in &self.decks {
+        let cell = ((x / 12.).floor() as i32, (z / 12.).floor() as i32);
+        let Some(decks) = self.decks.get(&cell) else { return h };
+        for d in decks {
             if x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1 {
                 h = h.max(d.h0 + (d.h1 - d.h0) * (z - d.z0) / (d.z1 - d.z0));
             }
@@ -394,41 +428,43 @@ impl Solids {
     }
     /// Moves someone, sliding along what is in the way. Says whether something was.
     pub fn walk(&self, p: &mut Vec3, x: f32, z: f32, r: f32) -> bool {
-        let n = (x.hypot(z) / 0.3).ceil().max(1.0);
+        // A step shorter than the collider radius cannot cross a thin wall.
+        let stride = (r * 0.72).clamp(0.035, 0.30);
+        let n = (x.hypot(z) / stride).ceil().max(1.0);
         let mut hit = false;
         for _ in 0..n as usize {
+            let from = *p;
             p.x += x / n;
             p.z += z / n;
-            for b in self.near(p.x, p.z) {
-                let (q, f) = (p.x - b.x, p.z - b.z);
-                if b.round {
-                    let (d, rr) = (q.hypot(f), b.a + r);
-                    if d < rr {
+            // Resolve corners iteratively. Requery the cell after large corrections.
+            for _ in 0..4 {
+                let mut moved = false;
+                for b in self.near(p.x, p.z) {
+                    if let Some((dx, dz)) = b.contact(p.x, p.z, r) {
                         hit = true;
-                        let (u, v) = if d > 0.0 { (q / d, f / d) } else { (1.0, 0.0) };
-                        (p.x, p.z) = (b.x + u * rr, b.z + v * rr);
-                    }
-                    continue;
-                }
-                let (u, v) = (b.a + r - q.abs(), b.b + r - f.abs());
-                if u > 0.0 && v > 0.0 {
-                    hit = true;
-                    if u < v {
-                        p.x += u.copysign(q);
-                    } else {
-                        p.z += v.copysign(f);
+                        p.x += dx;
+                        p.z += dz;
+                        moved |= dx*dx + dz*dz > 1e-9;
                     }
                 }
+                if !moved { break; }
             }
-        }
-        // the sea lets one wade a little way out, no farther
-        if p.x < DEPTH && (p.x.abs() > 1000.0 || p.z.abs() > 1000.0) {
-            for _ in 0..40 {
-                if shore(p.x as f64, p.z as f64) > -9.0 {
-                    break;
+            // The sea floor crosses WATER at shore=-11. Allow about one
+            // metre of wading, sliding along the local coastline at the limit.
+            if p.x < DEPTH && p.x.abs().max(p.z.abs()) > 1000. {
+                let coast = |x: f32, z: f32| shore(x as f64, z as f64) as f32 + 13.0;
+                let depth = coast(p.x, p.z);
+                if depth < 0.0 {
+                    hit = true;
+                    let u = (coast(p.x + 0.1, p.z) - coast(p.x - 0.1, p.z)) * 5.;
+                    let v = (coast(p.x, p.z + 0.1) - coast(p.x, p.z - 0.1)) * 5.;
+                    let correction = (0.001 - depth) / (u*u + v*v).max(0.01);
+                    p.x += u * correction;
+                    p.z += v * correction;
+                    if coast(p.x, p.z) < -0.003 || self.blocked(p.x, p.z, r) || (*p - from).flat() > stride * 1.1 {
+                        *p = from;
+                    }
                 }
-                let l = p.flat();
-                *p -= v3(p.x / l, 0.0, p.z / l) * 0.5;
             }
         }
         hit
@@ -439,8 +475,15 @@ impl Solids {
         for i in 1..=n as usize {
             let t = i as f32 / n;
             let p = from.lerp(to, t);
-            if p.y < self.height(p.x, p.z) + 0.15 || self.near(p.x, p.z).iter().any(|b| b.h > 2.2 && p.y < self.foot(b) + b.h && (p.x - b.x).abs() < b.a + r && (p.z - b.z).abs() < b.b + r) {
-                return ((i - 1) as f32 / n).max(0.0);
+            let touches = |point: Vec3| point.y < self.height(point.x, point.z) + 0.15
+                || self.near(point.x, point.z).iter().any(|b| b.h > 2.2 && b.contact(point.x, point.z, r).is_some() && point.y < self.foot(b) + b.h);
+            if touches(p) {
+                let (mut lo, mut hi) = ((i - 1) as f32 / n, t);
+                for _ in 0..4 {
+                    let mid = (lo + hi) * 0.5;
+                    if touches(from.lerp(to, mid)) { hi = mid; } else { lo = mid; }
+                }
+                return lo;
             }
         }
         1.0
@@ -553,6 +596,28 @@ mod tests {
             assert!((road(n[0], n[1]) - n[3]).abs() < 0.02, "road at {l}: {}", road(n[0], n[1]));
             assert_eq!(format!("{:?}", biome(n[0], n[1])).to_lowercase(), p[4], "nature at {l}");
         }
+    }
+    #[test]
+    fn circular_corners_and_thin_walls() {
+        let mut s = Solids::default();
+        s.block(Block { x: 12., z: 12., a: 0.01, b: 1., h: 3., round: false });
+        assert!(!s.blocked(12.36, 13.35, 0.4));
+        assert!(s.blocked(12.21, 13.2, 0.4));
+        let mut p = v3(6., 0., 12.);
+        assert!(s.walk(&mut p, 13., 0., 0.08));
+        assert!((p.x - 11.91).abs() < 0.001);
+        assert!(s.blocked(12., 12., 0.));
+    }
+    #[test]
+    fn wading_reaches_water_but_stops_before_deep_sea() {
+        let s = Solids::default();
+        let mut p = v3(1716., 0., 0.);
+        assert!(s.walk(&mut p, 35., 0., 0.35));
+        let h = s.height(p.x, p.z);
+        assert!(h < WATER && h >= WATER - 1.01, "coast {p:?}, height {h}");
+        let at = p;
+        s.walk(&mut p, -1., 0., 0.35);
+        assert!(p.x < at.x - 0.8);
     }
     #[test]
     fn walls_stop_and_let_slide() {

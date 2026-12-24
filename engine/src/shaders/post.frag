@@ -12,11 +12,12 @@ void main(){
   if(uAO>.5 && d<70. && c4.a>.1 && n.a>.016){
     float radius=clamp(.19/(d*uPx.y),3.,32.);
     float obscured=0.;
-    int pairs=uAO>2.5?8:(uAO>1.5?5:3);
+    const vec2 taps[6]=vec2[6](vec2(1.,0.),vec2(-.737,.675),vec2(.087,-.996),
+                               vec2(.608,.794),vec2(-.985,-.174),vec2(.844,-.537));
+    int pairs=uAO>2.5?6:(uAO>1.5?4:3);
     for(int i=0;i<pairs;i++){
       float t=(float(i)+.5)/float(pairs);
-      float a=float(i)*2.399963;
-      vec2 off=vec2(cos(a),sin(a))*uPx*radius*(.18+.82*t);
+      vec2 off=taps[i]*uPx*radius*(.18+.82*t);
       float left=d-lin(vUv-off), right=d-lin(vUv+off);
       float reach=.03+.24*t;
       float weight=1.-smoothstep(reach,reach*2.,max(abs(left),abs(right)));

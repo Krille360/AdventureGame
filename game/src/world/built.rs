@@ -184,7 +184,7 @@ pub struct Built {
     pub paint: gl::Texture,
     pub hangs: Vec<(Vec3, f32, gl::Mesh)>,
 }
-const CELL: f32 = 48.0;
+const CELL: f32 = 24.0;
 type Cells = HashMap<(i32, i32, bool), Builder>;
 fn cell(c: &mut Cells, p: Vec3, small: bool) -> &mut Builder {
     c.entry(((p.x / CELL).floor() as i32, (p.z / CELL).floor() as i32, small)).or_default()

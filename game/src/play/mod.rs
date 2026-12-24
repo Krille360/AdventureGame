@@ -950,7 +950,7 @@ impl Play {
             if let Some(r) = roof.filter(|_| d.y < -0.01) {
                 len = len.min(((r - 0.5 - side.y) / -d.y).max(0.7));
             }
-            v.now = if len < v.now { damp(v.now, len, 22.0, dt) } else { damp(v.now, len, 4.0, dt) };
+            v.now = if len < v.now { len } else { damp(v.now, len, 4.0, dt) };
             v.fov = damp(v.fov, 0.98 + fast * 0.157 + if p.mount.is_some() && p.vel.flat() > 13.0 { 0.14 } else if rush { 0.07 } else { 0.0 }, 9.0, dt);
         }
         self.fx.speed = (self.fx.speed - dt * 2.6).max(0.0);
@@ -964,7 +964,14 @@ impl Play {
         let jolt = right * ((t.sin() + (t * 2.3).sin()) * 0.25 * k) + v3(0., ((t * 1.7).cos() + (t * 2.9).sin()) * 0.25 * k, 0.);
         let breath = v3(0., (self.time * 1.1).sin() * 0.012, 0.);
         let first = self.first && !self.men[0].buff("giant") && friend.is_none();
-        let eye = if first { v.pivot + jolt * 0.5 } else { v.pivot + right * if !solo { 0.0 } else if self.men[0].draw.is_some() { 1.0 } else { 0.62 } * (v.now / 2.0).min(1.0) - back * v.now.max(0.35) + jolt + breath };
+        let eye = if first {
+            v.pivot + jolt * 0.5
+        } else {
+            let out = if !solo { 0.0 } else if self.men[0].draw.is_some() { 1.0 } else { 0.62 };
+            let offset = right * (out * (v.now / 2.0).min(1.0));
+            let side = v.pivot + offset * self.w.solids.clear(v.pivot, v.pivot + offset, 0.18);
+            side - back * v.now + jolt + breath
+        };
         let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
         let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
         self.view.cam = Camera { eye, to: eye + d, fov: self.view.fov };
@@ -988,8 +995,8 @@ impl Play {
         v.pivot = v.pivot.lerp(to, k);
         let d = v3(v.yaw.sin() * v.pitch.cos(), v.pitch.sin(), v.yaw.cos() * v.pitch.cos());
         let len = v.far * self.w.solids.clear(v.pivot, v.pivot - d * v.far, 0.22);
-        v.now = if len < v.now { damp(v.now, len, 22.0, dt) } else { damp(v.now, len, 4.0, dt) };
-        let eye = v.pivot - d * v.now.max(0.35);
+        v.now = if len < v.now { len } else { damp(v.now, len, 4.0, dt) };
+        let eye = v.pivot - d * v.now;
         let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
         let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
         v.cam = Camera { eye, to: eye + d, fov: v.fov };

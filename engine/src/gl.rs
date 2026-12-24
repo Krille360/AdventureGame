@@ -97,6 +97,7 @@ pub const FRAMEBUFFER: u32 = 0x8D40;
 
 pub struct Program {
     id: u32,
+    uniforms: std::cell::RefCell<std::collections::HashMap<String, c_int>>,
 }
 impl Program {
     pub fn new(name: &str, vertex: &str, fragment: &str) -> Program {
@@ -125,16 +126,19 @@ impl Program {
             get_program_log(id, 4000, &mut n, log.as_mut_ptr().cast());
             panic!("program {name}: {}", String::from_utf8_lossy(&log[..n as usize]));
         }
-        Program { id }
+        Program { id, uniforms: Default::default() }
     }
     pub fn bind(&self) -> &Program {
         use_program(self.id);
         self
     }
     fn at(&self, name: &str) -> c_int {
-        let mut buf = [0u8; 40];
-        buf[..name.len()].copy_from_slice(name.as_bytes());
-        uniform_location(self.id, buf.as_ptr().cast())
+        let mut cache = self.uniforms.borrow_mut();
+        if let Some(&loc) = cache.get(name) { return loc; }
+        let key = CString::new(name).unwrap();
+        let loc = uniform_location(self.id, key.as_ptr());
+        cache.insert(name.to_string(), loc);
+        loc
     }
     pub fn int(&self, n: &str, v: i32) -> &Program {
         uniform_1i(self.at(n), v);

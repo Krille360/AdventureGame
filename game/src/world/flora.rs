@@ -251,8 +251,9 @@ pub struct Flora {
     flower: gl::Mesh,
     tiles: HashMap<(i32, i32), Vec<Plant>>,
     lawn: HashMap<(i32, i32), [Vec<Inst>; 2]>,
-    counts: Vec<[usize; 2]>,
-    blades: [usize; 2],
+    batches: Vec<[Vec<Inst>; 2]>,
+    blades: [Vec<Inst>; 2],
+    prepared: Option<(Vec3, u8, f32)>,
     city: Vec<[f32; 2]>,
     pub reach: f32,
     pub lod: u8,
@@ -280,8 +281,9 @@ impl Flora {
             flower: up(tuft(true)),
             tiles: HashMap::new(),
             lawn: HashMap::new(),
-            counts: vec![[0; 2]; KINDS.len()],
-            blades: [0; 2],
+            batches: (0..KINDS.len()).map(|_| Default::default()).collect(),
+            blades: Default::default(),
+            prepared: None,
             city,
             reach: 300.0,
             lod: 2,
@@ -400,6 +402,12 @@ impl Flora {
     pub fn update(&mut self, p: Vec3, solids: &mut Solids, budget: usize) {
         let t = |v: f32| (v as f64 / TILE).floor() as i32;
         let n = (self.reach as f64 / TILE).ceil() as i32;
+        // Reuse the populated rings until the observer moves. Never skip
+        // outstanding streaming work, a graphics change or a felled tree.
+        if self.prepared.is_some_and(|(at, lod, reach)| {
+            let d = p - at;
+            lod == self.lod && reach == self.reach && d.x*d.x + d.z*d.z < 0.64
+        }) { return; }
         let mut made = 0;
         let mut ring: Vec<(i32, i32)> = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).collect();
         ring.sort_by_key(|(i, j)| i * i + j * j);
@@ -411,8 +419,10 @@ impl Flora {
                 self.tiles.insert(k, l);
             }
         }
+        self.prepared = (made < budget).then_some((p, self.lod, self.reach));
         let lod = self.lod.min(3) as usize;
-        let mut lists: Vec<[Vec<Inst>; 2]> = (0..KINDS.len()).map(|_| [Vec::new(), Vec::new()]).collect();
+        let lists = &mut self.batches;
+        for batch in lists.iter_mut().flatten() { batch.clear(); }
         for (k, l) in &self.tiles {
             if (k.0 - t(p.x)).abs() > n || (k.1 - t(p.z)).abs() > n {
                 continue;
@@ -424,14 +434,10 @@ impl Flora {
                 }
             }
         }
-        for (k, l) in lists.iter().enumerate() {
-            self.near[k].fill_instances(&l[0]);
-            self.far[k].fill_instances(&l[1]);
-            self.counts[k] = [l[0].len(), l[1].len()];
-        }
         let f = |v: f32| (v / PATCH).floor() as i32;
         let r = [3, 4, 5, 7][lod];
-        let mut l = [Vec::new(), Vec::new()];
+        let mut l = std::mem::take(&mut self.blades);
+        for batch in &mut l { batch.clear(); }
         for i in f(p.x) - r..=f(p.x) + r {
             for j in f(p.z) - r..=f(p.z) + r {
                 if !self.lawn.contains_key(&(i, j)) {
@@ -451,9 +457,8 @@ impl Flora {
             let d = (q.pos - p).flat();
             q.scale *= ease(PATCH * r as f32, PATCH * r as f32 * 0.7, d);
         }
-        self.grass.fill_instances(&l[0]);
-        self.flower.fill_instances(&l[1]);
-        self.blades = [l[0].len(), l[1].len()];
+        for batch in &mut l { batch.retain(|q| q.scale > 0.015); }
+        self.blades = l;
     }
     /// The nearest thing of some sorts that can be picked or cut.
     pub fn growing(&self, p: Vec3, r: f32, kinds: &[Kind]) -> Option<Grown> {
@@ -484,6 +489,7 @@ impl Flora {
     /// Cuts something down, or lets it stand again. Gives how it looked.
     pub fn fell(&mut self, g: &Grown, gone: bool, solids: &mut Solids) -> Option<Inst> {
         let q = self.tiles.get_mut(&g.key)?.get_mut(g.n)?;
+        self.prepared = None;
         q.gone = gone;
         q.picks = 0;
         let at = q.at;
@@ -498,11 +504,18 @@ impl Flora {
         &self.near[k as usize]
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>) {
-        for (k, c) in self.counts.iter().enumerate() {
-            s.crowds.push(Crowd { mesh: &self.near[k], count: c[0], shadow: true });
-            s.crowds.push(Crowd { mesh: &self.far[k], count: c[1], shadow: false });
+        for (k, batch) in self.batches.iter().enumerate() {
+            // Centre height and conservative radius in local metres, including wind.
+            let (height, radius) = match KINDS[k] {
+                Kind::Silver => (5.0, 7.8),
+                Kind::Bush | Kind::Rock | Kind::Glowcap => (0.7, 2.8),
+                _ => (3.0, 5.2),
+            };
+            s.crowds.push(Crowd { mesh: &self.near[k], instances: &batch[0], height, radius, shadow: true });
+            s.crowds.push(Crowd { mesh: &self.far[k], instances: &batch[1], height, radius, shadow: false });
         }
-        s.crowds.push(Crowd { mesh: &self.grass, count: self.blades[0], shadow: false });
-        s.crowds.push(Crowd { mesh: &self.flower, count: self.blades[1], shadow: false });
+        for (mesh, instances) in [(&self.grass, &self.blades[0]), (&self.flower, &self.blades[1])] {
+            s.crowds.push(Crowd { mesh, instances, height: 0.25, radius: 1.1, shadow: false });
+        }
     }
 }

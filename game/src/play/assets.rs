@@ -24,7 +24,7 @@ impl Studio {
     fn new() -> Studio {
         let queue: Queue = Default::default();
         let (give, made): (Sender<_>, _) = channel();
-        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 12) - 1 {
+        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 4) - 1 {
             let (queue, give) = (queue.clone(), give.clone());
             std::thread::spawn(move || loop {
                 let mut q = queue.0.lock().unwrap();

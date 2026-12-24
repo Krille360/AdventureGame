@@ -147,7 +147,6 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
     p
 }
 struct Tile {
-    n: usize,
     mesh: gl::Mesh,
     water: Option<gl::Mesh>,
     centre: Vec3,
@@ -159,6 +158,7 @@ pub struct Ground {
     jobs: Sender<Job>,
     done: Receiver<(Job, Patch)>,
     pub far: i32,
+    requested: Option<(i32, i32, i32)>,
 }
 /// How many squares of the finest kind a tile is cut into at a distance in tiles.
 fn detail(d: i32) -> usize {
@@ -185,51 +185,55 @@ impl Ground {
                 }
             });
         }
-        Ground { tiles: HashMap::new(), asked: HashMap::new(), jobs, done, far: 13 }
+        Ground { tiles: HashMap::new(), asked: HashMap::new(), jobs, done, far: 13, requested: None }
     }
     /// Asks for what is missing and takes in what is ready. Gives how much of it is done.
     pub fn update(&mut self, p: Vec3, wait: bool) -> f32 {
         let (ci, cj) = ((p.x / SIZE).floor() as i32, (p.z / SIZE).floor() as i32);
-        let mut want: Vec<Job> = Vec::new();
         let f = self.far;
-        for i in ci - f..=ci + f {
-            for j in cj - f..=cj + f {
-                let d = (i - ci).abs().max((j - cj).abs());
-                if (i - ci).pow(2) + (j - cj).pow(2) > f * f {
-                    continue;
-                }
-                let n = detail(d);
-                if self.asked.get(&(i, j)) != Some(&n) {
-                    want.push((i, j, n));
+        if self.requested != Some((ci, cj, f)) {
+            self.requested = Some((ci, cj, f));
+            let mut want: Vec<Job> = Vec::new();
+            for i in ci - f..=ci + f {
+                for j in cj - f..=cj + f {
+                    let d = (i - ci).abs().max((j - cj).abs());
+                    if (i - ci).pow(2) + (j - cj).pow(2) > f * f {
+                        continue;
+                    }
+                    let n = detail(d);
+                    if self.asked.get(&(i, j)) != Some(&n) {
+                        want.push((i, j, n));
+                    }
                 }
             }
-        }
-        want.sort_by_key(|(i, j, _)| (i - ci).pow(2) + (j - cj).pow(2));
-        for w in want {
-            self.asked.insert((w.0, w.1), w.2);
-            let _ = self.jobs.send(w);
+            want.sort_by_key(|(i, j, _)| (i - ci).pow(2) + (j - cj).pow(2));
+            for w in want {
+                self.asked.insert((w.0, w.1), w.2);
+                let _ = self.jobs.send(w);
+            }
+            self.tiles.retain(|k, _| (k.0 - ci).abs() <= f + 2 && (k.1 - cj).abs() <= f + 2);
+            self.asked.retain(|k, _| (k.0 - ci).abs() <= f + 2 && (k.1 - cj).abs() <= f + 2);
         }
         let t = std::time::Instant::now();
         while let Ok(((i, j, n), p)) = self.done.try_recv() {
             if self.asked.get(&(i, j)) == Some(&n) {
                 let mid = SIZE * 0.5;
                 let h = p.verts[p.verts.len() / 2].pos.y;
-                let tile = Tile { n, mesh: gl::Mesh::new(&p.verts, &p.idx, &STATIC), water: p.water.map(|w| gl::Mesh::new(&w.0, &w.1, &STATIC)), centre: v3(i as f32 * SIZE + mid, h, j as f32 * SIZE + mid) };
+                let tile = Tile { mesh: gl::Mesh::new(&p.verts, &p.idx, &STATIC), water: p.water.map(|w| gl::Mesh::new(&w.0, &w.1, &STATIC)), centre: v3(i as f32 * SIZE + mid, h, j as f32 * SIZE + mid) };
                 self.tiles.insert((i, j), tile);
             }
             if !wait && t.elapsed().as_millis() > 3 {
                 break;
             }
         }
-        self.tiles.retain(|k, _| (k.0 - ci).abs() <= f + 2 && (k.1 - cj).abs() <= f + 2);
-        self.asked.retain(|k, _| (k.0 - ci).abs() <= f + 2 && (k.1 - cj).abs() <= f + 2);
         self.tiles.len() as f32 / self.asked.len().max(1) as f32
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>) {
         for t in self.tiles.values() {
             s.fixed.push(Fixed { mesh: &t.mesh, model: Mat4::ID, centre: t.centre, radius: 80.0, shadow: false, two_sided: false, flash: [0.0; 4] });
-            s.water.extend(t.water.as_ref());
+            if let Some(mesh) = &t.water {
+                s.water.push((mesh, v3(t.centre.x, WATER, t.centre.z), SIZE * 0.71));
+            }
         }
-        let _ = self.tiles.values().map(|t| t.n).sum::<usize>();
     }
 }

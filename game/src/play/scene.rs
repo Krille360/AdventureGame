@@ -33,7 +33,7 @@ impl World {
         b.still.iter().for_each(|q| q.draw(s, eye, 900.0));
         let mut sheet = |mesh, p: Vec3, q: Quat, far: f32| {
             if (p - eye).flat() < far {
-                s.figures.push(Figure { mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
+                s.figures.push(Figure { shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
             }
         };
         for (m, p, yaw) in &b.signs {
@@ -264,6 +264,11 @@ impl Play {
             });
         }
         self.falling(&mut s, eye);
+        // Draw opaque surfaces front to back so depth can reject hidden fragments.
+        s.fixed.sort_unstable_by_key(|f| {
+            let d = f.centre - eye;
+            d.dot(d) as u32
+        });
         s
     }
     /// Somebody who fights, with what they carry.
