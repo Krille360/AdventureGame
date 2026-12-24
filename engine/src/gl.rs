@@ -184,6 +184,8 @@ pub enum Attr {
     U8n(u32, i32),
     /// Bytes read as whole numbers.
     U8(u32, i32),
+    /// Signed 16 bit numbers read as -1 to 1.
+    I16n(u32, i32),
 }
 fn layout(stride: usize, attrs: &[Attr], div: u32) {
     let mut off = 0usize;
@@ -204,6 +206,10 @@ fn layout(stride: usize, attrs: &[Attr], div: u32) {
             Attr::U8(i, n) => {
                 attrib_int(i, n, 0x1401, stride as c_int, off as *const c_void);
                 (i, n as usize)
+            }
+            Attr::I16n(i, n) => {
+                attrib(i, n, 0x1402, 1, stride as c_int, off as *const c_void);
+                (i, n as usize * 2)
             }
         };
         enable_attrib(i);

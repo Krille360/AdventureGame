@@ -1,7 +1,9 @@
 uniform float uTime, uNight, uCloud, uBolt;
 uniform vec3 uSun, uSunCol, uSkyTop, uSkyLow, uShade, uEye;
-float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+// Keeps its spread fifteen hundred metres out, where larger factors run out of digits.
+float hash(vec2 p){ vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973)); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+float noise3(vec3 p){ float z=floor(p.z),f=p.z-z; f=f*f*(3.-2.*f); return mix(noise(p.xy+z*vec2(37.,17.)),noise(p.xy+(z+1.)*vec2(37.,17.)),f); }
 vec3 sky(vec3 d){
   float h=max(d.y,0.);
   vec3 c=mix(uSkyLow,uSkyTop,1.-exp(-h*3.2));

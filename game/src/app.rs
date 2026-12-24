@@ -94,6 +94,8 @@ struct App {
     quit: bool,
     /// The world goes on without being drawn, for long tests.
     blind: bool,
+    /// A fixed place to look from and at, for pictures of things.
+    peek: Option<Camera>,
 }
 impl App {
     fn new() -> Result<App, String> {
@@ -113,7 +115,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
+        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -306,6 +308,7 @@ impl App {
         p.graphics = self.set.graphics;
         p.aspect = self.size.0.max(1) as f32 / self.size.1.max(1) as f32 * if p.split && self.decor.is_none() { 0.5 } else { 1. };
         p.w.flora.lod = p.graphics.lod;
+        p.w.flora.quality = p.graphics.surfaces;
         p.w.ground.quality = p.graphics.surfaces;
         let mut adjusted;
         let input = if self.set.invert {
@@ -351,6 +354,11 @@ impl App {
         let mut env = p.env();
         env.ink = self.set.ink * 2.0;
         let cam = Camera { eye: p.view.cam.eye, to: p.view.cam.to, fov: p.view.cam.fov };
+        if let Some(c) = &self.peek {
+            let cam = Camera { eye: c.eye, to: c.to, fov: c.fov };
+            self.r.frame(&cam, &env, &p.scene_for(&cam, env.sun, None));
+            return;
+        }
         if p.split && self.decor.is_none() {
             self.r.frame_half(false, &cam, &env, &p.scene_for(&cam, env.sun, None));
             let v = &p.view2.cam;
@@ -929,6 +937,12 @@ pub fn demo(script: &str) {
                 let h = &p.men[0];
                 println!("{}: at {:.1} {:.1} {:.1} life {:.0}/{:.0} level {} gold {} quest {} foes {} near {:.0} folk {} men {} open {:?} triangles {}", w[1], h.pos.x, h.pos.y, h.pos.z, h.life, h.max, p.s.level(), p.s.get("gold"), p.s.u("quest"), p.foes.len(), p.foes.iter().filter(|f| !f.c.dead).map(|f| (f.c.pos - h.pos).flat()).fold(999.0, f32::min), p.folk.iter().filter(|f| f.c.active).count(), p.men.len(), p.open, a.r.count.get());
                 continue;
+            }
+            "peek" => {
+                // from and to, with heights above the ground there, and perhaps how wide
+                let p = a.play.as_ref().unwrap();
+                let at = |x: f32, y: f32, z: f32| v3(x, p.w.built.solids.height(x, z) + y, z);
+                a.peek = (w.len() > 6).then(|| Camera { eye: at(n(1), n(2), n(3)), to: at(n(4), n(5), n(6)), fov: w.get(7).map_or(0.8, |v| v.parse().unwrap()) });
             }
             "blind" => {
                 // time passes without pictures

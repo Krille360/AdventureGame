@@ -25,18 +25,21 @@ const KINDS: [Kind; 8] = [Kind::Broad, Kind::Pine, Kind::Silver, Kind::Acacia, K
 pub const BOULDER: f32 = 0.6;
 
 /// Leaves scattered over a few balls. Each leaf is lit as if it were the ball, which gives soft, whole crowns.
-fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f32, r: &mut Rng) {
+/// With `fine` there are more of them, smaller, each with a point and a fold along the middle.
+fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f32, fine: bool, r: &mut Rng) {
     let total: f32 = balls.iter().map(|q| q[3] * q[3]).sum();
+    let (leaves, size) = if fine { (leaves * 13 / 5, size * 0.66) } else { (leaves, size) };
     b.next();
     for q in balls {
         let c = v3(q[0], q[1], q[2]);
         // a darker core, so that no sky shows through
-        b.ball(c, v3(q[3] * 0.80, q[3] * 0.80 * flat, q[3] * 0.80), hex(0x6a6a6a), mat::LEAVES, 5);
+        let core = if fine { 0.74 } else { 0.80 };
+        b.ball(c, v3(q[3] * core, q[3] * core * flat, q[3] * core), hex(if fine { 0x565656 } else { 0x6a6a6a }), mat::LEAVES, if fine { 9 } else { 5 });
         for _ in 0..(leaves as f32 * q[3] * q[3] / total) as usize {
             let (u, a) = (r.range(-0.75, 1.0), r.f() * TAU);
             let k = (1.0 - u * u).sqrt();
             let n = v3(a.cos() * k, u, a.sin() * k);
-            let p = c + v3(n.x, n.y * flat, n.z) * (q[3] * r.range(0.82, 1.04));
+            let p = c + v3(n.x, n.y * flat, n.z) * (q[3] * r.range(if fine { 0.74 } else { 0.82 }, 1.04));
             if balls.iter().any(|o| o != q && (p - v3(o[0], o[1], o[2])).len() < o[3] * 0.72) {
                 continue;
             }
@@ -44,9 +47,25 @@ fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f3
             let side = tilt.cross(v3(0.13, 1.0, 0.09)).norm();
             let down = side.cross(tilt);
             let s = size * r.range(0.75, 1.25);
-            let tone = Rgb(128, 128, 128).lit(0.80 + 0.26 * (u * 0.5 + 0.5) + r.range(-0.07, 0.07));
+            // deep inside the crown it is darker
+            let inside = if fine { 0.90 + 0.12 * ease(0.74, 1.0, ((p - c).len() / q[3]).min(1.0)) } else { 1.0 };
+            let tone = Rgb(128, 128, 128).lit((0.80 + 0.26 * (u * 0.5 + 0.5) + r.range(-0.07, 0.07)) * inside);
             let vein = (n * 0.72 + tilt * 0.28).norm();
             let i = b.verts.len() as u32;
+            if fine {
+                // turned around its own stalk, so that no two hang alike
+                let g = r.range(-0.7, 0.7);
+                let (side, down) = (side * g.cos() + down * g.sin(), down * g.cos() - side * g.sin());
+                for (x, y, up) in [(0.0f32, 0.95f32, 0.0f32), (0.46, 0.38, 0.0), (0.50, -0.30, 0.0), (0.0, -1.30, -0.22), (-0.50, -0.30, 0.0), (-0.46, 0.38, 0.0), (0.0, 0.02, 0.10)] {
+                    let normal = (vein + side * (x * 0.55)).norm();
+                    let fold = tilt * (s * (0.22 * x.abs() - up));
+                    b.verts.push(vert(p + side * (x * s) + down * (y * s) - fold, normal, tone.lit(1.0 - y * 0.07 + if x == 0.0 { 0.07 } else { 0.0 }), mat::LEAVES, b.part));
+                }
+                for k in 0..6 {
+                    b.idx.extend([i + 6, i + k, i + (k + 1) % 6]);
+                }
+                continue;
+            }
             for (x, y) in [(0.0, 1.0), (0.62, 0.0), (0.0, -1.15), (-0.62, 0.0)] {
                 let normal = (vein + side * (x * 0.31)).norm();
                 let fold = tilt * (s * 0.16 * x.abs());
@@ -56,54 +75,136 @@ fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f3
         }
     }
 }
+/// Paints what was made in middle grey.
+fn paint(l: &mut [Vert], c: Rgb) {
+    for v in l {
+        let k = v.colour[0] as f32 / 128.0;
+        let f = |c: u8| (c as f32 * k).min(255.) as u8;
+        v.colour = [f(c.0), f(c.1), f(c.2), v.colour[3]];
+    }
+}
+/// A clipped bush in a garden, with leaves instead of a smooth skin.
+pub fn shrub(b: &mut Builder, r: Vec3, c: Rgb, seed: f32) {
+    let w = r.x.max(r.z);
+    if r.y < w * 0.3 {
+        b.ball(Vec3::ZERO, r, c, mat::LEAVES, 14);
+        return;
+    }
+    let mut one = Builder::new();
+    let size = (0.055 + 0.030 * w).min(0.16) / w;
+    let n = (2.6 / (size * size)).min(5200.0) as usize;
+    crown(&mut one, &[[0., 0., 0., 1.0]], n * 5 / 13, size / 0.66, 1.0, true, &mut Rng::new((seed.abs() * 131.0) as u32 | 1));
+    paint(&mut one.verts, c);
+    b.push(Mat4::trs(Vec3::ZERO, Quat::ID, r));
+    b.append(&one.verts, &one.idx);
+    b.pop();
+}
 /// The crown of the tree that a whole city lives under.
 pub fn great_crown(b: &mut Builder) {
     let at = b.verts.len();
-    crown(b, &[[0., 34., 0., 9.5], [10., 29., 3., 7.5], [-9., 30., -4., 8.], [2., 28., -11., 7.5], [-3., 28., 11., 7.5], [8., 26., -8., 5.5], [-9., 25., 8., 5.5]], 4200, 1.15, 0.9, &mut Rng::new(77));
-    for v in &mut b.verts[at..] {
-        let k = v.colour[0] as f32 / 128.0;
-        v.colour = [(0x7c as f32 * k).min(255.) as u8, (0xc4 as f32 * k).min(255.) as u8, (0xa8 as f32 * k).min(255.) as u8, mat::LEAVES];
+    crown(b, &[[0., 34., 0., 9.5], [10., 29., 3., 7.5], [-9., 30., -4., 8.], [2., 28., -11., 7.5], [-3., 28., 11., 7.5], [8., 26., -8., 5.5], [-9., 25., 8., 5.5]], 4200, 1.15, 0.9, false, &mut Rng::new(77));
+    paint(&mut b.verts[at..], hex(0x7cc4a8));
+}
+/// A trunk that stands on its roots: they run out from it as ridges, and the bark is furrowed all the way up.
+fn trunk(b: &mut Builder, h: f32, r: f32, c: Rgb, care: usize, seed: f32) {
+    let (sides, rings) = ([7, 16, 48][care], [5, 14, 52][care]);
+    let sunk = 0.35;
+    let at = |a: f32, y: f32| {
+        let low = (-y.max(0.0) * 2.7).exp();
+        let lobes = (0.5 + 0.5 * (a * 5.0 + seed + 0.8 * (a * 2.0 + seed).sin()).cos()).powf(1.6);
+        let mut d = r * lerp(1.0, 0.52, (y / h).clamp(0.0, 1.0)) + r * low * (0.28 + 1.55 * lobes) + r * 0.5 * (-y).max(0.0);
+        if care > 0 {
+            d *= 1.0 + 0.030 * (a * 11.0 + 1.6 * (y * 1.7 + a * 2.0).sin()).sin() * (1.0 - low * 0.5);
+        }
+        if care > 1 {
+            d *= 1.0 + 0.020 * (a * 23.0 - 2.1 * (y * 2.9 + a).sin()).sin() + 0.012 * (a * 5.0 + y * 7.0).sin();
+        }
+        let sway = v3((y * 0.9 + seed).sin() - seed.sin(), 0., (y * 0.7 + seed * 2.0).cos() - (seed * 2.0).cos()) * 0.05;
+        v3(a.sin() * d, y, a.cos() * d) + sway
+    };
+    b.next();
+    let base = b.verts.len() as u32;
+    for i in 0..=rings {
+        // closer together where the roots leave the trunk
+        let t = i as f32 / rings as f32;
+        let y = t.powf(1.7) * (h + sunk) - sunk;
+        for k in 0..=sides {
+            let a = k as f32 / sides as f32 * TAU;
+            let e = 0.02;
+            let n = (at(a + e, y) - at(a - e, y)).cross(at(a, y + e) - at(a, y - e)).norm() * -1.0;
+            let n = if n.dot(v3(a.sin(), 0., a.cos())) < 0.0 { n * -1.0 } else { n };
+            let furrow = if care > 0 { 0.05 * (a * 11.0 + 1.6 * (y * 1.7 + a * 2.0).sin()).sin() } else { 0.0 };
+            // green on the side the weather comes from
+            let moss = if care > 0 { 0.55 * ease(0.9, 0.0, y) * ease(-0.1, 0.8, (a - 0.6).cos()) } else { 0.0 };
+            let col = c.lit(0.96 + furrow - 0.14 * ease(0.35, 0.0, y)).mix(hex(0x66773a), moss * 0.6);
+            b.verts.push(vert(at(a, y), n, col, mat::BARK, b.part));
+        }
+    }
+    let w = sides as u32 + 1;
+    for i in 0..rings as u32 {
+        for k in 0..sides as u32 {
+            let q = base + i * w + k;
+            b.idx.extend([q, q + 1, q + w + 1, q, q + w + 1, q + w]);
+        }
     }
 }
-fn trunk(b: &mut Builder, h: f32, r: f32, c: Rgb) {
-    b.next().lathe(Vec3::ZERO, &[(r * 1.9, -0.4), (r * 1.35, 0.15), (r, 0.7), (r * 0.80, h * 0.5), (r * 0.55, h)], 8, c, mat::WOOD);
+/// Branches from the trunk out into each part of the crown, and twigs from those.
+fn branches(b: &mut Builder, from: f32, r: f32, balls: &[[f32; 4]], c: Rgb, care: usize, rng: &mut Rng) {
+    if care == 0 {
+        return;
+    }
+    let n = [1, 3, 9][care];
+    for q in balls {
+        let to = v3(q[0], q[1], q[2]);
+        if to.flat() < 0.3 {
+            continue;
+        }
+        let start = v3(0., from + (to.y - from) * 0.35 * rng.f(), 0.);
+        let bow = v3(to.x * 0.35, (to.y - start.y) * -0.10, to.z * 0.35);
+        let line = |t: f32| start.lerp(to, t) + bow * (t * (1.0 - t) * 1.6);
+        let pts: Vec<(Vec3, f32, Rgb)> = (0..=n).map(|i| i as f32 / n as f32).map(|t| (line(t), r * lerp(0.52, 0.14, t), c.lit(0.92))).collect();
+        b.next().tube(&pts, [4, 6, 14][care], mat::BARK);
+        if care > 1 {
+            for k in 0..4 {
+                let t = 0.45 + k as f32 * 0.15;
+                let p = line(t);
+                let d = v3(rng.range(-1., 1.), rng.range(0.2, 1.0), rng.range(-1., 1.)).norm() * (q[3] * 0.75);
+                b.next().tube(&[(p, r * 0.17, c.lit(0.9)), (p + d * 0.5 + v3(0., -0.05, 0.), r * 0.11, c.lit(0.9)), (p + d, r * 0.03, c)], 7, mat::BARK);
+            }
+        }
+    }
 }
-fn shape(k: Kind, near: bool) -> Builder {
+/// `care`: 0 from afar, 1 as usual, 2 for the highest settings and right by it.
+fn shape(k: Kind, care: usize) -> Builder {
     let mut b = Builder::new();
     let mut r = Rng::new(31 + k as u32);
+    let (near, fine) = (care > 0, care > 1);
     let q = |n: usize| if near { n } else { n / 14 };
     let s = |v: f32| if near { v } else { v * 3.0 };
-    let bark = |c: u32| hex(c);
     match k {
         Kind::Broad => {
-            trunk(&mut b, 3.9, 0.30, bark(0x7a5648));
-            if near {
-                for i in 0..6 {
-                    let dir = Vec3::heading(i as f32 * TAU / 6.);
-                    b.next().bar(dir * 0.15 + Vec3::Y * 0.45, dir * 0.84 - Vec3::Y * 0.07, 0.15, 0.04, 6, bark(0x684339), mat::WOOD);
-                }
-                b.next().bar(v3(0., 2.4, 0.), v3(1.1, 3.6, 0.3), 0.13, 0.07, 5, bark(0x7a5648), mat::WOOD);
-                b.next().bar(v3(0., 2.7, 0.), v3(-1.0, 3.7, -0.5), 0.12, 0.06, 5, bark(0x7a5648), mat::WOOD);
-            }
-            crown(&mut b, &[[0., 4.6, 0., 1.75], [1.25, 3.9, 0.3, 1.25], [-1.1, 4.0, -0.5, 1.3], [0.2, 3.8, -1.25, 1.15], [-0.3, 3.7, 1.2, 1.15], [0.6, 5.4, -0.3, 1.0]], q(2300), s(0.165), 0.92, &mut r);
+            let l = [[0., 4.6, 0., 1.75], [1.25, 3.9, 0.3, 1.25], [-1.1, 4.0, -0.5, 1.3], [0.2, 3.8, -1.25, 1.15], [-0.3, 3.7, 1.2, 1.15], [0.6, 5.4, -0.3, 1.0]];
+            trunk(&mut b, 3.9, 0.29, hex(0x7a5a48), care, 0.4);
+            branches(&mut b, 2.1, 0.29, &l, hex(0x7a5a48), care, &mut r);
+            crown(&mut b, &l, q(2300), s(0.165), 0.92, fine, &mut r);
         }
         Kind::Glowcap => {
             for (x, z, h, w) in [(0.0, 0.0, 0.30, 0.17), (0.16, 0.08, 0.20, 0.11), (-0.12, 0.12, 0.15, 0.09)] {
-                b.next().bar(v3(x, 0., z), v3(x, h, z), 0.035, 0.025, 6, hex(0xe6e2ea), mat::PLAIN);
-                b.next().lathe(v3(x, h - 0.03, z), &[(w, 0.0), (w * 0.86, w * 0.35), (w * 0.45, w * 0.66), (0.0, w * 0.74)], 10, Rgb(150, 150, 150), mat::GLOW);
+                b.next().bar(v3(x, 0., z), v3(x, h, z), 0.035, 0.025, [6, 8, 18][care], hex(0xe6e2ea), mat::PLAIN);
+                b.next().lathe(v3(x, h - 0.03, z), &[(w, 0.0), (w * 0.86, w * 0.35), (w * 0.45, w * 0.66), (0.0, w * 0.74)], [10, 14, 32][care], Rgb(150, 150, 150), mat::GLOW);
             }
         }
         Kind::Pine => {
-            trunk(&mut b, 5.4, 0.27, bark(0x674a40));
+            trunk(&mut b, 5.4, 0.25, hex(0x674a40), care, 1.9);
             // boughs in storeys
-            let n = if near { 7 } else { 4 };
+            let n = [4, 7, 11][care];
             b.next();
             for i in 0..n {
                 let t = i as f32 / (n - 1) as f32;
                 let (y, rad) = (1.3 + t * 4.6, lerp(1.75, 0.42, t));
                 let c = Rgb(128, 128, 128).lit(0.86 + 0.18 * t);
                 b.next();
-                let m = if near { 13 } else { 7 };
+                let m = [7, 13, 15][care];
                 for j in 0..m {
                     // each storey is a star of drooping boughs
                     let a0 = j as f32 / m as f32 * TAU + i as f32 * 0.7;
@@ -119,14 +220,15 @@ fn shape(k: Kind, near: bool) -> Builder {
                     b.idx.extend([i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0 + 4, i0 + 2, i0 + 1, i0 + 4, i0 + 3, i0 + 2]);
                     if near {
                         // Alternating sprays along each side soften the triangular tiers.
-                        for k in 0..7 {
+                        let sprays = if fine { 30 } else { 7 };
+                        for k in 0..sprays {
                             let side = if k % 2 == 0 { 1. } else { -1. };
-                            let t = 0.38 + k as f32 * 0.087;
+                            let t = 0.38 + k as f32 / sprays as f32 * 0.61;
                             let a = a0 + side * w * (1. - t);
                             let root = top.lerp(p(a, tip, y - rad * 0.14), t);
-                            let leaf = p(a + side * w * 0.64, tip * (t + 0.18), root.y - rad * r.range(0.10, 0.29));
+                            let leaf = p(a + side * w * r.range(0.45, 0.80), tip * (t + r.range(0.12, 0.22)), root.y - rad * r.range(0.08, 0.27));
                             let index = b.verts.len() as u32;
-                            let cross = p(a + PI * 0.5, 0.081 * rad, 0.);
+                            let cross = p(a + PI * 0.5, if fine { 0.036 } else { 0.081 } * rad, 0.);
                             for (v, light) in [(root - cross, 0.83), (root + cross, 1.03), (leaf, 1.21)] {
                                 b.verts.push(vert(v, nrm, c.lit(light), mat::LEAVES, b.part));
                             }
@@ -137,14 +239,18 @@ fn shape(k: Kind, near: bool) -> Builder {
             }
         }
         Kind::Silver => {
-            trunk(&mut b, 9.0, 0.38, bark(0xe2dde0));
-            crown(&mut b, &[[0., 9.1, 0., 1.7], [1.7, 7.6, 0.5, 1.45], [-1.6, 7.9, -0.6, 1.5], [0.4, 6.9, -1.8, 1.35], [-0.5, 6.6, 1.7, 1.3], [1.0, 5.4, 1.0, 0.9]], q(2400), s(0.165), 0.8, &mut r);
+            let l = [[0., 9.1, 0., 1.7], [1.7, 7.6, 0.5, 1.45], [-1.6, 7.9, -0.6, 1.5], [0.4, 6.9, -1.8, 1.35], [-0.5, 6.6, 1.7, 1.3], [1.0, 5.4, 1.0, 0.9]];
+            trunk(&mut b, 9.0, 0.36, hex(0xe2dde0), care, 2.8);
+            branches(&mut b, 4.6, 0.32, &l, hex(0xe2dde0), care, &mut r);
+            crown(&mut b, &l, q(2400), s(0.165), 0.8, fine, &mut r);
         }
         Kind::Acacia => {
-            trunk(&mut b, 4.8, 0.26, bark(0x7a5540));
-            crown(&mut b, &[[0., 4.9, 0., 1.9], [1.7, 4.7, 0.4, 1.4], [-1.6, 4.75, -0.5, 1.5], [0.3, 4.7, -1.6, 1.3], [-0.4, 4.75, 1.6, 1.3]], q(2000), s(0.150), 0.42, &mut r);
+            let l = [[0., 4.9, 0., 1.9], [1.7, 4.7, 0.4, 1.4], [-1.6, 4.75, -0.5, 1.5], [0.3, 4.7, -1.6, 1.3], [-0.4, 4.75, 1.6, 1.3]];
+            trunk(&mut b, 4.8, 0.25, hex(0x7a5540), care, 4.1);
+            branches(&mut b, 2.9, 0.26, &l, hex(0x7a5540), care, &mut r);
+            crown(&mut b, &l, q(2000), s(0.150), 0.42, fine, &mut r);
         }
-        Kind::Bush => crown(&mut b, &[[0., 0.5, 0., 0.75], [0.6, 0.38, 0.2, 0.52], [-0.5, 0.42, -0.3, 0.58]], q(620), s(0.105), 0.9, &mut r),
+        Kind::Bush => crown(&mut b, &[[0., 0.5, 0., 0.75], [0.6, 0.38, 0.2, 0.52], [-0.5, 0.42, -0.3, 0.58]], q(620), s(0.105), 0.9, fine, &mut r),
         Kind::Pebble => {
             // a few round ones that the rain has washed together
             for i in 0..7 {
@@ -153,9 +259,9 @@ fn shape(k: Kind, near: bool) -> Builder {
                 let k = [0.115, 0.095, 0.075, 0.085, 0.06, 0.05, 0.045][i];
                 let c = v3(a.sin() * d, k * 0.42, a.cos() * d);
                 let tone = Rgb(128, 128, 128).lit(r.range(0.82, 1.16));
-                let (n, turn) = (if near { 9 } else { 4 }, r.range(0.0, TAU));
+                let (n, turn) = ([4, 9, 18][care], r.range(0.0, TAU));
                 b.next().push(Mat4::trs(c, Quat::euler(v3(r.range(-0.25, 0.25), turn, r.range(-0.25, 0.25))), Vec3::ONE));
-                b.ball(Vec3::ZERO, v3(k * r.range(0.95, 1.25), k * r.range(0.55, 0.72), k * r.range(0.8, 1.0)), tone, mat::PLAIN, n);
+                b.ball(Vec3::ZERO, v3(k * r.range(0.95, 1.25), k * r.range(0.55, 0.72), k * r.range(0.8, 1.0)), tone, mat::ROCK, n);
                 b.pop();
             }
         }
@@ -165,10 +271,12 @@ fn shape(k: Kind, near: bool) -> Builder {
                 let e = egg(p, v3(0., 0.05, 0.), v3(1.0, 0.72, 0.92));
                 // a few flat faces, as if it had been split
                 let cut_ = [v3(0.7, 0.6, 0.2), v3(-0.5, 0.7, 0.5), v3(0.1, 0.5, -0.8), v3(-0.8, 0.1, -0.4), v3(0.4, 0.2, 0.9), v3(0.0, 1.0, 0.1)].iter().fold(e, |a, d| cut(a, p.dot(d.norm()) - 0.66, 0.10));
-                cut_ + n(3.1, 0.4) * 0.35
+                // weathered: ledges and hollows that only show from close by
+                let worn = if fine { ((p.y * 17.0 + (p.x * 4.0).sin() + (p.z * 5.0).sin()).sin().max(0.0)) * 0.012 + ((p.x * 13.0 + p.y * 5.0).sin() * (p.z * 11.0 - p.y * 7.0).sin()) * 0.014 } else { 0.0 };
+                cut_ + n(3.1, 0.4) * 0.35 + worn
             };
-            let s = carve(f, v3(-1.3, -0.9, -1.3), v3(1.3, 1.1, 1.3), if near { 0.10 } else { 0.28 });
-            let v: Vec<Vert> = s.pos.iter().zip(&s.normal).map(|(p, n)| vert(*p, *n, Rgb(128, 128, 128).lit(0.86 + 0.20 * ease(-0.2, 0.8, n.y)), mat::PLAIN, 3)).collect();
+            let s = carve(f, v3(-1.3, -0.9, -1.3), v3(1.3, 1.1, 1.3), [0.28, 0.10, 0.042][care]);
+            let v: Vec<Vert> = s.pos.iter().zip(&s.normal).map(|(p, n)| vert(*p, *n, Rgb(128, 128, 128).lit(0.86 + 0.20 * ease(-0.2, 0.8, n.y)), mat::ROCK, 3)).collect();
             b.append(&v, &s.idx);
         }
     }
@@ -282,6 +390,7 @@ const TILE: f64 = 96.0;
 const PATCH: f32 = 8.0;
 
 pub struct Flora {
+    close: Vec<gl::Mesh>,
     near: Vec<gl::Mesh>,
     far: Vec<gl::Mesh>,
     grass: gl::Mesh,
@@ -289,13 +398,15 @@ pub struct Flora {
     flower: gl::Mesh,
     tiles: HashMap<(i32, i32), Vec<Plant>>,
     lawn: HashMap<(i32, i32), [Vec<Inst>; 2]>,
-    batches: Vec<[Vec<Inst>; 2]>,
+    batches: Vec<[Vec<Inst>; 3]>,
     blades: [Vec<Inst>; 2],
     patches: [Vec<Cluster>; 2],
-    prepared: Option<(Vec3, u8, f32)>,
+    prepared: Option<(Vec3, [u8; 2], f32)>,
     city: Vec<[f32; 2]>,
     pub reach: f32,
     pub lod: u8,
+    /// How closely surfaces are looked at: at the two highest settings the nearest trees are made with more care.
+    pub quality: u8,
     /// The day it is, for what grows back.
     pub today: f64,
 }
@@ -316,8 +427,9 @@ impl Flora {
     pub fn new(city: Vec<[f32; 2]>) -> Flora {
         let up = |b: Builder| b.upload().instanced::<Inst>(&INSTANCE);
         Flora {
-            near: KINDS.iter().map(|k| up(shape(*k, true))).collect(),
-            far: KINDS.iter().map(|k| up(shape(*k, false))).collect(),
+            close: Vec::new(),
+            near: KINDS.iter().map(|k| up(shape(*k, 1))).collect(),
+            far: KINDS.iter().map(|k| up(shape(*k, 0))).collect(),
             grass: up(tuft(false,false)),
             meadow: up(tuft(false,true)),
             flower: up(tuft(true,false)),
@@ -330,6 +442,7 @@ impl Flora {
             city,
             reach: 300.0,
             lod: 2,
+            quality: 3,
             today: 0.0,
         }
     }
@@ -474,7 +587,7 @@ impl Flora {
         // outstanding streaming work, a graphics change or a felled tree.
         if self.prepared.is_some_and(|(at, lod, reach)| {
             let d = p - at;
-            lod == self.lod && reach == self.reach && d.x*d.x + d.z*d.z < 0.64
+            lod == [self.lod, self.quality] && reach == self.reach && d.x*d.x + d.z*d.z < 0.64
         }) { return; }
         let mut made = 0;
         let mut ring: Vec<(i32, i32)> = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).collect();
@@ -487,8 +600,12 @@ impl Flora {
                 self.tiles.insert(k, l);
             }
         }
-        self.prepared = (made < budget).then_some((p, self.lod, self.reach));
+        self.prepared = (made < budget).then_some((p, [self.lod, self.quality], self.reach));
         let lod = self.lod.min(3) as usize;
+        let close = match self.quality { 0..=4 => 0.0, 5 => 13.0, _ => 24.0 };
+        if close > 0.0 && self.close.is_empty() {
+            self.close = KINDS.iter().map(|k| shape(*k, 2).upload().instanced::<Inst>(&INSTANCE)).collect();
+        }
         let lists = &mut self.batches;
         for batch in lists.iter_mut().flatten() { batch.clear(); }
         for (k, l) in &self.tiles {
@@ -498,7 +615,8 @@ impl Flora {
             for q in l.iter().filter(|q| !q.gone || q.kind == Kind::Pebble && self.today >= q.day + 2.0) {
                 let d = (q.at.pos - p).flat();
                 if d < self.reach && (q.kind != Kind::Bush || d < 170.0) && (!matches!(q.kind, Kind::Glowcap | Kind::Pebble) || d < 95.0) {
-                    lists[q.kind as usize][(d > [32., 48., 70., 96.][lod]) as usize].push(q.at);
+                    let list = if d < close { 2 } else { (d > [32., 48., 70., 96.][lod]) as usize };
+                    lists[q.kind as usize][list].push(q.at);
                 }
             }
         }
@@ -592,7 +710,7 @@ impl Flora {
         Some(at)
     }
     pub fn tree(&self, k: Kind) -> &gl::Mesh {
-        &self.near[k as usize]
+        if self.quality > 4 && !self.close.is_empty() { &self.close[k as usize] } else { &self.near[k as usize] }
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>) {
         for (k, batch) in self.batches.iter().enumerate() {
@@ -605,6 +723,9 @@ impl Flora {
             };
             s.crowds.push(Crowd { clusters: &[], mesh: &self.near[k], instances: &batch[0], height, radius, shadow: true });
             s.crowds.push(Crowd { clusters: &[], mesh: &self.far[k], instances: &batch[1], height, radius, shadow: false });
+            if !batch[2].is_empty() {
+                s.crowds.push(Crowd { clusters: &[], mesh: &self.close[k], instances: &batch[2], height, radius, shadow: true });
+            }
         }
         let grass = if s.graphics.surfaces >= 3 { &self.meadow } else { &self.grass };
         for (i, mesh) in [grass, &self.flower].into_iter().enumerate() {

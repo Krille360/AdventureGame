@@ -1,7 +1,7 @@
 in vec3 vPos, vNorm, vLocal;
 uniform float uLighting, uShadows, uSurfaces, uWater;
 in vec4 vCol;
-in vec2 vUv;
+in vec2 vUv, vAt;
 flat in float vMat, vPart;
 layout(location=0) out vec4 oCol;
 layout(location=1) out vec4 oNorm;
@@ -49,6 +49,29 @@ float visible(vec2 uv){
 vec2 projectPlane(vec3 p,vec3 n){
   return abs(n.y)>.75?p.xz:vec2(abs(n.x)>abs(n.z)?p.z:p.x,p.y);
 }
+// Which way something grows across a surface, per metre, from how it changes on the screen.
+vec3 slope(vec3 n,float h){
+  vec3 a=dFdx(vPos),b=dFdy(vPos),r=cross(b,n),q=cross(n,a);
+  float d=dot(a,r);
+  return sign(d)*(dFdx(h)*r+dFdy(h)*q)/max(abs(d),1e-12);
+}
+// The light sees hollows and bumps of so many metres that the shape itself does not have.
+vec3 dent(vec3 n,float h,float k){
+  vec3 g=slope(n,h)*k; float l=length(g);
+  return normalize(n-g*min(1.,1.6/max(l,1e-4)));
+}
+// The top of a street, from 0 between the stones to 1: each is worn round and set a little differently.
+float paving(vec2 q,out vec2 id,out vec2 f){
+  q.x+=.5*mod(floor(q.y),2.); id=floor(q); f=fract(q)-.5;
+  float r=hash(id),s=hash(id+19.7),round_=.05+.09*s;
+  vec2 d=abs(f)-(.468-.024*r-round_);
+  float e=length(max(d,0.))+min(max(d.x,d.y),0.)-round_+.034*(noise(q*5.3+id)-.5);
+  float h=1.-smoothstep(-.082,.010,e);
+  h*=.90+.10*r+dot(f,vec2(r,s)-.5)*.20-.14*dot(f,f);
+  // one in five has split
+  if(s>.80) h-=.40*h*(1.-smoothstep(0.,.018,abs(dot(f,normalize(vec2(r-.9,.7)))+.13*(noise(q*4.+r*9.)-.5))));
+  return h;
+}
 void main(){
   // Project the doorway onto each view ray. Only replace pixels behind it.
   if(uThreshold>0.5){
@@ -71,6 +94,11 @@ void main(){
   float range=length(vPos-uEye);
   float quality=min(uSurfaces/3.,1.);
   float detail=quality*(1.-smoothstep(12.,56.+14.*uSurfaces,range));
+  // Ultra and Extreme: what is close by has hollows, grain and wear of its own.
+  float fine=clamp(uSurfaces-4.,0.,2.);
+  float close=fine>0.?1.-smoothstep(5.+6.*fine,12.+9.*fine,range):0.;
+  float inset=1.,wax=0.,polish=60.;
+  bool own=vAt.x>-127.;
   vec2 wall=projectPlane(vPos,n);
   bool skin=vMat==1.||vMat==19.||vMat==25.||vMat==28.;
   if(vMat==19.||vMat==25.){
@@ -167,6 +195,36 @@ void main(){
         n=normalize(n+detail*vec3(bevel.x,0.,bevel.y)*.65*(1.-grout));
         c*=1.+detail*(.12*((noise(p*16.)-.5)*visible(p*16.))+.07*dot(bevel,uSun.xz));
       }
+      if(close>0.&&up0>.7){
+        // Follow the look down between the stones until it meets something.
+        vec3 flat_=c; vec3 whole=normalize(vNorm);
+        vec2 q0=p*1.25+bw*.25; float deep=(.040+.014*fine)*close;
+        int steps=fine>1.5?16:9; float s=1./float(steps),t=0.,was=1.,h=1.;
+        vec2 dq=-v.xz/max(v.y,.16)*deep*1.25; dq*=min(1.,.55/max(length(dq),1e-5));
+        for(int i=0;i<steps;i++){ h=paving(q0+dq*t,id,f); if(1.-t<=h) break; was=1.-t-h; t+=s; }
+        float over=max(h-(1.-t),0.); t=max(0.,t-s*over/max(over+was,1e-4));
+        vec2 qh=q0+dq*t; h=paving(qh,id,f);
+        vec2 a_,b_; const float e_=.016;
+        vec2 g=vec2(paving(qh+vec2(e_,0.),a_,b_)-h,paving(qh+vec2(0.,e_),a_,b_)-h)/e_*deep*1.25;
+        float tone=hash(id+3.1),grain=noise(qh*23.),dust=noise(qh*61.)-.5,pit=smoothstep(.70,.86,noise(qh*31.+7.));
+        vec3 stone=(vMat==16.?vec3(.80,.835,.82):vMat==17.?vec3(.63,.65,.68):vec3(.735,.685,.605))*(.80+.30*tone);
+        stone=mix(stone,stone*vec3(1.07,.98,.88),smoothstep(.3,.9,hash(id+8.)));
+        stone*=1.+.20*(noise(qh*3.1+id)-.5)+.16*(grain-.5)+.12*dust-.20*pit;
+        // earth and moss lie between them
+        vec3 earth=mix(vec3(.45,.365,.265),vec3(.375,.425,.20),smoothstep(.47,.66,noise(p*.9+3.)))*(.76+.55*noise(qh*37.));
+        if(vMat==16.) earth=mix(earth,vec3(.45,.50,.49),.6);
+        float gap=1.-smoothstep(.16,.52,h+.10*dust);
+        vec3 done=mix(stone,earth,gap)*mix(.60,1.,smoothstep(.02,.80,h));
+        g+=(vec2(noise(qh*40.),noise(qh*40.+31.))-.5)*(.16+.20*gap);
+        n=normalize(mix(n,normalize(whole-vec3(g.x,0.,g.y)*.95),close));
+        c=mix(flat_,done,close);
+        if(fine>1.5&&uSun.y>.06){
+          // and the sun does not reach the bottom of every gap
+          vec2 ds=uSun.xz/max(uSun.y,.22)*deep*1.25; float shut=0.;
+          for(int i=1;i<=5;i++){ float k=float(i)*.17; shut=max(shut,paving(qh+ds*k,a_,b_)-h-k); }
+          inset=1.-.85*close*smoothstep(.02,.22,shut);
+        }
+      }
     }
     if(detail>0.){
       float grit=(noise(p*32.)-.5)*visible(p*32.);
@@ -175,7 +233,63 @@ void main(){
       c=mix(c,c*vec3(.69,.78,.85),uWet*smoothstep(.46,.79,n2)*detail);
     }
     gloss=uWet*(.22+.56*smoothstep(.46,.79,n2));
-  } else if(vMat==9.) c*=.94+.10*noise(vec2(vPos.y*9.+vPos.x*2.,vPos.z*2.+vPos.x*7.));
+  } else if(vMat==9.){
+    if(close<1.) c*=mix(.94+.10*noise(vec2(vPos.y*9.+vPos.x*2.,vPos.z*2.+vPos.x*7.)),1.,close);
+    if(close>0.){
+      vec2 g=own?vAt:vec2(wall.y,wall.x)+8.; float sort=own?g.y:0.;
+      bool boards=sort>50.,laid=sort>100.,sawn=sort<-33.;
+      float seed=fract(vPart*7.31)*9.; g.y-=laid?110.:boards?64.:sawn?-64.:0.;
+      float h=0.,seam=0.; vec3 w=c;
+      if(sawn){
+        // the rings of the tree, and the cracks it got while drying
+        vec2 m=vec2(fract(g.x)-.5,g.y); m*=1.+.10*noise(m*9.+seed); float r=length(m);
+        float rings=sin((r+.006*noise(m*31.+seed))*330.);
+        w*=.90+.10*rings*visible(vec2(r*52.))+.10*(noise(g*61.)-.5);
+        h=.0004*rings-.004*(1.-smoothstep(0.,.10,abs(fract(atan(m.y,m.x)*.95+seed)-.5)))*smoothstep(.0,.05,r);
+      } else {
+        float row=0.,y=0.;
+        if(boards){
+          row=floor(g.y/.19); y=(fract(g.y/.19)-.5)*.19; seed+=hash(vec2(row,seed))*17.;
+          float gap=.095-abs(y)-.0012*noise(vec2(g.x*7.,row));
+          if(laid){ float at=(g.x+hash(vec2(row,3.7))*3.)/2.7; seed+=floor(at)*3.3; gap=min(gap,.5*2.7-abs(fract(at)-.5)*2.7);
+            // two nails at each end
+            vec2 nail=vec2(1.35-abs(fract(at)-.5)*2.7-.045,abs(y)-.055); float d=length(nail);
+            w=mix(w,vec3(.16,.14,.14),1.-smoothstep(.0050,.0075,d)); h+=.0015*(1.-smoothstep(.004,.012,d)); }
+          float px=max(length(vec2(dFdx(g.y),dFdy(g.y))),.0004);
+          float width=laid?.0048:.0032;
+          seam=1.-smoothstep(width-px*.7,width+px*.7,gap);
+          if(seam>0.&&laid){
+            // how far down one sees: the far edge of the gap is in the way when looking across it
+            vec3 across=slope(n,g.y); float look=abs(dot(v,across))/max(dot(v,n),.12);
+            seam*=.55+.45*exp(-look*.9);
+          }
+          h-=.0026*(1.-smoothstep(0.,.013,gap));
+          w*=.83+.34*hash(vec2(row+seed,floor(seed*3.)));
+          w=mix(w,w*vec3(1.06,.98,.86),hash(vec2(seed,row+4.)));
+        } else y=g.y;
+        // knots push the grain aside
+        vec2 cell=vec2(g.x/1.15+seed,floor(seed)+floor(g.y/.24)); vec2 k=vec2(fract(cell.x)*1.15,fract(g.y/.24)*.24);
+        float has=step(.62,hash(floor(cell))); vec2 kn=k-vec2(.3+.5*hash(floor(cell)+5.),.07+.10*hash(floor(cell)+9.)); kn.x*=.42; float kd=length(kn);
+        float yy=g.y+.030*(noise(vec2(g.x*.9+seed*5.,g.y*7.))-.5)+has*.020*exp(-kd*42.)*sign(kn.y);
+        vec2 r=vec2(yy*31.+2.6*noise(vec2(g.x*.55+seed*3.,g.y*4.)),g.x*.35);
+        float ring=abs(fract(r.x)-.5)*2.; ring=smoothstep(.10,.95,ring);
+        float fibre=noise(vec2(g.x*5.+seed*7.,yy*230.)),fibre2=noise(vec2(g.x*2.2+seed,yy*88.));
+        float vr=visible(vec2(r.x)),vf=visible(vec2(yy*150.)),vm=visible(vec2(yy*60.));
+        w*=1.+vr*(.23*(ring-.55))+vf*.17*(fibre-.5)+vm*.20*(fibre2-.5)+.14*(noise(vec2(g.x*.8+seed*2.,yy*6.))-.5);
+        float knot=has*(1.-smoothstep(.007,.016,kd)); w=mix(w,w*vec3(.42,.36,.33),knot*.85);
+        w*=1.-.30*has*(1.-smoothstep(.0,.020,abs(kd-.017)))*vr;
+        // checks: long thin cracks along old beams
+        float split=boards?1.:abs(noise(vec2(g.x*.9+seed*11.,yy*17.))-.5)+.6*smoothstep(.45,.25,noise(vec2(g.x*.7+seed,yy*3.)));
+        float crack=(1.-smoothstep(.0,.045,split))*vm;
+        h+=vf*.00050*(fibre-.5)+vr*.00045*ring+vm*.0004*fibre2;
+        w*=1.-.45*crack; h-=.0018*crack;
+      }
+      w*=1.-.80*seam;
+      c=mix(c,w,close); n=normalize(mix(n,dent(n,h,1.),close));
+      // feet have polished the floor
+      if(laid||boards&&n.y>.6){ wax=.16*close*(1.-seam); polish=26.; }
+    }
+  }
   else if(vMat==11.||vMat==12.){
     // Filter the continuous coordinates before staggering rows. Differentiating
     // fract() or the shifted UVs produces false edges at every tile boundary.
@@ -217,7 +331,62 @@ void main(){
   else if(vMat==24.){ c*=1.+(noise(vPos.xy*3.)-.5)*.05; }
   else if(vMat==26.){ float w=fwidth(vUv.x), f=fract(vUv.x); c*=.95+.09*f-.34*smoothstep(.90-w,.97,f)*(1.-smoothstep(.3,.8,w)); }
   else if(vMat==20.){ float w=fwidth(vUv.x), r=abs(fract(vUv.x)-.5)*2.; c*=1.+(smoothstep(.15,.55,r)-.72)*.42*(1.-smoothstep(.20,.60,w)); }
-  else if(vMat==5.){ glow=.62+.38*uNight; c=mix(c*.98,c*1.15,uNight); }
+  else if(vMat>28.5&&vMat<35.5){
+    vec3 w=mod(vPos,64.); float near=1.-smoothstep(4.,14.,range),more=near*step(2.5,uSurfaces);
+    if(vMat==29.){ // waxed skin, with a bloom on it and small pale dots
+      wax=.42; polish=70.;
+      if(more>0.){ c*=1.+more*.16*(noise3(w*34.)-.5);
+        if(fine>0.) c=mix(c,c*1.18+.05,close*.55*smoothstep(.74,.84,noise3(w*330.))*visible(w.xy*200.)); }
+    } else if(vMat==30.){ // pores
+      wax=.10; polish=18.;
+      if(more>0.){ float h=noise3(w*260.),a=visible(w.xy*170.); c*=1.+more*(.16*(h-.5)*a+.14*(noise3(w*41.)-.5)); if(fine>0.) n=dent(n,h*.0011,close*a); }
+    } else if(vMat==31.){ // wet scales
+      wax=.80; polish=44.;
+      if(more>0.){ float h=noise3(w*210.),a=visible(w.xy*140.); c*=1.+more*.20*(h-.5)*a; if(fine>0.){ c+=close*.05*sin(h*9.+vec3(0.,2.1,4.2)); n=dent(n,h*.0010,close*a); } }
+    } else if(vMat==32.){ // crust, with flour left on it
+      if(more>0.){ float h=noise3(w*46.),m=noise3(w*120.); c*=1.+more*(.26*(h-.5)+.14*(m-.5));
+        if(fine>0.){ c=mix(c,vec3(.93,.88,.78),close*.34*smoothstep(.56,.78,noise3(w*27.+5.))*smoothstep(-.1,.7,n.y)); n=dent(n,h*.0050+m*.0014,close); } }
+      wax=.05; polish=9.;
+    } else if(vMat==33.){ // glaze that ran a little
+      wax=.70; polish=90.; if(more>0.) c*=1.+more*.16*(noise3(w*vec3(29.,9.,29.))-.5);
+    } else if(vMat==34.){ // bark
+      vec2 a=abs(vNorm.xz); a/=max(a.x+a.y,1e-4); float weight=smoothstep(.35,.65,a.x);
+      vec2 px=vec2(w.x+.6*w.z,w.y),pz=vec2(w.z-.6*w.x,w.y);
+      float birch=smoothstep(.62,.78,min(c.r,min(c.g,c.b)));
+      #define FURROW(q) (abs(noise(vec2(q.x*13.+1.4*noise(q*vec2(3.,2.1)),q.y*2.3))-.5)*2.)
+      #define CHIP(q) noise(vec2(q.x*37.,q.y*11.))
+      float ridge=mix(FURROW(px),FURROW(pz),weight),chip=mix(CHIP(px),CHIP(pz),weight),dash=mix(noise(vec2(px.x*2.6,px.y*17.)),noise(vec2(pz.x*2.6,pz.y*17.)),weight);
+      float k=1.-smoothstep(18.,46.,range); float r=smoothstep(.0,.42,ridge);
+      c*=1.+k*(1.-birch)*(.42*(r-.72)+.20*(chip-.5));
+      c=mix(c,vec3(.20,.18,.18),birch*k*.82*smoothstep(.71,.77,dash)); c*=1.+birch*k*.10*(chip-.5);
+      if(close>0.) n=dent(n,mix(.011*r+.0035*chip,.0022*chip-.003*smoothstep(.70,.78,dash),birch),close);
+    } else { // weathered stone
+      float l=noise3(w*vec3(2.3,3.1,2.3)),m=noise3(w*11.),k=1.-smoothstep(20.,60.,range);
+      c*=1.+k*(.20*(l-.5)+.16*(m-.5));
+      if(fine>0.&&close>0.){
+        float s=noise3(w*43.),seam=abs(noise3(w*vec3(1.7,4.1,1.7)+3.)-.5),crack=1.-smoothstep(.0,.020,seam);
+        crack*=smoothstep(.42,.62,noise3(w*.9+7.));
+        c*=1.+close*(.20*(s-.5)-.42*crack);
+        // lichen where the rain falls
+        float grow=smoothstep(.60,.72,noise3(w*3.3+11.)+.12*(s-.5))*smoothstep(.1,.7,n.y);
+        c=mix(c,mix(vec3(.60,.61,.42),vec3(.72,.70,.62),step(.5,m)),close*.42*grow);
+        n=dent(n,.0052*m+.0024*s-.012*crack+.0012*grow,close);
+      }
+    }
+  }
+  else if(vMat==5.){
+    glow=.62+.38*uNight; c=mix(c*.98,c*1.15,uNight);
+    if(close>0.&&own&&vCol.b>.35){
+      // small panes in lead, none of them quite level with its neighbour
+      vec2 q=mat2(.707,.707,-.707,.707)*vAt*vec2(1.,.72)*7.6; vec2 id=floor(q),f=abs(fract(q)-.5);
+      float px=max(length(fwidth(q))*.6,.004),lead=smoothstep(.462-px,.462+px,max(f.x,f.y)),r=hash(id);
+      vec3 tilt=normalize(n+.10*vec3(r-.5,hash(id+3.)-.5,hash(id+9.)-.5)); vec3 m=reflect(-v,tilt);
+      float e=pow(1.-clamp(dot(tilt,v),0.,1.),3.),wave=noise(vAt*9.);
+      vec3 pane=mix(c*(.80+.24*r+.10*wave),mix(uSkyLow,uSkyTop,smoothstep(-.1,.6,m.y))*(.75+.5*wave),(1.-uNight*.8)*(.16+.5*e)*step(-.25,m.y));
+      c=mix(c,mix(pane,vec3(.17,.16,.18),lead),close); glow=mix(glow,glow*(1.-lead*.8),close);
+      n=normalize(mix(n,tilt,close)); wax=.5*close*(1.-lead); polish=120.;
+    }
+  }
   else if(vMat==10.) glow=1.;
   if(detail>0.){
     // Unlike screen-space grain, the weave follows the animated rest pose.
@@ -248,7 +417,8 @@ void main(){
       float speckle=noise(leaves)*.7+noise(leaves*2.5)*.3;
       c*=mix(vec3(.74,.82,.86),vec3(1.22,1.15,.85),speckle);
       if(vPart<0.) c*=mix(vec3(.66,.75,.66),vec3(1.13,1.12,.91),smoothstep(.02,.39,vLocal.y));
-    } else if(vMat==9.){
+    } else if(vMat==9.&&close<1.){
+      float detail=detail*(1.-close);
       vec2 wood=wall*vec2(12.,1.4);
       float rings=sin((wood.x+.82*noise(wood*.65))*4.);
       c*=1.+detail*(.10*rings*visible(wood)+.2*(noise(wood)-.5));
@@ -282,6 +452,35 @@ void main(){
       c*=1.+.18*detail*visible(grain)*(noise(grain)-.5);
     }
   }
+  if(close>0.&&(vMat==11.||vMat==12.||vMat==0.&&uFlash.a==0.)){
+    // Measured on the wall itself, so that courses follow a house however it is turned.
+    vec2 g=own?vAt:wall;
+    if(vMat==12.){
+      vec2 q=wall*vec2(.9,1.5); q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q),f=(fract(q)-.5)/vec2(.9,1.5);
+      float a=hash(id),b=hash(id+7.);
+      vec2 d=abs(f)-(.5/vec2(.9,1.5)-.030-.012*a); float e=length(max(d,0.))+min(max(d.x,d.y),0.)+.016*(noise(wall*13.)-.5);
+      float body=1.-smoothstep(-.020,.018,e),rough=noise(wall*9.+id*3.),pit=noise(wall*43.),coarse=noise(wall*3.1+id);
+      vec3 w=vCol.rgb*(.84+.26*a)*(1.+.22*(coarse-.5)+.16*(rough-.5)+.16*(pit-.5));
+      w=mix(w,w*vec3(1.05,.99,.90),b);
+      vec3 lime=vCol.rgb*vec3(.60,.57,.53)*(.88+.24*pit);
+      w=mix(lime,w,body)*mix(.80,1.,smoothstep(.05,-.05,e+.02));
+      c=mix(c,w,close*.92);
+      n=normalize(mix(n,dent(normalize(vNorm)*(gl_FrontFacing?1.:-1.),.017*body+.0075*rough+.0022*pit+.006*coarse+.010*dot(f,vec2(a,b)-.5),1.),close));
+    } else if(vMat==11.){
+      vec2 q=wall*vec2(2.6,3.1); q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q),f=fract(q);
+      float a=hash(id),x=(f.x-.5),lip=smoothstep(.0,.09+.03*a,f.y);
+      float curve=1.-4.*x*x,side=smoothstep(.49,.445,abs(x));
+      float grain=noise(wall*37.+id),stain=noise(wall*2.2);
+      c*=1.+close*(.24*(a-.5)+.20*(grain-.5)*visible(wall*37.)+.20*(stain-.5)); c*=1.-close*.34*(1.-side*lip);
+      n=dent(n,(.013*curve+.020*(1.-f.y))*side*lip+.0016*grain,close*.9);
+    } else {
+      // plaster put on by hand, and dust in its hollows
+      float a=noise(g*2.7+vPart*31.),b=noise(vec2(g.x*9.+4.*a,g.y*13.)),d=noise(g*61.),f=noise(g*23.+5.);
+      float big=visible(g*61.),mid=visible(g*23.);
+      c*=1.+close*(.085*(a-.5)+.075*(b-.5)+.085*(d-.5)*big+.07*(f-.5)*mid);
+      n=dent(n,.0045*b+.0016*f*mid+.0007*d*big,close*(own?1.:.45));
+    }
+  }
   if(vMat==1. && range<12.){
     vec2 uv=vec2(vLocal.x+.48*vLocal.z,vLocal.y-.27*vLocal.z);
     float fade=(1.-smoothstep(4.,12.,range))*visible(uv*83.);
@@ -302,6 +501,7 @@ void main(){
   }
   float ndl=dot(n,uSun); if(vMat==6.) ndl=ndl*.5+.35;
   float shadow=ndl<-.3 && uLighting>=1.?0.:lit(n);
+  shadow*=inset;
   float sh=smoothstep(-.02,.10,ndl)*shadow;
   if(uLighting>1.5){
     float diffuse=clamp(.24+.87*ndl,0.,1.);
@@ -380,6 +580,12 @@ void main(){
   if(vMat==24.) o+=uSunCol*.14*smoothstep(.72,.98,dot(n,h))*sh;
   if(vMat==22.) o+=uSunCol*.16*smoothstep(.62,.98,dot(n,h))*sh;
   if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-clamp(dot(n,v),0.,1.),3.));
+  if(wax>0.){
+    vec3 back=reflect(-v,n); float e=pow(1.-clamp(dot(n,v),0.,1.),4.);
+    o+=uSunCol*wax*sh*(pow(max(dot(n,h),0.),polish)+.18*pow(max(dot(n,h),0.),polish*.2));
+    o+=wax*mix(uSkyLow,uSkyTop,smoothstep(-.1,.7,back.y))*(.045+.40*e)*(.35+.65*up);
+    for(int i=0;i<4;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d),a=1.-smoothstep(0.,uLamp[i].w,l); o+=vec3(1.,.73,.46)*wax*a*pow(max(dot(back,d/l),0.),polish*.35)*.7; }
+  }
   float rim=smoothstep(.70,.84,1.-clamp(dot(n,v),0.,1.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:skin?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);
   // the brightest parts bend over instead of burning out

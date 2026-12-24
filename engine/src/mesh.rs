@@ -46,6 +46,20 @@ pub mod mat {
     pub const FLOW: u8 = 14;
     /// Water in a basin.
     pub const POOL: u8 = 15;
+    /// Smooth skin of a fruit, waxed by nature.
+    pub const FRUIT: u8 = 29;
+    /// Skin with pores, as on an orange or a potato.
+    pub const PEEL: u8 = 30;
+    /// Wet scales and wet ice.
+    pub const GILL: u8 = 31;
+    /// Baked.
+    pub const CRUST: u8 = 32;
+    /// Fired clay under glass.
+    pub const GLAZE: u8 = 33;
+    /// The bark of a tree, furrowed upwards.
+    pub const BARK: u8 = 34;
+    /// A stone as it lies in the field.
+    pub const ROCK: u8 = 35;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -56,8 +70,29 @@ pub struct Vert {
     pub normal: [i8; 4],
     /// The fourth number is the material.
     pub colour: [u8; 4],
+    /// Where on its own surface a place is, in 256ths of a metre: along the grain, and across. See [`on`].
+    pub at: [i16; 2],
 }
-pub const STATIC: [Attr; 3] = [Attr::F32(0, 3), Attr::I8n(1, 4), Attr::U8n(2, 4)];
+pub const STATIC: [Attr; 4] = [Attr::F32(0, 3), Attr::I8n(1, 4), Attr::U8n(2, 4), Attr::I16n(9, 2)];
+/// A surface that has no measures of its own.
+pub const NOWHERE: [i16; 2] = [i16::MIN, 0];
+/// Boards lie side by side on this one, each 19 cm wide.
+pub const BOARDS: f32 = 64.0;
+/// Boards of a floor, which also end somewhere along their length.
+pub const PLANKED: f32 = 110.0;
+/// The end of a beam, where one sees its rings.
+pub const SAWN: f32 = -64.0;
+pub const BOARD: f32 = 0.19;
+/// A place on a surface: metres along the grain, metres across, and what sort of surface it is.
+pub fn on(u: f32, v: f32, sort: f32) -> [i16; 2] {
+    let f = |v: f32| (v * 256.0).round().clamp(-32700.0, 32700.0) as i16;
+    [f(u), f(v + sort)]
+}
+
+/// A place on the sawn end of a trunk, measured from near its heart.
+pub fn ring(own: f32, x: f32, y: f32) -> [i16; 2] {
+    on((own * 40.0).floor() + 0.5 + x + (own * 91.0).sin() * 0.04, y + (own * 57.0).cos() * 0.04, SAWN)
+}
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -68,7 +103,7 @@ pub struct SkinVert {
     /// Place in the face picture. Outside 0 to 1 there is no face.
     pub uv: [f32; 2],
 }
-pub const SKINNED: [Attr; 6] = [Attr::F32(0, 3), Attr::I8n(1, 4), Attr::U8n(2, 4), Attr::U8(3, 4), Attr::U8n(4, 4), Attr::F32(5, 2)];
+pub const SKINNED: [Attr; 7] = [Attr::F32(0, 3), Attr::I8n(1, 4), Attr::U8n(2, 4), Attr::I16n(9, 2), Attr::U8(3, 4), Attr::U8n(4, 4), Attr::F32(5, 2)];
 
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -85,7 +120,7 @@ pub fn pack(n: Vec3, part: u8) -> [i8; 4] {
     [f(n.x), f(n.y), f(n.z), (part & 127) as i8]
 }
 pub fn vert(pos: Vec3, n: Vec3, c: Rgb, m: u8, part: u8) -> Vert {
-    Vert { pos, normal: pack(n, part), colour: [c.0, c.1, c.2, m] }
+    Vert { pos, normal: pack(n, part), colour: [c.0, c.1, c.2, m], at: NOWHERE }
 }
 
 #[derive(Default, Clone)]
@@ -139,17 +174,49 @@ impl Builder {
     }
     /// A box from its centre and full size, turned by Euler angles.
     pub fn block(&mut self, c: Vec3, s: Vec3, turn: Vec3, col: Rgb, m: u8) -> &mut Self {
-        self.push(Mat4::trs(c, Quat::euler(turn), s * 0.5));
-        let p = |x: f32, y: f32, z: f32| v3(x, y, z);
-        for (a, b, c_, d) in [
-            (p(-1., -1., 1.), p(1., -1., 1.), p(1., 1., 1.), p(-1., 1., 1.)),
-            (p(1., -1., -1.), p(-1., -1., -1.), p(-1., 1., -1.), p(1., 1., -1.)),
-            (p(1., -1., 1.), p(1., -1., -1.), p(1., 1., -1.), p(1., 1., 1.)),
-            (p(-1., -1., -1.), p(-1., -1., 1.), p(-1., 1., 1.), p(-1., 1., -1.)),
-            (p(-1., 1., 1.), p(1., 1., 1.), p(1., 1., -1.), p(-1., 1., -1.)),
-            (p(-1., -1., -1.), p(1., -1., -1.), p(1., -1., 1.), p(-1., -1., 1.)),
-        ] {
-            self.quad([a, b, c_, d], col, m);
+        let own = (c.x * 12.9898 + c.y * 37.719 + c.z * 78.233 + s.x * 3.7).sin().abs() * 997.0;
+        self.hewn(c, Quat::euler(turn), s, col, m, own.fract())
+    }
+    /// A box whose surfaces know their own measures, so that grain runs along a beam whichever way it lies.
+    /// `own` is a number from 0 to 1 that makes this piece different from the next.
+    pub fn hewn(&mut self, c: Vec3, q: Quat, s: Vec3, col: Rgb, m: u8, own: f32) -> &mut Self {
+        let wood = m == mat::WOOD;
+        let long = if s.x >= s.y && s.x >= s.z { 0 } else if s.y >= s.z { 1 } else { 2 };
+        let size = [s.x, s.y, s.z];
+        let base = own * 40.0;
+        self.push(Mat4::trs(c, q, s));
+        // the axis a face looks along, and the two in it
+        for (n, a, b) in [(2usize, 0usize, 1usize), (0, 2, 1), (1, 0, 2)] {
+            for side in [1.0f32, -1.0] {
+                let i = self.verts.len() as u32;
+                let mut nn = [0.0; 3];
+                nn[n] = side;
+                // along the grain, or level with the ground
+                let (u, v) = if wood && size[b] > size[a] { (b, a) } else { (a, b) };
+                let sort = if wood && n == long && size[u] < size[long] * 0.8 {
+                    SAWN
+                } else if wood && size[v].min(size[u]) > 0.85 {
+                    BOARDS
+                } else {
+                    0.0
+                };
+                // whole boards only
+                let wide = if sort == BOARDS { (size[v] / BOARD).round() * BOARD } else { size[v] };
+                let none = size[u] > 80.0 || wide > 28.0;
+                for (x, y) in [(-0.5f32, -0.5f32), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+                    let mut p = [0.0; 3];
+                    (p[n], p[a], p[b]) = (side * 0.5, x, y);
+                    let k = self.vertex(v3(p[0], p[1], p[2]), v3(nn[0], nn[1], nn[2]), col, m);
+                    if sort == SAWN {
+                        self.verts[k as usize].at = ring(own, p[u] * size[u], p[v] * size[v]);
+                    } else if !none {
+                        self.verts[k as usize].at = on(base + (p[u] + 0.5) * size[u], (p[v] + 0.5) * wide, sort);
+                    }
+                }
+                // which way round the corners go depends on the axes
+                let even = (n == 2) == (side > 0.0);
+                self.idx.extend(if even { [i, i + 1, i + 2, i, i + 2, i + 3] } else { [i, i + 2, i + 1, i, i + 3, i + 2] });
+            }
         }
         self.pop()
     }
@@ -159,12 +226,28 @@ impl Builder {
     /// A shape turned on a lathe: pairs of radius and height, from the bottom up.
     pub fn lathe(&mut self, c: Vec3, prof: &[(f32, f32)], sides: usize, col: Rgb, m: u8) -> &mut Self {
         let base = self.verts.len() as u32;
+        let wide = prof.iter().fold(0.0f32, |w, p| w.max(p.0));
+        let own = (c.x * 12.9898 + c.y * 37.719 + c.z * 78.233).sin().abs() * 997.0;
+        let mut run = own.fract() * 40.0;
         for (i, &(r, y)) in prof.iter().enumerate() {
+            if i > 0 {
+                run += (r - prof[i - 1].0).hypot(y - prof[i - 1].1);
+            }
             let (a, b) = (prof[i.saturating_sub(1)], prof[(i + 1).min(prof.len() - 1)]);
             let (nr, ny) = (b.1 - a.1, a.0 - b.0);
             for k in 0..=sides {
                 let t = k as f32 / sides as f32 * TAU;
-                self.vertex(c + v3(t.sin() * r, y, t.cos() * r), v3(t.sin() * nr, ny, t.cos() * nr).norm(), col, m);
+                let k = self.vertex(c + v3(t.sin() * r, y, t.cos() * r), v3(t.sin() * nr, ny, t.cos() * nr).norm(), col, m) as usize;
+                if m == mat::WOOD && wide * TAU < 28.0 && run < 100.0 {
+                    // the flat ends show rings, or boards if it is a table
+                    self.verts[k].at = if (a.1 - b.1).abs() > 1e-4 || prof.len() > 2 {
+                        on(run, t * wide, 0.0)
+                    } else if wide < 0.42 {
+                        ring(own.fract(), t.sin() * r, t.cos() * r)
+                    } else {
+                        on(20.0 + own.fract() * 40.0 + t.sin() * r, 1.9 + t.cos() * r, BOARDS)
+                    };
+                }
             }
         }
         let w = sides as u32 + 1;
@@ -196,16 +279,25 @@ impl Builder {
         let first = along(0);
         let mut x = if first.y.abs() < 0.9 { Vec3::Y.cross(first).norm() } else { v3(1., 0., 0.) };
         let mut rows: Vec<Vec<u32>> = Vec::new();
+        let mut run = 0.0;
         for (i, &(c, r, col)) in line.iter().enumerate() {
+            if i > 0 {
+                run += (c - line[i - 1].0).len();
+            }
             let d = along(i);
             // carried along without twisting
             x = (x - d * x.dot(d)).norm();
             let y = d.cross(x);
             let slope = (line[(i + 1).min(last)].1 - line[i.saturating_sub(1)].1) / (line[(i + 1).min(last)].0 - line[i.saturating_sub(1)].0).len().max(1e-5);
             rows.push((0..=sides).map(|k| {
-                let (s, q) = (k as f32 / sides as f32 * TAU).sin_cos();
+                let t = k as f32 / sides as f32 * TAU;
+                let (s, q) = t.sin_cos();
                 let o = x * q + y * s;
-                self.vertex(c + o * r, (o - d * slope).norm(), col, m)
+                let i = self.vertex(c + o * r, (o - d * slope).norm(), col, m);
+                if m == mat::WOOD {
+                    self.verts[i as usize].at = on(run % 100.0, t * line[0].1, 0.0);
+                }
+                i
             }).collect());
         }
         for w in rows.windows(2) {
@@ -223,7 +315,7 @@ impl Builder {
             let n = top.dir(v3(v.normal[0] as f32, v.normal[1] as f32, v.normal[2] as f32)).norm();
             let mut n = pack(n, 0);
             n[3] = v.normal[3] ^ part;
-            Vert { pos: top.point(v.pos), normal: n, colour: v.colour }
+            Vert { pos: top.point(v.pos), normal: n, colour: v.colour, at: v.at }
         }));
         self.idx.extend(idx.iter().map(|i| i + base));
     }
@@ -233,19 +325,29 @@ impl Builder {
 }
 
 // Workers prepare CPU data. Delay GL allocation until a camera needs this mesh.
+enum Plan {
+    Ready(Vec<Vert>, Vec<u32>),
+    /// Not even built before somebody comes close enough to see it.
+    Later(Box<dyn FnOnce() -> Builder + Send>),
+}
 pub struct Pending {
     pub count: usize,
-    data: std::cell::RefCell<Option<(Vec<Vert>, Vec<u32>)>>,
+    data: std::cell::RefCell<Option<Plan>>,
     mesh: std::cell::OnceCell<gl::Mesh>,
 }
 impl Pending {
     pub fn new(data: (Vec<Vert>, Vec<u32>)) -> Self {
-        Self { count: data.1.len(), data: std::cell::RefCell::new(Some(data)), mesh: Default::default() }
+        Self { count: data.1.len(), data: std::cell::RefCell::new(Some(Plan::Ready(data.0, data.1))), mesh: Default::default() }
+    }
+    pub fn later(f: impl FnOnce() -> Builder + Send + 'static) -> Self {
+        Self { count: 0, data: std::cell::RefCell::new(Some(Plan::Later(Box::new(f)))), mesh: Default::default() }
     }
     pub fn get(&self) -> &gl::Mesh {
         self.mesh.get_or_init(|| {
-            let (vertices, indices) = self.data.borrow_mut().take().unwrap();
-            gl::Mesh::new(&vertices, &indices, &STATIC)
+            match self.data.borrow_mut().take().unwrap() {
+                Plan::Ready(v, i) => gl::Mesh::new(&v, &i, &STATIC),
+                Plan::Later(f) => f().upload(),
+            }
         })
     }
 }

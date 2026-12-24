@@ -2,6 +2,7 @@
 //! tools/world.mjs, which reads them out of the first game, so every wall stands where it always stood.
 
 use super::map::*;
+use super::wares::{self, Trade};
 use ink::bin::Bin;
 use ink::font::Font;
 use ink::mesh::*;
@@ -15,6 +16,8 @@ use std::sync::OnceLock;
 pub struct Still {
     pub mesh: Pending,
     coarse: Option<Pending>,
+    /// Made with more care, for the highest settings and only when one stands right by it.
+    fine: Option<Pending>,
     pub centre: Vec3,
     pub radius: f32,
     /// How far away it is still worth drawing.
@@ -24,7 +27,7 @@ pub struct Still {
 impl Still {
     fn new(b: Builder, reach: f32, two_sided: bool) -> Still {
         let (lo, hi) = b.verts.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), v| (l.min(v.pos), h.max(v.pos)));
-        Still { mesh: Pending::new((b.verts,b.idx)), coarse: None, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
+        Still { mesh: Pending::new((b.verts,b.idx)), coarse: None, fine: None, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, far: f32) {
         let distance = (self.centre - eye).len() - self.radius;
@@ -33,17 +36,23 @@ impl Still {
             let visible = s.sees(self.centre, self.radius);
             let shadow = s.casts(self.centre, self.radius);
             if !visible && !shadow { return; }
+            // Ultra looks closely at what is near, Extreme at the whole street
+            let close = match s.graphics.surfaces { 0..=4 => f32::MIN, 5 => 5.0, _ => 16.0 };
+            let best = match &self.fine {
+                Some(fine) if visible && distance < close => fine,
+                _ => &self.mesh,
+            };
             if let Some(coarse) = &self.coarse {
                 let reach = [14., 22., 31., 46.][s.graphics.lod.min(3) as usize];
                 if visible {
-                    s.fixed.push(item(if distance > reach { coarse.get() } else { self.mesh.get() }, false));
+                    s.fixed.push(item(if distance > reach { coarse.get() } else { best.get() }, false));
                 }
                 if shadow {
                     let close = s.graphics.shadows >= 2 && distance < reach;
                     s.casters.push(item(if close { self.mesh.get() } else { coarse.get() }, true));
                 }
             } else if visible {
-                s.fixed.push(item(self.mesh.get(), shadow));
+                s.fixed.push(item(best.get(), shadow));
             } else {
                 s.casters.push(item(self.mesh.get(), true));
             }
@@ -99,22 +108,25 @@ pub struct Lamp {
 struct Form {
     v: Vec<(Vec3, Vec3)>,
     i: Vec<u32>,
+    /// How far around each corner is, for posts with grain in them.
+    turn: Vec<f32>,
 }
 impl Form {
     fn of(f: impl FnOnce(&mut Builder)) -> Form {
         let mut b = Builder::new();
         f(&mut b);
-        Form { v: b.verts.iter().map(|v| (v.pos, v3(v.normal[0] as f32, v.normal[1] as f32, v.normal[2] as f32).norm())).collect(), i: b.idx }
+        Form { v: b.verts.iter().map(|v| (v.pos, v3(v.normal[0] as f32, v.normal[1] as f32, v.normal[2] as f32).norm())).collect(), i: b.idx, turn: Vec::new() }
     }
     /// A round thing standing up, with flat ends.
     fn prism(top: f32, low: f32, n: usize) -> Form {
-        let (mut v, mut i) = (Vec::new(), Vec::new());
+        let (mut v, mut i, mut turn) = (Vec::new(), Vec::new(), Vec::new());
         let ny = low - top;
         for k in 0..=n {
             let (s, c) = (k as f32 / n as f32 * TAU).sin_cos();
             let q = v3(s, ny, c).norm();
             v.push((v3(s * low, -0.5, c * low), q));
             v.push((v3(s * top, 0.5, c * top), q));
+            turn.extend([k as f32 / n as f32; 2]);
             if k < n {
                 let a = k as u32 * 2;
                 i.extend([a, a + 2, a + 3]);
@@ -136,13 +148,25 @@ impl Form {
                 i.extend(if y > 0.0 { [base, base + k, base + k + 1] } else { [base, base + k + 1, base + k] });
             }
         }
-        Form { v, i }
+        Form { v, i, turn }
     }
     fn put(&self, b: &mut Builder, p: Vec3, q: Quat, s: Vec3, c: Rgb, m: u8) {
         let base = b.verts.len() as u32;
         let part = b.part;
         let k = v3(1.0 / s.x, 1.0 / s.y, 1.0 / s.z);
         b.verts.extend(self.v.iter().map(|(v, n)| vert(p + q.rot(v.scale(s)), q.rot(n.scale(k)).norm(), c, m, part)));
+        if m == mat::WOOD && s.y < 60.0 {
+            let own = ((p.x * 12.9898 + p.z * 78.233).sin().abs() * 997.0).fract() * 40.0;
+            let w = s.x.max(s.z);
+            for (i, (v, (at, _))) in b.verts[base as usize..].iter_mut().zip(&self.v).enumerate() {
+                v.at = match self.turn.get(i) {
+                    Some(t) => on(own + (at.y + 0.5) * s.y, t * w * PI, 0.0),
+                    None if self.turn.is_empty() => continue,
+                    None if w < 0.84 => ring(own / 40.0, at.x * s.x, at.z * s.z),
+                    None => on(20.0 + own + at.x * s.x, 1.9 + at.z * s.z, BOARDS),
+                };
+            }
+        }
         b.idx.extend(self.i.iter().map(|i| i + base));
     }
 }
@@ -167,6 +191,10 @@ pub fn stuff(kind: u8, lit: bool, c: Rgb, s: Vec3) -> u8 {
     }
     if kind == 1 && g > r && g > b {
         return mat::LEAVES;
+    }
+    // steps, plinths, kerbs and posts are cut from one stone
+    if sat < 0.21 && hi > 95.0 && hi < 215.0 && matches!(kind, 0 | 5 | 6 | 7) && s.x.max(s.y).max(s.z) > 0.5 {
+        return mat::ROCK;
     }
     mat::PLAIN
 }
@@ -267,6 +295,70 @@ fn heap(f: &mut Bin) -> Heap {
     size.iter_mut().for_each(|p| p.z = f.i32() as f32 / 1000.0);
     Heap { kind, tint, place, turn, size }
 }
+/// A curved piece, remembered so that it can be made again with more care.
+struct Piece {
+    kind: u8,
+    m: u8,
+    part: u8,
+    tint: Rgb,
+    at: Vec3,
+    turn: Quat,
+    size: Vec3,
+}
+/// Round things truly round, and with edges that are worn instead of cut: posts, barrels, baskets, bells, bushes.
+fn carefully(l: &[Piece]) -> Builder {
+    let mut b = Builder::new();
+    for p in l {
+        b.part = p.part;
+        let (s, w) = (p.size, p.size.x.max(p.size.z));
+        b.push(Mat4::trs(p.at, p.turn, Vec3::ONE));
+        let sides = ((w * 46.0).sqrt() * 9.0).clamp(12.0, 72.0) as usize;
+        match p.kind {
+            1..=4 if p.m == mat::LEAVES => super::flora::shrub(&mut b, s * 0.5, p.tint, p.at.x * 3.1 + p.at.z * 1.7),
+            1..=4 => {
+                b.ball(Vec3::ZERO, s * 0.5, p.tint, p.m, (sides / 2).clamp(8, 28));
+            }
+            5..=7 => {
+                let (low, top) = (0.5, match p.kind { 5 => 0.0, 6 => 0.5, _ => 0.33 });
+                // how far in the edge is worn: a finger's breadth, less on small things
+                let e = (w.min(s.y) * 0.09).min(0.022) / w;
+                let h = e * w / s.y;
+                let mut prof = vec![(0.0, -0.5), (low - e, -0.5), (low - e * 0.3, -0.5 + h * 0.3), (low, -0.5 + h)];
+                // long posts are never quite straight
+                let n = if p.kind == 5 { 1 } else { 4 };
+                prof.extend((1..n).map(|i| i as f32 / n as f32).map(|t| (low + (top - low) * t, t - 0.5)));
+                if top > 0.0 {
+                    prof.extend([(top, 0.5 - h), (top - e * 0.3, 0.5 - h * 0.3), (top - e, 0.5), (0.0, 0.5)]);
+                } else {
+                    prof.push((0.0, 0.5));
+                }
+                let real: Vec<(f32, f32)> = prof.iter().map(|(r, y)| (r * w, y * s.y)).collect();
+                b.push(Mat4::trs(Vec3::ZERO, Quat::ID, v3(s.x / w, 1.0, s.z / w)));
+                rounded(&mut b, &real, sides, p.tint, p.m);
+                b.pop();
+            }
+            _ => {
+                b.cube(Vec3::ZERO, s, p.tint, p.m);
+            }
+        }
+        b.pop();
+    }
+    b
+}
+/// A lathe that keeps the flat ends flat and only rounds the edge between.
+fn rounded(b: &mut Builder, prof: &[(f32, f32)], sides: usize, c: Rgb, m: u8) {
+    let n = prof.len();
+    // ends of their own, so that the light on them does not bend towards the side
+    if prof[1].1 == prof[0].1 {
+        b.lathe(Vec3::ZERO, &prof[..2], sides, c, m);
+        b.lathe(Vec3::ZERO, &prof[1..if prof[n - 1].1 == prof[n - 2].1 { n - 1 } else { n }], sides, c, m);
+    } else {
+        b.lathe(Vec3::ZERO, prof, sides, c, m);
+    }
+    if prof[n - 1].1 == prof[n - 2].1 {
+        b.lathe(Vec3::ZERO, &prof[n - 2..], sides, c, m);
+    }
+}
 /// Builds shapes into the squares they stand in.
 fn pieces(h: Heap, cells: &mut Cells) -> Vec<Still> {
     let Heap { kind, tint, place, turn, size } = h;
@@ -274,8 +366,8 @@ fn pieces(h: Heap, cells: &mut Cells) -> Vec<Still> {
     // Only curved pieces have duplicate geometry. Keep boxes and boards shared.
     let mut curves = Cells::new();
     let mut simple = Cells::new();
+    let mut closely: HashMap<(i32, i32, bool), Vec<Piece>> = HashMap::new();
     let round = |d: usize| Form::of(|b| { b.ball(Vec3::ZERO, Vec3::ONE * 0.5, GOLD, 0, d); });
-    let cube = Form::of(|b| { b.cube(Vec3::ZERO, Vec3::ONE, GOLD, 0); });
     let gem = Form::of(|b| {
         for i in 0..4 {
             let (a, c) = (i as f32 * PI / 2.0, (i + 1) as f32 * PI / 2.0);
@@ -324,15 +416,30 @@ fn pieces(h: Heap, cells: &mut Cells) -> Vec<Still> {
         // rows of shingles and planks are one surface, not hundreds of outlined tiles
         let thin = k == 0 && s.y < 0.17 && s.x < 4.0 && s.z < 4.0 && top > 0.6 && q.x.abs() + q.z.abs() > 0.02;
         let plank = k == 0 && s.y < 0.12 && q.x.abs() + q.y.abs() + q.z.abs() < 0.02 && top > 3.0;
-        let m = if thin { mat::ROOF } else if plank { mat::WOOD } else { m };
+        // carpets lie flat as well, but nobody ever planed one
+        let rug = k == 0 && s.y < 0.05 && s.x.min(s.z) > 1.0 && q.x.abs() + q.z.abs() < 0.02 || plank && m == mat::PLAIN;
+        let m = if thin { mat::ROOF } else if rug { mat::CLOTH } else if plank { mat::WOOD } else { m };
         if thin || plank {
             b.part = 90 + (thin as u8) * 7;
         } else {
             b.part = ((i as u32).wrapping_mul(37) & 63) as u8;
         }
         let w = s.x.max(s.z);
+        if k == 0 {
+            let own = (p.x * 12.9898 + p.y * 37.719 + p.z * 78.233).sin().abs() * 997.0;
+            let from = b.verts.len();
+            b.hewn(p, q, s.max(Vec3::ONE * 1e-3), c, m, own.fract());
+            if plank && m == mat::WOOD {
+                // a wide plank of old is four boards now, and they end where the carpenter ran out
+                for v in b.verts[from..].iter_mut().filter(|v| v.normal[1] > 100) {
+                    let across = if s.z > s.x { (v.pos.x - p.x) / s.x } else { (v.pos.z - p.z) / s.z } + 0.5;
+                    let along = if s.z > s.x { v.pos.z - p.z + s.z * 0.5 } else { v.pos.x - p.x + s.x * 0.5 };
+                    v.at = on(own.fract() * 40.0 + along, across * (s.x.min(s.z) / BOARD).round().max(1.0) * BOARD, PLANKED);
+                }
+            }
+            continue;
+        }
         let form = match k {
-            0 => &cube,
             1 => &balls[if top < 0.45 { 0 } else if top < 1.6 { 1 } else { 2 }],
             2..=4 => &balls[if top < 0.25 { 0 } else if top < 0.7 { 1 } else if top < 2.5 { 2 } else { 3 }],
             5 => &cones[fine(w)],
@@ -344,6 +451,7 @@ fn pieces(h: Heap, cells: &mut Cells) -> Vec<Still> {
         let size = s.max(Vec3::ONE * 1e-3);
         form.put(b, p, q, size, c, m);
         if curved {
+            closely.entry(((p.x / CELL).floor() as i32, (p.z / CELL).floor() as i32, top < 0.75)).or_default().push(Piece { kind: k, m, part: b.part, tint: c, at: p, turn: q, size });
             let proxy = cell(&mut simple, p, top < 0.75);
             proxy.part = b.part;
             let sides = fine(w).saturating_sub(2);
@@ -362,6 +470,7 @@ fn pieces(h: Heap, cells: &mut Cells) -> Vec<Still> {
         let mut group = Still::new(b, if key.2 { 95. } else { 1e9 }, false);
         let proxy = simple.remove(&key).unwrap();
         group.coarse = Some(Pending::new((proxy.verts,proxy.idx)));
+        group.fine = closely.remove(&key).map(|l| Pending::later(move || carefully(&l)));
         group
     }).collect()
 }
@@ -390,7 +499,7 @@ impl Built {
         let mut heap = heap(&mut f);
         // the slender roofs of the elves
         let np = f.i32() as usize;
-        let mut spire = Form { v: (0..np).map(|_| (v3(f.f32(), f.f32(), f.f32()), Vec3::ZERO)).collect(), i: Vec::new() };
+        let mut spire = Form { v: (0..np).map(|_| (v3(f.f32(), f.f32(), f.f32()), Vec3::ZERO)).collect(), i: Vec::new(), turn: Vec::new() };
         spire.v.iter_mut().for_each(|v| v.1 = v3(f.f32(), f.f32(), f.f32()));
         spire.i = f.list(|f| f.i16() as u16 as u32);
         for (v, c) in f.list(|f| (f.floats::<5>(), f.rgb())) {
@@ -478,7 +587,9 @@ impl Built {
         }
         clear_doorways(&mut heap, &mut solids, &mut lamps, &porches, &doors, &mut spots);
         pave(&heap, &mut solids);
+        let laid = lay_out(&mut heap);
         let mut still = pieces(heap, &mut cells);
+        still.extend(laid);
         for (k, x, y, z) in [("guild.board", -19.2, 0.0, 51.38), ("throne.leon", 5.4, 0.0, -143.0)] {
             spots.insert(k.to_string(), Spot { pos: v3(x, y, z), yaw: 0.0, r: 0.0 });
         }
@@ -577,6 +688,125 @@ fn clear_doorways(h: &mut Heap, solids: &mut Solids, lamps: &mut [Lamp], porches
     if let Some(s) = spots.get_mut("inn.seats.1") {
         s.pos += by;
     }
+}
+/// The markets: where the middle of each table stands, and what is sold there.
+pub const STALLS: [(f32, f32, Trade); 14] = [
+    (-12.5, 3.0, Trade::Fruit), (-11.5, 17.0, Trade::Pots), (12.5, 3.0, Trade::Fish), (12.5, 15.0, Trade::Cloth), (8.0, 25.5, Trade::Greens),
+    (-82.0, -11.4, Trade::Bread), (-74.8, -16.7, Trade::Cloth), (-77.5, -25.1, Trade::Cheese), (-86.5, -25.1, Trade::Pots), (-89.2, -16.7, Trade::Flowers),
+    (-439.0, 106.6, Trade::Arms), (-436.0, 117.5, Trade::Leather), (-430.7, 100.4, Trade::Flasks), (-425.8, 118.6, Trade::Greens),
+];
+/// Small things that used to be plain balls: flowers under the windows and in vases, food on plates, jars, and
+/// everything on the market tables. They are taken out of the heap and made as what they are.
+#[derive(Clone, Copy)]
+enum Small {
+    Blossoms,
+    Posy,
+    Plate(usize),
+    Jar,
+}
+fn lay_out(h: &mut Heap) -> Vec<Still> {
+    const FLOWERS: [Rgb; 5] = [hex(0xd9737c), hex(0xe8b44c), hex(0xb7a0d0), hex(0xefe6d2), hex(0xe7a3ad)];
+    let is = |s: Vec3, x: f32, y: f32, z: f32| (s - v3(x, y, z)).len() < 0.004;
+    let mut out = Vec::new();
+    let mut gone = vec![false; h.kind.len()];
+    for &(x, z, trade) in &STALLS {
+        let Some(t) = (0..h.kind.len()).find(|&i| h.kind[i] >> 1 == 0 && is(h.size[i], 3.2, 1.0, 1.2) && (h.place[i].x - x).hypot(h.place[i].z - z) < 0.2) else { continue };
+        if trade == Trade::Arms {
+            continue;
+        }
+        let (top, q) = (h.place[t] + Vec3::Y * 0.5, Quat { x: h.turn[t][0], y: h.turn[t][1], z: h.turn[t][2], w: h.turn[t][3] }.norm());
+        for i in 0..h.kind.len() {
+            let (p, s) = (h.place[i], h.size[i]);
+            if (p - top).flat() < 1.75 && (p.y - top.y - 0.14).abs() < 0.13 && s.x.max(s.y).max(s.z) < 0.46 {
+                gone[i] = true;
+            }
+        }
+        let made = move |care: usize| {
+            let one = wares::stall(trade, (x * 17.0 + z * 31.0).abs() as u32, care);
+            let mut b = Builder::new();
+            b.push(Mat4::trs(top, q, Vec3::ONE));
+            b.append(&one.verts, &one.idx);
+            b
+        };
+        let mut s = Still::new(made(1), 130.0, true);
+        let far = made(0);
+        s.coarse = Some(Pending::new((far.verts, far.idx)));
+        s.fine = Some(Pending::later(move || made(2)));
+        out.push(s);
+    }
+    let mut small: HashMap<(i32, i32), Vec<(Small, Vec3, Rgb, f32)>> = HashMap::new();
+    for i in 0..h.kind.len() {
+        if gone[i] {
+            continue;
+        }
+        let (k, p, s, c) = (h.kind[i], h.place[i], h.size[i], h.tint[i]);
+        let what = if k == 2 && is(s, 0.3, 0.28, 0.3) && FLOWERS.contains(&c) {
+            (Small::Blossoms, p - Vec3::Y * 0.02)
+        } else if k == 2 && is(s, 0.26, 0.26, 0.26) && FLOWERS.contains(&c) {
+            (Small::Posy, p - Vec3::Y * 0.02)
+        } else if k == 2 && is(s, 0.28, 0.2, 0.28) {
+            (Small::Plate(if c == hex(0x7fa356) { 0 } else if c == hex(0x9a5a34) { 1 } else { 2 }), p - Vec3::Y * 0.07)
+        } else if k == 6 && is(s, 0.3, 0.34, 0.3) {
+            (Small::Jar, p - Vec3::Y * 0.17)
+        } else {
+            continue;
+        };
+        gone[i] = true;
+        if matches!(what.0, Small::Jar) {
+            // its cork goes with it
+            if let Some(j) = (0..h.kind.len()).find(|&j| h.kind[j] >> 1 == 6 && is(h.size[j], 0.07, 0.16, 0.07) && (h.place[j] - p).len() < 0.3) {
+                gone[j] = true;
+            }
+        }
+        small.entry(((p.x / 12.0).floor() as i32, (p.z / 12.0).floor() as i32)).or_default().push((what.0, what.1, c, (p.x * 12.9898 + p.z * 78.233 + p.y * 3.1).sin() * 43.7));
+    }
+    let all = |l: &[(Small, Vec3, Rgb, f32)], care: usize| {
+        let mut b = Builder::new();
+        for &(what, p, c, seed) in l {
+            b.push(Mat4::trs(p, Quat::axis(Vec3::Y, seed), Vec3::ONE));
+            match what {
+                Small::Blossoms => wares::blossoms(&mut b, c, seed, care),
+                Small::Posy => {
+                    b.push(Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * 0.85));
+                    wares::blossoms(&mut b, c, seed, care);
+                    b.pop();
+                }
+                Small::Plate(0) => for k in 0..3 {
+                    let a = k as f32 * TAU / 3.0;
+                    b.push(Mat4::trs(v3(a.sin() * 0.075, 0., a.cos() * 0.075), Quat::axis(Vec3::Y, a * 1.7), Vec3::ONE));
+                    wares::fruit(&mut b, if k == 0 { 0 } else { 1 }, 0.060, seed + k as f32, care);
+                    b.pop();
+                },
+                Small::Plate(1) => wares::roast(&mut b, seed, care),
+                Small::Plate(_) => for k in 0..3 {
+                    let a = k as f32 * TAU / 3.0;
+                    b.push(Mat4::trs(v3(a.sin() * 0.072, 0., a.cos() * 0.072), Quat::axis(Vec3::Y, a), Vec3::ONE));
+                    wares::bread(&mut b, 2, 0.075, seed + k as f32, care);
+                    b.pop();
+                },
+                Small::Jar => wares::pot(&mut b, 4, 0.19, c, care),
+            }
+            b.pop();
+        }
+        b
+    };
+    for l in small.into_values() {
+        let mut s = Still::new(all(&l, 1), 95.0, true);
+        let far = all(&l, 0);
+        s.coarse = Some(Pending::new((far.verts, far.idx)));
+        s.fine = Some(Pending::later(move || all(&l, 2)));
+        out.push(s);
+    }
+    fn sift<T>(l: &mut Vec<T>, gone: &[bool]) {
+        let mut i = 0;
+        l.retain(|_| { i += 1; !gone[i - 1] });
+    }
+    sift(&mut h.kind, &gone);
+    sift(&mut h.tint, &gone);
+    sift(&mut h.place, &gone);
+    sift(&mut h.turn, &gone);
+    sift(&mut h.size, &gone);
+    out
 }
 /// How far the table at the inn was moved, for whoever sits at it.
 pub const TABLE: Vec3 = v3(-2.4, 0., 3.4);
