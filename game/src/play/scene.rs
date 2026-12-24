@@ -142,7 +142,10 @@ impl Play {
             e.sun_col = e.sun_col.lerp(v3(0.8, 0.86, 0.95) * e.sun_col.len() * 0.58, c * 0.6) * (1.0 - 0.55 * c);
             e.shade = e.shade.lerp(grey * 1.05, c * 0.5);
             e.fog += r * 0.0055;
-            e.wet = if inside { 0.0 } else { r };
+            e.wet = if inside { 0.0 } else { self.sky.surface.wet };
+            e.rain = if inside || self.sky.snow { 0. } else { r };
+            e.waves = self.sky.surface.waves;
+            e.wakes = self.sky.surface.wakes;
             e.cloud = c;
             e.flash = self.sky.flash;
             if self.sky.flash > 0.0 {
@@ -400,7 +403,20 @@ impl Play {
             return;
         }
         let snow = self.sky.snow;
-        let (n, fall, drift) = if snow { (420, -2.1, 1.1) } else { (620, -19.0, 0.75) };
+        let (n, fall) = if snow { (420, -2.1) } else { (620, -19.0) };
+        let drift = self.sky.surface.drift;
+        let roofs: Vec<_> = crate::world::data::HALLS.iter().filter(|h| {
+            let (w, d) = h.half();
+            (h.x - eye.x).abs() < w + 14. && (h.z - eye.z).abs() < d + 14.
+        }).collect();
+        let sheltered = |x: f32, z: f32, y: f32| {
+            roofs.iter().any(|h| {
+                let (w, d) = h.half();
+                (x - h.x).abs() < w && (z - h.z).abs() < d && y < CITY.h + h.h
+            }) || self.camp.tent.is_some_and(|(p, _)| (x - p.x).hypot(z - p.z) < 1.7 && y < p.y + 2.2)
+            || self.men.iter().take(2).any(|f| f.umbrella.is_some() && y < f.pos.y + 2.45
+                && (x - f.pos.x).hypot(z - f.pos.z) < 1.05)
+        };
         let mut r = Rng::new(77);
         let t = self.time as f64;
         let dim = 1.0 - self.night * 0.5;
@@ -408,9 +424,9 @@ impl Play {
         let wrap = |a: f32, v: f32, e: f32, w: f32| (((a as f64 + v as f64 * t - e as f64) % w as f64 + w as f64) % w as f64) as f32 - w / 2.0 + e;
         for _ in 0..(n as f32 * k.min(1.0) * density) as usize {
             let (a, b, h, j) = (r.f() * 26.0, r.f() * 26.0, r.f() * 14.0, r.f());
-            let p = v3(wrap(a, self.wind.x * drift, eye.x, 26.0), wrap(h, fall, eye.y, 14.0), wrap(b, self.wind.z * drift, eye.z, 26.0));
+            let p = v3(wrap(a + drift.x, 0., eye.x, 26.0), wrap(h, fall, eye.y, 14.0), wrap(b + drift.z, 0., eye.z, 26.0));
             let d = (p - eye).flat();
-            if d < 0.7 {
+            if d < 0.7 || sheltered(p.x, p.z, p.y) {
                 continue;
             }
             let i = if snow { Inst { pos: p + v3((t as f32 + j * 9.0).sin() * 0.3, 0., 0.), scale: 0.03 + j * 0.03, yaw: 90.0, tint: [c(244.), c(248.), c(252.), 210] } } else { Inst { pos: p, scale: 0.42, yaw: 20.0, tint: [c(214.), c(228.), c(242.), 105] } };
@@ -419,13 +435,19 @@ impl Play {
         if snow {
             return;
         }
-        // rings where drops hit the ground
-        let mut ring = Rng::new((self.time * 9.0) as u32 * 31 + 5);
-        for _ in 0..(34.0 * k * density) as usize {
-            let (a, d) = (ring.f() * TAU, 1.5 + ring.f().powf(0.6) * 11.0);
-            let (x, z) = (self.men[0].pos.x + a.sin() * d, self.men[0].pos.z + a.cos() * d);
-            let y = self.w.solids.height(x, z).max(WATER) + 0.03;
-            s.sprites.push(Inst { pos: v3(x, y, z), scale: 0.05 + ring.f() * 0.05, yaw: 60.0, tint: [c(230.), c(240.), c(248.), 110] });
+        // A persistent set of impact sites, with independently staggered
+        // lifetimes, replaces the whole cloud of rings jumping nine times a second.
+        let mut ring = Rng::new(5143);
+        for _ in 0..(39.0 * k * density) as usize {
+            let clock = self.time * 2.7 + ring.f();
+            let phase = clock.fract();
+            let mut rng = Rng::new((clock as u32).wrapping_mul(1769) ^ (ring.f()*100000.) as u32);
+            let x = wrap(rng.f() * 20., 0., eye.x, 20.);
+            let z = wrap(rng.f() * 20., 0., eye.z, 20.);
+            let ground = self.w.solids.height(x, z);
+            if sheltered(x, z, ground) || self.w.solids.blocked(x, z, 0.) { continue; }
+            let y = self.sky.surface.height(x, z, ground).max(ground) + 0.018;
+            s.sprites.push(Inst { pos: v3(x, y, z), scale: 0.033 + phase * 0.148, yaw: 110.0, tint: [c(230.), c(240.), c(248.), (152. * (1. - phase)) as u8] });
         }
     }
 }

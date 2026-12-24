@@ -856,18 +856,24 @@ impl Play {
         if f.draw.is_some() {
             walk *= 0.5;
         }
-        let wade = f.pos.y < WATER - 0.25 && f.air == 0.0;
-        if wade {
-            walk *= 0.72;
-        }
+        let outside = f.pos.x < DEPTH;
+        let depth = if outside && f.air == 0. {
+            self.sky.surface.height(f.pos.x, f.pos.z, f.pos.y) - f.pos.y
+        } else { 0. };
+        walk *= 1. - 0.51 * ease(0., 0.93, depth);
         let horse = f.mount.is_some();
         let c = f.cls;
         let base = if horse { (if f.ai { 15.5 } else if f.sprint { 18.0 } else { 11.5 }) / c.speed } else if me { if f.sprint { SPRINT } else { WALK } } else if f.ai { if f.hurry { 10.5 } else { 7.6 } } else { 7.0 };
         let k = |b: bool, v: f32| if b { v } else { 1.0 };
         let top = base * c.speed * run * k(f.buff("haste2"), 1.25) * k(f.slow > 0.0, 0.5) * k(f.sick > 0.0, 0.75) * k(f.buff("swift"), 1.15) * walk;
         let to = if m > 0.0 { want * top } else { Vec3::ZERO };
-        f.vel = v3(damp(f.vel.x, to.x, 13.0, dt), 0., damp(f.vel.z, to.z, 13.0, dt));
+        let exposed = outside && (self.sky.surface.wet > 0.01 || f.air > 0.) && indoors(f.pos.x, f.pos.z).is_none();
+        let grip = if exposed && depth <= 0. && f.air == 0. { 13. - 3.2 * self.sky.surface.wet } else { 13. };
+        f.vel = v3(damp(f.vel.x, to.x, grip, dt), 0., damp(f.vel.z, to.z, grip, dt));
         let mut v = f.vel + f.push;
+        if exposed && f.air > 0. {
+            v += self.wind * (0.055 * ease(0., 1., f.air));
+        }
         f.push *= (-7.0 * dt).exp();
         if let Some((d, t)) = &mut f.dash {
             v = *d;
@@ -879,11 +885,22 @@ impl Play {
         }
         let y0 = f.pos.y - f.air;
         let r = f.r * 0.9;
-        self.w.solids.walk(&mut f.pos, v.x * dt, v.z * dt, r);
-        let mut ground = self.w.solids.height(f.pos.x, f.pos.z);
-        if f.buff("float") {
-            ground = ground.max(WATER + 0.14);
+        let start = f.pos;
+        if self.w.solids.walk(&mut f.pos, v.x * dt, v.z * dt, r) {
+            // Remove only the component pushing into the contact, keeping tangent motion.
+            let correction = f.pos - start - v * dt;
+            let len2 = correction.dot(correction);
+            if len2 > 1e-10 {
+                f.vel -= correction * (f.vel.dot(correction).min(0.) / len2);
+                f.push -= correction * (f.push.dot(correction).min(0.) / len2);
+            }
         }
+        let mut ground = self.w.solids.height(f.pos.x, f.pos.z);
+        let surface = self.sky.surface.height(f.pos.x, f.pos.z, ground);
+        if outside && f.buff("float") {
+            ground = ground.max(surface + 0.14);
+        }
+        let submerged = outside && ground + 0.025 < surface;
         if f.air > 0.0 {
             // keep the height when the ground slopes
             f.air = (f.air + (y0 - ground) * 0.6).max(0.0);
@@ -896,7 +913,7 @@ impl Play {
         let mut dust = None;
         if f.air == 0.0 {
             if was > 0.0 && f.drop > 0.5 {
-                noise.push(("land", 1.0));
+                noise.push((if submerged { "splash" } else { "land" }, 1.0));
                 if !f.busy() && !horse && f.drop > 3.0 {
                     f.play(&clips::LAND, 1.0);
                 }
@@ -927,20 +944,26 @@ impl Play {
         f.r = 0.4 * big;
         f.height = 2.2 * big;
         let p = f.pos;
+        let wade = submerged && f.air == 0.;
+        let mut splash = if wade && dust.take().is_some() { 1.0_f32 } else { 0. };
         if speed > 1.5 && f.air == 0.0 {
             f.step_t += dt * speed / if horse { 9.0 } else { 7.0 };
             if f.step_t > 0.3 {
                 f.step_t = 0.0;
                 let stone = in_city(p.x, p.z, 0.0) && street(p.x, p.z) < 0.3;
-                let floor = if horse { "hoof" } else if wade { "splash" } else if indoors(p.x, p.z).is_some() { "stepWood" } else if stone || p.x > 2600.0 { "stepStone" } else { "stepGrass" };
+                let floor = if wade { "splash" } else if horse { "hoof" } else if indoors(p.x, p.z).is_some() { "stepWood" } else if stone || p.x > 2600.0 { "stepStone" } else { "stepGrass" };
                 noise.push((floor, if me { 0.8 } else { 0.35 }));
-                if speed > 6.0 {
+                if !wade && speed > 6.0 {
                     self.fx.puff(p + v3(0., 0.05, 0.), &[0xcdbb98], Cloud { n: if horse { 2 } else { 1 }, size: if horse { 0.3 } else { 0.15 }, speed: 0.6, ..Default::default() });
                 }
                 if wade {
-                    self.fx.spark(v3(p.x, WATER + 0.1, p.z), 0xcfe8ea, 5, 2.6, 0.05, 0.35, None);
+                    splash = splash.max((speed * 0.09).clamp(0.28, 1.));
                 }
             }
+        }
+        if splash > 0. {
+            self.sky.surface.disturb(p, splash);
+            self.fx.spark(v3(p.x, surface + 0.05, p.z), 0xcfe8ea, (4. + splash * 10.) as usize, 1.6 + 2.4 * splash, 0.05, 0.35, None);
         }
         if let Some(n) = dust {
             self.fx.puff(p, &[0xcbb99c], Cloud { n, size: 0.2, ..Default::default() });

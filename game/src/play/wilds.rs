@@ -598,6 +598,10 @@ impl Play {
         let k = if a.state == Bite::Fly { ((a.t - 0.5) / 0.45).clamp(0.0, 1.0) } else { 1.0 };
         let f = if a.state == Bite::Fight { 1.2 } else { 0.0 };
         let to = a.at + v3((time * 3.0).sin() * f, if a.state == Bite::Bite { -0.12 } else { 0.03 + (time * 2.0).sin() * 0.02 }, (time * 2.3).cos() * f);
+        let mut to = to;
+        if a.at.y == WATER {
+            to.y += self.sky.surface.height(to.x, to.z, self.w.solids.height(to.x, to.z)) - WATER;
+        }
         a.bob = tip.lerp(to, k) + v3(0., if k < 1.0 { (k * PI).sin() * 1.6 } else { 0.0 }, 0.);
     }
     pub fn rod_tip(&self) -> Vec3 {

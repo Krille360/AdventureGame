@@ -15,6 +15,11 @@ layout(location=8) in float iYaw;
 layout(location=7) in vec4 iTint;
 uniform vec4 uPush;
 #endif
+#ifdef SEA
+uniform vec3 uEye;
+uniform vec4 uWaves[3];
+out float vSwell;
+#endif
 uniform mat4 uView;
 uniform vec2 uWind;
 uniform float uClock;
@@ -35,15 +40,33 @@ void main(){
   float a=uClock*1.7+iPos.x*.35+iPos.z*.27, k=aPos.y;
   if(iTint.a<.5) vPart=-1.; // grass and flowers get no ink
   if(vMat==6.){ // leaves and grass bend with the wind, grass also away from feet
-    float sway=(sin(a)+.5*sin(a*2.3+aPos.x*3.))*.035*k+.02*k;
+    // Keep roots fixed and bound tip deflection in a storm.
+    bool blade=iTint.a<.5;
     float gust=sin(.91*uClock+dot(iPos.xz,vec2(.31,.18)));
     float flutter=sin(a*2.7+aPos.y*3.1+aPos.x*4.);
-    sway+=k*(iTint.a<.5?.14:.012)*(gust+.45*flutter);
-    p.xz+=uWind*sway*iPos.w; vec2 d=p.xz-uPush.xz; float l=length(d);
+    float bend=(blade?.155:.021)*(.79+.36*gust+.23*sin(a))+(blade?.048:.007)*flutter;
+    vec2 lean=uWind*(bend/(1.+.19*length(uWind)))*smoothstep(0.,blade?.25:2.3,k);
+    p.xz+=lean*k*iPos.w;
+    if(blade) p.y-=.40*dot(lean,lean)*k*iPos.w;
+    vec2 d=p.xz-uPush.xz; float l=length(d);
     if(iTint.a<.5&&l<uPush.w) p.xz+=d/max(l,.05)*(uPush.w-l)*k*.9;
   }
 #else
   vec4 p=uModel*vec4(aPos,1.); vNorm=mat3(uModel)*aNorm.xyz;
+#endif
+#ifdef SEA
+  float fade=smoothstep(0.,1.2,aCol.r*6.)*(1.-smoothstep(40.,61.,length(p.xz-uEye.xz)));
+  vec2 slope=vec2(0.);
+  vSwell=0.;
+  for(int i=0;i<3;i++){
+    vec4 w=uWaves[i];
+    float theta=dot(p.xz,w.xy)+w.z;
+    vSwell+=w.w*sin(theta);
+    slope+=w.xy*w.w*cos(theta);
+  }
+  vSwell*=fade;
+  p.y+=vSwell;
+  vNorm=normalize(vec3(-slope.x*fade,1.,-slope.y*fade));
 #endif
   vPos=p.xyz; gl_Position=uView*p;
 }

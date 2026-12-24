@@ -11,6 +11,9 @@ void main(){
   if(k==0.){ // drawn like a cloud: round lobes, a lit top, and holes that eat it from within
     float w=atan(vUv.y,vUv.x), n=noise(vUv*2.6+c.xy*9.); float e=.80+.10*sin(w*5.+c.r*20.)+.07*sin(w*3.+c.g*30.);
     m=smoothstep(e,e-.10,l)*smoothstep(1.02-a*1.35,1.12-a*1.35,n+.25*(1.-l)); c*=.84+.26*smoothstep(-.15,.05,vUv.y+(n-.5)*.7-.1); m*=.92; a=1.;
+  } else if(k==11.){
+    float aa=clamp(fwidth(l),.035,.33);
+    m=1.-smoothstep(.055,.055+aa,abs(l-.72));
   } else if(k>2.5){
     vec2 v=vUv; float w=atan(v.x,v.y); m=0.;
     if(k==3.||k==4.){ float n=k==3.?4.:9., q=abs(fract(w/6.28318*n+.5)*2.-1.), r=k==3.?mix(.97,.14,pow(q,.32)):mix(.94,.38,q); m=step(l,r); }

@@ -125,7 +125,8 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
         p.idx.extend([a, b, c, b, d, c, a, c, b, b, c, d]);
     }
     if h.iter().any(|v| *v < WATER as f64 + 0.2) {
-        let m = n.max(16);
+        // All neighbouring near-field tiles use the same wave grid.
+        let m = if n >= 20 { 64 } else { 16 };
         let s2 = SIZE as f64 / m as f64;
         let (mut v, mut q) = (Vec::new(), Vec::new());
         for b in 0..=m {
@@ -139,10 +140,12 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
         for b in 0..m as u32 {
             for a in 0..m as u32 {
                 let e = b * w + a;
-                q.extend([e, e + w, e + 1, e + 1, e + w, e + w + 1]);
+                if [e, e+w, e+1, e+w+1].iter().any(|i| v[*i as usize].colour[0] != 0) {
+                    q.extend([e, e + w, e + 1, e + 1, e + w, e + w + 1]);
+                }
             }
         }
-        p.water = Some((v, q));
+        if !q.is_empty() { p.water = Some((v, q)); }
     }
     p
 }

@@ -415,6 +415,13 @@ impl Solids {
     pub fn blocked(&self, x: f32, z: f32, r: f32) -> bool {
         self.near(x, z).iter().any(|b| b.contact(x, z, r).is_some())
     }
+    pub fn hits_solid(&self, p: Vec3, r: f32) -> bool {
+        self.near(p.x, p.z).iter().any(|b| {
+            if b.contact(p.x, p.z, r).is_none() { return false; }
+            let floor = self.foot(b);
+            p.y + r >= floor && p.y - r <= floor + b.h
+        })
+    }
     pub fn height(&self, x: f32, z: f32) -> f32 {
         let mut h = soil(x, z);
         let cell = ((x / 12.).floor() as i32, (z / 12.).floor() as i32);

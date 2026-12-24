@@ -680,7 +680,7 @@ impl Play {
             }
             p.vel.y -= p.g * dt;
             self.shot_flies(p);
-            let n = ((p.vel.len() * dt / 0.45).ceil().max(1.0) as usize).min(12);
+            let n = ((p.vel.len() * dt / 0.18).ceil().max(1.0) as usize).min(32);
             let targets: Vec<Mark> = if let ShotKind::Mend(_) = p.kind {
                 Vec::new()
             } else if p.mine {
@@ -695,7 +695,7 @@ impl Play {
                 }
                 p.pos += p.vel * (dt / n as f32);
                 let g = self.height(p.pos.x, p.pos.z);
-                if p.pos.y < g + 0.05 || p.t > 0.06 && !p.ghost && p.pos.y < g + 3.5 && self.w.solids.blocked(p.pos.x, p.pos.z, 0.0) {
+                if p.pos.y < g + 0.05 || p.t > 0.06 && !p.ghost && self.w.solids.hits_solid(p.pos, p.r.clamp(0.1, 0.32)) {
                     p.pos.y = p.pos.y.max(g + 0.05);
                     self.shot_lands(p);
                     gone = true;

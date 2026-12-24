@@ -10,7 +10,7 @@ uniform sampler2D uFace;
 uniform mat4 uShadowMat;
 uniform vec4 uFlash;
 uniform vec4 uLamp[8];
-uniform float uFog, uWet, uGlass;
+uniform float uFog, uWet, uGlass, uRain;
 uniform vec4 uMood;
 uniform vec4 uCutA, uCutB, uShow;
 float lit(vec3 n){
@@ -236,6 +236,21 @@ void main(){
   light+=lamp/(1.+.36*max(lamp.r,0.));
   vec3 o=c*light;
   if(skin){ float nv=max(dot(n,v),0.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
+  if(uSurfaces>2.5 && uWet>.02 && gloss>.08 && n.y>.78 && range<48.
+     && (vMat==7. || vMat==8. || (vMat>=16. && vMat<=18.))){
+    float pool=smoothstep(.27,.73,gloss)*smoothstep(.78,.97,n.y)*(1.-smoothstep(24.,48.,range));
+    vec2 cell=vPos.xz*1.6;
+    float seed=hash(floor(cell));
+    vec2 delta=fract(cell)-.5+.23*vec2(seed-.5,fract(seed*17.)-.5);
+    float age=fract(uTime*1.75+seed);
+    float rim=length(delta)-age*.38;
+    float drops=(1.-smoothstep(.01,.062,abs(rim)))*(1.-age)*uRain;
+    vec3 mirrored=reflect(-v,normalize(vec3(delta.x*drops,1.,delta.y*drops)));
+    vec3 skyLight=mix(uSkyLow,uSkyTop,smoothstep(.0,.63,mirrored.y));
+    float angle=1.-clamp(dot(n,v),0.,1.);
+    o=mix(o,skyLight,pool*(.16+.46*angle*angle));
+    o+=pool*(.16*drops+uSunCol*sh*pow(max(dot(mirrored,uSun),0.),110.));
+  }
   vec3 h=normalize(v+uSun);
   if(uLighting>1.5){
     float fresnel=pow(1.-clamp(dot(n,v),0.,1.),3.);

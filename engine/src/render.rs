@@ -45,6 +45,9 @@ pub struct Env {
     pub time: f32,
     pub wind: [f32; 2],
     pub wet: f32,
+    pub rain: f32,
+    pub waves: [[f32; 4]; 3],
+    pub wakes: [[f32; 4]; 6],
     pub hurt: f32,
     /// How covered the sky is, and lightning.
     pub cloud: f32,
@@ -221,7 +224,7 @@ impl Renderer {
             crowd,
             dark,
             sky: Program::new("sky", full, &format!("{COMMON}{}", include_str!("shaders/sky.frag"))),
-            water: Program::new("water", vs, &format!("{COMMON}{}", include_str!("shaders/water.frag"))),
+            water: Program::new("water", &format!("#define SEA\n{vs}"), &format!("{COMMON}{}", include_str!("shaders/water.frag"))),
             sprite: Program::new("sprite", include_str!("shaders/sprite.vert"), include_str!("shaders/sprite.frag")),
             mark: Program::new("mark", include_str!("shaders/mark.vert"), &format!("{COMMON}{}", include_str!("shaders/mark.frag"))),
             marks: Mesh::new::<Mark>(&[], &[], &MARK),
@@ -375,7 +378,7 @@ impl Renderer {
             Self::light(p, e, cam.eye);
             p.float("uLighting", gfx.lighting as f32).float("uShadows", shadows as f32)
                 .float("uSurfaces", gfx.surfaces as f32).float("uWater", gfx.water as f32);
-            p.int("uShadow", 0).int("uFace", 1).mat("uShadowMat", &sv).float("uWet", e.wet);
+            p.int("uShadow", 0).int("uFace", 1).mat("uShadowMat", &sv).float("uWet", e.wet).float("uRain", e.rain);
             let mut l = [[0f32; 4]; 8];
             l.iter_mut().zip(&e.lamps).for_each(|(a, b)| *a = *b);
             p.vec4s("uLamp", &l);
@@ -393,7 +396,7 @@ impl Renderer {
         gl::color_mask_i(1, 0, 0, 0, 0);
         if !s.water.is_empty() {
             Self::light(&self.water, e, cam.eye);
-            self.water.float("uWater", gfx.water as f32).float("uRain", e.wet).mat("uView", &view).mat("uModel", &Mat4::ID);
+            self.water.float("uWater", gfx.water as f32).float("uRain", e.rain).vec4s("uWaves", &e.waves).vec4s("uWakes", &e.wakes).mat("uView", &view).mat("uModel", &Mat4::ID);
             let pl = planes(&view);
             for (mesh, centre, radius) in &s.water {
                 if seen(&pl, *centre, *radius) { mesh.draw(); }
@@ -417,7 +420,7 @@ impl Renderer {
         if !s.sprites.is_empty() {
             let f = (cam.to - cam.eye).norm();
             let right = f.cross(Vec3::Y).norm();
-            self.sprite.bind().float("uParticles", gfx.particles as f32).mat("uView", &view).vec3("uRight", right).vec3("uUp", right.cross(f));
+            self.sprite.bind().vec2("uWind", e.wind[0], e.wind[1]).float("uParticles", gfx.particles as f32).mat("uView", &view).vec3("uRight", right).vec3("uUp", right.cross(f));
             self.quad.fill_instances(&s.sprites);
             self.quad.draw_many(s.sprites.len());
         }

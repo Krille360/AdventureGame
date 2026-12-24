@@ -9,7 +9,56 @@ const DRINK: f32 = 1250.0;
 /// A day and a night, in seconds.
 pub const DAY: f32 = 1500.0;
 
+/// Wave coefficients shared by the water mesh, its normals and gameplay.
+/// Each row is kx, kz, integrated phase and amplitude in metres.
+#[derive(Clone, Debug)]
+pub struct Surface {
+    pub waves: [[f32; 4]; 3],
+    pub wakes: [[f32; 4]; 6],
+    pub drift: Vec3,
+    pub wet: f32,
+}
+impl Default for Surface {
+    fn default() -> Self {
+        Self {
+            waves: [[0.59, 0.26, 0., 0.067], [-0.32, 0.94, 1.7, 0.036], [1.32, -0.56, 3.2, 0.019]],
+            wakes: [[0.; 4]; 6], drift: Vec3::ZERO, wet: 0.,
+        }
+    }
+}
+impl Surface {
+    fn advance(&mut self, dt: f32, wind: Vec3, rain: f32) {
+        // Integrate the velocity rather than multiplying a gust by the age of the world.
+        self.drift += wind * dt;
+        self.drift.x = self.drift.x.rem_euclid(26.);
+        self.drift.z = self.drift.z.rem_euclid(26.);
+        self.wet = damp(self.wet, rain, if rain > self.wet { 0.7 } else { 0.035 }, dt);
+        for (i, wave) in self.waves.iter_mut().enumerate() {
+            let k = wave[0].hypot(wave[1]);
+            let push = wind.x * wave[0] + wind.z * wave[1];
+            let speed = (9.81 * k).sqrt() + (push * 0.095).clamp(-1.2, 1.5);
+            wave[2] = (wave[2] - dt * speed).rem_euclid(TAU);
+            let target = [0.061, 0.034, 0.018][i] * (1. + 0.15 * wind.flat().min(12.));
+            wave[3] = damp(wave[3], target, 0.52, dt);
+        }
+        for wake in &mut self.wakes {
+            wake[2] += dt;
+            if wake[2] >= 1.5 { wake[3] = 0.; }
+        }
+    }
+    pub fn height(&self, x: f32, z: f32, floor: f32) -> f32 {
+        if floor >= WATER { return WATER; }
+        let wave = self.waves.iter().map(|w| w[3] * (w[0]*x + w[1]*z + w[2]).sin()).sum::<f32>();
+        WATER + wave * ease(0., 1.2, WATER - floor)
+    }
+    pub fn disturb(&mut self, p: Vec3, strength: f32) {
+        self.wakes.rotate_right(1);
+        self.wakes[0] = [p.x, p.z, 0., strength.clamp(0., 1.)];
+    }
+}
+
 pub struct Weather {
+    pub surface: Surface,
     pub kind: usize,
     pub wind: f32,
     pub cloud: f32,
@@ -52,7 +101,7 @@ impl Weather {
     pub fn new(s: &Save) -> Weather {
         let kind = (s.u("sky") as usize).min(4);
         let k = &SKIES[kind];
-        Weather { kind, wind: k.wind, cloud: k.cloud, rain: k.rain, flash: 0.0, dir: 0.7, snow: false, inside: false, gust: 1.0, cold: 0.0, shelter: 1.0, left: s.f("sky.left").max(40.0), gust_t: 0.0, gust_to: 1.0, bolt: 9.0, again: -1.0, thunder: -1.0, told: kind, warned: [-1e9; 3], t: 0.0, gnaw: 0.0 }
+        Weather { surface: Surface::default(), kind, wind: k.wind, cloud: k.cloud, rain: k.rain, flash: 0.0, dir: 0.7, snow: false, inside: false, gust: 1.0, cold: 0.0, shelter: 1.0, left: s.f("sky.left").max(40.0), gust_t: 0.0, gust_to: 1.0, bolt: 9.0, again: -1.0, thunder: -1.0, told: kind, warned: [-1e9; 3], t: 0.0, gnaw: 0.0 }
     }
     pub fn name(&self) -> &'static str {
         if self.rain > 0.1 && self.snow { if self.kind == 4 { "Snowstorm" } else { "Snow" } } else { SKIES[self.kind].name }
@@ -115,7 +164,9 @@ impl Play {
         }
         w.gust = damp(w.gust, w.gust_to, 1.8, dt);
         let blow = if w.inside { 0.12 } else { w.wind * w.gust };
-        self.wind = v3(w.dir.sin() * blow, 0., w.dir.cos() * blow);
+        let breeze = v3(w.dir.sin(), 0., w.dir.cos());
+        self.wind = self.wind.lerp(breeze * blow.min(16.), 1. - (-dt * 6.).exp());
+        w.surface.advance(dt, breeze * (w.wind * w.gust).min(16.), if w.snow { 0. } else { w.rain });
         w.flash = (w.flash - dt * 3.2).max(0.0);
         let mut boom = false;
         if w.kind == 4 && w.rain > 0.5 && !w.snow {
@@ -311,4 +362,32 @@ impl Play {
 /// How dark it is, from 0 at noon to 1 at midnight. The day starts at sunrise.
 pub fn night(d: f32) -> f32 {
     ease(0.56, 0.72, d) * (1.0 - ease(0.90, 0.985, d))
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+    #[test]
+    fn swell_fades_on_shore_and_rain_drains_slowly() {
+        let mut water = Surface::default();
+        for _ in 0..180 {
+            water.advance(1./60., v3(6., 0., 2.), 1.);
+            assert_eq!(water.height(3., 1., WATER), WATER);
+            assert!((water.height(3., 1., WATER - 3.) - WATER).abs() < 0.33);
+        }
+        let wet = water.wet;
+        assert!(wet > 0.8);
+        water.disturb(Vec3::ZERO, 1.);
+        for _ in 0..120 { water.advance(1./60., Vec3::ZERO, 0.); }
+        assert!(water.wet > 0.65 && water.wet < wet);
+        assert!(water.wakes.iter().all(|w| w[3] == 0.));
+    }
+    #[test]
+    fn changing_wind_does_not_teleport_the_rain() {
+        let mut water = Surface::default();
+        for _ in 0..3600 { water.advance(1./30., v3(1., 0., 0.), 0.); }
+        let x = water.drift.x;
+        water.advance(1./30., v3(-3., 0., 0.), 0.);
+        assert!((x - water.drift.x - 0.1).abs() < 0.001);
+    }
 }
