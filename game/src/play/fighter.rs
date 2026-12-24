@@ -1037,6 +1037,7 @@ impl Play {
             p.scale = p.cast.look.scale() * big;
             p.anim.stance = if sheathed || class.id == "alchemist" || class.id == "hunter" { Stance::None } else { stance };
             p.anim.grip = !(sheathed && f.tool.is_empty()) || p.anim.clip.is_some_and(|c| c.hit > 0.0);
+            p.anim.left_grip = class.id == "hunter" && (fighting || gait.ready);
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);

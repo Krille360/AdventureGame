@@ -1320,6 +1320,20 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
         4 => {
             sandal(b, c, w);
         }
+        6 => {
+            sandal(b, c, w);
+            heel(b, c.lit(0.55), w);
+            let shin = b.at.thigh + b.at.shin;
+            w.push(garment(c, 0.008, move |s| band(s.leg, shin - 0.075, 0.010).max(s.hole).max(s.y + 0.1)).snug(0.018).of(mat::WOOD).trim());
+        }
+        7 => {
+            boots(b, c, 0.20, Some(c.lit(1.25)), w);
+            let shin = b.at.thigh + b.at.shin;
+            for h in [0.075, 0.15] {
+                w.push(garment(LEATHER.lit(0.65), 0.013, move |s| band(s.leg, shin - h, 0.010).max(s.hole).max(s.y + 0.1)).snug(0.025).of(mat::WOOD).trim());
+                w.push(garment(GOLD, 0.016, move |s| band(s.leg, shin - h, 0.014).max(band(s.p.x.abs(), 0.11, 0.012)).max(-s.p.z).max(s.hole)).snug(0.02).of(mat::METAL).trim());
+            }
+        }
         _ => {}
     }
 }

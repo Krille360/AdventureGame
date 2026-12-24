@@ -352,6 +352,11 @@ impl Play {
             let rank = self.roll_rank();
             self.s.say(&format!("gift.{id}"), rank);
             self.s.set(&format!("learned.{id}"), 1.0);
+            if let Some(t) = data::LIBRARY.iter().find(|t| t.id == id) {
+                if let Some(k) = t.slots.iter().copied().find(|k| self.s.word(&format!("slot.{cls}.{k}")).is_empty()) {
+                    self.s.say(&format!("slot.{cls}.{k}"), id);
+                }
+            }
             out.push((id, rank));
         }
         self.refit();

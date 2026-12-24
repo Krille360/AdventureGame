@@ -12,6 +12,18 @@ pub enum Weapon {
     Dagger,
     Club,
 }
+/// A leather suspension belt in hip coordinates.
+pub fn suspension() -> gl::Mesh {
+    let mut b = Builder::new();
+    b.push(Mat4::trs(Vec3::ZERO, Quat::ID, v3(0.23, 1.0, 0.145)));
+    b.lathe(v3(0., 0.05, 0.), &[(1.0, 0.0), (1.025, 0.004), (1.025, 0.045), (1.0, 0.050)], 32, hex(0x60402e), mat::WOOD);
+    b.pop();
+    b.next().cube(v3(0., 0.076, 0.151), v3(0.064, 0.047, 0.015), hex(0xdba544), mat::METAL);
+    for z in [-0.035, 0.035] {
+        b.next().cube(v3(0.224, 0.035, z), v3(0.026, 0.13, 0.026), hex(0x694331), mat::WOOD);
+    }
+    b.upload()
+}
 /// What the sword rests in when nobody needs it.
 pub fn scabbard() -> gl::Mesh {
     let mut b = Builder::new();

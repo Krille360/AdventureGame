@@ -98,6 +98,7 @@ pub struct Assets {
     pub studio: Studio,
     props: HashMap<Prop, gl::Mesh>,
     pub scabbard: gl::Mesh,
+    pub suspension: gl::Mesh,
     pub shield: gl::Mesh,
     pub quiver: gl::Mesh,
     /// Each umbrella: shaft and canopy.
@@ -458,7 +459,7 @@ impl Assets {
             let p = v3(a.sin() * 0.035, 0.2, a.cos() * 0.035);
             q.next().bar(p, p + v3(0., 0.22, 0.), 0.006, 0.006, 4, hex(0xd8c8a0), mat::WOOD).next().cube(p + v3(0., 0.20, 0.), v3(0.03, 0.09, 0.004), hex(0xc0453f), mat::CLOTH);
         }
-        Assets { models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), shield: s.upload(), quiver: q.upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
+        Assets { models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)

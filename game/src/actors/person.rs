@@ -292,7 +292,7 @@ impl Person {
     }
     /// `near` people have cloth and hair that move for real, the others keep theirs still.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait, wind: Vec3, near: bool) {
-        let (pose, shift, whole) = self.anim.update(dt, time, g);
+        let (mut pose, shift, whole) = self.anim.update(dt, time, g);
         let hip = self.cast.rig.at.hip.y;
         // a roll turns around the hips, a fall around the feet
         let fallen = self.anim.clip.is_some_and(|c| c.fall > 0.0);
@@ -304,7 +304,27 @@ impl Person {
         // cloth lives in metres of the figure's own size, so that everyone's cloth behaves alike
         let place = Mat4::trs(self.pos * (1.0 / self.scale), Quat::axis(Vec3::Y, self.yaw), Vec3::ONE);
         let rig = &self.cast.rig;
-        let mut m = rig.solve(&pose, shift, place * turn);
+        let root = place * turn;
+        let mut m = rig.solve(&pose, shift, root);
+        // Keep the elbows and free wrists outside the torso capsule. Rotate
+        // the shoulder in its parent's space so the hand remains on the arm.
+        for _ in 0..2 {
+            let colliders = limbs(&self.cast.body, &m);
+            let torso = &colliders[6];
+            for arm in [ARM_L, ARM_R] {
+                let joint = m[arm].pos();
+                let elbow = m[arm + 1].pos();
+                let corrected = torso.push(elbow, 0.045);
+                let from = elbow - joint;
+                let to = corrected - joint;
+                if (corrected - elbow).len() > 0.0005 && from.len() > 0.01 && to.len() > 0.01 {
+                    let inv = m[CHEST].inv_rigid();
+                    let q = Quat::between(inv.dir(from).norm(), inv.dir(to).norm());
+                    pose[arm] = q * pose[arm];
+                    m = rig.solve(&pose, shift, root);
+                }
+            }
+        }
         // the lower foot stands on the ground
         if !g.air && !fallen && whole.w.abs() > 0.999 {
             let sole = |f: usize| m[f].point(v3(0., -(rig.at.hip.y - (rig.at.thigh + rig.at.shin) * LEG_OUT.cos()), 0.02)).y;

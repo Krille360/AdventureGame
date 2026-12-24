@@ -16,7 +16,7 @@ pub struct Limb {
 }
 impl Limb {
     /// Pushes a point out and says how it was pushed.
-    fn push(&self, p: Vec3, gap: f32) -> Vec3 {
+    pub(super) fn push(&self, p: Vec3, gap: f32) -> Vec3 {
         let d = self.b - self.a;
         let t = ((p - self.a).dot(d) / d.dot(d).max(1e-6)).clamp(0.0, 1.0);
         let c = self.a + d * t;
@@ -24,7 +24,8 @@ impl Limb {
         let q = p - c;
         let l = q.len();
         if l < r {
-            c + q * (r / l.max(1e-5))
+            let dir = if l > 1e-5 { q * (1.0 / l) } else { v3(0., 0., 1.) };
+            c + dir * r
         } else {
             p
         }
@@ -248,7 +249,7 @@ impl Drape {
                 let home = m.point(self.rest[i]);
                 // cloth has a will of its own near where it is sewn
                 let will = self.stiff * (1.0 - 0.72 * (r as f32 / h as f32));
-                self.p[i] = self.p[i] + v + (v3(0., -9.0, 0.) + wind) * (sd * sd) + (home - self.p[i]) * (will * sd).min(0.5);
+                self.p[i] = self.p[i] + v + (v3(0., -9.0, 0.) + wind) * (sd * sd) + (home - self.p[i]) * (will * 18.0 * sd * sd).min(0.5);
             }
             for c in 0..w {
                 self.p[c] = m.point(self.pins[c]);
@@ -449,8 +450,8 @@ impl Strands {
                     let v = if v.len() > 0.08 { v * (0.08 / v.len()) } else { v };
                     old[i] = p[i];
                     let home = head.point(rest[i]);
-                    let will = if i == 1 { 26.0 } else { 7.0 / i as f32 };
-                    p[i] = p[i] + v + (v3(0., -9.0, 0.) + wind * 0.8) * (sd * sd) + (home - p[i]) * (will * sd).min(0.5);
+                    let will = if i == 1 { 70.0 } else { 22.0 / i as f32 };
+                    p[i] = p[i] + v + (v3(0., -9.0, 0.) + wind * (0.8 / (1.0 + wind.len() * 0.12))) * (sd * sd) + (home - p[i]) * (will * will * sd * sd).min(0.5);
                 }
                 for _ in 0..2 {
                     for i in 1..rest.len() {

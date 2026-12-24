@@ -632,6 +632,42 @@ fn drone(f: f32, q: f32, cut: Cut, seed: u32) -> Wave {
     Arc::new((0..n).map(|i| if i < k { let t = i as f32 / k as f32; v[i] * t.sqrt() + v[n + i] * (1.0 - t).sqrt() } else { v[i] }).collect())
 }
 
+/// Rain on an uneven surface, with a soft bed and short, irregular impacts.
+/// Overlap the ends so the ambience can repeat without a seam.
+fn rain_drone(roof: bool) -> Wave {
+    let n = RATE as usize * 7;
+    let overlap = RATE as usize / 3;
+    let mut rng = Rng::new(if roof { 913 } else { 147 });
+    let mut filter = Sieve::default();
+    let mut samples = vec![0.0; n + overlap];
+    for x in &mut samples {
+        let (_, low) = filter.step(rng.f() * 2.0 - 1.0, if roof { 390.0 } else { 1800.0 }, 0.72);
+        *x = low * 0.27;
+    }
+    let count = if roof { 280 } else { 620 };
+    for _ in 0..count {
+        let start = rng.below(n);
+        let hz = if roof { rng.range(320.0, 1150.0) } else { rng.range(1250.0, 5100.0) };
+        let duration = rng.range(0.008, if roof { 0.055 } else { 0.026 });
+        let gain = rng.range(0.035, 0.16);
+        let mut phase = 0.0;
+        for j in 0..(duration * RATE as f32) as usize {
+            let t = j as f32 / RATE as f32;
+            let u = (t / duration).min(1.0);
+            phase += TAU * hz * (1.0 - 0.24 * u) / RATE as f32;
+            let at = (start + j) % n;
+            samples[at] += gain * (phase.sin() * 0.65 + (rng.f() * 2.0 - 1.0) * 0.35)
+                * (u * 30.0).min(1.0) * (1.0 - u).powi(3);
+        }
+    }
+    for i in 0..overlap {
+        let t = i as f32 / overlap as f32;
+        samples[i] = samples[i] * t + samples[n + i] * (1.0 - t);
+    }
+    samples.truncate(n);
+    Arc::new(samples)
+}
+
 /// What the ear needs to know about where one is.
 pub struct Around {
     pub inside: bool,

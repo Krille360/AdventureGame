@@ -79,6 +79,7 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
     let axis = |a: Vec3, t: f32| Quat::axis(a, t);
     let (side, z) = (v3(1., 0., 0.), v3(0., 0., 1.));
     let mut put = |mesh: &'a gl::Mesh, m: Mat4| s.fixed.push(still(mesh, m, p.pos, 2.5));
+    put(&a.suspension, p.hold(HIPS) * Mat4::trs(Vec3::ZERO, Quat::ID, v3((hip + 0.025) / 0.23, 1., 1.)));
     match cls {
         "swordsman" => {
             // hangs at the left side, a little back, and swings with the hips

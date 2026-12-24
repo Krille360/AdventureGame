@@ -74,6 +74,7 @@ pub struct Anim {
     /// Where to look, in radians away from straight ahead.
     pub look: [f32; 2],
     pub grip: bool,
+    pub left_grip: bool,
     /// Leans into a turn at speed.
     pub lean: f32,
     /// How far the left hand holds something up, such as an umbrella.
@@ -85,7 +86,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         self.clip = Some(c);
@@ -144,6 +145,13 @@ impl Anim {
         add(ARM_R, 0.03, 0.0, -out);
         add(FORE_L, -0.16, 0.0, 0.0);
         add(FORE_R, -0.16, 0.0, 0.0);
+        // Slow, independent shifts keep relaxed shoulders and wrists alive.
+        let idle = (1.0 - m) * if g.ready || g.air { 0.0 } else { 1.0 };
+        let relax = (time * 0.83 + self.own).sin();
+        add(ARM_L, idle * (0.035 + 0.025 * relax), 0.0, idle * 0.025 * relax);
+        add(ARM_R, idle * (0.035 - 0.020 * relax), 0.0, idle * 0.025 * relax);
+        add(HAND_L, 0.0, idle * 0.035 * relax, idle * 0.025);
+        add(HAND_R, 0.0, -idle * 0.030 * relax, -idle * 0.025);
         match self.stance {
             Stance::Sword | Stance::Axe if g.ready => {
                 add(ARM_R, -0.35, -0.10, -0.12);
@@ -167,7 +175,7 @@ impl Anim {
         let l = (0.50 + run * 0.42) * m;
         add(LEG_R, s * l - run * 0.12, 0.0, 0.0);
         add(LEG_L, -s * l - run * 0.12, 0.0, 0.0);
-        let k = (0.68 + run * 0.95) * m;
+        let k = (0.51 + run * 0.76) * m;
         add(SHIN_R, c.max(0.0) * k + 0.05, 0.0, 0.0);
         add(SHIN_L, (-c).max(0.0) * k + 0.05, 0.0, 0.0);
         add(FOOT_R, -s * 0.28 * m - c.max(0.0) * 0.10 * m, 0.0, 0.0);
@@ -228,8 +236,9 @@ impl Anim {
         t[HEAD][0] += self.look[1];
         // hands: at ease, or closed around something
         let run_hand = 0.8 * run;
-        for (h, sgn, grip) in [(HAND_L, 1.0, false), (HAND_R, -1.0, self.grip)] {
-            let (a, b) = if grip { (1.25, 1.35) } else { (0.24 + run_hand, 0.34 + run_hand) };
+        for (h, sgn, grip) in [(HAND_L, 1.0, self.left_grip), (HAND_R, -1.0, self.grip)] {
+            let curl = idle * (0.035 * (time * 1.7 + self.own + sgn).sin()).max(0.0);
+            let (a, b) = if grip { (1.25, 1.35) } else { (0.24 + run_hand + curl, 0.34 + run_hand + curl) };
             // fingers bend towards the palm, which looks inwards
             t[h + 1] = [0.0, 0.0, -sgn * a];
             t[h + 2] = [0.0, 0.0, -sgn * b];
@@ -274,7 +283,16 @@ impl Anim {
                     spin = ease(k.spin[0], k.spin[1], self.t) * TAU * k.spin[2];
                 }
                 if k.flip != 0.0 {
-                    flip = ease(0.0, k.dur, self.t) * TAU * k.flip;
+                    let u = ease(0.06 * k.dur, 0.94 * k.dur, self.t);
+                    flip = u * TAU * k.flip;
+                    // Tuck through the middle of the rotation, then extend to land.
+                    let tuck = (u * PI).sin().max(0.0) * k.flip.abs().min(1.0);
+                    t[LEG_L][0] -= 0.42 * tuck;
+                    t[LEG_R][0] -= 0.42 * tuck;
+                    t[SHIN_L][0] += 0.48 * tuck;
+                    t[SHIN_R][0] += 0.48 * tuck;
+                    t[ARM_L][0] -= 0.35 * tuck;
+                    t[ARM_R][0] -= 0.35 * tuck;
                 }
                 if k.fall != 0.0 {
                     fall = ease(0.15, 0.75, self.t).powi(2) * k.fall;
