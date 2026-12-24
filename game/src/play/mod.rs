@@ -837,25 +837,25 @@ impl Play {
         }
         pairs.sort_unstable();
         for (i,j) in pairs {
-                let (a, b) = (&l[i], &l[j]);
-                if a.w == b.w || a.air > 2.2 || b.air > 2.2 || (a.dash || b.dash) && matches!((a.w, b.w), (Who::Man(_), Who::Foe(_)) | (Who::Foe(_), Who::Man(_))) {
-                    continue;
-                }
-                let r = a.r + b.r;
-                let d = (a.p - b.p).scale(v3(1., 0., 1.));
-                if d.x.abs() > r || d.z.abs() > r || (a.p.y - b.p.y).abs() > a.h.max(b.h) * 0.85 {
-                    continue;
-                }
-                let gap = d.flat();
-                let sum = a.give + b.give;
-                if gap >= r || sum == 0.0 {
-                    continue;
-                }
-                let d = if gap < 0.001 { v3((i as f32 * 2.4).sin(), 0., (i as f32 * 2.4).cos()) } else { d * (1.0 / gap) };
-                let push = d * (r - gap);
-                let (ka, kb) = (a.give / sum, b.give / sum);
-                l[i].p += push * ka;
-                l[j].p -= push * kb;
+            let (a, b) = (&l[i], &l[j]);
+            if a.w == b.w || a.air > 2.2 || b.air > 2.2 || (a.dash || b.dash) && matches!((a.w, b.w), (Who::Man(_), Who::Foe(_)) | (Who::Foe(_), Who::Man(_))) {
+                continue;
+            }
+            let r = a.r + b.r;
+            let d = (a.p - b.p).scale(v3(1., 0., 1.));
+            if d.x.abs() > r || d.z.abs() > r || (a.p.y - b.p.y).abs() > a.h.max(b.h) * 0.85 {
+                continue;
+            }
+            let gap = d.flat();
+            let sum = a.give + b.give;
+            if gap >= r || sum == 0.0 {
+                continue;
+            }
+            let d = if gap < 0.001 { v3((i as f32 * 2.4).sin(), 0., (i as f32 * 2.4).cos()) } else { d * (1.0 / gap) };
+            let push = d * (r - gap);
+            let (ka, kb) = (a.give / sum, b.give / sum);
+            l[i].p += push * ka;
+            l[j].p -= push * kb;
         }
         // a dragon has two bodies but gives way to nobody, so the first entry of everyone is enough
         for b in &l {
@@ -1059,16 +1059,14 @@ impl Play {
         let cam = Mat4::perspective(self.view.cam.fov, self.aspect, 0.1, 200.0) * Mat4::look(self.view.cam.eye, self.view.cam.to);
         let (yaw, p) = (self.view.yaw, self.men[0].pos);
         let (mut best, mut score, mut near, mut nd) = (Who::None, 0.11, Who::None, 1e9);
-        let friends: Vec<Who> = self.foes_of(0);
-        for w in self.prey(0) {
-            let Some(m) = self.mark(w) else { continue };
+        for (m,hostile) in self.candidates(0) {
+            let w = m.who;
             let d = (m.pos - p).flat();
             if d > 65.0 {
                 continue;
             }
-            let hostile = friends.contains(&w);
             let off = turn(yaw, (m.pos - p).yaw()).abs();
-            if off < 1.4 && d < 24.0 && hostile && d + off * 6.0 < nd {
+            if off < 1.4 && d < 24.0 && hostile && d + off * 6.0 < nd && self.w.solids.sight(self.view.cam.eye, m.mid()) {
                 nd = d + off * 6.0;
                 near = w;
             }

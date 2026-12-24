@@ -249,12 +249,6 @@ impl Play {
         }
         e
     }
-    pub fn scene<'a>(&'a self, eye: Vec3) -> Scene<'a> {
-        let camera = if self.split && (self.view2.cam.eye-eye).len() < (self.view.cam.eye-eye).len() {
-            &self.view2.cam
-        } else { &self.view.cam };
-        self.scene_for(camera)
-    }
     pub fn scene_for<'a>(&'a self, camera: &Camera) -> Scene<'a> {
         let eye = camera.eye;
         let view = ink::render::Frustum::camera(camera, self.aspect);

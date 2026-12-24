@@ -215,14 +215,23 @@ impl Draft {
         }
         Draft { look, asked, model, medium, low, strands: chains.points }
     }
+    pub fn paint(&self, face_px: usize) -> Vec<u8> {
+        let l = &self.look;
+        let body = Body::new(l.build);
+        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 13.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
+        face::pixels(&paint, face_px)
+    }
     pub fn finish(self, face_px: usize) -> Cast {
+        let pixels = self.paint(face_px);
+        self.upload(&pixels, face_px)
+    }
+    pub fn upload(self, pixels: &[u8], face_px: usize) -> Cast {
         let body = Body::new(self.look.build);
         let rig = Rig::new(body.at);
         let l = &self.look;
-        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 13.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
         let y = body.at.hip.y + 0.075;
         let belt = v3(body.ring(y, PI * 0.5, 0.012).x, 1.0, body.ring(y, 0.0, 0.014).z.max(-body.ring(y, PI, 0.014).z));
-        Cast { belt, tail_root: super::extras::tail_root(&body), worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
+        Cast { belt, tail_root: super::extras::tail_root(&body), worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::upload(pixels, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {

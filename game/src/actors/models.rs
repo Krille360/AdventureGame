@@ -345,6 +345,10 @@ impl Model {
         let c = row[colour.min(row.len() - 1)];
         vert(self.pos[i], self.normal[i], c, self.material(i, c), self.part[i])
     }
+    pub fn blade_length(&self) -> f32 {
+        let grip = self.bone("wpn").map_or(0., |b| self.world[b].y);
+        (self.span().1.y - grip).max(0.3)
+    }
     /// The shape in one of its colours, as something without bones.
     pub fn still(&self, colour: usize) -> Rc<gl::Mesh> {
         let origin = self.bone("wpn").map_or(Vec3::ZERO, |b| self.world[b]);
@@ -461,7 +465,8 @@ impl Default for Drake {
 /// A creature of its own shape, with bones that turn.
 pub struct Puppet {
     pub model: Rc<Model>,
-    pub mesh: [Rc<gl::Mesh>; 2],
+    mesh: std::cell::OnceCell<[Rc<gl::Mesh>; 2]>,
+    colour: usize,
     pub scale: f32,
     pub m: Vec<Mat4>,
     turn: Vec<Vec3>,
@@ -481,9 +486,8 @@ fn xyz(e: Vec3) -> Quat {
 impl Puppet {
     pub fn new(model: Rc<Model>, colour: usize, scale: f32, seed: f32) -> Puppet {
         let n = model.names.len();
-        let mesh = model.skinned(colour);
         let anim = model.rig.as_ref().map(|_| Box::new(Anim::new(false, Stance::None, seed)));
-        Puppet { mesh, scale, m: vec![Mat4::ID; n.max(LOOSE)], turn: vec![Vec3::ZERO; n], size: vec![Vec3::ONE; n], lift: 0.0, phase: seed * 6.0, flap: 0.0, heat: 0.0, st: [0.0; 6], squash: [1.0, 0.0], anim, model }
+        Puppet { mesh: Default::default(), colour, scale, m: vec![Mat4::ID; n.max(LOOSE)], turn: vec![Vec3::ZERO; n], size: vec![Vec3::ONE; n], lift: 0.0, phase: seed * 6.0, flap: 0.0, heat: 0.0, st: [0.0; 6], squash: [1.0, 0.0], anim, model }
     }
     pub fn height(&self) -> f32 {
         if self.model.rig.is_some() { self.model.height.min(3.2) * self.scale } else { self.model.height * self.scale }
@@ -682,12 +686,15 @@ impl Puppet {
         self.place(root * Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale));
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, centre: Vec3, flash: [f32; 4]) {
+        let radius = (self.height()*1.6).max(3.);
+        if !s.sees(centre,radius) { return; }
+        let mesh = self.mesh.get_or_init(|| self.model.skinned(self.colour));
         let bones = match &self.model.rig {
             Some(r) => self.m.iter().zip(&r.inv).map(|(m, i)| *m * *i).collect(),
             None => self.m.iter().zip(&self.model.world).map(|(m, w)| *m * Mat4::at(-*w)).collect(),
         };
         let reach = [12., 18., 26., 40.][s.graphics.lod.min(3) as usize];
         let far = (s.focus - centre).len() > reach * self.scale.max(1.0) + self.height() * 4.0;
-        s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: Some(&self.mesh[1]), mesh: &self.mesh[far as usize], bones, face: None, mood: [1.0, 1.0, 0.0, 0.0], flash, centre, radius: (self.height() * 1.6).max(3.0) });
+        s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: Some(&mesh[1]), mesh: &mesh[far as usize], bones, face: None, mood: [1.0, 1.0, 0.0, 0.0], flash, centre, radius });
     }
 }

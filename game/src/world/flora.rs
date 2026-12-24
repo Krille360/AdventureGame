@@ -273,6 +273,7 @@ pub struct Flora {
     lawn: HashMap<(i32, i32), [Vec<Inst>; 2]>,
     batches: Vec<[Vec<Inst>; 2]>,
     blades: [Vec<Inst>; 2],
+    patches: [Vec<Cluster>; 2],
     prepared: Option<(Vec3, u8, f32)>,
     city: Vec<[f32; 2]>,
     pub reach: f32,
@@ -304,6 +305,7 @@ impl Flora {
             lawn: HashMap::new(),
             batches: (0..KINDS.len()).map(|_| Default::default()).collect(),
             blades: Default::default(),
+            patches: Default::default(),
             prepared: None,
             city,
             reach: 300.0,
@@ -479,6 +481,23 @@ impl Flora {
             q.scale *= ease(PATCH * r as f32, PATCH * r as f32 * 0.7, d);
         }
         for batch in &mut l { batch.retain(|q| q.scale > 0.015); }
+        // Lawn instances are already in patch order. Keep batches combined
+        // for one draw call but skip groups outside the current viewport.
+        for (clusters, batch) in self.patches.iter_mut().zip(&l) {
+            clusters.clear();
+            for (index, group) in batch.chunks(64).enumerate() {
+                let mut lo = group[0].pos;
+                let mut hi = lo;
+                for blade in group {
+                    let extent = Vec3::ONE * (1.35*blade.scale);
+                    lo = lo.min(blade.pos-extent);
+                    hi = hi.max(blade.pos+extent);
+                }
+                let start = 64*index;
+                clusters.push(Cluster { range:start..start+group.len(),
+                    centre:(lo+hi)*0.5, radius:(hi-lo).len()*0.5 });
+            }
+        }
         self.blades = l;
     }
     /// The nearest thing of some sorts that can be picked or cut.
@@ -532,12 +551,12 @@ impl Flora {
                 Kind::Bush | Kind::Rock | Kind::Glowcap => (0.7, 2.8),
                 _ => (3.0, 5.2),
             };
-            s.crowds.push(Crowd { mesh: &self.near[k], instances: &batch[0], height, radius, shadow: true });
-            s.crowds.push(Crowd { mesh: &self.far[k], instances: &batch[1], height, radius, shadow: false });
+            s.crowds.push(Crowd { clusters: &[], mesh: &self.near[k], instances: &batch[0], height, radius, shadow: true });
+            s.crowds.push(Crowd { clusters: &[], mesh: &self.far[k], instances: &batch[1], height, radius, shadow: false });
         }
         let grass = if s.graphics.surfaces >= 3 { &self.meadow } else { &self.grass };
-        for (mesh, instances) in [(grass, &self.blades[0]), (&self.flower, &self.blades[1])] {
-            s.crowds.push(Crowd { mesh, instances, height: 0.25, radius: 1.1, shadow: false });
+        for (i, mesh) in [grass, &self.flower].into_iter().enumerate() {
+            s.crowds.push(Crowd { clusters: &self.patches[i], mesh, instances: &self.blades[i], height: 0.25, radius: 1.1, shadow: false });
         }
     }
 }

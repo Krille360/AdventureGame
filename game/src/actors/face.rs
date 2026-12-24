@@ -40,16 +40,24 @@ const INK: Rgb = hex(0x2a1a28);
 pub fn mood(i: usize) -> [f32; 4] {
     [1.0 / 3.0, 0.5, (i % 3) as f32 / 3.0, (i / 3) as f32 * 0.5]
 }
-pub fn face(p: &Paint, s: usize) -> gl::Texture {
+pub fn pixels(p: &Paint, s: usize) -> Vec<u8> {
     let mut px = vec![0u8; s * s * 6 * 4];
-    let parts: Vec<Vec<u8>> = std::thread::scope(|t| (0..6).map(|i| t.spawn(move || one(p, s, i))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect());
-    for (i, q) in parts.iter().enumerate() {
+    // The studio already has a worker pool. Paint one expression at a
+    // time instead of starting six more threads and retaining six copies.
+    for i in 0..6 {
+        let q = one(p,s,i);
         for y in 0..s {
             let to = ((i / 3 * s + y) * s * 3 + i % 3 * s) * 4;
             px[to..to + s * 4].copy_from_slice(&q[y * s * 4..(y + 1) * s * 4]);
         }
     }
-    gl::Texture::new(s as u32 * 3, s as u32 * 2, gl::Kind::Rgba8, Some(&px), true, true)
+    px
+}
+pub fn upload(px: &[u8], s: usize) -> gl::Texture {
+    gl::Texture::new(s as u32 * 3, s as u32 * 2, gl::Kind::Rgba8, Some(px), true, true)
+}
+pub fn face(p: &Paint, s: usize) -> gl::Texture {
+    upload(&pixels(p,s), s)
 }
 /// Drawn in millimetres on the head, the middle of the face at zero and y downwards.
 fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {

@@ -8,14 +8,14 @@ use ink::*;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::{Arc, Condvar, Mutex};
 
 type Queue = Arc<(Mutex<Vec<(u8, Look)>>, Condvar)>;
 /// Makes figures in the background, those that matter most first, and keeps them as long as they are used.
 pub struct Studio {
     queue: Queue,
-    made: Receiver<(u8, Draft)>,
+    made: Receiver<(u8, Draft, Vec<u8>)>,
     done: RefCell<Vec<(Rc<Cast>, f32, u8)>>,
     asked: RefCell<Vec<(u8, Look)>>,
     time: Cell<f32>,
@@ -23,7 +23,7 @@ pub struct Studio {
 impl Studio {
     fn new() -> Studio {
         let queue: Queue = Default::default();
-        let (give, made): (Sender<_>, _) = channel();
+        let (give, made) = sync_channel(2);
         for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 4) - 1 {
             let (queue, give) = (queue.clone(), give.clone());
             std::thread::spawn(move || loop {
@@ -36,7 +36,8 @@ impl Studio {
                 let (k, l) = q.remove(i);
                 drop(q);
                 let d = Draft::new(l, [2.13, 1.42, 0.90][k as usize]);
-                if give.send((k, d)).is_err() {
+                let pixels = d.paint([320, 640, 1344][k as usize]);
+                if give.send((k, d, pixels)).is_err() {
                     return;
                 }
             });
@@ -73,9 +74,9 @@ impl Studio {
     /// Takes in one finished figure and forgets those nobody has looked at for long.
     pub fn update(&self, dt: f32) {
         self.time.set(self.time.get() + dt);
-        if let Ok((k, d)) = self.made.try_recv() {
+        if let Ok((k, d, pixels)) = self.made.try_recv() {
             self.asked.borrow_mut().retain(|l| l.1 != d.asked);
-            let c = Rc::new(d.finish([320, 640, 1344][k as usize]));
+            let c = Rc::new(d.upload(&pixels, [320, 640, 1344][k as usize]));
             let mut cache = self.done.borrow_mut();
             cache.retain(|prev| prev.0.asked != c.asked || prev.2 > k);
             cache.push((c, self.time.get(), k));
@@ -542,7 +543,7 @@ impl Assets {
     /// The mesh of a model in one of its colours. It stays for as long as the program runs.
     pub fn sword_length(&self, tier: usize) -> f32 {
         *self.sword_lengths[tier.min(13)].get_or_init(||
-            self.models.get(&format!("sword{tier}")).span().1.y.max(0.3))
+            self.models.get(&format!("sword{tier}")).blade_length())
     }
     pub fn mesh(&self, name: &str, colour: usize) -> &'static gl::Mesh {
         if let Some(m) = self.kept.borrow().get(name).and_then(|l| l.iter().find(|m| m.0 == colour)) {

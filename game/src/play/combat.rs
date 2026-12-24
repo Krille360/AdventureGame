@@ -291,22 +291,40 @@ impl Play {
         }
         a.rogue == Who::None && f.rogue == Who::None
     }
-    /// Everything a fighter can strike.
-    pub fn prey(&self, id: u32) -> Vec<Who> {
+    /// Walk each collection once. Aim and projectiles need positions as well
+    /// as IDs, so avoid searching the whole population again for each ID.
+    pub fn candidates(&self, id: u32) -> impl Iterator<Item=(Mark,bool)> + '_ {
         let f = self.m(id);
-        let mut l = Vec::new();
-        if f.rogue != Who::None {
-            let Who::Man(t) = f.rogue else { return l };
-            l.extend(self.men.iter().filter(|a| a.id != id && a.alive && (a.id == t || a.helper.is_some() && a.owner == t || a.rogue == Who::None && a.rival.is_none() && t == 0 && self.bout.is_none())).map(|a| a.who()));
-            return l;
-        }
-        l.extend(self.foes.iter().filter(|a| !a.c.dead && a.c.active).map(|a| a.who()));
-        let mine = f.target;
-        let quiet = || !self.in_fight(f.pos, 17.0);
-        let fair = id == 0 && self.s.on("pvp");
-        l.extend(self.folk.iter().filter(|a| !a.c.dead && a.c.active && (a.angry_at(f.who()) || fair && (mine == a.who() || quiet()))).map(|a| a.who()));
-        l.extend(self.men.iter().filter(|a| a.id != id && a.alive && (!self.friends(f, a) || fair && a.helper.is_none() && (mine == a.who() || a.rival.is_some() && quiet()))).map(|a| a.who()));
-        l
+        let normal = f.rogue == Who::None;
+        let fair = normal && id == 0 && self.s.on("pvp");
+        let quiet = fair && !self.in_fight(f.pos,17.);
+        let monsters = self.foes.iter().filter(move |a| normal && !a.c.dead && a.c.active)
+            .map(|a| (Mark { who:a.who(), pos:a.c.pos, vel:a.vel, r:a.c.r,
+                height:a.c.height, boss:a.c.boss, weight:a.c.weight }, !a.harmless()));
+        let folk = self.folk.iter().filter_map(move |a| {
+            if !normal || a.c.dead || !a.c.active { return None; }
+            let angry = a.angry_at(f.who());
+            if !angry && !(fair && (f.target == a.who() || quiet)) { return None; }
+            Some((Mark { who:a.who(), pos:a.c.pos, vel:a.vel, r:a.c.r,
+                height:a.c.height, boss:false, weight:1. }, angry))
+        });
+        let men = self.men.iter().filter_map(move |a| {
+            if !a.alive || a.id == id { return None; }
+            let hostile = !normal || !self.friends(f,a);
+            let valid = match f.rogue {
+                Who::None => hostile || fair && a.helper.is_none() &&
+                    (f.target == a.who() || a.rival.is_some() && quiet),
+                Who::Man(t) => a.id == t || a.helper.is_some() && a.owner == t ||
+                    a.rogue == Who::None && a.rival.is_none() && t == 0 && self.bout.is_none(),
+                _ => false,
+            };
+            valid.then_some((Mark { who:a.who(), pos:a.pos, vel:a.vel, r:a.r,
+                height:a.height, boss:false, weight:1. },hostile))
+        });
+        monsters.chain(folk).chain(men)
+    }
+    pub fn prey(&self, id: u32) -> Vec<Who> {
+        self.candidates(id).map(|(m,_)| m.who).collect()
     }
     /// Those who are hostile: monsters, and folk who are already after this one.
     pub fn foes_of(&self, id: u32) -> Vec<Who> {
@@ -321,7 +339,7 @@ impl Play {
     }
     /// Hostile ones as marks, the nearest first.
     pub fn round(&self, id: u32, p: Vec3, r: f32) -> Vec<Mark> {
-        let mut l: Vec<Mark> = self.foes_of(id).into_iter().filter_map(|w| self.mark(w)).filter(|m| (m.pos - p).flat() < r).collect();
+        let mut l: Vec<Mark> = self.candidates(id).filter_map(|(m,hostile)| (hostile && (m.pos-p).flat() < r).then_some(m)).collect();
         l.sort_by(|a, b| (a.pos - p).flat().total_cmp(&(b.pos - p).flat()));
         l
     }
@@ -701,7 +719,7 @@ impl Play {
                 let Who::Man(i) = p.src else { return false };
                 // A projectile cannot hit targets outside this frame's swept bounds.
                 let reach = p.r + p.vel.len()*dt;
-                self.prey(i).into_iter().filter_map(|w| self.mark(w)).filter(|m| {
+                self.candidates(i).map(|(m,_)| m).filter(|m| {
                     let delta = m.pos - p.pos;
                     delta.x.abs() <= reach+m.r && delta.z.abs() <= reach+m.r
                 }).collect()

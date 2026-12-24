@@ -100,7 +100,14 @@ pub struct Figure<'a> {
     pub centre: Vec3,
     pub radius: f32,
 }
+/// Contiguous groups in a dense instance buffer, bounded once when it changes.
+pub struct Cluster {
+    pub range: std::ops::Range<usize>,
+    pub centre: Vec3,
+    pub radius: f32,
+}
 pub struct Crowd<'a> {
+    pub clusters: &'a [Cluster],
     pub mesh: &'a Mesh,
     pub instances: &'a [Inst],
     pub height: f32,
@@ -216,6 +223,23 @@ impl Frustum {
     }
     pub fn sees(&self, centre: Vec3, radius: f32) -> bool {
         seen(&self.0, centre, radius)
+    }
+}
+#[cfg(test)]
+mod visibility_tests {
+    use super::*;
+    #[test]
+    fn visibility_is_per_camera_and_includes_edges() {
+        let volume = |z| Frustum::camera(&Camera {
+            eye: Vec3::ZERO, to: v3(0.,0.,z), fov: 1.
+        },1.);
+        let front = volume(1.);
+        let back = volume(-1.);
+        let p = v3(0.,0.,10.);
+        assert!(front.sees(p,0.2) && !back.sees(p,0.2));
+        assert!(back.sees(-p,0.2) && !front.sees(-p,0.2));
+        assert!(!front.sees(v3(18.,0.,10.),1.));
+        assert!(front.sees(v3(5.6,0.,10.),1.));
     }
 }
 impl Scene<'_> {
@@ -369,10 +393,21 @@ impl Renderer {
         let mut visible = self.visible.borrow_mut();
         for c in s.crowds.iter().filter(|c| !shadow || c.shadow) {
             visible.clear();
-            visible.extend(c.instances.iter().copied().filter(|i| {
-                let centre = i.pos + Vec3::Y * (c.height * i.scale);
-                seen(&pl, centre, c.radius * i.scale)
-            }));
+            let mut add = |batch: &[Inst]| {
+                visible.extend(batch.iter().copied().filter(|i| {
+                    let centre = i.pos + Vec3::Y * (c.height * i.scale);
+                    seen(&pl, centre, c.radius * i.scale)
+                }));
+            };
+            if c.clusters.is_empty() {
+                add(c.instances);
+            } else {
+                for part in c.clusters {
+                    if seen(&pl,part.centre,part.radius) {
+                        add(&c.instances[part.range.clone()]);
+                    }
+                }
+            }
             if !visible.is_empty() {
                 c.mesh.fill_instances(&visible);
                 self.count.set(self.count.get() + c.mesh.count / 3 * visible.len());

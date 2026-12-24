@@ -80,6 +80,7 @@ pub enum Paint {
 }
 /// Something painted on the ground or in the air for a while.
 struct Mark {
+    radius: f32,
     kind: Paint,
     v: Vec<(Vec3, [f32; 2])>,
     idx: Vec<u32>,
@@ -259,7 +260,8 @@ impl Fx {
     fn mark(&mut self, kind: Paint, v: Vec<(Vec3, [f32; 2])>, idx: Vec<u32>, c: Rgb, alpha: f32, life: f32, set: f32, spin: f32, mid: Vec3) -> u32 {
         self.next += 1;
         let seed = self.r(0., 50.);
-        self.marks.push(Mark { kind, v, idx, c, alpha, t: 0.0, life, seed, set, spin, id: self.next, mid });
+        let radius = v.iter().map(|(p,_)| (*p-mid).len()).fold(0.,f32::max);
+        self.marks.push(Mark { radius, kind, v, idx, c, alpha, t: 0.0, life, seed, set, spin, id: self.next, mid });
         self.next
     }
     /// A round shape that follows the ground. `h` gives its height.
@@ -502,7 +504,7 @@ impl Fx {
                 }
             }
         }
-        self.ribbon.refill(&v, Some(&idx));
+        if !idx.is_empty() || self.ribbon.count > 0 { self.ribbon.refill(&v, Some(&idx)); }
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
         let mut far: Vec<(f32, Inst)> = Vec::with_capacity(self.bits.len());
@@ -532,6 +534,7 @@ impl Fx {
             s.glass.push(Fixed { mesh: &self.ribbon, model: Mat4::ID, centre: Vec3::ZERO, radius: 6.0, shadow: false, two_sided: true, flash: [0.0; 4] });
         }
         for m in &self.marks {
+            if !s.sees(m.mid,m.radius+0.25) { continue; }
             let t = m.t / m.life;
             let (mut time, mut alpha) = (t, m.alpha);
             if matches!(m.kind, Paint::Magic | Paint::Alchemy) {
