@@ -172,6 +172,7 @@ impl Item {
             (UNDER | BRA | BRIEF, _) => "M4 13L9 5L16 10L23 5L28 13L24 16H8ZM5 20L16 23L27 20L18 29H14Z",
             (SET, _) => "M5 8L12 4L16 9L20 4L27 8L24 15L21 13L21 19L25 28H7L11 19V13L8 15ZM11 18H21M14 13H18",
             (TOP, 2 | 5 | 7 | 14 | 16 | 19 | 25 | 26) => "M7 6Q10 3 16 8Q22 3 25 6L22 18L24 25L16 29L8 25L10 18ZM13 11L19 15L13 19L19 23M19 11L13 15L19 19L13 23",
+            (JACKET, _) => "M4 23L6 8L12 5L16 11L20 5L26 8L28 23H24L22 15V27H18L16 11L14 27H10V15L8 23Z",
             (TOP, _) => "M4 10L11 5Q16 12 21 5L28 10L25 16L22 14V27H10V14L7 16ZM10 23H22",
             (BOTTOM, 11) => "M8 4H24L25 28H18L16 13L14 28H7ZM8 9H24",
             (BOTTOM, 6 | 7 | 9) => "M7 8H25L28 24H18L16 18L14 24H4ZM7 12H25",
@@ -365,6 +366,28 @@ mod tests {
     use super::*;
     use crate::actors::outfit::dress_only;
 
+    #[test]
+    fn jackets_keep_the_top_and_bottom_when_toggled() {
+        for female in [true,false] {
+            let mut look = Look::default();
+            look.build.female = female;
+            look.wear = base_layer(false);
+            look.wear.own = 2;
+            look.wear.top = if female {4} else {10};
+            look.wear.bottom = 11;
+            let original = slots(look.wear);
+            let jackets = catalogue(female, JACKET, 0, "mage");
+            assert_eq!(jackets.len(),3);
+            for item in jackets {
+                try_on(&mut look,0,item);
+                assert!(item.worn(&look));
+                assert_eq!(slots(look.wear),original);
+                try_on(&mut look,0,item);
+                assert_eq!(look.wear.jacket,0);
+                assert_eq!(slots(look.wear),original);
+            }
+        }
+    }
     #[test]
     fn sets_are_separable_and_filters_include_their_pieces() {
         for female in [true, false] {

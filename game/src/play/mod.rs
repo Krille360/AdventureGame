@@ -937,13 +937,13 @@ impl Play {
         let friend = self.buddy.and_then(|id| self.men.iter().find(|m| m.id == id)).map(|m| m.pos);
         let solo = friend.is_none() || self.split;
         if self.first && !p.buff("giant") && friend.is_none() {
-            let head = p.person().map_or(p.pos.y + 1.6, |q| q.at(HEAD, v3(0., 0.13, 0.)).y);
+            let head = p.person().map_or(p.pos.y + 1.6 * p.look.stature_ratio(), |q| q.at(HEAD, v3(0., 0.13, 0.)).y);
             let y = if (v.pivot.y - head).abs() > 0.6 { head } else { damp(v.pivot.y, head, 26.0, dt) };
             v.pivot = v3(p.pos.x, y, p.pos.z) + Vec3::heading(v.yaw) * 0.13;
             v.now = 0.0;
             v.fov = damp(v.fov, 1.29 + if rush { 0.09 } else { 0.0 } - if p.draw.is_some() { 0.24 } else { 0.0 }, 9.0, dt);
         } else {
-            let to = p.pos + v3(0., 1.75 + up - p.air * 0.3, 0.);
+            let to = p.pos + v3(0., 1.75 * p.look.stature_ratio() + up - p.air * 0.3, 0.);
             // two who walk together share the middle
             let to = friend.filter(|_| !solo).map_or(to, |q| to.lerp(q + v3(0., 1.7, 0.), 0.5));
             let k = 1.0 - (-22.0 * dt).exp();
@@ -1005,7 +1005,7 @@ impl Play {
         let apart = (b.pos - self.men[0].pos).flat();
         let was = self.split;
         self.split = apart > if was { 13.0 } else { 17.0 };
-        let to = b.pos + v3(0., 1.75 + if b.mount.is_some() { 1.1 } else { 0.0 }, 0.);
+        let to = b.pos + v3(0., 1.75 * b.look.stature_ratio() + if b.mount.is_some() { 1.1 } else { 0.0 }, 0.);
         let v = &mut self.view2;
         if !was {
             (v.pivot, v.yaw) = (to, self.view.yaw);

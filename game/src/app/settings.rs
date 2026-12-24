@@ -274,11 +274,11 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                     let i=start+j;
                     let cw=r.w*0.5;
                     let x=r.x+(j%2) as f32*cw;
-                    let y=row(4.).y+(j/2) as f32*32.;
+                    let y=row(4.).y - 4. + (j/2) as f32*29.5;
                     label(ui,x,y+20.,action,INK);
                     let active=self.rebind==Some(i);
                     let caption=if active { "...".into() } else { s.bindings.label(key) };
-                    if button(ui,rect(x+cw-103.,y,94.,29.),&caption,active,false) && !capturing { self.rebind=Some(i); }
+                    if button(ui,rect(x+cw-103.,y,94.,27.),&caption,active,false) && !capturing { self.rebind=Some(i); }
                 }
                 if !capturing && button(ui,rect(r.x+r.w-305.,r.y+r.h-44.,150.,44.),"Reset keys",false,false) {s.bindings=Bindings::default();}
             }
@@ -362,6 +362,8 @@ mod tests {
         for q in 0..4 {
             let mut s = Settings { adaptive: q, graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
             assert_eq!(s.preset(), Some(q));
+            s.bindings.assign(0, key::B);
+            s.bindings.assign(27, key::W);
             s.graphics.lod = (s.graphics.lod + 1) % 4;
             assert_eq!(s.preset(), None);
             assert_eq!(Settings::parse(&s.text()), s);

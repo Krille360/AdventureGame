@@ -146,6 +146,11 @@ impl Look {
     pub fn held(&self) -> Hold {
         self.whole().build.hold
     }
+    /// Relative to the standard stature, including the leg adjustment in Body::new.
+    pub fn stature_ratio(&self) -> f32 {
+        let leg = (self.tall - 0.5) * 0.15 - if self.build.race == Race::Dwarf { 0.095 } else { 0. };
+        self.scale() / 1.12 * (1. + leg / 1.80)
+    }
     pub fn scale(&self) -> f32 {
         let k = 1.085 + self.tall * 0.07 - (0.5-self.tall).max(0.)*0.39;
         k * match self.build.race {
@@ -446,6 +451,18 @@ impl Person {
 mod tests {
     use super::*;
 
+    #[test]
+    fn dwarves_are_shorter_and_height_is_monotone() {
+        for t in 0..=100 {
+            let tall = t as f32 / 100.;
+            let l = Look {tall, ..Default::default()};
+            let mut d = l;
+            d.build.race = Race::Dwarf;
+            assert!(d.stature_ratio() < l.stature_ratio()*0.8);
+            if t > 0 { assert!(l.stature_ratio() > Look {tall:tall-0.01,..l}.stature_ratio()); }
+            if t == 50 { assert!((l.stature_ratio()-1.).abs()<0.0001); }
+        }
+    }
     #[test]
     fn stature_changes_leg_length_but_preserves_ankle_height() {
         let body = |tall| Body::new(Look { tall, ..Default::default() }.whole().build).at;

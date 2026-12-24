@@ -1018,7 +1018,7 @@ impl Play {
         let big = k(f.buff("giant"), 1.55) * k(f.buff("tiny") && !f.buff("giant"), 0.42);
         f.hop.y = damp(if f.hop.y == 0.0 { 1.0 } else { f.hop.y }, big, 7.0, dt);
         f.r = 0.4 * big;
-        f.height = 2.2 * big;
+        f.height = 2.2 * big * f.look.stature_ratio();
         let p = f.pos;
         let wade = submerged && f.air == 0.;
         let mut splash = if wade && dust.take().is_some() { 1.0_f32 } else { 0. };
@@ -1252,6 +1252,15 @@ pub fn dodge(cls: &str) -> &'static str {
 #[cfg(test)]
 mod mana_tests {
     use super::*;
+    #[test]
+    fn backing_out_discards_a_pending_hit_without_refunding_energy() {
+        let mut f = Fighter::new(0, "Test", "swordsman", Look::default(), false, 1);
+        f.energy = 87.;
+        f.action = Some(Action { t:0.03, events:vec![(0.13,0)], skill:"swordsman.lmb", lock:0.27, dur:0.5, walk:0.2, armor:false, still:false });
+        f.retreat();
+        assert!(f.action.is_none() && !f.busy());
+        assert_eq!(f.energy,87.);
+    }
     #[test]
     fn sustained_swings_exhaust_and_rest_restores() {
         let mut f = Fighter::new(0, "Test", "swordsman", Look::default(), false, 1);
