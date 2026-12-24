@@ -598,6 +598,31 @@ impl Body {
     }
     /// The whole body. `snug` over zero is how cloth spans hollows instead of following them.
     pub fn skin(&self, p: Vec3, snug: f32) -> f32 {
+        let surface = self.surface(p, snug);
+        if snug == 0.0 { surface - self.relief(p) } else { surface }
+    }
+    /// Fine anatomical relief in metres. Only fitted fabrics pick up a fraction
+    /// of it. Sample the same landmarks as the underlying sculpture.
+    pub fn relief(&self, p: Vec3) -> f32 {
+        let y = p.y - self.at.hip.y;
+        let x = p.x.abs();
+        if p.z < 0.012 {
+            return 0.0;
+        }
+        let (c, r) = self.bust;
+        if (y - c.y).abs() < 0.07 && (x - c.x).abs() < 0.065 {
+            let a = c.x + 0.10 * r;
+            let h = c.y - 0.12 * r * self.b.drape * self.b.hold.give();
+            let d = (x - a).hypot(y - h);
+            return ease(0.055, 0.083, p.z) * (0.0028 * bump(d, 0., 0.006) + 0.0007 * bump(d, 0., 0.014));
+        }
+        if self.b.female && x < 0.055 && (-0.14..0.02).contains(&y) {
+            let t = ease(0.012, 0.045, p.z) * bump(y, -0.074, 0.025);
+            return t * (0.0016 * bump(x, 0.011, 0.009) - 0.0022 * bump(x, 0., 0.0055));
+        }
+        0.0
+    }
+    fn surface(&self, p: Vec3, snug: f32) -> f32 {
         let q = v3(p.x.abs(), p.y, p.z);
         let y = q.y - self.at.hip.y;
         let mut o = if y > -0.25 { self.trunk(q, snug) } else { 1.0 };

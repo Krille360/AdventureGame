@@ -52,6 +52,9 @@ pub struct Extra {
     /// Lines that glow in the skin of a demon. Black for none.
     pub mark: Rgb,
 }
+/// No outer garment in the top or bottom slot. Existing piece IDs stay stable.
+pub const BASE: u8 = u8::MAX;
+
 /// Which clothes somebody has chosen, piece by piece, for those who do not wear what their class does.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Wear {
@@ -75,6 +78,8 @@ pub struct Wear {
     pub chosen: bool,
     /// How the bust is held: 0 as the clothes are sewn, otherwise a place in `HOLDS`.
     pub hold: u8,
+    /// Keep a separate foundation layer when an outer piece replaces it.
+    pub underwear: bool,
 }
 impl Extra {
     pub fn tail(&self) -> bool {
@@ -83,7 +88,7 @@ impl Extra {
 }
 impl Default for Wear {
     fn default() -> Self {
-        Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0 }
+        Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, underwear: false }
     }
 }
 impl Default for Extra {

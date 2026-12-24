@@ -284,6 +284,7 @@ pub fn look_text(l: &Look) -> String {
     let outfit = CHOICES.iter().position(|s| s.0 == l.outfit).unwrap_or(0);
     let race = RACES.iter().position(|r| *r == b.race).unwrap_or(0);
     let mut o = format!("body {} {race} {} {} {} {} {} {} {} {}\n", b.female as u8, b.bust, b.muscle, b.hips, b.seat, b.jaw, b.cheeks, b.nose, b.ears);
+    o += &format!("bust {} {} {} {}\n", b.bust_width, b.projection, b.spacing, b.drape);
     o += &format!("shape {} {} {} {} {} {} {} {}\n", b.chin, b.point, b.width, b.head, b.gap, b.eye_y, b.mouth_y, b.wide);
     o += &format!("face {} {} {} {} {} {}\n", l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall);
     let e = &l.extra;
@@ -291,7 +292,7 @@ pub fn look_text(l: &Look) -> String {
     o += &format!("marks {} {} {} {} {} {} {} {}\n", e.glasses as u8, e.scar as u8, e.makeup as u8, e.full as u8, e.wings, c(e.fur), c(e.horn), c(e.mark));
     let w = &l.wear;
     let some = |c_: Option<Rgb>| c_.map_or("none".into(), c);
-    o += &format!("dress {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", w.own, w.top, w.bottom, w.legs, w.shoes, w.show, w.hat as u8, w.chosen as u8, c(w.accent), c(w.leg), c(w.shoe), some(w.cape), some(w.scarf), w.hold);
+    o += &format!("dress {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", w.own, w.top, w.bottom, w.legs, w.shoes, w.show, w.hat as u8, w.chosen as u8, c(w.accent), c(w.leg), c(w.shoe), some(w.cape), some(w.scarf), w.hold, w.underwear as u8);
     o += &format!("wear {style} {outfit}\ncolours {} {} {} {} {}\n", c(l.skin), c(l.hair), c(l.iris), c(l.main), c(l.second));
     o
 }
@@ -306,6 +307,10 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
         }
         "face" => (l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (part(0), part(1), part(2), part(3), part(4), part(5)),
         "extra" => l.extra = Extra { kin: at(0, 0.0).clamp(0.0, 6.0) as u8, horns: at(1, 0.0).clamp(0.0, 2.0), crown: at(2, 0.0) > 0.0, helm: at(3, 0.0) > 0.0, beard: at(4, 0.0) > 0.0, ..l.extra },
+        "bust" => {
+            let b = &mut l.build;
+            (b.bust_width, b.projection, b.spacing, b.drape) = (part(0), part(1), part(2), part(3));
+        }
         "shape" => {
             let b = &mut l.build;
             (b.chin, b.point, b.width, b.head, b.gap, b.eye_y, b.mouth_y, b.wide) = (part(0), part(1), part(2), part(3), part(4), part(5), part(6), part(7));
@@ -324,7 +329,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             let n = |i: usize| w.get(i).and_then(|t| t.parse::<u8>().ok()).unwrap_or(0);
             let c = |i: usize| w.get(i).and_then(|t| u32::from_str_radix(t, 16).ok()).map(hex);
             let d = Wear::default();
-            l.wear = Wear { own: n(0).min(2), top: n(1), bottom: n(2), legs: n(3), shoes: n(4), show: n(5).min(3), hat: n(6) > 0, chosen: n(7) > 0, accent: c(8).unwrap_or(d.accent), leg: c(9).unwrap_or(d.leg), shoe: c(10).unwrap_or(d.shoe), cape: c(11), scarf: c(12), tier: 0, hold: n(13).min(6) };
+            l.wear = Wear { own: n(0).min(2), top: n(1), bottom: n(2), legs: n(3), shoes: n(4), show: n(5).min(3), hat: n(6) > 0, chosen: n(7) > 0, accent: c(8).unwrap_or(d.accent), leg: c(9).unwrap_or(d.leg), shoe: c(10).unwrap_or(d.shoe), cape: c(11), scarf: c(12), tier: 0, hold: n(13).min(6), underwear: n(14) > 0 };
         }
         "wear" => {
             l.style = hair::STYLES[(at(0, 0.0) as usize).min(hair::STYLES.len() - 1)];
@@ -343,10 +348,25 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
 mod tests {
     use super::*;
     #[test]
+    fn legacy_dress_has_neutral_shape_and_keeps_its_piece_ids() {
+        let s = Save::parse("eldoria 10\ndress 2 17 13 3 2 1 0 1 222222 333333 444444 none none 4");
+        let w = s.look.wear;
+        assert_eq!((w.top, w.bottom, w.hold), (17, 13, 4));
+        assert_eq!(s.look.build.drape, 0.5);
+        assert!(!w.underwear);
+    }
+
+    #[test]
     fn a_save_comes_back_as_it_was() {
         let mut s = Save::fresh("Åsa of Öland", "mage", "elf");
         s.add("bag.herb", 4.0);
         s.look.build.bust = 0.7;
+        s.look.build.bust_width = 0.8;
+        s.look.build.projection = 0.6;
+        s.look.build.spacing = 0.3;
+        s.look.build.drape = 0.22;
+        s.look.wear.underwear = true;
+        s.look.wear.top = u8::MAX;
         s.look.style = hair::Style::Braid;
         s.say("slot.mage.z", "mage.lance");
         let t = Save::parse(&s.text());

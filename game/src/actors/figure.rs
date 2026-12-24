@@ -85,6 +85,7 @@ pub struct Garment {
     /// Below zero where there is cloth, in metres to the nearest edge.
     pub edge: Box<dyn Fn(&Spot) -> f32 + Send + Sync>,
     pub snug: f32,
+    pub relief: f32,
     /// A shape of its own to add, such as the sole of a boot.
     pub extra: Option<Box<dyn Fn(&Body, Vec3) -> f32 + Send + Sync>>,
     /// Trims do not hide what lies under them.
@@ -93,7 +94,7 @@ pub struct Garment {
     pub detail: f32,
 }
 pub fn garment(colour: Rgb, out: f32, edge: impl Fn(&Spot) -> f32 + Send + Sync + 'static) -> Garment {
-    Garment { colour, mat: mat::CLOTH, out: Box::new(move |_| out), edge: Box::new(edge), snug: 0.022, extra: None, trim: false, detail: 1.0 }
+    Garment { colour, mat: mat::CLOTH, out: Box::new(move |_| out), edge: Box::new(edge), snug: 0.022, relief: 0.0, extra: None, trim: false, detail: 1.0 }
 }
 impl Garment {
     pub fn loose(mut self, f: impl Fn(&Spot) -> f32 + Send + Sync + 'static) -> Self {
@@ -187,7 +188,8 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
                         if e > 0.12 && g.extra.is_none() {
                             return e;
                         }
-                        let o = cut(b.skin(p, g.snug) - (g.out)(&s), e, 0.0035);
+                        let relief = if g.relief > 0.0 { g.relief * b.relief(p) } else { 0.0 };
+                        let o = cut(b.skin(p, g.snug) - (g.out)(&s) - relief, e, 0.0035);
                         match &g.extra {
                             Some(x) => o.min(x(b, p)),
                             None => o,

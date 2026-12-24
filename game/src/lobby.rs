@@ -20,6 +20,8 @@ use ink::ui::*;
 use ink::*;
 use std::rc::Rc;
 
+mod wardrobe;
+
 pub const INK: u32 = 0x241d2e;
 pub const PAPER: u32 = 0xefe6d2;
 pub const PAPER2: u32 = 0xe2d5ba;
@@ -268,6 +270,7 @@ pub struct Maker {
     people: usize,
     pub name: String,
     page: usize,
+    closet: wardrobe::Browser,
     typing: bool,
     dyed: bool,
     furred: bool,
@@ -335,10 +338,10 @@ fn to_hsv(c: Rgb) -> [f32; 3] {
 }
 impl Maker {
     pub fn new() -> Maker {
-        let (coat, cape, scarf) = dyes("swordsman");
+        let (coat, cape, _) = dyes("swordsman");
         let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
-        look.wear = Wear { chosen: true, cape: cape.map(hex), scarf: scarf.map(hex), hat: true, ..look.wear };
-        Maker { look, cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
+        look.wear = wardrobe::base_layer(false);
+        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
     /// How the figure looks with what is chosen now.
     fn worn(&self) -> Look {
@@ -359,7 +362,9 @@ impl Maker {
             if let Some(c) = a.studio.latest(&want) {
                 let mut p = Person::new(c, Stance::None, 0.31);
                 if let Some((old, _)) = &mut self.model {
+                    let spread = p.anim.spread;
                     std::mem::swap(&mut p.anim, &mut old.anim);
+                    p.anim.spread = spread;
                 }
                 self.model = Some((p, want));
             }
@@ -383,7 +388,8 @@ impl Maker {
             if armed != self.armed && armed {
                 m.anim.play(if c.id == "swordsman" { &clips::TWIRL } else if matches!(c.id, "mage" | "alchemist") { &clips::INSPECT } else { &clips::LOOK }, 1.0);
             }
-            m.update(dt, time, Gait { ready: armed, ..Default::default() }, v3(0.4 + 0.3 * (time * 0.6).sin(), 0., 0.2), true);
+            let speed = if self.page == 2 { self.closet.speed() } else { 0.0 };
+            m.update(dt, time, Gait { speed, ready: armed, ..Default::default() }, v3(0.4 + 0.3 * (time * 0.6).sin(), 0., 0.2), true);
         }
         self.armed = armed;
     }
@@ -444,7 +450,7 @@ impl Maker {
         self.name = r.pick(NAMES[p][s]).to_string();
         let mut three = |k: f32| ((r.f() + r.f() + r.f() - 1.5) * 0.35 * k + 0.5).clamp(0.0, 1.0);
         let l = &mut self.look;
-        l.build = Build { female: f, race: PEOPLES[p].1, jaw: three(1.0), cheeks: three(1.0), nose: three(0.8) - 0.1, ears: three(1.0), chin: three(1.0), point: three(1.0), width: three(1.0), gap: three(1.0), eye_y: three(1.0), mouth_y: three(1.0), wide: three(1.4), ..Default::default() };
+        l.build = Build { female: f, race: PEOPLES[p].1, jaw: three(1.0), cheeks: three(1.0), nose: three(0.8) - 0.1, ears: three(1.0), chin: three(1.0), point: three(1.0), width: three(1.0), gap: three(1.0), eye_y: three(1.0), mouth_y: three(1.0), wide: three(1.4), bust_width: three(1.4), projection: three(1.4), spacing: three(1.2), drape: three(1.4), ..Default::default() };
         (l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (three(1.0), three(1.0), three(1.0), three(1.0), three(1.6));
         let b = &mut l.build;
         (b.bust, b.seat, b.hips, b.muscle) = (r.f() * 0.9, 0.1 + r.f() * 0.8, 0.2 + r.f() * 0.7, if f { r.f() * 0.6 } else { 0.2 + r.f() * 0.8 });
@@ -456,7 +462,7 @@ impl Maker {
         l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: !f && r.f() < 0.2, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
         let mut one = |l: List| l[r.below(l.len())].0;
         let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
-        l.wear = Wear { own: *r.pick(&[0, 1, 2, 2]), top, bottom, legs, shoes, show: r.below(4) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0 };
+        l.wear = Wear { own: *r.pick(&[0, 1, 2, 2]), top, bottom, legs, shoes, show: r.below(4) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, underwear: l.wear.underwear };
         l.main = hex(*r.pick(&CLOTH));
         l.second = l.wear.cape.unwrap_or(hex(*r.pick(&CLOTH)));
         self.dyed = true;
@@ -650,7 +656,7 @@ impl Maker {
             l.build.muscle = if f { 0.2 } else { 0.55 };
             let s = v as usize;
             for (k, t) in [(&mut l.wear.top, TOPS[s]), (&mut l.wear.bottom, BOTTOMS[s]), (&mut l.wear.shoes, SHOES[s])] {
-                if !t.iter().any(|q| q.0 == *k) {
+                if *k != BASE && !t.iter().any(|q| q.0 == *k) {
                     *k = t[0].0;
                 }
             }
@@ -720,6 +726,14 @@ impl Maker {
             title(ui, x, y, t);
             slide(ui, 920 + i as u64, x, y, w, v);
         }
+        if f {
+            title(ui, x, y, "Bust shape");
+            note(ui, x, y, w, "Size affects natural drop. Support changes the shape and how much it moves.");
+            for (i, (name, value)) in [("Width", &mut b.bust_width), ("Projection", &mut b.projection), ("Spacing", &mut b.spacing), ("Natural drop", &mut b.drape)].into_iter().enumerate() {
+                title(ui, x, y, name);
+                slide(ui, 926 + i as u64, x, y, w, value);
+            }
+        }
     }
     fn face(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
         title(ui, x, y, "Hair");
@@ -781,44 +795,24 @@ impl Maker {
         }
         if text_button(ui, rect(x, *y + 2.0, 120.0, 32.0), "Reset the shape", false, 1.0) {
             let (l, d) = (&mut self.look, Look::default());
-            let b = Build { female: f, race: l.build.race, bust: l.build.bust, muscle: l.build.muscle, hips: l.build.hips, seat: l.build.seat, wide: l.build.wide, ..Default::default() };
+            let b = Build { female: f, race: l.build.race, bust: l.build.bust, bust_width: l.build.bust_width, projection: l.build.projection, spacing: l.build.spacing, drape: l.build.drape, muscle: l.build.muscle, hips: l.build.hips, seat: l.build.seat, wide: l.build.wide, ..Default::default() };
             l.build = b;
             (l.eyes, l.tilt, l.brows, l.mouth, l.lips) = (d.eyes, d.tilt, d.brows, d.mouth, d.lips);
         }
         *y += 40.0;
     }
-    fn clothes(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
+    fn tailoring(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
         let s = !self.look.build.female as usize;
-        title(ui, x, y, "Outfit");
-        if let Some(v) = seg(ui, x, y, w, &[(0, "Made for my class"), (1, "Adventurer’s regalia"), (2, "My own wardrobe")], self.look.wear.own) {
-            self.look.wear.own = v;
-        }
         if self.look.wear.own == 2 {
-            title(ui, x, y, "Top");
-            if let Some(v) = seg(ui, x, y, w, TOPS[s], self.look.wear.top) {
-                self.look.wear.top = v;
-            }
-            title(ui, x, y, "Bottom");
-            if let Some(v) = seg(ui, x, y, w, BOTTOMS[s], self.look.wear.bottom) {
-                self.look.wear.bottom = v;
-            }
             title(ui, x, y, "Second colour");
             if let Some(Some(c)) = self.colours(ui, "accent", x, y, w, &CLOTH, Some(self.look.wear.accent), false) {
                 self.look.wear.accent = c;
             }
             if s == 0 {
-                title(ui, x, y, "Legs");
-                if let Some(v) = seg(ui, x, y, w, LEGS, self.look.wear.legs) {
-                    self.look.wear.legs = v;
-                }
                 title(ui, x, y, "Leg colour");
                 if let Some(Some(c)) = self.colours(ui, "leg", x, y, w, &LEGC, Some(self.look.wear.leg), false) {
                     self.look.wear.leg = c;
                 }
-            }
-            title(ui, x, y, "Shoes");
-            if let Some(v) = seg(ui, x, y, w, SHOES[s], self.look.wear.shoes) {
-                self.look.wear.shoes = v;
             }
             title(ui, x, y, "Shoe colour");
             if let Some(Some(c)) = self.colours(ui, "shoe", x, y, w, &SHOEC, Some(self.look.wear.shoe), false) {
@@ -839,7 +833,7 @@ impl Maker {
             let now = HOLDS.iter().position(|h| *h == self.look.held()).unwrap_or(0);
             note(ui, x, y, w, if now == 0 { "Held where it is." } else { HELD[now].1 });
         }
-        title(ui, x, y, "Coat");
+        title(ui, x, y, "Main colour");
         if let Some(Some(c)) = self.colours(ui, "coat", x, y, w, &CLOTH, Some(self.look.main), false) {
             self.look.main = c;
             self.dyed = true;
@@ -884,7 +878,7 @@ impl Maker {
             if ui.pressed(r) {
                 self.cls = i;
                 self.armed = false;
-                if !self.dyed {
+                if !self.dyed && self.look.wear.own == 0 {
                     let (coat, cape, scarf) = dyes(k.id);
                     self.look.main = hex(coat);
                     self.look.second = hex(cape.unwrap_or(0x3a3547));
