@@ -40,17 +40,21 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
-      - name: Publish character update
+      - name: Publish Skywalk update
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          tag=v0.2.0-characters
+          tag=v0.3.0-skywalk
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release already exists"
             exit 0
           fi
           gh release create "$tag" release-files/eldoria release-files/eldoria.exe \
-            --target "$RELEASE_SHA" --title "Eldoria v0.2.0 Characters" \
-            --notes "Character designer improvements, stable camera controls, shaved beastfolk and procedural fur, and better hair, horn and wing fitting. Windows and Linux builds are included."
+            --target "$RELEASE_SHA" --title "Eldoria v0.3.0 Skywalk" \
+            --notes "Explore dungeon stairways on foot and discover Skywalk in the final boss room of The Sunken Labyrinth. Once learned, press Shift + Space to toggle Skywalk and Space to rise.
+
+          This update revises walking, running, jumping, hand poses, hair and cloth motion, braids and character height. Rain and wind have new audio. Starting damage and attack speed are lower, and combat training progresses more slowly while rewarding Strength and Agility.
+
+          Choose eldoria.exe for Windows or eldoria for Linux. On Linux, run chmod +x eldoria before launching."
