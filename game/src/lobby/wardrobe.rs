@@ -22,7 +22,7 @@ const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (JACKET, "Jack
 const EMPTY: [u8; 4] = [BASE, BASE, 0, 5];
 
 pub(super) fn base_layer(underwear: bool) -> Wear {
-    Wear { chosen: true, own: 2, top: BASE, bottom: BASE, legs: 0, shoes: 5, underwear, ..Default::default() }
+    Wear { chosen: true, own: 2, top: BASE, bottom: BASE, legs: 0, shoes: 5, bra: underwear, briefs: underwear, ..Default::default() }
 }
 
 #[derive(Default)]
@@ -121,8 +121,8 @@ impl Item {
         let w = look.wear;
         match self.kind {
             JACKET => return w.jacket == self.id,
-            UNDER => return w.lingerie == [self.id; 2],
-            BRA | BRIEF => return w.lingerie[(self.kind - BRA) as usize] == self.id,
+            UNDER => return w.bra && w.briefs && w.lingerie == [self.id; 2],
+            BRA | BRIEF => return (if self.kind == BRA {w.bra} else {w.briefs}) && w.lingerie[(self.kind - BRA) as usize] == self.id,
             _ => {}
         }
         if self.kind != SET {
@@ -192,14 +192,16 @@ fn try_on(look: &mut Look, cls: usize, item: Item) {
         if w.jacket > 0 && w.own != 2 { w.own = 2; w.top = 10; w.bottom = 11; }
         if w.jacket > 0 && matches!(w.top,8|9) { w.top = 10; }
     } else if item.kind == UNDER {
+        w.bra = true; w.briefs = true;
         w.lingerie = [item.id; 2];
     } else if matches!(item.kind, BRA | BRIEF) {
+        if item.kind == BRA { w.bra = true; } else { w.briefs = true; }
         w.lingerie[(item.kind - BRA) as usize] = item.id;
     } else if item.kind == SET {
         let collection = item.id.checked_sub(2).map(|n| &SETS[n as usize]);
         let id = collection.map_or(CLASSES[cls].id, |c| c.id);
         let (coat, cape, scarf) = dyes(id);
-        *w = Wear { lingerie: w.lingerie, ..base_layer(w.underwear) };
+        *w = Wear { lingerie: w.lingerie, briefs: w.briefs, ..base_layer(w.bra) };
         w.own = item.id.min(2);
         w.cape = cape.map(hex);
         w.scarf = scarf.map(hex);
@@ -226,11 +228,11 @@ impl Maker {
     pub(super) fn clothes(&mut self, ui: &mut Ui, stage: &mut Stage, x: f32, y: &mut f32, w: f32) {
         let female = self.look.build.female;
         let b = &mut self.closet;
-        if !female && matches!(b.kind, LEG | UNDER) {
+        if !female && b.kind == LEG {
             b.kind = ALL;
             b.page = 0;
         }
-        let types: Vec<_> = TYPES.iter().copied().filter(|(k, _)| female || !matches!(*k, LEG | UNDER)).collect();
+        let types: Vec<_> = TYPES.iter().copied().filter(|(k, _)| female || *k != LEG).collect();
         if let Some(v) = seg(ui, x, y, w, &types, b.kind) {
             b.kind = v;
             b.page = 0;
@@ -238,33 +240,14 @@ impl Maker {
             self.mix = None;
         }
         *y += 8.;
-        let layer = rect(x, *y, w - 105., 32.);
-        if ui.pressed(layer) {
-            self.look.wear.underwear ^= true;
-        }
-        let check = rect(x, *y + 6., 20., 20.);
-        ui.fill(check, tint(INK, 1.));
-        if self.look.wear.underwear {
-            ui.icon(check, "M6 17L13 24L26 8", 3.5, tint(PAPER, 1.));
-        } else {
-            ui.fill(check.inset(2.), tint(PAPER, 1.));
-        }
-        ui.text(x + 28., *y + 21., BOLD, 14., Align::Left, tint(INK, 1.), "Always keep underwear");
-        if text_button(ui, rect(x + w - 104., *y, 104., 32.), "Base layers", false, 1.) {
-            self.look.wear = Wear { lingerie: self.look.wear.lingerie, ..base_layer(self.look.wear.underwear) };
-            self.look.extra.helm = false;
-        }
-        *y += 39.;
         if let Some(v) = seg(ui, x, y, w, &[(0, "Stand"), (1, "Walk"), (2, "Run")], b.motion) {
             b.motion = v;
         }
-        let layers = match self.look.wear.base_layers() {
-            (true, true) => "Both layers",
-            (true, false) => "Top only",
-            (false, true) => "Briefs only",
-            (false, false) => "None",
-        };
-        ui.text(x + w, *y - 13., BODY, 12.5, Align::Right, tint(FINE, 1.), &format!("Underwear · {layers}"));
+        if text_button(ui,rect(x+w-146.,*y-40.,146.,34.),"Remove outfit",false,1.) {
+            let old = self.look.wear;
+            self.look.wear = Wear { lingerie:old.lingerie, briefs:old.briefs, ..base_layer(old.bra) };
+            self.look.extra.helm=false;
+        }
         if b.kind == DYE {
             self.tailoring(ui, x, y, w);
             return;
@@ -276,10 +259,14 @@ impl Maker {
             }
         }
         let items = if b.kind == UNDER {
-            title(ui, x, y, "Underwear");
+            title(ui,x,y,"Underwear");
+            let wear=&mut self.look.wear;
+            if female && text_button(ui,rect(x,*y,w*0.5-4.,34.),if wear.bra {"Remove bra"} else {"Wear bra"},wear.bra,1.) {wear.bra ^= true;}
+            if text_button(ui,rect(x+if female {w*0.5+4.}else{0.},*y,w*0.5-4.,34.),if wear.briefs {"Remove briefs"} else {"Wear briefs"},wear.briefs,1.) {wear.briefs ^= true;}
+            *y+=42.;
+            if !female {return;}
             if let Some(v) = seg(ui, x, y, w, &[(0, "Matching sets"), (1, "Bras"), (2, "Briefs")], b.layer) {
-                b.layer = v;
-                b.page = 0;
+                b.layer = v; b.page = 0;
             }
             catalogue(female, UNDER + b.layer, 0, CLASSES[self.cls].id)
         } else {
@@ -321,6 +308,7 @@ impl Maker {
                 (SET, n) if n >= 2 => class(SETS[(n - 2) as usize].id).name,
                 (SET, _) => "Full outfit",
                 (TOP, _) => "Top",
+                (JACKET, _) => "Jacket",
                 (BOTTOM, _) => "Bottom",
                 (LEG, _) => "Legwear",
                 (UNDER, _) => "Lingerie",
@@ -354,7 +342,7 @@ impl Maker {
             }
         }
         note(ui, x, y, w, if b.kind == UNDER {
-            "Base layers removes outer clothes for a fitting. Check Always keep underwear to wear these under any outfit."
+            "Select a cut to wear it. Your choices stay on when you change outfits."
         } else {
             "Pick a set or mix pieces. Click a worn piece again to remove it. Class style only filters the rack."
         });
@@ -410,7 +398,7 @@ mod tests {
                     assert_eq!(slots(look.wear), expected);
                     try_on(&mut look, 0, piece);
                     assert_eq!(slots(look.wear), before);
-                    assert!(look.wear.underwear);
+                    assert!(look.wear.bra);
                 }
             }
         }
@@ -425,43 +413,25 @@ mod tests {
             assert!(item.worn(&l));
         }
         assert_eq!(l.wear.lingerie, [1, 3]);
-        assert!(!l.wear.underwear);
-        l.wear.underwear = true;
+        assert!(l.wear.bra && l.wear.briefs);
         assert_eq!(l.wear.base_layers(), (true, true));
     }
 
     #[test]
-    fn mini_replaces_both_layers_and_toggling_is_reversible() {
-        let b = Body::new(Build::default());
-        let covered = |look: &Look, p| {
-            let spot = b.spot(p);
-            dress_only(&b, look).iter().any(|g| !g.trim && (g.edge)(&spot) < 0.)
-        };
-        let hips = v3(0., b.at.hip.y - 0.045, 0.08);
-        let bust = v3(0.06, b.at.hip.y + 0.39, 0.13);
-        for skirt in catalogue(true, BOTTOM, 0, "mage").into_iter().filter(|i| i.name.contains("miniskirt") || i.name == "Battle skirt") {
-            let mut look = Look { wear: base_layer(false), ..Default::default() };
-            assert!(covered(&look, hips) && covered(&look, bust));
-            try_on(&mut look, 0, skirt);
-            for keep in [false, true, false] {
-                look.wear.underwear = keep;
-                assert_eq!(covered(&look, hips), keep, "briefs with {}", skirt.name);
-                assert_eq!(covered(&look, bust), keep, "bra with {}", skirt.name);
-                assert_eq!(look.held(), if keep { Hold::Held } else { Hold::Free });
+    fn independent_layers_survive_skirts_and_sets() {
+        for bra in [true,false] { for briefs in [true,false] {
+            let mut l=Look { wear:Wear {bra, briefs, ..base_layer(true)}, ..Default::default() };
+            for kind in [BOTTOM,SET,TOP,JACKET] {
+                for piece in catalogue(true,kind,0,"mage") {
+                    try_on(&mut l,0,piece);
+                    assert_eq!(l.wear.base_layers(),(bra,briefs));
+                }
             }
-            let top = catalogue(true, TOP, 0, "mage")[0];
-            try_on(&mut look, 0, top);
-            assert!(covered(&look, bust) && !covered(&look, hips));
-            try_on(&mut look, 0, top);
-            assert!(!covered(&look, bust));
-            try_on(&mut look, 0, skirt);
-            assert_eq!(slots(look.wear), EMPTY);
-            assert!(covered(&look, hips) && covered(&look, bust));
-        }
+        }}
     }
 
     #[test]
-    fn open_regalia_respects_the_same_checkbox() {
+    fn open_regalia_respects_briefs() {
         let b = Body::new(Build::default());
         let hip = b.spot(v3(0., b.at.hip.y - 0.045, 0.08));
         for keep in [true, false] {

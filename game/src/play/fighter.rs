@@ -1087,6 +1087,7 @@ impl Play {
     }
     /// Moves the figure to where its owner is, and lets the clothes follow.
     fn stand(&mut self, id: u32, dt: f32, up: bool) {
+        let quiver_empty = id==0 && self.s.arrows()==0;
         let time = self.time;
         let wind = self.wind;
         let eye = self.fx.eye;
@@ -1131,14 +1132,28 @@ impl Play {
             p.pos = pos + v3(0., lift, 0.);
             p.yaw = yaw;
             p.scale = p.cast.look.scale() * big;
-            p.anim.stance = if sheathed || class.id == "alchemist" || class.id == "hunter" { Stance::None } else { stance };
+            let knife = f.action.as_ref().is_some_and(|a| a.skill=="hunter.knife");
+            p.anim.knife=knife;
+            p.anim.quiver_empty=quiver_empty;
+            p.anim.bow=class.id=="hunter" && !riding && !brolly && f.eats.is_empty() && f.tool.is_empty() && up;
+            let target=f.aim_at-pos-v3(0.,1.55*p.scale,0.);
+            p.anim.pitch=damp(p.anim.pitch,target.y.atan2(target.flat()).clamp(-0.85,0.85),18.,dt);
+            p.anim.stance = if knife {Stance::Sword} else if !f.eats.is_empty() || sheathed || class.id == "alchemist" || class.id == "hunter" { Stance::None } else { stance };
             p.anim.grip = !f.eats.is_empty() || !(sheathed && f.tool.is_empty()) || p.anim.clip.is_some_and(|c| c.hit > 0.0);
             let handle = if !f.tool.is_empty() { format!("tool.{}", f.tool) }
                 else if !f.eats.is_empty() { format!("held.{}", f.eats) }
                 else { super::scene::weapon_of(class.id, f.tiers[0]) };
             p.anim.handle = if a.models.has(&handle) { a.models.get(&handle).handle.max(0.012) } else { 0.016 };
+            if !f.eats.is_empty() && a.models.has(&handle) {
+                let (lo,hi)=a.models.get(&handle).span();
+                p.anim.bite_offset=if p.anim.playing(&clips::DRINK) {hi.y.clamp(0.025,0.19)} else {(hi.y-(hi.y-lo.y)*0.13).clamp(0.03,0.17)};
+            }
+            if class.id=="hunter" && f.eats.is_empty() && f.tool.is_empty() {
+                p.anim.grip=knife;
+                p.anim.handle=if knife {0.015}else{0.007};
+            }
             let ready = f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0 && f.mount.is_none();
-            p.anim.left_grip = (class.id == "hunter" && (ready || p.anim.grip)) || (class.id == "knight" && ready);
+            p.anim.left_grip = p.anim.bow || (class.id == "knight" && ready);
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);

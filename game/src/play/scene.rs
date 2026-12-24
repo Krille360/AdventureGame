@@ -90,7 +90,10 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
     let left = p.hold(HAND_L) * Mat4::trs(p.socket(true),axis(side, PI*0.5),Vec3::ONE);
     let shield = left * Mat4::trs(Vec3::ZERO,axis(Vec3::Y, PI*0.5),Vec3::ONE);
     if cls == "knight" && w.ready { contact(s, shield, true, 0.016); }
-    if cls == "hunter" && (w.ready || w.out) { contact(s, left, true, 0.016); }
+    if cls == "hunter" && p.anim.bow {
+        contact(s, left, true, 0.016);
+        if p.anim.knife {contact(s,p.hold(WEAPON),false,0.015);}
+    }
     if w.out || w.held && !matches!(cls, "swordsman" | "hunter" | "knight" | "smith" | "alchemist") {
         let bottle = p.hold(HAND_R) * Mat4::trs(p.socket(false),axis(side, PI*0.5),Vec3::ONE);
         if cls != "hunter" && (cls != "alchemist" || w.ready) {
@@ -111,8 +114,25 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
             put(mesh, if w.out { p.hold(WEAPON) } else { rest });
         }
         "hunter" => {
-            put(&a.quiver, back(-0.08, 0.14, -0.20, axis(z, -0.4)));
-            put(mesh, if w.out || w.ready { left } else { back(0.02, 0.10, -0.25, axis(z, 0.7)) });
+            put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, back(-0.08, 0.14, -0.20, axis(z, -0.4)));
+            let bow=if p.anim.bow {left} else {back(0.02,0.10,-0.27,axis(z,0.7))};
+            put(&a.bows[tier.min(13)],bow);
+            let (raise,draw,_)=p.anim.archery();
+            let rest=bow.point(v3(0.,0.028,-0.155));
+            let fingers=p.hold(HAND_R).point(p.socket(false));
+            let tension=if p.anim.bow {raise*ease(0.,0.25,draw)} else {0.};
+            let nock=rest.lerp(fingers,tension);
+            for sign in [-1.,1.] {
+                let d=bow.point(v3(0.,sign*0.68,-0.155))-nock;
+                put(&a.thread,Mat4::trs(nock,Quat::between(Vec3::Y,d.norm()),v3(0.46,d.len(),0.46)));
+            }
+            if p.anim.bow && p.anim.playing(&crate::actors::clips::DRAW) && raise>0.15 {
+                let dir=(bow.point(v3(-0.021,0.028,0.))-nock).norm();
+                let k=p.scale;
+                put(a.prop(super::fx::Prop::Arrow),Mat4::trs(nock+dir*(0.36*k),Quat::between(z,dir),v3(0.26*k,0.26*k,0.80*k)));
+            }
+            let hip=p.hold(HIPS)*Mat4::trs(v3(-p.cast.belt.x-0.04,0.005,0.),axis(side,PI+0.28),Vec3::ONE);
+            put(&a.knife,if p.anim.knife {p.hold(WEAPON)}else{hip});
         }
         "knight" => {
             put(&a.shield, if w.ready { shield } else { back(0.0, 0.08, -0.17, axis(Vec3::Y, PI)) });
@@ -331,9 +351,9 @@ impl Play {
         if !f.tool.is_empty() || !f.eats.is_empty() {
             let (name, bone) = if f.tool.is_empty() { (format!("held.{}", f.eats), HAND_R) } else { (format!("tool.{}", f.tool), WEAPON) };
             if self.a.models.has(&name) {
-                let grip = if f.eats == "bottle" {
+                let grip = if bone == HAND_R {
                     p.hold(HAND_R) * Mat4::trs(p.socket(false), Quat::axis(v3(1.,0.,0.),PI*0.5),Vec3::ONE)
-                } else if bone == HAND_R { p.hold(HAND_R) * Mat4::at(p.socket(false)) } else { p.hold(WEAPON) };
+                } else { p.hold(WEAPON) };
                 contact(s, grip, false, p.anim.handle);
                 s.fixed.push(still(self.a.mesh(&name, 0), grip, p.pos, 2.5));
             }
@@ -341,7 +361,7 @@ impl Play {
         let tier = if f.id == 0 { self.s.gear(f.cls.id, 'w') } else { (f.level as usize / 5).min(13) };
         let riding = f.mount.is_some();
         let busy = !f.tool.is_empty() || !f.eats.is_empty();
-        arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0 && !riding, held: !riding && !busy });
+        arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: !busy && !riding && (f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0), held: !riding && !busy });
     }
     /// An umbrella in the left hand, upright and leaning a little into the wind.
     fn parasol<'a>(&'a self, s: &mut Scene<'a>, p: &Person, id: &'static str, open: f32) {

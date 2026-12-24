@@ -80,8 +80,9 @@ pub struct Wear {
     pub chosen: bool,
     /// How the bust is held: 0 as the clothes are sewn, otherwise a place in `HOLDS`.
     pub hold: u8,
-    /// Keep a separate foundation layer when an outer piece replaces it.
-    pub underwear: bool,
+    /// Independently equipped foundation pieces.
+    pub bra: bool,
+    pub briefs: bool,
     /// Independently chosen foundation cuts, upper then lower.
     pub lingerie: [u8; 2],
 }
@@ -92,7 +93,7 @@ impl Extra {
 }
 impl Default for Wear {
     fn default() -> Self {
-        Wear { own: 0, jacket: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, underwear: false, lingerie: [0; 2] }
+        Wear { own: 0, jacket: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, bra: false, briefs: false, lingerie: [0; 2] }
     }
 }
 impl Default for Extra {
@@ -284,6 +285,23 @@ pub struct Person {
     pub flash: [f32; 4],
     pub scale: f32,
 }
+/// Analytic two-link reach in unscaled world space. Keep the elbow on the
+/// selected side of the reach plane and solve the palm orientation last.
+fn reach(pose:&mut [Quat;LOOSE], arm:usize, chest:Quat, lengths:[f32;2], target:Vec3, pole:Vec3, wrist:Quat, weight:f32) {
+    let [a,b]=lengths;
+    let axis=target.norm();
+    let d=target.len().clamp((a-b).abs()+0.002,a+b-0.002);
+    let along=(a*a+d*d-b*b)/(2.*d);
+    let bend=(pole-axis*pole.dot(axis)).norm();
+    let elbow=axis*along+bend*(a*a-along*along).max(0.).sqrt();
+    let down=v3(0.,-1.,0.);
+    let upper=Quat::between(down,chest.inv().rot(elbow.norm()));
+    let fore=Quat::between(down,(chest*upper).inv().rot((axis*d-elbow).norm()));
+    let hand=(chest*upper*fore).inv()*wrist;
+    for (i,q) in [upper,fore,hand].into_iter().enumerate() {
+        pose[arm+i]=pose[arm+i].slerp(q,weight);
+    }
+}
 impl Person {
     pub fn new(cast: std::rc::Rc<Cast>, stance: Stance, seed: f32) -> Person {
         let l = &cast.look;
@@ -349,6 +367,46 @@ impl Person {
                     m = rig.solve(&pose, shift, root);
                 }
             }
+        }
+        let eat=self.anim.playing(&super::clips::EAT);
+        let drink=self.anim.playing(&super::clips::DRINK);
+        if self.anim.bow || eat || drink {
+            let world=Quat::axis(Vec3::Y,self.yaw)*whole;
+            let chest=world*pose[HIPS]*pose[CHEST];
+            let lengths=[rig.at.upper,rig.at.fore];
+            let x=v3(1.,0.,0.);
+            let t=self.anim.t;
+            if eat || drink {
+                let b=&self.cast.body;
+                let lip=b.skull-v3(0.,rig.at.head,0.)+
+                    v3(0.,-0.062+(b.b.mouth_y-0.5)*0.008-if b.b.female {0.}else{0.005},if b.b.muzzle {0.137}else{0.084})*b.big;
+                let mouth=m[HEAD].point(lip);
+                let lift=if drink {ease(0.,0.53,t)*(1.-ease(1.09,1.49,t))} else {ease(0.,0.43,t)*(1.-ease(0.87,1.29,t))};
+                let tilt=if drink {ease(0.41,0.84,t)*(1.-ease(1.0,1.36,t))} else {0.};
+                let bite=if eat {ease(0.45,0.60,t)*(1.-ease(0.61,0.8,t))} else {0.};
+                let item=world*Quat::axis(x,if drink {-0.30-1.63*tilt}else{-0.83});
+                let wrist=item*Quat::axis(x,-PI*0.5);
+                let centre=mouth-item.rot(Vec3::Y*self.anim.bite_offset)+world.rot(v3(-0.02*bite, -0.065*bite,0.012+0.07*bite));
+                let target=centre-wrist.rot(self.socket(false))-m[ARM_R].pos();
+                reach(&mut pose,ARM_R,chest,lengths,target,world.rot(v3(-0.68,-1.,0.35)),wrist,lift);
+                if eat && lift>0.8 { self.anim.talking=0.16; }
+            } else {
+                let (raise,draw,kick)=self.anim.archery();
+                let pitch=self.anim.pitch*raise;
+                let aim=world*Quat::axis(x,-pitch);
+                let shoulder=m[ARM_L].pos();
+                let rest=shoulder+world.rot(v3(0.18,-0.38,0.21));
+                let high=shoulder+aim.rot(v3(-0.095,0.10+0.025*kick,(lengths[0]+lengths[1])*0.96+0.045));
+                let grip=rest.lerp(high,raise);
+                let wrist=world*Quat::axis(x,-0.49-raise*(PI*0.5-0.49)-pitch);
+                reach(&mut pose,ARM_L,chest,lengths,grip-wrist.rot(self.socket(true))-shoulder,world.rot(v3(1.,-0.8,0.)),wrist,1.);
+                if raise>0. {
+                    let wrist=world*Quat::axis(x,-1.34-pitch);
+                    let nock=high+aim.rot(v3(-0.025-0.105*draw-0.15*kick,0.026,-0.20-0.34*draw.max(kick)-0.07*kick));
+                    reach(&mut pose,ARM_R,chest,lengths,nock-wrist.rot(self.socket(false))-m[ARM_R].pos(),world.rot(v3(-1.,-0.28+0.40*draw,-0.35)),wrist,raise);
+                }
+            }
+            m=rig.solve(&pose,shift,root);
         }
         // the lower foot stands on the ground
         if !g.air && !fallen && whole.w.abs() > 0.999 {

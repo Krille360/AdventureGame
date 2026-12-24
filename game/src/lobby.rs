@@ -348,7 +348,7 @@ impl Maker {
     pub fn new() -> Maker {
         let (coat, cape, _) = dyes("swordsman");
         let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
-        look.wear = wardrobe::base_layer(false);
+        look.wear = wardrobe::base_layer(true);
         Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
     /// How the figure looks with what is chosen now.
@@ -411,6 +411,7 @@ impl Maker {
             m.yaw = self.yaw;
             m.anim.stance = if armed && !matches!(c.id, "hunter" | "alchemist") { stance_of(c.stance) } else { Stance::None };
             m.anim.grip = armed && c.id != "hunter";
+            m.anim.bow = armed && c.id=="hunter";
             m.anim.left_grip = armed && matches!(c.id, "hunter" | "knight");
             if armed {
                 let name = crate::play::scene::weapon_of(c.id, 0);
@@ -495,7 +496,7 @@ impl Maker {
         l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: !f && r.f() < 0.2, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
         let mut one = |l: List| l[r.below(l.len())].0;
         let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
-        l.wear = Wear { own: 2, jacket: if !matches!(top,8|9) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, underwear: l.wear.underwear, lingerie: if f { [r.below(6) as u8, r.below(6) as u8] } else { [0;2] } };
+        l.wear = Wear { own: 2, jacket: if !matches!(top,8|9) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, bra: l.wear.bra, briefs: l.wear.briefs, lingerie: if f { [r.below(6) as u8, r.below(6) as u8] } else { [0;2] } };
         l.main = hex(*r.pick(&CLOTH));
         l.second = l.wear.cape.unwrap_or(hex(*r.pick(&CLOTH)));
         self.dyed = true;
@@ -615,7 +616,7 @@ impl Maker {
         }
         let nav = r.y + 77.0;
         ui.fill(rect(r.x + 3.0, nav, r.w - 6.0, 47.0), tint(INK, 1.0));
-        for (i, t) in ["People", "Face", "Clothes", "Class"].into_iter().enumerate() {
+        for (i, t) in ["Body", "Face & hair", "Wardrobe", "Class"].into_iter().enumerate() {
             let q = rect(r.x + 3.0 + i as f32 * 108.5, nav + 2.0, 108.5, 43.0);
             let on = self.page == i;
             let over = ui.over(q);
@@ -627,6 +628,15 @@ impl Maker {
             }
         }
         let foot = r.y + r.h - 72.0;
+        if ui.over(dice) {
+            ui.label(r.x+r.w+14.,dice.y+30.,BOLD,15.,Align::Left,tint(PAPER,1.),"Randomize hero");
+        }
+        if text_button(ui,rect(r.x+87.,foot+18.,102.,36.),"Reset view",false,1.) {
+            self.yaw=0.; self.pitch=0.; self.zoom=if self.page==1 {1.} else {0.};
+        }
+        if self.page<3 && text_button(ui,rect(r.x+199.,foot+18.,102.,36.),["Face ›","Wardrobe ›","Class ›"][self.page],false,1.) {
+            self.page+=1; self.roll=0.; self.mix=None; self.zoom=if self.page==1 {1.} else {0.};
+        }
         let view = rect(r.x + 3.0, nav + 47.0, r.w - 6.0, foot - nav - 47.0 - if self.err.is_empty() { 0.0 } else { 46.0 });
         let most = (self.high - view.h + 20.0).max(0.0);
         if view.has(ui.mouse.pos) && ui.mouse.wheel != 0.0 {
@@ -930,7 +940,12 @@ impl Maker {
         let k = &CLASSES[self.cls];
         title(ui, x, y, k.tagline);
         *y += ui.paragraph(x, *y + 6.0, w, BODY, 14.0, 1.45, tint(INK, 1.0), k.about) + 8.0;
-        note(ui, x, y, w, &format!("You begin with one attack: {}. A class is for life. Choose with care.", k.basic.name));
+        match k.id {
+            "hunter" => note(ui,x,y,w,"Start with a bow, 50 arrows and a knife. Craft arrows in your bag or visit a weaponsmith."),
+            "mage" => note(ui,x,y,w,"Start with 120 mana. A fireball costs 12. Pause casting for three seconds to recover or drink a mana potion."),
+            _ => note(ui,x,y,w,&format!("Starting attack · {}",k.basic.name)),
+        }
+        note(ui,x,y,w,"Your class is permanent.");
     }
     /// The finished hero.
     pub fn done(&self, slot: u32) -> Save {

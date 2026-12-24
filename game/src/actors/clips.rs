@@ -237,11 +237,11 @@ pub static EAT: Clip = Clip {
     spin: [0., 0., 0.],
     keys: &[
         Key { t: 0., ease: Smooth, drop: 0., set: false, pose: &[] },
-        Key { t: 0.25, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [0.12, 0., 0.]), (ARM_L, [-1.5, 0., -0.35]), (FORE_L, [-1.75, 0., 0.])] },
-        Key { t: 0.45, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [0.25, 0., 0.]), (ARM_L, [-1.6, 0., -0.35]), (FORE_L, [-1.95, 0., 0.])] },
-        Key { t: 0.62, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [0.05, 0., 0.]), (ARM_L, [-1.45, 0., -0.35]), (FORE_L, [-1.75, 0., 0.])] },
-        Key { t: 0.8, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [0.25, 0., 0.]), (ARM_L, [-1.6, 0., -0.35]), (FORE_L, [-1.95, 0., 0.])] },
-        Key { t: 1.05, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [-0.1, 0., 0.]), (ARM_L, [-1.2, 0., -0.2]), (FORE_L, [-1.5, 0., 0.])] },
+        Key { t: 0.25, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [0.12, 0., 0.]), (ARM_R, [-0.5, 0., -0.26]), (FORE_R, [-1.35, 0., 0.])] },
+        Key { t: 0.45, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [0.25, 0., 0.]), (ARM_R, [-0.60, 0., -0.3]), (FORE_R, [-1.65, 0., 0.])] },
+        Key { t: 0.62, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [0.05, 0., 0.]), (ARM_R, [-0.55, 0., -0.26]), (FORE_R, [-1.6, 0., 0.])] },
+        Key { t: 0.8, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [0.25, 0., 0.]), (ARM_R, [-0.60, 0., -0.3]), (FORE_R, [-1.65, 0., 0.])] },
+        Key { t: 1.05, ease: Smooth, drop: 0., set: false, pose: &[(HEAD, [-0.1, 0., 0.]), (ARM_R, [-0.50, 0., -0.2]), (FORE_R, [-1.3, 0., 0.])] },
         Key { t: 1.3, ease: Smooth, drop: 0., set: false, pose: &[] },
     ],
 };

@@ -98,6 +98,8 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
     let (skull, k) = (cast.body.skull.y, cast.look.scale());
     let mut p = Person::new(cast, stance, 0.31);
     p.anim.grip = !w.kind.sample() && w.kind != Shot2::Bust;
+    p.anim.bow = w.cls=="hunter" && p.anim.grip;
+    if p.anim.bow {p.anim.grip=false; p.anim.left_grip=true;}
     p.anim.blink = 9.0;
     let ready = w.kind == Shot2::Class;
     let mut t = 1.0;

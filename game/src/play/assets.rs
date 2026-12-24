@@ -101,6 +101,9 @@ pub struct Assets {
     pub suspension: gl::Mesh,
     pub shield: gl::Mesh,
     pub quiver: gl::Mesh,
+    pub empty_quiver: gl::Mesh,
+    pub bows: [gl::Mesh; 14],
+    pub knife: gl::Mesh,
     /// Each umbrella: shaft and canopy.
     pub parasols: HashMap<&'static str, (gl::Mesh, gl::Mesh)>,
     pub chest: [gl::Mesh; 2],
@@ -423,6 +426,38 @@ fn bob() -> Builder {
     b.ball(Vec3::ZERO, Vec3::ONE * 0.07, hex(0xd9452f), mat::PLAIN, 8).next().ball(v3(0., -0.03, 0.), v3(0.062, 0.06, 0.062), hex(0xf6efe0), mat::PLAIN, 8).next().bar(v3(0., 0.05, 0.), v3(0., 0.17, 0.), 0.01, 0.008, 5, hex(0x3a2a28), mat::PLAIN);
     b
 }
+// String and arrow are separate from the stave, anchored to the moving hands.
+fn longbow(tier:usize) -> Builder {
+    let mut b=Builder::new();
+    let wood=hex([0x784226,0x56372e,0x3e3442,0x304451][(tier/4).min(3)]);
+    let trim=if tier<4 {hex(0xba8647)} else {hex(0xe4c064)};
+    b.bar(v3(0.,-0.09,0.),v3(0.,0.09,0.),0.016,0.016,12,hex(0x432d24),mat::WOOD);
+    for side in [-1.,1.] {
+        let mut line=Vec::new();
+        for j in 0..=24 {
+            let t=j as f32/24.;
+            let y=side*(0.075+0.605*t);
+            let z=0.034*(t*PI).sin()-0.20*t*t+0.045*ease(0.82,1.,t);
+            let col=if j<2 || j>=23 || (tier>3 && j==16) {trim} else {wood};
+            line.push((v3(0.,y,z),0.021-0.014*t,col));
+        }
+        b.next().tube(&line,10,mat::WOOD);
+        for i in 0..5 {
+            let y=side*(0.010+0.014*i as f32);
+            b.next().bar(v3(0.,y,0.),v3(0.,y+0.004*side,0.),0.0168,0.0168,10,hex(0xa56636),mat::WOOD);
+        }
+    }
+    b
+}
+fn hunter_knife() -> Builder {
+    let mut b=Builder::new();
+    let gold=hex(0xdcb064);
+    b.bar(v3(0.,-0.085,0.),v3(0.,0.073,0.),0.015,0.015,10,hex(0x593024),mat::WOOD);
+    b.next().bar(v3(0.,0.073,-0.05),v3(0.,0.073,0.05),0.009,0.009,8,gold,mat::METAL);
+    b.next().bar(v3(0.,0.077,0.),v3(0.,0.27,0.008),0.023,0.014,4,hex(0xcbd6de),mat::METAL);
+    b.next().bar(v3(0.,0.27,0.008),v3(0.,0.346,0.019),0.014,0.001,4,hex(0xf5f8fc),mat::METAL);
+    b
+}
 fn thread() -> Builder {
     let mut b = Builder::new();
     b.bar(Vec3::ZERO, Vec3::Y, 0.004, 0.004, 4, hex(0xf2ede0), mat::PLAIN);
@@ -461,6 +496,7 @@ impl Assets {
         }
         let mut q = Builder::new();
         q.bar(v3(0., -0.24, 0.), v3(0., 0.24, 0.), 0.06, 0.075, 10, hex(0x7a4c30), mat::WOOD);
+        let empty_quiver=q.upload();
         for i in 0..6 {
             let a = i as f32 * 2.4;
             let p = v3(a.sin() * 0.035, 0.2, a.cos() * 0.035);
@@ -486,7 +522,7 @@ impl Assets {
         door.cube(v3(29.56,1.22,24.),v3(1.51,2.44,0.11),hex(0x955337),mat::WOOD);
         for y in [0.26,2.18] { door.next().cube(v3(29.56,y,24.),v3(1.5,0.1,0.14), timber,mat::WOOD); }
         door.next().ball(v3(30.08,1.1,23.90),Vec3::ONE*0.085,hex(0xe2af55),mat::METAL,12);
-        Assets { guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
+        Assets { guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)

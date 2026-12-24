@@ -75,6 +75,11 @@ pub struct Anim {
     pub look: [f32; 2],
     pub grip: bool,
     pub left_grip: bool,
+    pub bow: bool,
+    pub quiver_empty: bool,
+    pub pitch: f32,
+    pub bite_offset: f32,
+    pub knife: bool,
     pub handle: f32,
     /// Leans into a turn at speed.
     pub lean: f32,
@@ -87,7 +92,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, knife:false, handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         self.clip = Some(c);
@@ -96,6 +101,15 @@ impl Anim {
     }
     pub fn playing(&self, c: &'static Clip) -> bool {
         self.clip.is_some_and(|k| std::ptr::eq(k, c))
+    }
+    /// Raise, string tension and release follow-through in clip time.
+    pub fn archery(&self) -> (f32,f32,f32) {
+        use super::clips;
+        if self.playing(&clips::DRAW) {
+            (ease(0.,0.22,self.t),ease(0.10,0.55,self.t),0.)
+        } else if self.playing(&clips::LOOSE) {
+            (1.-ease(0.12,0.40,self.t),1.-ease(0.,0.065,self.t),ease(0.,0.08,self.t))
+        } else { (0.,0.,0.) }
     }
     /// The blade leaves a streak just now.
     pub fn trailing(&self) -> bool {
@@ -328,10 +342,21 @@ impl Anim {
         for (h, closed) in [(HAND_L,self.left_grip), (HAND_R,self.grip)] {
             if closed { t[h+1..=h+3].copy_from_slice(&hands[h+1..=h+3]); }
         }
-        if self.left_grip && self.clip.is_none() {
+        if self.left_grip && !self.bow && self.clip.is_none() {
             t[ARM_L][0] = -0.37;
             t[FORE_L][0] = -1.13;
             t[ARM_L][2] = 0.24;
+        }
+        if self.bow {
+            let (raise,draw,release) = self.archery();
+            if raise > 0. {
+                t[CHEST][1] = -0.62*raise;
+                t[HEAD][1] = 0.59*raise;
+                t[HEAD][0] = -self.pitch*raise*0.68;
+                let curl = raise*draw*(1.-release);
+                t[FING_R][2] = 0.34+curl*0.72;
+                t[TIP_R][2] = 0.42+curl*0.93;
+            }
         }
         let mut q = [Quat::ID; LOOSE];
         for b in 0..LOOSE {

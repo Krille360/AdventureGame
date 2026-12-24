@@ -233,19 +233,8 @@ pub fn dress(b: &Body, l: &Look) -> Dressed {
     Dressed { wear, drapes: d }
 }
 impl Wear {
-    /// Resolve both base layers from the current outfit, independent of equip
-    /// order. A mini replaces the whole set unless the player pins it.
     pub fn base_layers(&self) -> (bool, bool) {
-        if !self.chosen {
-            return (false, false);
-        }
-        if self.underwear {
-            return (true, true);
-        }
-        if self.own != 2 || matches!(self.bottom, 0..=4 | 10 | 13) {
-            return (false, false);
-        }
-        (self.top == BASE, self.bottom == BASE)
+        (self.chosen && self.bra, self.chosen && self.briefs)
     }
 }
 
@@ -268,7 +257,7 @@ pub fn hold(l: &Look) -> (Hold, bool) {
         Outfit::Own => match w.top {
             BASE if !w.base_layers().0 => (Hold::Free, false),
             BASE => (support, false),
-            0 | 4 | 10 if w.underwear => (support, false),
+            0 | 4 | 10 if w.bra => (support, false),
             0 | 4 | 10 => (Hold::Free, false),
             2 | 7 | 14 => (Hold::Lifted, true),
             3 => (Hold::Band, true),
@@ -361,7 +350,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
     };
     let fabric = |id| if matches!(id, 1 | 5) { mat::LACE } else { mat::CLOTH };
     let lace = |s: &Spot| 0.0035 * (s.round * 32.).cos();
-    if top {
+    if top && female {
         let (c, piping) = palette(bra);
         let (m, r) = b.chest();
         let low = if b.b.female { b.low() - match bra { 5 => 0.079, 4 => 0.035, _ => 0.014 } } else { 0.095 };
@@ -732,7 +721,7 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             }
         }
         Outfit::Own => {
-            let transfer = if wear.underwear { 0.18 } else { 1.0 };
+            let transfer = if wear.bra { 0.18 } else { 1.0 };
             if wear.top != BASE {
                 own_top(b, main, wear, show, hang, &mut w);
                 if matches!(wear.top, 4 | 11 | 18 | 20 | 21 | 24 | 27..=29) {
@@ -1315,7 +1304,7 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
         _ => hang(&|| skirt(b, y, mini(0.0), 0.038, 0.0110, two, Some(two.mix(hex(0xffffff), 0.55)), 30, 100)),
     }
     if matches!(wear.bottom, 7 | 9 | 12) {
-        fitted(&mut w[first..], if wear.underwear { 0.15 } else { 0.85 });
+        fitted(&mut w[first..], if wear.briefs { 0.15 } else { 0.85 });
     }
     if !matches!(wear.bottom, BASE | 7 | 9 | 12) {
         if matches!(wear.bottom, 0..=4 | 13) {
@@ -1516,7 +1505,7 @@ mod tests {
     fn layers_soften_relief_and_rigid_pieces_hide_it() {
         let b = Body::new(Build::default());
         let transfer = |top, bottom, underwear| {
-            let l = Look { wear: Wear { chosen: true, own: 2, top, bottom, underwear, ..Default::default() }, ..Default::default() };
+            let l = Look { wear: Wear { chosen: true, own: 2, top, bottom, bra: underwear, briefs: underwear, ..Default::default() }, ..Default::default() };
             dress_only(&b, &l).iter().map(|g| g.relief).fold(0.0, f32::max)
         };
         assert_eq!(transfer(7, 11, false), 0.);

@@ -439,6 +439,7 @@ impl Play {
         }
         let (c, k) = id.split_once('.').unwrap_or((id, ""));
         let c = class(c);
+        if id=="hunter.knife" {return "Hunter knife";}
         if k == "lmb" { c.basic.name } else { c.dodge.name }
     }
     /// An arc in front of a fighter. `half` is half of how wide it opens.
