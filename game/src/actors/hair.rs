@@ -32,18 +32,19 @@ pub enum Style {
     Chignon,
     Wolf,
     Spiky,
+    Taper,
 }
 /// Every style there is. New ones go last, because a saved hero remembers the number.
-pub const STYLES: [Style; 22] = [Style::Long, Style::Bob, Style::Ponytail, Style::Bun, Style::Braid, Style::Short, Style::Swept, Style::Wild, Style::Bald, Style::HalfUp, Style::Crown, Style::Layers, Style::Flow, Style::Hime, Style::Wavy, Style::Side, Style::Twin, Style::LowTwin, Style::Drill, Style::Chignon, Style::Wolf, Style::Spiky];
+pub const STYLES: [Style; 23] = [Style::Long, Style::Bob, Style::Ponytail, Style::Bun, Style::Braid, Style::Short, Style::Swept, Style::Wild, Style::Bald, Style::HalfUp, Style::Crown, Style::Layers, Style::Flow, Style::Hime, Style::Wavy, Style::Side, Style::Twin, Style::LowTwin, Style::Drill, Style::Chignon, Style::Wolf, Style::Spiky, Style::Taper];
 type Named = &'static [(Style, &'static str)];
 /// What women and men can choose between.
 pub const WOMEN: Named = &[
     (Style::Long, "Long"), (Style::HalfUp, "Half-up with side braids"), (Style::Crown, "Crown braid"), (Style::Layers, "Long layers"), (Style::Flow, "Flowing, very long"), (Style::Hime, "Princess cut"), (Style::Wavy, "Wavy"),
     (Style::Ponytail, "Ponytail"), (Style::Side, "Side tail"), (Style::Twin, "Twin tails"), (Style::Braid, "Braid"), (Style::LowTwin, "Two low braids"), (Style::Drill, "Ringlets"), (Style::Bob, "Bob"), (Style::Bun, "Bun"),
-    (Style::Chignon, "Low chignon"), (Style::Wolf, "Wolf cut"), (Style::Short, "Short"), (Style::Wild, "Messy"), (Style::Spiky, "Spiky"), (Style::Bald, "None"),
+    (Style::Chignon, "Low chignon"), (Style::Wolf, "Wolf cut"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Wild, "Messy"), (Style::Spiky, "Spiky"), (Style::Bald, "None"),
 ];
 pub const MEN: Named = &[
-    (Style::Wild, "Messy"), (Style::Short, "Short"), (Style::Spiky, "Spiky"), (Style::Wolf, "Wolf cut"), (Style::Swept, "Swept back"), (Style::HalfUp, "Half-up"), (Style::Layers, "Layered"), (Style::Long, "Long"),
+    (Style::Wild, "Messy"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Spiky, "Spiky"), (Style::Wolf, "Wolf cut"), (Style::Swept, "Swept back"), (Style::HalfUp, "Half-up"), (Style::Layers, "Layered"), (Style::Long, "Long"),
     (Style::Flow, "Very long"), (Style::Ponytail, "Ponytail"), (Style::Wavy, "Wavy"), (Style::Braid, "Braid"), (Style::Bun, "Topknot"), (Style::Bald, "None"),
 ];
 
@@ -85,6 +86,7 @@ pub struct Hair<'a> {
     roots: [Vec3; 2],
     socket: Vec3,
     ear_up: Vec3,
+    ear_width: f32,
     curve: Vec<(Vec3, f32)>,
     b: &'a Body,
     m: &'a mut Model,
@@ -169,14 +171,22 @@ impl Hair<'_> {
         let mut p = v3(q.x.abs(), q.y, q.z);
         if self.kin == 0 && p.x > 0.045 && p.y.abs() < 0.09 {
             let ear = |v: Vec3| self.b.ear(self.b.skull + v*self.b.big)/self.b.big;
-            let gap = 0.0025 - ear(p);
-            if gap > 0. { p += gradient(&ear, p, 0.0015)*gap.min(0.026); }
+            let gap = 0.0012 - ear(p);
+            if gap > 0. { p += gradient(&ear, p, 0.0015)*gap.min(0.009); }
         } else if self.kin > 0 {
             let d = p-self.socket;
             let t = d.dot(self.ear_up).clamp(0.,0.105);
             let away = d-self.ear_up*t;
-            let radius = (0.024 + 0.012*ease(0.,0.022,t))*(1.-0.65*ease(0.04,0.11,t));
-            if away.len() < radius { p += away.norm()*(radius-away.len()); }
+            // The fold is wider across the crown than front-to-back.
+            let across = v3(self.ear_up.y, -self.ear_up.x, 0.).norm();
+            let axis = away.dot(across);
+            let depth = away - across * axis;
+            let radius = self.ear_width * (0.91 - 0.58 * ease(0.025,0.11,t));
+            let dist = axis.hypot(depth.len() * 1.75);
+            if dist < radius {
+                let fade = ease(-0.027,0.,d.dot(self.ear_up));
+                p += (across * axis + depth * 2.5).norm() * ((radius-dist)*fade).min(0.014);
+            }
         }
         if self.horn > 0. && p.y > 0.035 {
             for &(centre,r) in &self.curve {
@@ -265,22 +275,24 @@ impl Hair<'_> {
         // depth leaves a ledge projecting away from the temple.
         if self.kin == 0 && !self.b.b.muzzle {
             for p in &mut routed {
-                let t = ease(0.067, 0.002, p.y) * ease(-0.105, -0.044, p.y);
-                if t <= 0. || p.x.abs()<0.035 {continue;}
-                let side = p.x.signum();
-                let x = p.x.abs()/self.b.girth();
+                let x = p.x.abs() / self.b.girth();
                 let z = p.z + 0.014;
                 let yaw = x.atan2(z);
-                // Spread the combed sections over an arc instead of stacking
-                // neighbouring locks on the same boundary.
-                let angle = if front {
-                    yaw - 0.30 * ease(0.87, 1.58, yaw)
-                } else {
-                    yaw + 0.54 * (1. - ease(1.48, 2.98, yaw))
-                };
-                let angle = lerp(yaw,angle,t);
-                let r = lerp(x.hypot(z),x.hypot(z).min(0.094),t);
-                p.x = side * self.b.girth() * angle.sin() * r;
+                let size = 0.85 + self.b.b.ears * 0.30;
+                let long = !matches!(self.b.b.race, Race::Human | Race::Beast);
+                let centre = if long { 1.67 } else { 1.61 };
+                let dy = (p.y + 0.019) / (0.036 * size);
+                let da = (yaw - centre) / (0.37 * size);
+                let t = 1. - ease(0.38, 1.85, dy.hypot(da));
+                if t <= 0. { continue; }
+                let spread = (0.21 + 4.0 * width) * size;
+                let target = if front { yaw.min(centre - spread) }
+                    else { yaw.max(centre + spread + if long { 0.09 } else { 0. }) };
+                let angle = lerp(yaw, target, t);
+                let r = x.hypot(z);
+                let close = 0.082 + (0.008 - 0.004 * dy.abs()).max(0.);
+                let r = lerp(r, r.min(close), t);
+                p.x = p.x.signum() * self.b.girth() * angle.sin() * r;
                 p.z = angle.cos() * r - 0.014;
             }
         }
@@ -385,14 +397,14 @@ impl Hair<'_> {
         let f = |q: Vec3| {
             let a = q.x.abs().atan2(q.z + 0.014);
             let ear = if q.x.abs() > 0.048 && q.y.abs() < 0.085 {
-                self.b.ear(self.b.skull + v3(q.x.abs(), q.y, q.z) * self.b.big) / self.b.big - 0.005
+                self.b.ear(self.b.skull + v3(q.x.abs(), q.y, q.z) * self.b.big) / self.b.big - 0.0015
             } else { 1.0 };
             let strands = 0.0007 * (a * 34.0 + (q.y * 60.0).sin() * 0.4).sin() * ease(0.10, 0.04, q.y);
             let scalp_point = v3(q.x / self.b.girth(), q.y, q.z);
             let cap = cut(scalp(scalp_point) - thick.min(0.006) - strands, line(a) - q.y, 0.004);
             let cap = if self.kin > 0 {
                 // Leave room where the animal ears emerge above the temples.
-                let base = egg(v3(q.x.abs(), q.y, q.z), socket, v3(0.021, 0.024, 0.019));
+                let base = egg(v3(q.x.abs(), q.y, q.z), socket, v3(0.75, 0.64, 0.44) * self.ear_width);
                 cut(cap, -base, 0.004)
             } else { cut(cap, -ear, 0.004) };
             if self.horn > 0.0 {
@@ -509,10 +521,9 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         return chains;
     }
     let roots = if horn > 0.0 { [horn_root(b, -1.0), horn_root(b, 1.0)] } else { [Vec3::ZERO; 2] };
-    let side = [0.0, 0.62, 0.60, 0.66, 0.34, 0.80, 0.82][kin.min(6) as usize];
-    let (root, dir) = super::extras::on(b, 1.25, 1.35 - side * 0.8, 0.0);
-    let socket = (root + v3(0., b.at.head, 0.) - b.skull) / b.big + dir * 0.012;
-    let ear_up = v3(dir.x*0.8,1.2,-0.05).norm();
+    let (root, ear_up, _, wide, _) = super::extras::ear_base(b, kin, 1.);
+    let socket = (root + v3(0., b.at.head, 0.) - b.skull) / b.big;
+    let ear_width = wide / b.big;
     let mut curve = Vec::new();
     if horn > 0. {
         let mut p = roots[1];
@@ -523,7 +534,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             p += v3(dx*(1.9-t*2.6),0.42+t*0.95,-0.55*(1.-t*1.35)).norm()*(0.0205*horn.powf(0.8)/b.big);
         }
     }
-    let mut h = Hair { horn, kin, roots, socket, ear_up, curve, b, m, colour, part: 60, chains, front: None, seed: Rng::new(seed), fine };
+    let mut h = Hair { horn, kin, roots, socket, ear_up, ear_width, curve, b, m, colour, part: 60, chains, front: None, seed: Rng::new(seed), fine };
     let table = |p: &'static [(f32, f32)]| {
         move |a: f32| {
             let i = p.iter().position(|q| q.0 >= a).unwrap_or(p.len() - 1).max(1);
@@ -575,6 +586,13 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             h.braid(0, 16, 1.12);
             h.frame(-0.090, 0.0135);
             h.fringe(9, 0.106, 0.45, 0.0170);
+        }
+        Style::Taper => {
+            h.cap(0.003, table(&[(0.,0.060),(0.85,0.048),(1.2,0.020),
+                (1.55,0.017),(1.96,0.009),(2.4,-0.032),(PI,-0.053)]));
+            h.mop(8, 0.035, 0.95, 0.014, 0.007, 0.18);
+            h.mop(7, 0.054, 1.38, 0.018, 0.016, 0.35);
+            h.fringe(7, 0.084, -0.55, 0.015);
         }
         Style::Short => {
             h.cap(0.0110, table(&[(0., 0.052), (0.8, 0.042), (1.2, 0.000), (1.42, -0.034), (1.75, -0.012), (2.2, -0.040), (PI, -0.056)]));

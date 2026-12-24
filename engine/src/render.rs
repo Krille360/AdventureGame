@@ -16,18 +16,27 @@ pub struct Graphics {
     pub water: u8,
     pub surfaces: u8,
     pub occlusion: u8,
+    pub contact: u8,
+    pub bloom: u8,
 }
 impl Graphics {
     pub fn preset(level: u8) -> Self {
-        let q = level.saturating_add(1).min(3);
-        Self { aa: if level >= 3 { 3 } else { q.min(2) }, lod: q, lighting: q, shadows: q, particles: q, water: q, surfaces: level.min(3) + 1, occlusion: q }
+        let level = level.min(4);
+        let q = (level + 2).min(3);
+        Self {
+            aa: if level < 2 { 2 } else { 3 },
+            lod: q, lighting: q, shadows: q, particles: q, water: q,
+            surfaces: level + 2, occlusion: q,
+            contact: level.saturating_sub(2),
+            bloom: level.saturating_sub(2),
+        }
     }
     fn shadow_size(self) -> u32 {
         [1, 1536, 3072, 4096][self.shadows.min(3) as usize]
     }
 }
 impl Default for Graphics {
-    fn default() -> Self { Self::preset(1) }
+    fn default() -> Self { Self::preset(0) }
 }
 const NEAR: f32 = 0.12;
 const FAR: f32 = 1400.0;
@@ -388,6 +397,7 @@ impl Renderer {
             gl::clear(0x100);
             gl::enable(gl::OFFSET);
             gl::polygon_offset(1.6, 2.5);
+            self.dark[1].bind().float("uSurfaces", gfx.surfaces as f32);
             self.solid(s, [&self.dark[0], &self.dark[1], &self.dark[2]], &sv, e, true);
             gl::disable(gl::OFFSET);
 
@@ -460,6 +470,10 @@ impl Renderer {
             let fade = 1. - ease(0.75, 1., sx.abs().max(sy.abs()));
             [sx * 0.5 + 0.5, sy * 0.5 + 0.5, fade * (1. - e.night) * (1. - e.cloud), 0.]
         } else { [0.; 4] };
+        self.post.mat("uView", &view).vec3("uSun", e.sun)
+            .float("uContactRays", gfx.contact as f32)
+            .float("uDay", (1. - e.night) * (1. - e.cloud))
+            .float("uBloom", gfx.bloom as f32);
         self.post.vec4("uShafts", shafts).vec3("uSunCol", e.sun_col);
         self.post.float("uPreview", if s.preview { 1.0 } else { 0.0 }).float("uAO", gfx.occlusion as f32).float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt).float("uSpeed", e.speed).float("uDim", e.dim).float("uTime", e.time);
         self.full();

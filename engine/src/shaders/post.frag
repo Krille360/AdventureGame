@@ -2,12 +2,52 @@ in vec2 vUv;
 out vec4 oCol;
 uniform sampler2D uCol, uNorm, uDepth;
 uniform vec2 uPx;
+uniform mat4 uView;
+uniform float uContactRays, uDay, uBloom;
 uniform float uAO, uPreview;
 uniform vec4 uShafts;
 uniform float uNear, uFar, uInk, uHurt, uSpeed, uDim;
 float lin(vec2 p){ float z=texture(uDepth,p).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
+// March a short world-space ray toward the sun. Clip w equals view depth.
+float contact(float d, vec3 normal){
+  float facing=dot(normal,uSun);
+  if(facing<=.08 || d>=28. || uDay<=.01) return 0.;
+  vec4 dir=uView*vec4(uSun,0.);
+  vec2 start=(vUv*2.-1.)*d;
+  int count=uContactRays>1.5?16:8;
+  float reach=clamp(.14*d,.055,.65);
+  float bias=.0015+d*uPx.y*1.6;
+  for(int i=1;i<=count;i++){
+    float t=float(i)/float(count), travel=reach*t*(.35+.65*t);
+    float z=d+dir.w*travel;
+    vec2 uv=.5+.5*(start+dir.xy*travel)/z;
+    vec2 edge=min(uv,1.-uv);
+    if(min(edge.x,edge.y)<=0. || z<=uNear) break;
+    float gap=z-lin(uv);
+    if(gap>bias && gap<bias+.22*reach)
+      return smoothstep(.08,.38,facing)*smoothstep(0.,.025,min(edge.x,edge.y))
+        *(1.-smoothstep(.62,1.,t))*(1.-smoothstep(14.,28.,d))*uDay;
+  }
+  return 0.;
+}
+vec3 highlights(vec2 uv){
+  vec3 c=texture(uCol,uv).rgb;
+  return min(c,vec3(3.))*smoothstep(.78,1.45,dot(c,vec3(.25,.65,.1)));
+}
 void main(){
   vec4 c4=texture(uCol,vUv); vec3 c=c4.rgb; float d=lin(vUv); vec4 n=texture(uNorm,vUv);
+  if(uContactRays>.5 && n.a>.016 && c4.a>.1)
+    c*=1.-.33*contact(d,n.xyz*2.-1.)*c4.a;
+  if(uBloom>.5){
+    vec3 glow=vec3(0.);
+    int taps=uBloom>1.5?12:6;
+    for(int i=0;i<taps;i++){
+      float a=float(i)*2.399963;
+      vec2 offset=vec2(cos(a),sin(a))*(1.5+float(i)*.78);
+      glow+=highlights(vUv+offset*uPx*max(1.,.00075/uPx.y));
+    }
+    c+=glow*(uBloom>1.5?.22:.14)/float(taps);
+  }
   // Paired samples cancel first-order depth slope. Reject unrelated
   // silhouettes and the sky instead of putting a halo behind the hero.
   if(uAO>.5 && d<70. && c4.a>.1 && n.a>.016){

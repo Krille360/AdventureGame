@@ -75,7 +75,7 @@ impl Studio {
         self.time.set(self.time.get() + dt);
         if let Ok((k, d)) = self.made.try_recv() {
             self.asked.borrow_mut().retain(|l| l.1 != d.asked);
-            let c = Rc::new(d.finish([320, 640, 1152][k as usize]));
+            let c = Rc::new(d.finish([320, 640, 1344][k as usize]));
             let mut cache = self.done.borrow_mut();
             cache.retain(|prev| prev.0.asked != c.asked || prev.2 > k);
             cache.push((c, self.time.get(), k));

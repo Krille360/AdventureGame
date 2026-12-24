@@ -204,7 +204,7 @@ impl Ground {
                     if (i - ci).pow(2) + (j - cj).pow(2) > f * f {
                         continue;
                     }
-                    let n = if self.quality >= 4 && d <= 1 { 112 } else if self.quality >= 3 && d <= 1 { 80 } else { detail(d) };
+                    let n = if self.quality >= 6 && d <= 1 { 160 } else if self.quality >= 5 && d <= 1 { 136 } else if self.quality >= 4 && d <= 1 { 112 } else if self.quality >= 3 && d <= 1 { 80 } else { detail(d) };
                     if self.asked.get(&(i, j)) != Some(&n) {
                         want.push((i, j, n));
                     }

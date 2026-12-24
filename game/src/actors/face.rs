@@ -130,12 +130,14 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
         }
     }
     let my = if beast { 68.2 } else if f { 61.0 } else { 65.8 } - p.mouth_y;
-    let mw = (if f { 7.6 } else { 10.6 }) * (0.85 + p.mouth * 0.30) * if beast { 1.5 } else { 1.0 };
-    let line = p.skin.mix(hex(0x6e2333), 0.78);
-    let lip = p.skin.mix(hex(0xd4495c), 0.30 + p.lips * 0.5 + if p.makeup { 0.22 } else { 0.0 });
+    let size = p.mouth.clamp(0., 1.);
+    let mw = (if f { 7.5 } else { 9.0 }) + size * (if beast { 18. } else { 14. });
+    let stroke = 1.3 + size * 0.95;
+    let line = p.skin.mix(hex(0x542131), 0.88);
+    let lip = p.skin.mix(hex(0xd4495c), (0.20 + p.lips * 0.73 + if p.makeup { 0.15 } else { 0.0 }).min(1.0));
     match mood {
         TALK | PAIN => {
-            let h = if mood == TALK { 7.5 } else { 4.5 };
+            let h = (if mood == TALK { 8.0 } else { 5.0 }) * (0.8 + size * 0.45);
             let w = mw * 0.78;
             let shape = [To(-w, my - 0.5), Cubic(-w * 0.4, my - 2.2, w * 0.4, my - 2.2, w, my - 0.5), Cubic(w * 0.7, my + h, -w * 0.7, my + h, -w, my - 0.5)];
             c.fill(&shape, Fill::Flat(hex(0x7a2433), 1.0));
@@ -143,7 +145,7 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
             c.fill(&ellipse(0.0, my + h * 0.95, w * 0.62, h * 0.5), Fill::Flat(hex(0xe0707c), 1.0));
             c.fill(&[To(-w, my - 3.0), Line(w, my - 3.0), Line(w, my + 0.6), Line(-w, my + 0.6)], Fill::Flat(hex(0xfffaf4), 1.0));
             c.unclip();
-            c.stroke(&[To(-w - 0.6, my - 0.6), Cubic(-w * 0.4, my - 2.4, w * 0.4, my - 2.4, w + 0.6, my - 0.6)], 0.95, 0.5, Fill::Flat(line, 1.0));
+            c.stroke(&[To(-w - 0.6, my - 0.6), Cubic(-w * 0.4, my - 2.4, w * 0.4, my - 2.4, w + 0.6, my - 0.6)], stroke * 0.8, 0.5, Fill::Flat(line, 1.0));
         }
         _ => {
             let up = match mood {
@@ -152,18 +154,19 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
                 _ if f => 1.0,
                 _ => 0.3,
             };
-            if f && p.lips < 0.62 && !p.makeup {
+            if f && p.lips < 0.32 && !p.makeup {
                 // only a hint of a lower lip
                 c.fill(&ellipse(0.0, my + 3.4, mw * 0.46, 1.7), soft(0.0, my + 3.4, mw * 0.46, 1.7, lip, 0.55 + p.lips * 0.5));
                 c.fill(&ellipse(0.0, my + 2.6, 1.6, 0.5), Fill::Flat(hex(0xffffff), 0.35));
-            } else if f || beast {
+            } else if f || beast || p.lips > 0.65 {
                 c.fill(&[To(-mw * 0.80, my), Cubic(-mw * 0.45, my - 2.5, -mw * 0.16, my - 3.4, 0.0, my - 2.5), Cubic(mw * 0.16, my - 3.4, mw * 0.45, my - 2.5, mw * 0.80, my), Cubic(mw * 0.35, my + 0.8, -mw * 0.35, my + 0.8, -mw * 0.80, my)], Fill::Flat(lip, 0.42 + p.lips * 0.4));
                 c.fill(&[To(-mw * 0.66, my + 0.6), Cubic(-mw * 0.35, my + 1.0, mw * 0.35, my + 1.0, mw * 0.66, my + 0.6), Cubic(mw * 0.36, my + 5.2, -mw * 0.36, my + 5.2, -mw * 0.66, my + 0.6)], Fill::Flat(lip, 0.40 + p.lips * 0.4));
                 c.fill(&ellipse(0.0, my + 2.6, 3.0, 0.8), Fill::Flat(hex(0xffffff), 0.22));
             } else {
-                c.fill(&ellipse(0.0, my + 6.0, 7.0, 1.8), soft(0.0, my + 6.0, 7.0, 1.8, low, 0.6));
+                c.fill(&ellipse(0., my + 3., mw * 0.62, 2.4), soft(0., my + 3., mw * 0.62, 2.4, lip, 0.64));
+                c.fill(&ellipse(0., my + 6., mw * 0.48, 1.8), soft(0., my + 6., mw * 0.48, 1.8, low, 0.6));
             }
-            c.stroke(&[To(-mw, my - up), Cubic(-mw * 0.45, my + up * 0.7, mw * 0.45, my + up * 0.7, mw, my - up)], 1.15, 0.30, Fill::Flat(line, 1.0));
+            c.stroke(&[To(-mw, my - up), Cubic(-mw * 0.45, my + up * 0.7, mw * 0.45, my + up * 0.7, mw, my - up)], stroke, 0.30, Fill::Flat(line, 1.0));
         }
     }
     if p.race == Race::Orc {
@@ -188,16 +191,19 @@ fn snout(c: &mut Canvas, p: &Paint, mood: usize) {
         ANGRY | PAIN => -1.5,
         _ => 1.4,
     };
+    let width = 0.66 + p.mouth.clamp(0., 1.) * 0.80;
+    let dy = -p.mouth_y * 0.60;
     if matches!(mood, TALK | PAIN | ANGRY) {
-        c.fill(&[To(-13.0, 61.0), Quad(0.0, 57.0, 13.0, 61.0), Quad(8.0, 73.0, 0.0, 73.5), Quad(-8.0, 73.0, -13.0, 61.0)], Fill::Flat(hex(0x7a2433), 1.0));
-        c.fill(&ellipse(0.0, 70.0, 6.0, 3.0), Fill::Flat(hex(0xe0707c), 1.0));
-        for s in [-1.0, 1.0] {
-            c.fill(&[To(s * 10.0, 59.6), Line(s * 5.6, 58.6), Line(s * 7.6, 66.0)], Fill::Flat(hex(0xfffaf0), 1.0));
+        c.fill(&[To(-13.*width, 61.+dy), Quad(0.,57.+dy,13.*width,61.+dy), Quad(8.*width,73.+dy,0.,73.5+dy), Quad(-8.*width,73.+dy,-13.*width,61.+dy)], Fill::Flat(hex(0x7a2433), 1.0));
+        c.fill(&ellipse(0.,70.+dy,6.*width,3.), Fill::Flat(hex(0xe0707c), 1.0));
+        for s in [-width, width] {
+            c.fill(&[To(s*10.,59.6+dy), Line(s*5.6,58.6+dy), Line(s*7.6,66.+dy)], Fill::Flat(hex(0xfffaf0), 1.0));
         }
     }
-    c.stroke(&[To(0.0, 49.0), Line(0.0, 57.5)], 1.5, 0.6, Fill::Flat(dark, 1.0));
+    c.stroke(&[To(0.,49.), Line(0.,57.5+dy)], 1.5, 0.6, Fill::Flat(dark, 1.0));
     for s in [-1.0f32, 1.0] {
-        c.stroke(&[To(0.0, 57.0), Cubic(s * 5.0, 62.5, s * 11.0, 62.5, s * 17.0, 60.0 - up)], 1.6, 0.3, Fill::Flat(dark, 1.0));
+        let x = s * width;
+        c.stroke(&[To(0.,57.+dy), Cubic(x*5.,62.5+dy,x*11.,62.5+dy,x*17.,60.+dy-up)], 1.1 + width*0.8, 0.3, Fill::Flat(dark, 1.0));
         for i in 0..3 {
             let y = 53.0 + i as f32 * 4.6;
             c.fill(&ellipse(s * (13.0 + i as f32), y, 0.9, 0.9), Fill::Flat(dark, 0.8));

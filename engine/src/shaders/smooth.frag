@@ -5,7 +5,15 @@ uniform vec2 uPx;
 uniform float uAA;
 float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
 void main(){
-  vec3 m=texture(uCol,vUv).rgb; float M=lum(m);
+  vec3 m=texture(uCol,vUv).rgb;
+  // Resolve the actual output pixel footprint, including split views and photos.
+  vec2 footprint=fwidth(vUv);
+  if(footprint.y>1.08*uPx.y){
+    vec2 a=footprint*.25, b=a*vec2(1.,-1.);
+    m=.25*(texture(uCol,vUv+a).rgb+texture(uCol,vUv-a).rgb+
+           texture(uCol,vUv+b).rgb+texture(uCol,vUv-b).rgb);
+  }
+  float M=lum(m);
   if(uAA<.5){ oCol=vec4(m,1.); return; }
   vec3 sharp=m,avg=m; float span=0.;
   if(uAA>1.5){
@@ -15,13 +23,18 @@ void main(){
     vec3 mn=min(m,min(min(n,s),min(e,w))), mx=max(m,max(max(n,s),max(e,w)));
     avg=(n+s+e+w)*.25;
     span=lum(mx-mn);
+    if(span<max(.016,M*.045) && abs(M-lum(avg))<.008){ oCol=vec4(m,1.); return; }
     vec3 residual=m-avg;
-    sharp=clamp(m+clamp(.52*residual,vec3(-.045),vec3(.045)),mn,mx);
+    sharp=clamp(m+clamp((.32*(1.-smoothstep(.10,.36,span)))*residual,vec3(-.045),vec3(.045)),mn,mx);
   }
   float a=lum(texture(uCol,vUv+uPx*vec2(-1,-1)).rgb),b=lum(texture(uCol,vUv+uPx*vec2(1,-1)).rgb),c=lum(texture(uCol,vUv+uPx*vec2(-1,1)).rgb),d=lum(texture(uCol,vUv+uPx*vec2(1,1)).rgb);
   float lo=min(M,min(min(a,b),min(c,d))),hi=max(M,max(max(a,b),max(c,d)));
   if(max(hi-lo,span)<max(.021,hi*.072)){ oCol=vec4(sharp,1.); return; }
-  vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); float r=max((a+b+c+d)*.03,.008); dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+r),-6.,6.)*uPx;
+  vec2 dir=vec2(-((a+b)-(c+d)),(a+c)-(b+d)); // A symmetric corner or isolated pixel has no stable direction.
+  if(dot(dir,dir)<.0001 && uAA>1.5){
+    oCol=vec4(mix(m,avg,uAA>2.5?.32:.18),1.); return;
+  }
+  float r=max((a+b+c+d)*.03,.008); dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+r),-6.,6.)*uPx;
   vec3 A=.5*(texture(uCol,vUv+dir*(-1./6.)).rgb+texture(uCol,vUv+dir*(1./6.)).rgb), B=A*.5+.25*(texture(uCol,vUv-dir*.5).rgb+texture(uCol,vUv+dir*.5).rgb);
   float l=lum(B);
   vec3 aa=l<lo||l>hi?A:B;
@@ -32,5 +45,5 @@ void main(){
     float isolated=abs(lum(avg)-M)/max(.025,span);
     aa=mix(aa,avg,.34*smoothstep(.32,.93,isolated));
   }
-  oCol=vec4(uAA>1.5?mix(sharp,aa,.42+.54*edge):aa,1.);
+  oCol=vec4(uAA>1.5?mix(sharp,aa,.57+.41*edge):aa,1.);
 }

@@ -3,8 +3,9 @@ use super::*;
 use crate::input::{Bindings, ACTIONS};
 use lobby::{INK, PAPER, PAPER2, RED};
 
-const LEVELS: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
-const FINE: [f32; 4] = [0.5, 0.5, 0.75, 1.];
+const LEVELS: [&str; 5] = ["Low", "Medium", "High", "Ultra", "Extreme"];
+const DETAIL: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
+const FINE: [f32; 5] = [0.5, 0.75, 1., 1., 1.];
 const GOLD: u32 = 0xe9be79;
 const MUTED: u32 = 0x726474;
 
@@ -65,7 +66,9 @@ impl Settings {
                 "shadows" => s.graphics.shadows = quality,
                 "particles" => s.graphics.particles = quality,
                 "water" => s.graphics.water = quality,
-                "surfaces" => s.graphics.surfaces = v.clamp(0., 4.) as u8,
+                "surfaces" => s.graphics.surfaces = v.clamp(0., 6.) as u8,
+                "contact" => s.graphics.contact = quality.min(2),
+                "bloom" => s.graphics.bloom = quality.min(2),
                 "occlusion" => s.graphics.occlusion = quality,
                 _ => {}
             }
@@ -76,9 +79,9 @@ impl Settings {
         let g = self.graphics;
         let mut out = format!(concat!(
             "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nink {}\nfull {}\ninvert {}\n",
-            "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\n"),
+            "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\ncontact {}\nbloom {}\n"),
             self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.ink, self.full as u8, self.invert as u8,
-            g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion);
+            g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion, g.contact, g.bloom);
         for (i,k) in self.bindings.0.iter().enumerate() { out.push_str(&format!("bind.{i} {k}\n")); }
         if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
         out
@@ -88,7 +91,7 @@ impl Settings {
         let _ = std::fs::write(Self::file(), self.text());
     }
     fn preset(&self) -> Option<u8> {
-        (0u8..4).find(|&q| self.graphics == Graphics::preset(q) && self.fine == FINE[q as usize])
+        (0u8..5).find(|&q| self.graphics == Graphics::preset(q) && self.fine == FINE[q as usize])
     }
 }
 
@@ -196,7 +199,8 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
         }
         let width = (ui.w - 36.).clamp(636., 818.);
         let r = panel(ui, width, [814., 470., 680.][self.tab as usize], "Settings");
-        let row = |i: f32| rect(r.x, r.y + 130. + i * 44., r.w, 36.);
+        let spacing = if self.tab == 0 { 37.5 } else { 44. };
+        let row = |i: f32| rect(r.x, r.y + 130. + i * spacing, r.w, 36.);
         let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 36.);
         let tabs = rect(r.x, r.y + 66., r.w, 42.);
         if !capturing { if let Some(tab) = choices(ui, tabs, &["Graphics", "Audio", "Controls"], self.tab) {
@@ -210,20 +214,22 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
             0 => {
                 let active = s.preset();
                 label(ui, r.x, row(0.).y + 23., if active.is_some() { "Graphics preset" } else { "Preset · Custom" }, RED);
-                if let Some(level) = choices(ui, pick(0.), &LEVELS, active.unwrap_or(4)) {
+                if let Some(level) = choices(ui, pick(0.), &LEVELS, active.unwrap_or(u8::MAX)) {
                     s.graphics = Graphics::preset(level);
                     s.fine = FINE[level as usize];
                 }
                 let g = &mut s.graphics;
-                let rows: [(&str, &mut u8, &[&str]); 8] = [
+                let rows: [(&str, &mut u8, &[&str]); 10] = [
                     ("Anti-aliasing", &mut g.aa, &["Off", "FXAA", "Crisp FXAA", "Ultra AA"]),
-                    ("Level of detail (LOD)", &mut g.lod, &LEVELS),
+                    ("Level of detail (LOD)", &mut g.lod, &DETAIL),
                     ("Lighting", &mut g.lighting, &["Basic", "Cel", "Soft", "Rich"]),
                     ("Shadows", &mut g.shadows, &["Off", "Hard", "Soft", "Ultra"]),
                     ("Ambient occlusion", &mut g.occlusion, &["Off", "Low", "High", "Ultra"]),
-                    ("Particles", &mut g.particles, &LEVELS),
-                    ("Water", &mut g.water, &LEVELS),
-                    ("Surface detail", &mut g.surfaces, &["Basic", "Low", "Medium", "High", "Ultra"]),
+                    ("Particles", &mut g.particles, &DETAIL),
+                    ("Water", &mut g.water, &DETAIL),
+                    ("Surface detail", &mut g.surfaces, &["Basic", "Low", "Med", "High", "Ultra", "Ultra+", "Max"]),
+                    ("Contact rays (screen)", &mut g.contact, &["Off", "8 steps", "16 steps"]),
+                    ("Bloom", &mut g.bloom, &["Off", "Soft", "Wide"]),
                 ];
                 for (i, (name, value, names)) in rows.into_iter().enumerate() {
                     let i = i as f32 + 1.;
@@ -231,18 +237,18 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                     if let Some(v) = choices(ui, pick(i), names, *value) { *value = v; }
                 }
                 let value = pct(scale(s.fine));
-                if adjust(ui, row(9.), 702, "Render scale", &mut s.fine, &value) {
+                if adjust(ui, row(11.), 702, "Render scale", &mut s.fine, &value) {
                     s.fine = (s.fine * 40.).round() / 40.;
                     if (s.fine - 0.5).abs() < 0.03 { s.fine = 0.5; }
                 }
                 let value = pct(s.ink * 2.);
-                adjust(ui, row(10.), 703, "Ink outlines", &mut s.ink, &value);
-                label(ui, r.x, row(11.).y + 23., "Display", INK);
-                if let Some(mode) = choices(ui, pick(11.), &["Windowed", "Fullscreen"], s.full as u8) {
+                adjust(ui, row(12.), 703, "Ink outlines", &mut s.ink, &value);
+                label(ui, r.x, row(13.).y + 23., "Display", INK);
+                if let Some(mode) = choices(ui, pick(13.), &["Windowed", "Fullscreen"], s.full as u8) {
                     s.full = mode != 0;
                 }
-                label(ui, r.x, row(12.).y + 23., "Dynamic resolution", INK);
-                if let Some(target) = choices(ui, pick(12.), &["Off", "30 FPS", "60 FPS", "90 FPS"], s.adaptive) {
+                label(ui, r.x, row(14.).y + 23., "Dynamic resolution", INK);
+                if let Some(target) = choices(ui, pick(14.), &["Off", "30 FPS", "60 FPS", "90 FPS"], s.adaptive) {
                     s.adaptive = target;
                 }
             }
@@ -357,11 +363,12 @@ mod tests {
     fn quality_settings_round_trip_and_accept_old_files() {
         let old = Settings::parse("volume 0\nfine 0.5\nink 0.25\nfull 1\nsens NaN\n");
         assert_eq!((old.volume, old.ink, old.full, old.sensitivity), (0., 0.25, true, None));
-        assert_eq!(old.preset(), Some(1));
+        assert_eq!(old.preset(), Some(0));
         assert_eq!(old.adaptive, 0);
-        for q in 0..4 {
-            let mut s = Settings { adaptive: q, graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
+        for q in 0..5 {
+            let mut s = Settings { adaptive: q.min(3), graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
             assert_eq!(s.preset(), Some(q));
+            assert_eq!(Settings::parse(&s.text()).preset(), Some(q));
             s.bindings.assign(0, key::B);
             s.bindings.assign(27, key::W);
             s.graphics.lod = (s.graphics.lod + 1) % 4;

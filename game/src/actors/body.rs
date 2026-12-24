@@ -522,7 +522,7 @@ impl Body {
         let blunt = (0.5 - b.point) * 0.012 - if b.muzzle { 0.0 } else { 0.0022 };
         let apart = (b.gap - 0.5) * 0.006;
         let lift = (b.eye_y - 0.5) * 0.008;
-        let my = (b.mouth_y - 0.5) * 0.008 - long * 0.35;
+        let my = (b.mouth_y - 0.5) * 0.013 - long * 0.35;
         let f = b.female;
         let beast = matches!(b.race, Race::Orc | Race::Goblin);
         let j = (b.jaw - 0.5) * 0.012 + if beast { 0.012 } else { 0.0 };

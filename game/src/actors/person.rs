@@ -219,7 +219,7 @@ impl Draft {
         let body = Body::new(self.look.build);
         let rig = Rig::new(body.at);
         let l = &self.look;
-        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 8.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
+        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 13.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
         let y = body.at.hip.y + 0.075;
         let belt = v3(body.ring(y, PI * 0.5, 0.012).x, 1.0, body.ring(y, 0.0, 0.014).z.max(-body.ring(y, PI, 0.014).z));
         Cast { belt, tail_root: super::extras::tail_root(&body), worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
@@ -381,7 +381,7 @@ impl Person {
             if eat || drink {
                 let b=&self.cast.body;
                 let lip=b.skull-v3(0.,rig.at.head,0.)+
-                    v3(0.,-0.062+(b.b.mouth_y-0.5)*0.008-if b.b.female {0.}else{0.005},if b.b.muzzle {0.137}else{0.084})*b.big;
+                    v3(0.,-0.062+(b.b.mouth_y-0.5)*0.013-if b.b.female {0.}else{0.005},if b.b.muzzle {0.137}else{0.084})*b.big;
                 let mouth=m[HEAD].point(lip);
                 let lift=if drink {ease(0.,0.53,t)*(1.-ease(1.09,1.49,t))} else {ease(0.,0.43,t)*(1.-ease(0.87,1.29,t))};
                 let tilt=if drink {ease(0.41,0.84,t)*(1.-ease(1.0,1.36,t))} else {0.};

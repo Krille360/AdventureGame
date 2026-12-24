@@ -20,6 +20,17 @@ pub(super) fn on(b: &Body, yaw: f32, up: f32, out: f32) -> (Vec3, Vec3) {
     }
     (c + d * r - v3(0., b.at.head, 0.), d)
 }
+// Shared by the ear mesh and the opening in the hair. In head-bone space.
+pub(super) fn ear_base(b: &Body, kin: u8, sign: f32) -> (Vec3, Vec3, f32, f32, f32) {
+    let (side, tall, wide, round) = [
+        (0.62, 0.105, 0.052, 0.0), (0.60, 0.120, 0.055, 0.0),
+        (0.66, 0.135, 0.060, 0.0), (0.34, 0.240, 0.038, 0.6),
+        (0.80, 0.070, 0.050, 1.0), (0.82, 0.072, 0.050, 1.0),
+    ][kin.clamp(1, 6) as usize - 1];
+    let (root, d) = on(b, sign * 1.25, 1.35 - side * 0.8, 0.);
+    (root - d * (0.003 * b.big), v3(d.x * 0.8, 1.2, -0.05).norm(),
+     tall * b.big, wide * b.big, round)
+}
 fn ring(b: &mut Builder, c: Vec3, r: [f32; 2], h: f32, thick: f32, col: Rgb, m: u8) {
     let n = 28;
     for i in 0..n {
@@ -63,26 +74,31 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
     }
     if (1..=6).contains(&e.kin) {
         any = true;
-        // up from the head: how far to the side, how tall, how wide, how round
-        let (side, tall, wide, round) = [(0.62, 0.105, 0.052, 0.0), (0.60, 0.120, 0.055, 0.0), (0.66, 0.135, 0.060, 0.0), (0.34, 0.240, 0.038, 0.6), (0.80, 0.070, 0.050, 1.0), (0.82, 0.072, 0.050, 1.0)][e.kin as usize - 1];
         for s in [-1.0f32, 1.0] {
-            let (root, d) = on(b, s * 1.25, 1.35 - side * 0.8, 0.0);
-            let p = root + d * if l.style == super::hair::Style::Bald { 0.004 } else { 0.020 * b.big };
-            h.next().bar(root - d * 0.014, p + d * 0.008, wide * 0.52, wide * 0.61, 18, fur, mat::HAIR);
-            h.next().ball(p, v3(wide * 0.90, 0.018, wide * 0.58), fur, mat::HAIR, 12);
-            let up = (v3(d.x * 0.8, 1.2, -0.05)).norm();
+            let (p, up, tall, wide, round) = ear_base(b, e.kin, s);
             let x = v3(up.y, -up.x, 0.).norm();
+            // Fit overlapping roots along the entire fold. Each follows its
+            // own radius into the scalp, including the downhill outer edge.
+            h.next();
+            for i in -4..=4 {
+                let t = i as f32 * 0.20;
+                let top = p + x * (wide * t);
+                let ray = (top + v3(0., b.at.head, 0.) - b.skull).norm();
+                let (base, _) = on(b, ray.x.atan2(ray.z), ray.y.clamp(-1.,1.).asin(), -0.009 * b.big);
+                let r = wide * (0.48 - 0.29 * t.abs());
+                h.bar(base, top + up * (0.010 * b.big), r, r, 12, fur, mat::HAIR);
+            }
             // Small tufts soften the rim and hide the seam at the scalp.
             if !e.shaved {
                 for j in 0..5 {
                     let t = j as f32 / 4.0;
                     let a = p + x * ((t - 0.5) * wide * 1.15);
-                    let tip = a + up * (0.021 + 0.012 * (t * PI).sin()) + d * 0.005;
+                    let tip = a + up * (0.021 + 0.012 * (t * PI).sin()) + up * 0.005;
                     h.next().bar(a, tip, 0.007, 0.0007, 5, fur.lit(0.90 + t * 0.18), mat::HAIR);
                 }
             }
             for (k, col, fwd) in [(1.0, fur, 0.0f32), (0.68, fur.mix(hex(0xf6c8c0), 0.7), 0.014)] {
-                let n = 9;
+                let n = 14;
                 h.next();
                 for i in 0..n {
                     let f = |i: usize| i as f32 / n as f32;

@@ -97,7 +97,12 @@ void main(){
       float tufts=noise(fur*vec2(96.,21.)+vec2(8.,3.));
       c*=1.+fine*(strands-.5)*.32+coarse*(tufts-.5)*.24;
     }
-    if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw); c=mix(c,f.rgb,f.a); }
+    if(uSurfaces>4.5 && vMat==1.){
+      vec3 geometric=cross(dFdx(vPos),dFdy(vPos));
+      if(dot(geometric,geometric)>1e-18 && all(lessThan(abs(vUv-.5),vec2(.5))))
+        n=normalize(mix(n,normalize(geometric),.17*(uSurfaces-4.)*(1.-smoothstep(2.,6.,range))));
+    }
+    if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw,clamp((4.-uSurfaces)*.35,-.35,.8)); c=mix(c,f.rgb,f.a); }
   } else if(vMat==13.) c=texture(uFace,vUv).rgb;
   else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*(1.-smoothstep(.02,.10,abs(t-.55))); gloss=.35; }
   else if(vMat==7.||vMat==8.||vMat>15.5&&vMat<18.5){
@@ -189,6 +194,10 @@ void main(){
   else if(vMat==3.){
     // combed strands, finer than any corner of the shape, that fade out when they get narrower than a pixel
     vec2 fw=fwidth(vUv); float x=vUv.x, y=vUv.y;
+    if(uSurfaces>4.5){
+      float strand=noise(vec2(x*6.4,y*1.2));
+      c*=1.+(strand-.5)*.19*(uSurfaces-4.)*(1.-smoothstep(.04,.16,fw.x));
+    }
     float a=noise(vec2(x*1.0,y*.35)), b=noise(vec2(x*2.6+17.,y*.55+3.));
     float ka=1.-smoothstep(.35,1.1,fw.x), kb=1.-smoothstep(.14,.45,fw.x);
     c*=1.+(a-.5)*.24*ka+(b-.5)*.16*kb; c*=1.-.26*kb*smoothstep(.76,.88,noise(vec2(x*1.1+41.,y*.16)));
