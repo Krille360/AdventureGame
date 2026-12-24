@@ -28,3 +28,29 @@ jobs:
         with:
           name: ${{ matrix.name }}
           path: target/release/${{ matrix.file }}
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/rust'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+      - name: Publish character update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          tag=v0.2.0-characters
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Release already exists"
+            exit 0
+          fi
+          gh release create "$tag" release-files/eldoria release-files/eldoria.exe \
+            --target "$RELEASE_SHA" --title "Eldoria v0.2.0 Characters" \
+            --notes "Character designer improvements, stable camera controls, shaved beastfolk and procedural fur, and better hair, horn and wing fitting. Windows and Linux builds are included."
