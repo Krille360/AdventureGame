@@ -1,8 +1,6 @@
 //! The dungeons. Every floor is laid out when one steps into it: rooms, passages, torches, ore, coffers, monsters and
 //! a guardian in front of the stairs. Only the floor one stands on exists, far to the east where nobody else goes.
 
-use super::foes::*;
-use super::fx::*;
 use super::kinds::*;
 use super::*;
 use crate::world::built::{read_parts, Still};

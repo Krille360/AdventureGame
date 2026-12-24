@@ -2,7 +2,6 @@
 
 use ink::mesh::*;
 use ink::render::*;
-use ink::ui::Col;
 use ink::*;
 
 #[derive(Clone, Copy, PartialEq, Debug)]

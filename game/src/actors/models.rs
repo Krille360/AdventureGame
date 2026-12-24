@@ -66,7 +66,7 @@ fn pieces(n: usize, tri: &[u32], pos: &[Vec3]) -> Vec<u8> {
         .map(|i| {
             let r = root(&mut up, i);
             let k = ids.len();
-            *ids.entry(r).or_insert((k * 37 & 127) as u8)
+            *ids.entry(r).or_insert(((k * 37) & 127) as u8)
         })
         .collect()
 }

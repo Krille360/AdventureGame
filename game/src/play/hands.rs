@@ -11,13 +11,67 @@ use ink::platform::key;
 const SKILLS: [(u16, &str); 9] = [(key::F, "dodge"), (key::Z, "z"), (key::X, "x"), (key::C, "c"), (key::R, "r"), (key::G, "g"), (key::V, "v"), (key::T, "t"), (key::Q, "q")];
 const PAGES: [(u16, Page); 6] = [(key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills)];
 
+/// What the second player holds: arrows to walk, and these five.
+const SORA: [(u16, &str); 5] = [(key::K, "lmb"), (key::L, "z"), (key::O, "x"), (key::U, "q"), (key::I, "dodge")];
+const ARROWS: [u16; 4] = [key::UP, key::DOWN, key::LEFT, key::RIGHT];
+
 impl Play {
+    /// Reads the second player's keys. Gives what is left for the first.
+    fn share(&mut self, id: u32, input: &Input, dt: f32) -> Input {
+        for (c, s) in SORA {
+            if input.hit.contains(&c) {
+                self.press(id, s);
+            }
+            if !input.held.contains(&c) && self.m(id).held.contains_key(s) {
+                self.release(id, s);
+            }
+        }
+        let k = |c: u16| input.held.contains(&c) as i32 as f32;
+        let (x, z) = (k(key::RIGHT) - k(key::LEFT), k(key::UP) - k(key::DOWN));
+        if self.split {
+            self.view2.yaw -= x * dt * 1.6;
+        }
+        let yaw = if self.split { self.view2.yaw } else { self.view.yaw };
+        let wish = Vec3::heading(yaw) * z + v3(-yaw.cos(), 0., yaw.sin()) * x;
+        // it turns towards whoever is near by itself
+        let (pos, own, calm) = { let f = self.m(id); (f.pos, f.yaw, f.calm) };
+        let hero = self.men[0].pos;
+        let near = |s: &Play, l: Vec<Who>, r: f32| l.into_iter().filter_map(|w| s.mark(w)).filter(|m| (m.pos - pos).flat() < r).min_by(|a, b| (a.pos - pos).flat().total_cmp(&(b.pos - pos).flat()));
+        let mut foe = near(self, self.foes_of(id), 22.0);
+        if foe.is_none() && self.s.on("pvp") && calm > 1.0 && (hero - pos).flat() < 16.0 && turn(own, (hero - pos).yaw()).abs() < 0.6 {
+            foe = self.mark(Who::Man(0));
+        }
+        let ground = self.w.solids.height(pos.x + own.sin() * 10.0, pos.z + own.cos() * 10.0);
+        let f = self.mm(id);
+        f.wish = (f.alive && wish.flat() > 0.01).then(|| wish.norm());
+        match foe {
+            Some(m) => (f.target, f.aim_yaw, f.aim_at) = (m.who, (m.pos - pos).yaw(), m.pos + v3(0., m.height * 0.5, 0.)),
+            None => (f.target, f.aim_yaw, f.aim_at) = (Who::None, own, v3(pos.x + own.sin() * 10.0, ground + 1.0, pos.z + own.cos() * 10.0)),
+        }
+        let mut rest = input.clone();
+        for c in SORA.iter().map(|s| s.0).chain(ARROWS) {
+            rest.hit.remove(&c);
+            rest.held.remove(&c);
+        }
+        rest
+    }
     /// Reads the keyboard and the mouse. Gives whether anything was opened.
     pub fn control(&mut self, input: &Input, dt: f32) {
+        let shared;
+        let input = match self.buddy.filter(|_| self.open == Page::None) {
+            Some(id) => {
+                shared = self.share(id, input, dt);
+                &shared
+            }
+            None => input,
+        };
         let k = |c: u16| input.hit.contains(&c);
         // a window can always be left the way one came, unless it says otherwise
         if self.open != Page::None {
             self.release_all();
+            if let Some(id) = self.buddy {
+                self.mm(id).wish = None;
+            }
             self.men[0].wish = None;
             self.men[0].sprint = false;
             return;
@@ -32,7 +86,7 @@ impl Play {
                     self.first = false;
                     self.view.far = 3.0;
                 }
-            } else if self.view.far <= 2.41 && input.wheel > 0.0 {
+            } else if self.view.far <= 2.41 && input.wheel > 0.0 && self.buddy.is_none() {
                 self.first = true;
             } else {
                 self.view.far = (self.view.far - input.wheel * 0.6).clamp(2.4, 15.0);
@@ -126,7 +180,7 @@ impl Play {
                 self.take_hold(o.what);
             }
         }
-        if k(key::O) {
+        if k(key::O) || k(key::N8) {
             if let Some(o) = self.offers[1].take() {
                 self.take_hold(o.what);
             }

@@ -597,7 +597,7 @@ impl Play {
             for (r, c) in [(9.6, INK), (7.4, tint(0xffcf4a, 1.0))] {
                 let q = |i: usize| {
                     let (s, k) = (i as f32 * PI / 5.0).sin_cos();
-                    let r = if i % 2 == 0 { r } else { r * 0.45 };
+                    let r = if i.is_multiple_of(2) { r } else { r * 0.45 };
                     [x + s * r, y - k * r]
                 };
                 for i in 0..5 {

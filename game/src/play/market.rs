@@ -5,7 +5,6 @@ use super::furniture::LOTS;
 use super::kinds::*;
 use super::panels::*;
 use super::party::*;
-use super::quests::step;
 use super::sheet::*;
 use super::shop::thousands as money;
 use super::trade::*;
@@ -458,7 +457,7 @@ impl Play {
     fn trainer(&mut self) -> Sheet {
         let c = self.men[0].cls;
         let (k, d) = (self.s.craft(c.id), self.s.craft("defence"));
-        let busy = self.bout.is_some() || self.drill.is_some();
+        let busy = self.again.0 > 0.0 || self.bout.is_some() || self.drill.is_some();
         let lv = self.s.level() as i32;
         let l = PARTNERS.iter().enumerate().map(|(i, p)| {
             let n = self.s.u(&format!("spars.{i}"));
@@ -665,6 +664,10 @@ impl Play {
                     p.tournament();
                 }
             }).now(true).off(busy),
+            row(if self.buddy.is_some() { "Fight Sora" } else { "Fight a friend" }, if self.buddy.is_some() { "Player two, best of three" } else { "Add player two under Party (P) first" }, "Two players", |p| {
+                p.close();
+                p.versus();
+            }).off(busy || self.buddy.is_none()),
             row("Watch a match", "Two adventurers, one ring", "Bets are open", |p| {
                 let mut l: Vec<usize> = (0..RIVALS.len()).collect();
                 l.sort_by(|a, b| p.elo(Some(*a)).total_cmp(&p.elo(Some(*b))));

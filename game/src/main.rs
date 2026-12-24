@@ -1,5 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 #![allow(dead_code)]
+// tables that came over from the first game keep their numbers as they were
+#![allow(clippy::approx_constant, clippy::too_many_arguments, clippy::type_complexity)]
 mod actors;
 mod app;
 mod input;

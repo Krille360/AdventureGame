@@ -6,7 +6,6 @@ use crate::play::assets::Assets;
 use crate::play::atlas::Atlas;
 use crate::play::decor::Decor;
 use crate::play::hud::{Hud, Push};
-use crate::play::panels::guards_of;
 use crate::play::sheet::{Desk, Done};
 use crate::play::stage::{Shot2, Stage};
 use crate::play::kinds::Who;
@@ -14,7 +13,7 @@ use crate::play::*;
 use crate::save::*;
 use crate::sound::{Around, Bank};
 use crate::ui::*;
-use crate::world::{built::*, data::*, ground::*, map::*};
+use crate::world::{built::*, data::*, map::*};
 use ink::audio::Audio;
 use ink::platform::*;
 use ink::render::*;
@@ -387,7 +386,18 @@ impl App {
         let mut env = p.env();
         env.ink = self.set.ink * 2.0;
         let cam = Camera { eye: p.view.cam.eye, to: p.view.cam.to, fov: p.view.cam.fov };
-        self.r.frame(&cam, &env, &p.scene(cam.eye));
+        if p.split && self.decor.is_none() {
+            self.r.frame_half(false, &cam, &env, &p.scene(cam.eye));
+            let v = &p.view2.cam;
+            let cam = Camera { eye: v.eye, to: v.to, fov: v.fov };
+            let mut s = p.scene(cam.eye);
+            if let Some(b) = p.buddy.and_then(|id| p.men.iter().find(|m| m.id == id)) {
+                s.focus = b.pos;
+            }
+            self.r.frame_half(true, &cam, &p.env2(&env), &s);
+        } else {
+            self.r.frame(&cam, &env, &p.scene(cam.eye));
+        }
         if self.decor.is_some() {
             return;
         }
@@ -591,7 +601,7 @@ fn parasol_picture(a: u32, b: u32, motif: &str) -> (u32, u32, Vec<u8>) {
                 "crane" => { let (x, y) = (k * r * 1.57, r - 0.62); (y + x.abs() * 0.7).abs() < 0.035 && x.abs() < 0.17 || x.abs() < 0.02 && y.abs() < 0.10 }
                 _ => (0.62..0.76).contains(&r),
             };
-            let col = if r > 0.95 || r < 0.08 { second } else if on { if motif == "flower" { hex(0xfff2f4) } else { second } } else if rib { hex(a).lit(0.72) } else { hex(a).lit(0.92 + 0.16 * t) };
+            let col = if !(0.08..=0.95).contains(&r) { second } else if on { if motif == "flower" { hex(0xfff2f4) } else { second } } else if rib { hex(a).lit(0.72) } else { hex(a).lit(0.92 + 0.16 * t) };
             px.extend([col.0, col.1, col.2, 255]);
         }
     }
@@ -627,7 +637,7 @@ pub fn demo(script: &str) {
         "W" => key::W, "A" => key::A, "S" => key::S, "D" => key::D, "E" => key::E, "F" => key::F, "Z" => key::Z, "X" => key::X, "C" => key::C, "M" => key::M,
         "R" => key::R, "G" => key::G, "V" => key::V, "T" => key::T, "Q" => key::Q, "Y" => key::Y, "U" => key::U, "O" => key::O, "I" => key::I, "K" => key::K, "B" => key::B, "J" => key::J, "P" => key::P,
         "1" => key::N1, "5" => key::N5, "6" => key::N6, "7" => key::N7, "9" => key::N9,
-        "SPACE" => key::SPACE, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE,
+        "SPACE" => key::SPACE, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "UP" => key::UP, "DOWN" => key::DOWN, "L" => key::L, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE,
         _ => panic!("no key {s}"),
     };
     let text = std::fs::read_to_string(script).unwrap();
@@ -793,6 +803,10 @@ pub fn demo(script: &str) {
                 a.play.as_mut().unwrap().men[0].life = n(1);
                 continue;
             }
+            "friend" => {
+                let c = kinds::class(w[1]).id;
+                a.play.as_mut().unwrap().toggle_buddy(c);
+            }
             "clear" => {
                 let p = a.play.as_mut().unwrap();
                 p.foes.clear();
@@ -841,7 +855,7 @@ pub fn demo(script: &str) {
                         p.view.yaw += turn(p.view.yaw, d.yaw()) * 0.3;
                         if d.flat() < 2.6 {
                             e[0] = Event::Key(key::W, false);
-                            e.push(Event::Button(0, k % 9 == 0));
+                            e.push(Event::Button(0, k.is_multiple_of(9)));
                         }
                     }
                     k += 1;

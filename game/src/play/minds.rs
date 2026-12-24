@@ -1,7 +1,6 @@
 //! Everyone is somebody: a temper, opinions and a memory of you. The mind is worked out from where someone lives,
 //! so that the same baker is the same baker tomorrow. Only what has changed is kept.
 
-use super::kinds::*;
 use super::words::*;
 use super::*;
 

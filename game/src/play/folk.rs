@@ -2,7 +2,6 @@
 
 use super::combat::*;
 use super::fighter::*;
-use super::fx::*;
 use super::kinds::*;
 use super::minds::*;
 use super::nav::Nav;
@@ -236,7 +235,7 @@ impl Play {
         let mut look = l.look(d.look as u32 + 200);
         let mut name = d.name.to_string();
         if soul > 0 {
-            let mut r = Rng::new(hash(&k) ^ soul * 7919);
+            let mut r = Rng::new(hash(&k) ^ (soul * 7919));
             let q: Vec<&L> = LOOKS.iter().filter(|q| q.race == l.race && q.outfit == l.outfit).collect();
             look = q[r.below(q.len())].look(d.look as u32 + 200);
             look.extra.crown = l.crown;

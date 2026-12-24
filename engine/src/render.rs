@@ -115,6 +115,9 @@ pub struct Renderer {
     pub scale: f32,
     /// Set while a picture is taken instead of shown.
     out: Option<Target>,
+    /// Where in the window to draw when it is shared by two: left edge and width.
+    pane: Option<(u32, u32)>,
+    half: Option<(Target, Target)>,
     pub view: Mat4,
     /// Triangles in the last picture, shadows included.
     pub count: std::cell::Cell<usize>,
@@ -204,6 +207,8 @@ impl Renderer {
             size: (w, h),
             scale: 1.0,
             out: None,
+            pane: None,
+            half: None,
             view: Mat4::ID,
             count: Default::default(),
         }
@@ -227,6 +232,18 @@ impl Renderer {
         self.frame(cam, e, s);
         (self.scene, self.mid, self.view) = old;
         self.out.take().unwrap().into_colour()
+    }
+    /// Draws in the left or the right half of the window.
+    pub fn frame_half(&mut self, right: bool, cam: &Camera, e: &Env, s: &Scene) {
+        let w = self.size.0 / 2;
+        let want = ((w as f32 * self.scale) as u32, (self.size.1 as f32 * self.scale) as u32);
+        let (a, b) = self.half.take().filter(|h| (h.0.w, h.0.h) == want).unwrap_or_else(|| Self::targets(want.0, want.1));
+        let whole = (std::mem::replace(&mut self.scene, a), std::mem::replace(&mut self.mid, b));
+        self.pane = Some((if right { self.size.0 - w } else { 0 }, w));
+        self.frame(cam, e, s);
+        self.pane = None;
+        let (a, b) = (std::mem::replace(&mut self.scene, whole.0), std::mem::replace(&mut self.mid, whole.1));
+        self.half = Some((a, b));
     }
     fn light(p: &Program, e: &Env, eye: Vec3) {
         p.bind().float("uTime", e.time).float("uNight", e.night).vec3("uSun", e.sun).vec3("uSunCol", e.sun_col);
@@ -356,7 +373,10 @@ impl Renderer {
         self.full();
         match &self.out {
             Some(t) => t.bind(),
-            None => gl::screen(self.size.0, self.size.1),
+            None => match self.pane {
+                Some((x, w)) => gl::screen_part(x, w, self.size.1),
+                None => gl::screen(self.size.0, self.size.1),
+            },
         }
         self.mid.colour[0].bind(0);
         self.smooth.bind().int("uCol", 0).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);

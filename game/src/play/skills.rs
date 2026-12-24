@@ -1458,7 +1458,7 @@ impl Play {
     /// What a zone does all the time: smoke, movement.
     pub fn zone_goes(&mut self, z: &mut Zone, dt: f32) {
         let id = z.owner;
-        let mut ring = |s: &mut Play, rate: f32, r: f32| -> Option<Vec3> {
+        let ring = |s: &mut Play, rate: f32, r: f32| -> Option<Vec3> {
             (s.rng.f() < dt * rate).then(|| {
                 let (a, d) = (s.rng.f() * TAU, s.rng.f() * r);
                 s.ground(z.pos + Vec3::heading(a) * d)
@@ -1511,7 +1511,7 @@ impl Play {
             }
             "bloom" => {
                 if let Some(p) = ring(self, 12.0, 5.5) {
-                    self.fx.mote(p, v3(0., 1.6, 0.), 0.07, 1.2, if z.i % 2 == 0 { 0xbff3ea } else { 0xb9a6ff });
+                    self.fx.mote(p, v3(0., 1.6, 0.), 0.07, 1.2, if z.i.is_multiple_of(2) { 0xbff3ea } else { 0xb9a6ff });
                     z.i += 1;
                 }
             }

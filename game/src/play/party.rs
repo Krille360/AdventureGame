@@ -129,6 +129,8 @@ pub enum Match {
     Spar(usize),
     /// How far one has come in the cup.
     Cup(usize),
+    /// Two players at one keyboard, best of three.
+    Friends,
 }
 pub struct Bout {
     pub two: [u32; 2],
@@ -205,6 +207,43 @@ impl Play {
         }
         self.men.retain(|f| f.mate != Some(i));
         self.store();
+    }
+    /// A second player joins as Sora, or goes home again.
+    pub fn toggle_buddy(&mut self, cls: &'static str) {
+        if let Some(id) = self.buddy.take() {
+            if self.bout.as_ref().is_some_and(|b| b.two.contains(&id)) {
+                self.bout = None;
+                self.men[0].in_bout = false;
+            }
+            self.again.0 = 0.0;
+            self.split = false;
+            self.men.retain(|f| f.id != id);
+            return;
+        }
+        let level = self.s.level();
+        let id = self.recruit("Sora", cls, level, 0.0, 0.0);
+        let p = self.men[0].pos;
+        self.place(id, p.x + 1.5, p.z);
+        let (base, tiers) = (self.men[0].base, self.men[0].tiers);
+        let f = self.mm(id);
+        (f.ai, f.base, f.tiers) = (false, base, tiers);
+        f.look.outfit = uniform(cls);
+        f.measure(None);
+        f.life = f.max;
+        self.buddy = Some(id);
+        self.tell("Sora: arrow keys to walk, K to strike, L and O for skills, U for the great one, I to dodge.");
+    }
+    /// The two players against each other, with as much life left as either began with.
+    pub fn versus(&mut self) {
+        self.again.1 = [0, 0];
+        self.versus_round();
+    }
+    fn versus_round(&mut self) {
+        let Some(id) = self.buddy else { return };
+        let [a, b] = self.again.1;
+        self.shout(format!("Round {}", a + b + 1), format!("{} {a} : {b} Sora", self.s.name));
+        let at = self.arena();
+        self.begin_bout(id, 0, at, 0.02, Match::Friends);
     }
     fn tap(&mut self, id: u32, k: &'static str) {
         self.press(id, k);
@@ -479,6 +518,12 @@ impl Play {
                 continue;
             }
             if self.buddy == Some(id) {
+                // the land is only awake around the first player
+                let (p, q) = (self.men[0].pos, self.m(id).pos);
+                if (p - q).flat() > 95.0 && self.bout.is_none() {
+                    self.place(id, p.x + 1.5, p.z);
+                    self.tell("Sora had to run to catch up.");
+                }
                 self.fighter(id, dt);
                 continue;
             }
@@ -672,6 +717,12 @@ impl Play {
                 self.cup_round(n);
             }
         }
+        if self.again.0 > 0.0 {
+            self.again.0 -= dt;
+            if self.again.0 <= 0.0 {
+                self.versus_round();
+            }
+        }
         let Some(b) = &self.bout else { return };
         let (two, floor, ring, kind) = (b.two, b.floor, b.ring, b.kind);
         let low = |s: &Play, id: u32| {
@@ -683,7 +734,7 @@ impl Play {
         let won = if lost == two[0] { two[1] } else { two[0] };
         let away = out && !low(self, 0);
         for (id, o) in [(two[0], two[1]), (two[1], two[0])] {
-            if id != 0 {
+            if id != 0 && self.buddy != Some(id) {
                 self.verdict(id, Who::Man(o), id == won);
             }
         }
@@ -713,6 +764,17 @@ impl Play {
         let mine = won == 0;
         let other = if two[0] == 0 { two[1] } else { two[0] };
         match kind {
+            Match::Friends => {
+                self.again.1[if mine { 0 } else { 1 }] += 1;
+                let [a, b] = self.again.1;
+                if a.max(b) < 2 {
+                    self.again.0 = 1.8;
+                } else {
+                    self.snd("quest", None, 1.0);
+                    let n = if a > b { self.s.name.clone() } else { "Sora".into() };
+                    self.notice("The Arena", &[format!("{n} wins {} to {}.", a.max(b), a.min(b))]);
+                }
+            }
             Match::Duel(i) => {
                 let c = &CHAMPIONS[i];
                 self.mm(other).leave = 3.5;

@@ -53,7 +53,7 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
                 line.push((a, r * (1.0 + 0.07 * (t * 60.0).sin() * (1.0 - t)), c.mix(hex(0xe8d8c0), (t - 0.3).max(0.0) * 0.6)));
                 // outwards and back first, then up with the tips forward
                 let dir = v3(d.x * (1.9 - t * 2.6), 0.42 + t * 0.95, -0.55 * (1.0 - t * 1.35)).norm();
-                a = a + dir * (len * 0.5);
+                a += dir * (len * 0.5);
             }
             h.next().tube(&line, 14, mat::PLAIN);
         }

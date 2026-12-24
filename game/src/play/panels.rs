@@ -1243,6 +1243,19 @@ impl Play {
             body.push(Block::List(follow));
         }
         body.push(Block::Soft(format!("Other adventurers can be asked to hunt with you when you meet them. Friendly fire is {}.", if pvp { "on" } else { "off" })));
+        body.push(Block::Head("Two players, one keyboard".into()));
+        body.push(Block::Soft("Sora uses the arrow keys, K to strike, L and O for skills, U for the great one and I to dodge. Your second choice moves from O to 8. The screen divides when you part ways.".into()));
+        body.push(Block::List(if self.buddy.is_some() {
+            vec![row("Send Sora home", "", "", |p| p.toggle_buddy(""))]
+        } else {
+            super::data::CLASSES.iter().map(|c| {
+                let id = c.id;
+                row(format!("Sora as {}", c.name), c.role, "", move |p| {
+                    p.toggle_buddy(id);
+                    p.close();
+                })
+            }).collect()
+        }));
         Sheet::new("Party", body, vec![button(format!("Friendly fire: {}", if pvp { "on" } else { "off" }), |p| {
             let v = !p.s.on("pvp");
             p.s.set("pvp", v as u32 as f64);

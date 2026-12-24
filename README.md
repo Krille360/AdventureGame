@@ -4,7 +4,7 @@ The game rewritten from the ground up as an ordinary desktop program for **Windo
 
 ![Lightholm](docs/rust-town.jpg)
 
-This is the first playable part, not the whole game. [PORT.md](PORT.md) lists what has moved and what has not. The complete JavaScript version is on the `eldoria-3` branch, and its source stays in `src/` here as the original to port from. [Its own documentation](docs/javascript-version.md) is kept too.
+It is the whole game: the same continent, towns, people, monsters, dungeons, dragons, classes, skills, shops, menus and story as the JavaScript original on the `eldoria-3` branch. [PORT.md](PORT.md) says what differs. The original's source stays in `src/` here as reference, and [its documentation](docs/javascript-version.md) still describes the rules of the game.
 
 ## Run it
 
@@ -34,21 +34,25 @@ Heroes and settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/sh
 | Key | |
 | --- | --- |
 | `W A S D`, mouse | walk and look |
-| `Shift` / `Space` / `F` | run / jump / roll |
-| Left button | strike: three cuts for the swordsman, bolts for the mage |
-| Right button | guard. Raise it at the last moment and nothing gets through |
-| `Z` `X` `C` | skills |
-| `H` | healing potion |
-| `E` | talk, read, open |
-| `M` | map |
+| `Space` / `Shift` / `F` | jump, twice for a flip / sprint or gallop / dodge |
+| Left and right button | attack and second skill |
+| `Z` `X` `C` `R` `G` `V` `T`, `Q` | skills, and the ultimate |
+| `E` / `O` | talk, read, carve, gather / chop, fish, second choice |
+| `1`–`4`, `5`, `6`, `7`, `9` | potions, eat, camp, drink, umbrella |
+| `Y` / `U` | horse / first or third person |
+| `I` `K` `B` `J` `P` `M` | stats, skills, bag, journal, party, map |
 | Wheel | camera distance |
-| `F11` / `Esc` | full screen / rest |
+| `F11` / `Esc` | full screen / menu |
 
-If the game runs slowly, lower **Sharpness** in the settings: it draws the picture in fewer points.
+Two can play at one keyboard: open Party and choose a class for Sora, who uses the arrow keys, `K`, `L`, `O`, `U` and `I`. `O` moves to `8` for the first player, and the screen divides when you part ways.
+
+If the game runs slowly, lower **Sharpness** in the menu: it draws the picture in fewer points. Nothing is lowered by itself.
+
+![The creator](docs/rust-creator.jpg)
 
 ![A conversation with Mira](docs/rust-mira.jpg)
 
-![Storm over the goblin camp](docs/rust-storm.jpg)
+![A dragon who did not want visitors](docs/rust-dragon.jpg)
 
 ## How it is built
 
@@ -59,8 +63,9 @@ If the game runs slowly, lower **Sharpness** in the settings: it draws the pictu
   - `paint.rs`, `font.rs`, `ui.rs` and `audio.rs` draw faces and letters, read TrueType, build menus and mix sound.
 - `game/` is Eldoria.
   - `actors/` holds bones, bodies, faces, hair, outfits, movements, and the cloth and hair that hang by their own weight.
-  - `world/` holds the continent. `data.rs` and `actors/clips.rs` are written by `node tools/export.mjs` from the JavaScript original.
-  - `play/` holds the hero, the monsters, the townsfolk, conversations and what is drawn on top.
+  - `world/` holds the continent and everything built on it. `assets/*.bin`, `world/data.rs`, `play/data.rs` and `actors/clips.rs` were written from the JavaScript original by the scripts in `tools/`, so houses, monsters and numbers are the same.
+  - `play/` holds the rules: fighters and their skills, monsters, dragons, townsfolk, law, party, trade, crafts, dungeons, and the pages and HUD on top.
+  - `lobby.rs` is the title page and the creator, `app.rs` holds it all together.
 
 ```sh
 cargo test                                           # maths, shapes, saves, and that the ground is where it was

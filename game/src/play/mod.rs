@@ -38,9 +38,9 @@ pub mod wilds;
 pub mod words;
 pub mod yard;
 
-use crate::actors::{anim::*, body::*, clips, extras::*, hair::Style, models::*, outfit::Outfit, person::*, rig::{CHEST, FORE_L, FORE_R, HAND_L, HAND_R, HEAD, HIPS, WEAPON}};
+use crate::actors::{anim::*, body::*, clips, hair::Style, models::*, outfit::Outfit, person::*, rig::{CHEST, FORE_L, HAND_L, HAND_R, HEAD, HIPS, WEAPON}};
 use crate::save::*;
-use crate::world::{built::*, data::*, flora::{Flora, Grown, Kind as Plant}, ground::*, map::*};
+use crate::world::{built::*, data::*, flora::{Flora, Kind as Plant}, ground::*, map::*};
 use combat::*;
 use data::*;
 use fighter::*;
@@ -228,6 +228,11 @@ pub struct Play {
     pub cup_foe: Option<usize>,
     pub next_cup: (f32, usize),
     pub buddy: Option<u32>,
+    /// Two players who have gone separate ways see one half of the window each.
+    pub split: bool,
+    pub view2: View,
+    /// Best of three between the two: how long until the next round, and the score.
+    pub again: (f32, [u32; 2]),
     pub work: Option<wilds::Work>,
     pub angling: Option<wilds::Angle>,
     pub camp: wilds::Camp,
@@ -287,7 +292,7 @@ impl Play {
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
-            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, fallen_trees: Vec::new(), prowl_t: 60.0, grow_t: 0.0, nap: None, shop_fires: Vec::new(), deep: None, rooms: Vec::new(),
+            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, fallen_trees: Vec::new(), prowl_t: 60.0, grow_t: 0.0, nap: None, shop_fires: Vec::new(), deep: None, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), saved: 6.0, step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
@@ -907,7 +912,9 @@ impl Play {
         let roof = deep.or(hall.map(|h| h.0 + h.1));
         let fast = self.fx.speed;
         let rush = p.sprint && p.vel.flat() > 7.0;
-        if self.first && !p.buff("giant") {
+        let friend = self.buddy.and_then(|id| self.men.iter().find(|m| m.id == id)).map(|m| m.pos);
+        let solo = friend.is_none() || self.split;
+        if self.first && !p.buff("giant") && friend.is_none() {
             let head = p.person().map_or(p.pos.y + 1.6, |q| q.at(HEAD, v3(0., 0.13, 0.)).y);
             let y = if (v.pivot.y - head).abs() > 0.6 { head } else { damp(v.pivot.y, head, 26.0, dt) };
             v.pivot = v3(p.pos.x, y, p.pos.z) + Vec3::heading(v.yaw) * 0.13;
@@ -915,11 +922,16 @@ impl Play {
             v.fov = damp(v.fov, 1.29 + if rush { 0.09 } else { 0.0 } - if p.draw.is_some() { 0.24 } else { 0.0 }, 9.0, dt);
         } else {
             let to = p.pos + v3(0., 1.75 + up - p.air * 0.3, 0.);
+            // two who walk together share the middle
+            let to = friend.filter(|_| !solo).map_or(to, |q| to.lerp(q + v3(0., 1.7, 0.), 0.5));
             let k = 1.0 - (-22.0 * dt).exp();
             v.pivot = if (v.pivot - to).len() > 6.0 { to } else { v3(lerp(v.pivot.x, to.x, k), lerp(v.pivot.y, to.y, k * 0.6), lerp(v.pivot.z, to.z, k)) };
             let boss = self.boss != Who::None;
             let dragon = matches!(self.boss, Who::Foe(i) if self.foes.iter().any(|f| f.c.id == i && matches!(f.sort, foes::Sort::Dragon(_))));
             let mut want = v.far + if dragon { 6.0 } else if boss { 2.0 } else { 0.0 } + if p.mount.is_some() { 1.6 } else { 0.0 } - if p.draw.is_some() { 2.2 } else { 0.0 };
+            if let Some(q) = friend.filter(|_| !solo) {
+                want += (q - p.pos).flat() * 0.8;
+            }
             if hall.is_some() {
                 want = want.min(5.2);
             }
@@ -927,7 +939,7 @@ impl Play {
             let pitch = v.pitch.min(0.42);
             let d = v3(v.yaw.sin() * pitch.cos(), pitch.sin(), v.yaw.cos() * pitch.cos());
             let right = v3(-v.yaw.cos(), 0., v.yaw.sin());
-            let out = if p.draw.is_some() { 1.0 } else { 0.62 };
+            let out = if !solo { 0.0 } else if p.draw.is_some() { 1.0 } else { 0.62 };
             let t = self.w.solids.clear(v.pivot, v.pivot + right * out, 0.18);
             let side = v.pivot + right * out * t;
             want = want.max(1.0);
@@ -948,11 +960,36 @@ impl Play {
         let t = self.time * 61.0;
         let jolt = right * ((t.sin() + (t * 2.3).sin()) * 0.25 * k) + v3(0., ((t * 1.7).cos() + (t * 2.9).sin()) * 0.25 * k, 0.);
         let breath = v3(0., (self.time * 1.1).sin() * 0.012, 0.);
-        let first = self.first && !self.men[0].buff("giant");
-        let eye = if first { v.pivot + jolt * 0.5 } else { v.pivot + right * if self.men[0].draw.is_some() { 1.0 } else { 0.62 } * (v.now / 2.0).min(1.0) - back * v.now.max(0.35) + jolt + breath };
+        let first = self.first && !self.men[0].buff("giant") && friend.is_none();
+        let eye = if first { v.pivot + jolt * 0.5 } else { v.pivot + right * if !solo { 0.0 } else if self.men[0].draw.is_some() { 1.0 } else { 0.62 } * (v.now / 2.0).min(1.0) - back * v.now.max(0.35) + jolt + breath };
         let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
         let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
         self.view.cam = Camera { eye, to: eye + d, fov: self.view.fov };
+        self.look_after(dt);
+    }
+    /// The second player's half of the window.
+    fn look_after(&mut self, dt: f32) {
+        let Some(b) = self.buddy.and_then(|id| self.men.iter().find(|m| m.id == id)) else {
+            self.split = false;
+            return;
+        };
+        let apart = (b.pos - self.men[0].pos).flat();
+        let was = self.split;
+        self.split = apart > if was { 13.0 } else { 17.0 };
+        let to = b.pos + v3(0., 1.75 + if b.mount.is_some() { 1.1 } else { 0.0 }, 0.);
+        let v = &mut self.view2;
+        if !was {
+            (v.pivot, v.yaw) = (to, self.view.yaw);
+        }
+        let k = 1.0 - (-22.0 * dt).exp();
+        v.pivot = v.pivot.lerp(to, k);
+        let d = v3(v.yaw.sin() * v.pitch.cos(), v.pitch.sin(), v.yaw.cos() * v.pitch.cos());
+        let len = v.far * self.w.solids.clear(v.pivot, v.pivot - d * v.far, 0.22);
+        v.now = if len < v.now { damp(v.now, len, 22.0, dt) } else { damp(v.now, len, 4.0, dt) };
+        let eye = v.pivot - d * v.now.max(0.35);
+        let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
+        let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
+        v.cam = Camera { eye, to: eye + d, fov: v.fov };
     }
     /// Whom the hero points at, and where.
     pub fn aim(&mut self) {
@@ -973,7 +1010,7 @@ impl Play {
                 near = w;
             }
             let (x, y, z) = cam.project(m.mid());
-            if z > 1.0 || z < -1.0 {
+            if !(-1.0..=1.0).contains(&z) {
                 continue;
             }
             let e = if hostile { 0.0 } else { 0.035 } + ((x * 1.7).hypot(y) - (m.r + 0.5) / d.max(4.0) * 1.4).max(0.0);

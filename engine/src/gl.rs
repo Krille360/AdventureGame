@@ -388,6 +388,11 @@ pub fn screen(w: u32, h: u32) {
     bind_framebuffer(FRAMEBUFFER, 0);
     viewport(0, 0, w as c_int, h as c_int);
 }
+/// Only a part of the window, counted from its left edge.
+pub fn screen_part(x: u32, w: u32, h: u32) {
+    bind_framebuffer(FRAMEBUFFER, 0);
+    viewport(x as c_int, 0, w as c_int, h as c_int);
+}
 /// Reads the window as rows of RGB from the top down.
 pub fn capture(w: u32, h: u32) -> Vec<u8> {
     let row = w as usize * 3;

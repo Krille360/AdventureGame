@@ -3,7 +3,7 @@
 use ink::platform::*;
 use std::collections::HashSet;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Input {
     pub held: HashSet<u16>,
     pub hit: HashSet<u16>,

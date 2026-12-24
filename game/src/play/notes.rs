@@ -47,7 +47,7 @@ impl Board {
             c.fill(&turn(boxed(-w / 2. - 1.5, -h / 2. - 1.5, w + 3., h + 3.)), ink.clone());
             c.fill(&turn(boxed(-w / 2. + 1.5, -h / 2. + 1.5, w - 3., h - 3.)), Fill::Flat(hex(if q.bounty { 0xe9dcb8 } else { 0xf2e8d2 }), 1.0));
             let mut y = -h / 2. + 62.;
-            let mut write = |c: &mut Canvas, f: &font::Font, t: &str, x: f32, y: f32, size: f32, mid: bool, col: Fill| {
+            let write = |c: &mut Canvas, f: &font::Font, t: &str, x: f32, y: f32, size: f32, mid: bool, col: Fill| {
                 let x = if mid { x - f.width(t, size) / 2.0 } else { x };
                 c.fill(&turn(f.line(t, x, y, size)), col);
             };

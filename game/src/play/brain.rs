@@ -2,7 +2,6 @@
 //! what they are doing, and how much life and strength is left. The ground was trained in thousands of matches in
 //! the first game; from there it goes on learning from you.
 
-use super::fighter::*;
 use super::kinds::*;
 use super::*;
 use std::collections::HashMap;

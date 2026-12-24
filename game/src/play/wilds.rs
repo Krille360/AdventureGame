@@ -1,6 +1,5 @@
 //! Life in the wild: pick, chop, dig, light a fire, pitch a tent, fish, and get through the night.
 
-use super::combat::*;
 use super::fighter::*;
 use super::foes::*;
 use super::fx::*;

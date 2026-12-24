@@ -148,7 +148,8 @@ impl Anim {
             Stance::Sword | Stance::Axe if g.ready => {
                 add(ARM_R, -0.35, -0.10, -0.12);
                 add(FORE_R, -0.75, 0.0, 0.0);
-                add(WEAPON, 1.45, 0.0, 0.0);
+                // leaning out from the body, so that a big head does not hide the face behind it
+                add(WEAPON, 1.45, 0.0, 0.55);
                 add(ARM_L, -0.15, 0.0, 0.12);
                 add(FORE_L, -0.45, 0.0, 0.0);
                 add(CHEST, 0.06, 0.18, 0.0);

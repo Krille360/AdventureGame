@@ -90,10 +90,14 @@ impl Hud {
     pub fn draw(&mut self, ui: &mut Ui, p: &Play, dt: f32, free: bool) -> Push {
         let mut push = Push::Nothing;
         let cam = &p.view.cam;
-        let lens = Lens { m: Mat4::perspective(cam.fov, ui.w / ui.h, 0.1, 1200.0) * Mat4::look(cam.eye, cam.to), w: ui.w, h: ui.h };
+        let wide = if p.split { ui.w * 0.5 } else { ui.w };
+        let lens = Lens { m: Mat4::perspective(cam.fov, wide / ui.h, 0.1, 1200.0) * Mat4::look(cam.eye, cam.to), w: wide, h: ui.h };
         let hero = &p.men[0];
         let goal = p.pointer();
         self.names(ui, p, &lens, goal);
+        if p.split {
+            ui.fill(rect(wide - 2.0, 0.0, 4.0, ui.h), tint(INKED, 1.0));
+        }
         self.me(ui, p, dt);
         self.quest(ui, p, goal, dt);
         self.corner(ui, p, free, &mut push);
@@ -447,7 +451,7 @@ impl Hud {
         let quiet = p.open == Page::None && p.angling.is_none();
         for (i, o) in p.offers.iter().enumerate() {
             let Some(o) = o.as_ref().filter(|_| quiet) else { continue };
-            let (key, size) = if i == 0 { ("E", 15.0) } else { ("O", 14.0) };
+            let (key, size) = if i == 0 { ("E", 15.0) } else { (if p.buddy.is_some() { "8" } else { "O" }, 14.0) };
             let kw = ui.width(BOLD, 11.0, key) + 12.1;
             let w = ui.width(BOLD, size, &o.text) + kw + 8.0 + if i == 0 { 36.0 } else { 32.0 };
             let h = if i == 0 { 40.0 } else { 34.5 };
@@ -518,7 +522,7 @@ impl Hud {
         let pal = h.target != Who::None && !foe;
         let c = tint(if foe { 0xff9b6a } else if pal { 0xa6d3e8 } else { PAPER }, 1.0);
         let dark = tint(INKED, 0.85);
-        let (x, y) = (ui.w * 0.5, ui.h * 0.5);
+        let (x, y) = (ui.w * if p.split { 0.25 } else { 0.5 }, ui.h * 0.5);
         let (turn, k) = if foe { (PI * 0.25, 1.2) } else { (0.0, 1.0) };
         for (w, c) in [(4.2, dark), (2.2, c)] {
             for i in 0..4 {

@@ -1197,7 +1197,7 @@ impl Play {
                 if t > 0.9 && t < 3.6 && m.tick < 0.0 {
                     m.tick = 0.19 / q;
                     m.n += 1;
-                    let g = if m.n % 3 == 0 {
+                    let g = if m.n.is_multiple_of(3) {
                         self.predict(i, f, 1.0)
                     } else {
                         let (c, r) = (self.d(i).peak, self.d(i).roam);

@@ -332,12 +332,11 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
                     g.mat = mat::METAL;
                 }
             }
-            if !guard {
-                if caped {
+            if !guard
+                && caped {
                     hang(&|| cape(b, 1.02, second_cape, Some(GOLD), 110, BEHIND));
                     clasp(b, &mut w, BEHIND);
                 }
-            }
         }
         Outfit::Mage => {
             w.push(under(DARK));

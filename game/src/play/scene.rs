@@ -1,7 +1,6 @@
 //! Everything that is drawn: the world, those who live in it, and the weather around the camera.
 
 use super::depths::*;
-use super::foes::Sort;
 use super::folk::Role;
 use super::*;
 use crate::world::sky;
@@ -109,6 +108,17 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
 
 impl Play {
     /// The light just now, with clouds, storms and torches.
+    /// The same light seen by the second player.
+    pub fn env2(&self, e: &Env) -> Env {
+        let mut e = e.clone();
+        if let Some(b) = self.buddy.and_then(|id| self.men.iter().find(|m| m.id == id)) {
+            let p = b.pos;
+            e.push = [p.x, p.y, p.z, 0.9];
+            e.show = [p.x, p.y + 1.3, p.z, e.show[3]];
+            e.hurt = 0.0;
+        }
+        e
+    }
     pub fn env(&self) -> Env {
         let p = self.men[0].pos;
         let deep = self.deep.as_ref();

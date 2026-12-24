@@ -1,6 +1,6 @@
 //! Reads TrueType fonts and draws their letters.
 
-use crate::paint::{coverage, Line, Quad, Seg, To};
+use crate::paint::{Line, Quad, Seg, To};
 use std::collections::HashMap;
 
 pub struct Font {
