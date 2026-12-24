@@ -40,23 +40,23 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
-      - name: Publish Provisions update
+      - name: Publish Lodgings update
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          tag=v0.4.0-provisions
+          tag=v0.5.0-lodgings
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release already exists"
             exit 0
           fi
           gh release create "$tag" release-files/eldoria release-files/eldoria.exe \
-            --target "$RELEASE_SHA" --title "Eldoria v0.4.0 Provisions" \
-            --notes "Buy or cook meals, then assign food and waterskins to keys 1–9 in your bag (B). Buy a waterskin or sew one from two hides. Drink at a lake or well, or sit down at the inn for stew and water. H opens camp and 0 toggles the umbrella.
+            --target "$RELEASE_SHA" --title "Eldoria v0.5.0 Lodgings" \
+            --notes "Rent a room at the Sleeping Griffin for 40 gold per in-game day. Follow the innkeeper to the room, collect your key and press E beside the guest bed to save and log out.
 
-          Open Skills (K) to assign seven extra active skills to F1–F7. Mages now spend mana on basic casts and can use F to blink toward the crosshair.
+          Once per rental, logging out at the guest bed restores health and class resource on your next login and grants 25% faster out-of-combat health recovery for ten minutes. Beds and tents no longer skip time to morning.
 
-          This update also improves character detail, Beastfolk ears and tails, sword suspension, hand poses, walking, cloth and hair, Ultra terrain, and how townspeople move around you. Back up older saves before playing. Existing edible food is treated as prepared on first load.
+          This update also adds denser nearby terrain on Ultra, filters roof and paving edges, and adjusts hand grips and finger contact for held items.
 
           Choose eldoria.exe for Windows or eldoria for Linux. On Linux, run chmod +x eldoria before launching."
