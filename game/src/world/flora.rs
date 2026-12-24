@@ -396,7 +396,7 @@ impl Flora {
             let h = soil64(dx, dz);
             let city = in_city(x, z, 3.0);
             // no grass on stone, on roads, on sand or under water
-            if h < WATER as f64 + 0.9 || h > 30.0 || (if city { street(x, z) < 0.5 } else { road(dx, dz) < 3.6 }) || solids.blocked(x, z, 0.12) {
+            if h < WATER as f64 + 0.9 || h > 30.0 || (if city { street(x, z) < 0.5 } else { road(dx, dz) < 3.6 }) || solids.blocked(x, z, 0.12) || solids.paved(x, z, 0.16) {
                 continue;
             }
             if city && (z < -150.0 && x.abs() < 40.0 || hall_at(x, z).is_some()) {

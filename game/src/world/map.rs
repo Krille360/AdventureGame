@@ -353,6 +353,29 @@ impl Block {
     }
 }
 
+/// A slab on the ground, turned any way.
+#[derive(Clone, Copy)]
+pub struct Slab {
+    pub x: f32,
+    pub z: f32,
+    pub a: f32,
+    pub b: f32,
+    /// Which way its long side points.
+    pub side: Vec3,
+    pub round: bool,
+}
+impl Slab {
+    fn has(&self, x: f32, z: f32, m: f32) -> bool {
+        let (dx, dz) = (x - self.x, z - self.z);
+        if self.round {
+            return dx.hypot(dz) < self.a + m;
+        }
+        let u = dx * self.side.x + dz * self.side.z;
+        let v = dx * self.side.z - dz * self.side.x;
+        u.abs() < self.a + m && v.abs() < self.b + m
+    }
+}
+
 /// A floor above the ground, or a ramp along z when the two heights differ.
 #[derive(Clone, Copy)]
 pub struct Deck {
@@ -370,6 +393,7 @@ const HURDLE: f32 = 1.75;
 pub struct Solids {
     blocks: std::collections::HashMap<(i32, i32), Vec<Block>>,
     decks: std::collections::HashMap<(i32, i32), Vec<Deck>>,
+    slabs: std::collections::HashMap<(i32, i32), Vec<Slab>>,
 }
 impl Solids {
     pub fn block(&mut self, b: Block) {
@@ -387,6 +411,19 @@ impl Solids {
                 self.decks.entry((i, j)).or_default().push(d);
             }
         }
+    }
+    pub fn pave(&mut self, s: Slab) {
+        let f = |v: f32| (v / 12.0).floor() as i32;
+        let r = s.a.hypot(s.b) + 0.5;
+        for i in f(s.x - r)..=f(s.x + r) {
+            for j in f(s.z - r)..=f(s.z + r) {
+                self.slabs.entry((i, j)).or_default().push(s);
+            }
+        }
+    }
+    /// Is there a slab here for grass to break its neck on?
+    pub fn paved(&self, x: f32, z: f32, m: f32) -> bool {
+        self.slabs.get(&((x / 12.0).floor() as i32, (z / 12.0).floor() as i32)).is_some_and(|l| l.iter().any(|s| s.has(x, z, m)))
     }
     /// Takes away everything east of a line, blocks and floors.
     pub fn raze(&mut self, x0: f32) {

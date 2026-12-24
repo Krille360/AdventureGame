@@ -241,8 +241,15 @@ fn offshore(b: &mut Builder, p: Vec3, size: Vec3, colour: Rgb) {
         }
     }
 }
-/// Reads a heap of simple shapes and builds them into the squares they stand in.
-fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) -> Vec<Still> {
+/// A heap of simple shapes as they were written down: box, ball, round, orb, bead, cone, cyl, bell, gem, ring.
+struct Heap {
+    kind: Vec<u8>,
+    tint: Vec<Rgb>,
+    place: Vec<Vec3>,
+    turn: Vec<[f32; 4]>,
+    size: Vec<Vec3>,
+}
+fn heap(f: &mut Bin) -> Heap {
     let n = f.i32() as usize;
     let kind: Vec<u8> = (0..n).map(|_| f.u8()).collect();
     let tint: Vec<Rgb> = (0..n).map(|_| f.rgb()).collect();
@@ -258,10 +265,12 @@ fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) -> Vec<Still> {
     size.iter_mut().for_each(|p| p.x = f.i32() as f32 / 1000.0);
     size.iter_mut().for_each(|p| p.y = f.i32() as f32 / 1000.0);
     size.iter_mut().for_each(|p| p.z = f.i32() as f32 / 1000.0);
-    // box, ball, round, orb, bead, cone, cyl, bell, gem, ring
-    if !keep {
-        return Vec::new();
-    }
+    Heap { kind, tint, place, turn, size }
+}
+/// Builds shapes into the squares they stand in.
+fn pieces(h: Heap, cells: &mut Cells) -> Vec<Still> {
+    let Heap { kind, tint, place, turn, size } = h;
+    let n = kind.len();
     // Only curved pieces have duplicate geometry. Keep boxes and boards shared.
     let mut curves = Cells::new();
     let mut simple = Cells::new();
@@ -358,8 +367,12 @@ fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) -> Vec<Still> {
 }
 /// Shapes for a floor below ground. `keep` tells whether they are wanted or only have to be passed over.
 pub fn read_parts(f: &mut Bin, keep: bool) -> Vec<Still> {
+    let h = heap(f);
+    if !keep {
+        return Vec::new();
+    }
     let mut cells = Cells::new();
-    let mut parts = pieces(f, &mut cells, keep);
+    let mut parts = pieces(h, &mut cells);
     parts.extend(stills(cells));
     parts
 }
@@ -374,7 +387,7 @@ impl Built {
     pub fn new(title: &Font, plain: &Font) -> Built {
         let mut f = Bin::new(include_bytes!("../../assets/world.bin"));
         let mut cells = Cells::new();
-        let mut still = pieces(&mut f, &mut cells, true);
+        let mut heap = heap(&mut f);
         // the slender roofs of the elves
         let np = f.i32() as usize;
         let mut spire = Form { v: (0..np).map(|_| (v3(f.f32(), f.f32(), f.f32()), Vec3::ZERO)).collect(), i: Vec::new() };
@@ -422,7 +435,7 @@ impl Built {
             Room { key, name, court, x0: v[0], x1: v[1], z0: v[2], z1: v[3], y: v[4], h: v[5] }
         });
         let _ = ROOMS.set(rooms);
-        let lamps = f.list(|f| f.floats::<5>()).into_iter().map(|l| Lamp { pos: v3(l[0], l[1], l[2]), street: l[3] > 0.0 }).collect();
+        let mut lamps: Vec<Lamp> = f.list(|f| f.floats::<5>()).into_iter().map(|l| Lamp { pos: v3(l[0], l[1], l[2]), street: l[3] > 0.0 }).collect();
         let fires = f.list(|f| (f.floats::<6>(), f.text())).into_iter().map(|(v, camp)| Fire { pos: v3(v[0], v[1], v[2]), size: v[3], hearth: v[4] > 0.0, village: v[5] > 0.0, camp }).collect();
         let points = |f: &mut Bin| f.list(|f| v3(f.f32(), f.f32(), f.f32()));
         let (chimneys, porches) = (points(&mut f), points(&mut f));
@@ -463,6 +476,9 @@ impl Built {
             let y = if v[1] == 0.0 { solids.height(v[0], v[2]) } else { v[1] };
             spots.insert(k, Spot { pos: v3(v[0], y, v[2]), yaw: v[3], r: v[4] });
         }
+        clear_doorways(&mut heap, &mut solids, &mut lamps, &porches, &doors, &mut spots);
+        pave(&heap, &mut solids);
+        let mut still = pieces(heap, &mut cells);
         for (k, x, y, z) in [("guild.board", -19.2, 0.0, 51.38), ("throne.leon", 5.4, 0.0, -143.0)] {
             spots.insert(k.to_string(), Spot { pos: v3(x, y, z), yaw: 0.0, r: 0.0 });
         }
@@ -498,6 +514,92 @@ impl Built {
         let ray = b.upload();
         let (paint, signs, hangs) = painted(title, plain, signs, hangs);
         Built { still, solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails, beam, ray, basins, pools, signs, paint, hangs }
+    }
+}
+/// The way in and out of a house: the middle of the step, which way is out, and how far to each side has to be free.
+struct Way {
+    at: Vec3,
+    out: Vec3,
+    half: f32,
+}
+impl Way {
+    fn has(&self, x: f32, z: f32, r: f32) -> bool {
+        let d = v3(x - self.at.x, 0., z - self.at.z);
+        let along = d.dot(self.out);
+        let aside = v3(d.x - self.out.x * along, 0., d.z - self.out.z * along).len();
+        aside < self.half + r && along > -0.6 - r && along < 3.4 + r
+    }
+}
+/// The old maps set up street lamps at even steps, right in front of a door if that was where the step fell.
+/// Those are moved to the side of it, and so is the table one walks into at the inn.
+fn clear_doorways(h: &mut Heap, solids: &mut Solids, lamps: &mut [Lamp], porches: &[Vec3], doors: &[Door], spots: &mut HashMap<String, Spot>) {
+    const STEP: Rgb = hex(0xb9ac9a);
+    let steps: Vec<Vec3> = (0..h.kind.len()).filter(|&i| h.kind[i] >> 1 == 0 && h.tint[i] == STEP).map(|i| h.place[i]).collect();
+    let mut ways: Vec<Way> = Vec::new();
+    for p in porches {
+        // the step lies between the door and the place in front of it
+        let Some(s) = steps.iter().filter(|s| (**s - *p).flat() < 1.6).min_by(|a, b| (**a - *p).flat().total_cmp(&(**b - *p).flat())) else { continue };
+        let out = v3(p.x - s.x, 0., p.z - s.z).norm();
+        ways.push(Way { at: *s - out * 0.5, out, half: 1.15 });
+    }
+    for d in doors {
+        let out = Vec3::heading(d.base);
+        for s in [1.0, -1.0] {
+            ways.push(Way { at: d.mid, out: out * s, half: d.size.x + 0.25 });
+        }
+    }
+    let shut = |q: Vec3, r: f32| ways.iter().any(|w| w.has(q.x, q.z, r));
+    let post = |b: &Block| !b.round && (b.a - 0.18).abs() < 0.005 && (b.b - 0.18).abs() < 0.005;
+    let posts: Vec<Block> = solids.all().filter(|b| post(b) && shut(v3(b.x, 0., b.z), 0.18)).collect();
+    for b in posts {
+        let from = v3(b.x, 0., b.z);
+        let Some(w) = ways.iter().find(|w| w.has(b.x, b.z, 0.18)) else { continue };
+        let side = v3(w.out.z, 0., -w.out.x);
+        solids.unblock(b.x, b.z);
+        // the nearest free place along the wall, on the side it already leans to
+        let lean = if (from - w.at).dot(side) < 0.0 { -1.0 } else { 1.0 };
+        let to = (1..40).flat_map(|k| [lean, -lean].map(|s| from + side * (s * k as f32 * 0.2))).find(|q| !shut(*q, 0.35) && !solids.blocked(q.x, q.z, 0.45));
+        let Some(to) = to else {
+            solids.block(b);
+            continue;
+        };
+        solids.block(Block { x: to.x, z: to.z, ..b });
+        shift(h, |p| (p.x - b.x).abs() < 0.02 && (p.z - b.z).abs() < 0.02, to - from);
+        for l in lamps.iter_mut().filter(|l| (l.pos.x - b.x).abs() < 0.02 && (l.pos.z - b.z).abs() < 0.02) {
+            (l.pos.x, l.pos.z) = (to.x, to.z);
+        }
+    }
+    // the round table just inside the door of the Sleeping Griffin goes over to the hearth
+    let (from, by) = (v3(33.0, 0., 17.4), TABLE);
+    solids.unblock(from.x, from.z);
+    solids.block(Block { x: from.x + by.x, z: from.z + by.z, a: 0.72, b: 0.72, h: 1.0, round: false });
+    shift(h, |p| (p.x - from.x).hypot(p.z - from.z) < 1.7 && p.y > 1.25 && p.y < 3.3, by);
+    if let Some(s) = spots.get_mut("inn.seats.1") {
+        s.pos += by;
+    }
+}
+/// How far the table at the inn was moved, for whoever sits at it.
+pub const TABLE: Vec3 = v3(-2.4, 0., 3.4);
+fn shift(h: &mut Heap, which: impl Fn(Vec3) -> bool, by: Vec3) {
+    h.place.iter_mut().filter(|p| which(**p)).for_each(|p| *p += by);
+}
+/// Slabs that lie on the ground: steps, plinths and floors. No grass grows through those.
+fn pave(h: &Heap, solids: &mut Solids) {
+    for i in 0..h.kind.len() {
+        let (k, p, s) = (h.kind[i] >> 1, h.place[i], h.size[i]);
+        if !matches!(k, 0 | 6) || s.x.min(s.z) < 0.22 || p.x > DEPTH {
+            continue;
+        }
+        let q = Quat { x: h.turn[i][0], y: h.turn[i][1], z: h.turn[i][2], w: h.turn[i][3] }.norm();
+        // only what lies flat
+        if q.rot(Vec3::Y).y.abs() < 0.97 {
+            continue;
+        }
+        let g = soil(p.x, p.z);
+        if p.y - s.y * 0.5 > g + 0.30 || p.y + s.y * 0.5 < g - 0.02 {
+            continue;
+        }
+        solids.pave(Slab { x: p.x, z: p.z, a: s.x * 0.5, b: s.z * 0.5, side: q.rot(v3(1., 0., 0.)), round: k == 6 });
     }
 }
 /// Water in a basin, over the lips of bowls, and in arcs.
