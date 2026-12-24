@@ -203,6 +203,48 @@ fn garments(b: &Body, l: &Look) -> Vec<Garment> {
     dress_only(b, l)
 }
 
+/// A damped spring in world space driven by changes in the anchor velocity.
+/// Uniform travel produces no drift. Distances are in unscaled model metres.
+#[derive(Clone, Copy, Default)]
+struct Spring {
+    sample: Option<(Vec3, Option<Vec3>)>,
+    offset: Vec3,
+    speed: Vec3,
+}
+impl Spring {
+    fn step(&mut self, anchor: Vec3, dt: f32, give: f32, size: f32) -> Vec3 {
+        let Some((prev, last)) = self.sample else {
+            self.sample = Some((anchor, None));
+            return Vec3::ZERO;
+        };
+        let delta = anchor - prev;
+        if !(0.0001..=0.1).contains(&dt) || delta.len() > 0.1 + 16.0 * dt {
+            *self = Self { sample: Some((anchor, None)), ..Default::default() };
+            return Vec3::ZERO;
+        }
+        let v = delta / dt;
+        self.sample = Some((anchor, Some(v)));
+        let Some(last) = last else { return Vec3::ZERO };
+        let load = give * (0.25 + 0.75 * size);
+        let omega = 34.0 - 13.0 * load;
+        let limit = 0.022 * load;
+        let accel = ((last - v) / dt).scale(v3(0.13, 0.44, 0.18)) * load;
+        let force = accel * (18.0 / accel.len().max(18.0));
+        let steps = (dt * 180.0).ceil() as usize;
+        let h = dt / steps as f32;
+        for _ in 0..steps {
+            self.speed += (force - self.offset * (omega * omega) - self.speed * (1.14 * omega)) * h;
+            self.offset += self.speed * h;
+            if self.offset.len() > limit {
+                let n = self.offset.norm();
+                self.offset = n * limit;
+                self.speed -= n * self.speed.dot(n).max(0.0);
+            }
+        }
+        self.offset
+    }
+}
+
 pub struct Person {
     pub cast: std::rc::Rc<Cast>,
     pub anim: Anim,
@@ -211,6 +253,7 @@ pub struct Person {
     /// Extra turn of the whole body, for rolls and falls.
     pub m: [Mat4; LOOSE],
     drapes: Vec<Drape>,
+    springs: [Spring; 4],
     strands: Option<Strands>,
     loose: Vec<Mat4>,
     pub flash: [f32; 4],
@@ -233,7 +276,7 @@ impl Person {
             let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
             anim.spread = ((there + 0.045 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
         }
-        Person { anim, pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, cast }
+        Person { anim, springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, cast }
     }
     /// `near` people have cloth and hair that move for real, the others keep theirs still.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait, wind: Vec3, near: bool) {
@@ -257,6 +300,24 @@ impl Person {
             if low.abs() < 0.25 {
                 m.iter_mut().for_each(|b| b.0[13] -= low);
             }
+        }
+        let body = &self.cast.body;
+        if near {
+            let b = &body.b;
+            let (chest, rump) = (body.chest().0, body.rump().0);
+            for (i, sign) in [1.0, -1.0].into_iter().enumerate() {
+                if b.female {
+                    let p = m[CHEST].point(v3(sign * chest.x, chest.y + rig.at.hip.y - rig.at.chest, chest.z));
+                    let d = self.springs[i].step(p, dt, b.hold.give(), b.bust);
+                    m[BUST_L + i] = Mat4::at(d) * m[CHEST];
+                }
+                let p = m[HIPS].point(v3(sign * rump.x, rump.y, rump.z));
+                let give = if b.female { 0.67 } else { 0.44 };
+                let d = self.springs[i + 2].step(p, dt, give, b.seat);
+                m[SEAT_L + i] = Mat4::at(d) * m[HIPS];
+            }
+        } else {
+            self.springs = [Spring::default(); 4];
         }
         self.m = m;
         let body = limbs(&self.cast.body, &m);
@@ -306,6 +367,32 @@ impl Person {
         }
         for d in &self.drapes {
             s.fixed.push(Fixed { mesh: &d.mesh, model: k, centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn springs_are_bounded_settle_and_ignore_teleports() {
+        for fps in [30., 60., 144.] {
+            let dt = 1. / fps;
+            let response = |give| {
+                let mut spring = Spring::default();
+                let mut peak = 0.0f32;
+                for i in 0..(fps * 2.) as usize {
+                    let y = (i as f32 * dt * 2.).min(0.25);
+                    let d = spring.step(Vec3::Y * y, dt, give, 0.8);
+                    peak = peak.max(d.len());
+                    assert!(d.len() <= 0.0221);
+                }
+                assert!(spring.offset.len() < 0.0001);
+                assert_eq!(spring.step(Vec3::Y * 10., dt, give, 0.8), Vec3::ZERO);
+                peak
+            };
+            assert!(response(1.) > response(0.3));
         }
     }
 }

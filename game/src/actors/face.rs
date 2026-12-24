@@ -210,7 +210,7 @@ fn eye(c: &mut Canvas, p: &Paint, mood: usize, lash: Rgb, low: Rgb) {
     let f = p.female;
     let t = (p.tilt - 0.5) * 5.0;
     // corners and the heights of the lids
-    let (w, up, down) = if f { (15.6, 9.6, 7.4) } else { (14.6, 6.4, 5.2) };
+    let (w, up, down) = if f { (15.9, 10.3, 7.8) } else { (14.9, 7.1, 5.6) };
     let inner = (-w + 0.6, 2.8 + t * 0.4);
     let outer = (w, -1.4 - t);
     let (up, down) = match mood {
@@ -240,13 +240,16 @@ fn eye(c: &mut Canvas, p: &Paint, mood: usize, lash: Rgb, low: Rgb) {
     let white = if p.race == Race::Goblin { hex(0xf4e9a8) } else { hex(0xfffdfb) };
     c.fill(&shape, Fill::Linear([0.0, -up], [0.0, down], vec![(0.0, hex(0xb9b3cf), 1.0), (0.42, white, 1.0), (1.0, white, 1.0)]));
     c.clip(&shape);
-    let (rx, ry) = if f { (9.3, 10.3) } else { (7.0, 7.6) };
+    let (rx, ry) = if f { (9.8, 10.8) } else { (7.5, 8.1) };
     // the lids cut off the iris above and just touch it below: a calm look, not a stare
-    let iy = if f { -1.0 } else { -1.0 };
+    let iy = -1.0;
     let dark = p.iris.mix(hex(0x12081e), 0.68);
     let light = p.iris.mix(hex(0xffffff), 0.42);
     c.fill(&ellipse(0.0, iy, rx + 0.5, ry + 0.5), Fill::Flat(dark.mix(INK, 0.4), 1.0));
     c.fill(&ellipse(0.0, iy, rx - 0.5, ry - 0.5), Fill::Linear([0.0, iy - ry], [0.0, iy + ry], vec![(0.0, dark, 1.0), (0.42, p.iris.mix(dark, 0.25), 1.0), (0.75, p.iris.mix(light, 0.35), 1.0), (1.0, light, 1.0)]));
+    // A crisp crescent where the iris catches light reflected from below.
+    let rim = light.mix(hex(0xffefd0), 0.45);
+    c.stroke(&[To(-rx * 0.72, iy + ry * 0.38), Quad(-rx * 0.23, iy + ry * 0.97, rx * 0.52, iy + ry * 0.62)], 1.15, 0.12, Fill::Flat(rim, 0.92));
     // streaks out from the pupil
     for i in 0..18 {
         let a = i as f32 / 18.0 * TAU + 0.2;
@@ -265,12 +268,14 @@ fn eye(c: &mut Canvas, p: &Paint, mood: usize, lash: Rgb, low: Rgb) {
     c.fill(&ellipse(0.0, iy - 0.2, if slit { 1.6 } else { rx * 0.40 }, ry * 0.44), Fill::Radial([0.0, iy], [rx * 0.40, ry * 0.44], vec![(0.0, hex(0x0c0614), 1.0), (0.8, hex(0x0c0614), 1.0), (1.0, dark, 0.9)]));
     // shade of the lid
     c.fill(&[To(-w - 2.0, -up - 2.0), Line(w + 2.0, -up - 2.0), Line(w + 2.0, -up * 0.42), Quad(0.0, -up * 0.62, -w - 2.0, -up * 0.30)], Fill::Linear([0.0, -up], [0.0, -up * 0.40], vec![(0.0, hex(0x2a1838), 0.55), (1.0, hex(0x2a1838), 0.12)]));
-    let g = if f { 1.0 } else { 0.62 };
-    c.fill(&ellipse(-3.0 * g, iy - 3.9 * g, 2.5 * g, 2.9 * g), Fill::Flat(hex(0xffffff), 1.0));
-    c.fill(&ellipse(3.7 * g, iy + 3.4 * g, 1.3 * g, 1.5 * g), Fill::Flat(hex(0xffffff), 0.85));
+    // Both eyes reflect the same light source despite the mirrored canvas.
+    let g = if f { 1.0 } else { 0.74 };
+    let side = c.scale[0].signum();
+    c.fill(&ellipse(-3.0 * g * side, iy - 3.9 * g, 2.5 * g, 2.9 * g), Fill::Flat(hex(0xffffff), 1.0));
+    c.fill(&ellipse(3.7 * g * side, iy + 3.4 * g, 1.3 * g, 1.5 * g), Fill::Flat(hex(0xffffff), 0.85));
     c.unclip();
     // the upper lid: a dark sweep, thin at the nose, heavy outwards, ending in a wing
-    let (thick, wing) = if f { (3.3, 4.6) } else { (2.2, 1.8) };
+    let (thick, wing) = if f { (3.55, 5.1) } else { (2.35, 2.2) };
     let lid = [
         To(inner.0 - 0.9, inner.1 + 1.2),
         Cubic(-w * 0.92, -up * 0.56 + brow_in, -w * 0.52, -up - thick * 0.62 + brow_in * 0.5, -w * 0.06, -up - thick * 0.72),

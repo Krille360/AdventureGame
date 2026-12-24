@@ -70,19 +70,20 @@ fn widest(b: &Body, turn: f32, out: f32) -> Vec3 {
 }
 fn skirt(b: &Body, top: f32, len: f32, flare: f32, pleats: f32, colour: Rgb, trim: Option<Rgb>, cols: usize, part: u8) -> Drape {
     let y0 = b.at.hip.y + top;
-    let rows = ((len / 0.062) as usize).clamp(5, 13);
-    let pts: Vec<Vec3> = (0..=240).map(|i| b.ring(y0, i as f32 / 240.0 * TAU, 0.0115)).collect();
-    let hips: Vec<Vec3> = (0..=240).map(|i| widest(b, i as f32 / 240.0 * TAU, 0.019)).collect();
+    let rows = ((len / 0.046) as usize).clamp(8, 15);
     Drape::new(Cut { kind: Kind::Skirt, cols, rows, closed: true, bone: HIPS, stiff: if len < 0.5 { 20.0 } else { 9.0 }, colour, trim, pleats, part }, |u, t| {
-        let i = (u * 240.0).round() as usize % 240;
-        let (a, h) = (pts[i], hips[i]);
+        let angle = u * TAU;
+        let layer = if part == 104 { 0.007 } else { 0.0 };
         let y = y0 - len * t;
-        // over the hips first, then out
-        let k = ease(0.0, (top + 0.01).max(0.05), y0 - y);
-        let r0 = lerp(a.flat(), h.flat().max(a.flat()), k);
-        let r = r0 + flare * (t * 0.75 + t * t * 0.25);
-        let d = v3(a.x, 0., a.z).norm();
-        v3(d.x * r, y - b.at.hip.y, d.z * r)
+        // Follow the actual cross section down to the seat. The first ring
+        // is buried in the waistband. Flare and pleats grow below the seam.
+        let fall = ease(0.0, 0.58, t);
+        let out = 0.004 + layer + fall * (0.004 + pleats * 0.72);
+        let a = b.ring(y.max(b.at.hip.y - 0.04), angle, out);
+        let h = widest(b, angle, out);
+        let k = ease(0.045, -0.04, y - b.at.hip.y);
+        let radius = lerp(a.flat(), h.flat().max(a.flat()), k) + flare * t * t;
+        v3(angle.sin() * radius, y - b.at.hip.y, angle.cos() * radius)
     })
 }
 /// How far forward around the neck a cape begins: over the shoulders, or behind the plates of a knight.
@@ -592,7 +593,7 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
 }
 /// A stone in a mount of gold, on the front of the body.
 fn gem(b: &Body, y: f32, turn: f32, size: f32, c: Rgb, w: &mut Vec<Garment>) {
-    let p = b.ring(b.at.hip.y + y, turn, 0.020);
+    let p = b.ring(b.at.hip.y + y, turn, (size * 0.022).clamp(0.014, 0.020));
     let d = v3(turn.sin(), 0., turn.cos());
     let q = move |p: Vec3, o: Vec3| { let q = p - o; v3(q.dot(v3(d.z, 0., -d.x)), q.y, q.dot(d)) };
     w.push(garment(GOLD, 0.0, |_| 1.0).with(move |_, x| egg(q(x, p), Vec3::ZERO, v3(0.0185, 0.0235, 0.0080) * size)).of(mat::METAL).trim().detail(0.45));
@@ -604,15 +605,15 @@ fn open_skirt(b: &Body, top: f32, len: f32, flare: f32, pleats: f32, colour: Rgb
     let y0 = b.at.hip.y + top;
     let rows = ((len / 0.066) as usize).clamp(5, 13);
     let turn = move |i: usize| lerp(gap, TAU - gap, i as f32 / 240.0);
-    let pts: Vec<Vec3> = (0..=240).map(|i| b.ring(y0, turn(i), 0.0185)).collect();
-    let hips: Vec<Vec3> = (0..=240).map(|i| widest(b, turn(i), 0.032)).collect();
+    let pts: Vec<Vec3> = (0..=240).map(|i| b.ring(y0, turn(i), 0.006)).collect();
+    let hips: Vec<Vec3> = (0..=240).map(|i| widest(b, turn(i), 0.014)).collect();
     let over = if part == 104 { 0.018 } else { 0.0 };
     Drape::new(Cut { kind: Kind::Skirt, cols, rows, closed: false, bone: HIPS, stiff: if len < 0.5 { 20.0 } else { 9.0 }, colour, trim, pleats, part }, |u, t| {
         let i = (u * 240.0).round() as usize;
         let (a, h) = (pts[i], hips[i]);
         let y = y0 - len * t;
         let k = ease(0.0, (top + 0.01).max(0.05), y0 - y);
-        let r = lerp(a.flat(), h.flat().max(a.flat()), k) + flare * (t * 0.75 + t * t * 0.25) + over;
+        let r = lerp(a.flat(), h.flat().max(a.flat()), k) + flare * (t * 0.75 + t * t * 0.25) + over * ease(0.0, 0.25, t);
         let d = v3(a.x, 0., a.z).norm();
         v3(d.x * r, y - b.at.hip.y, d.z * r)
     })
@@ -621,7 +622,7 @@ fn open_skirt(b: &Body, top: f32, len: f32, flare: f32, pleats: f32, colour: Rgb
 fn wrap(b: &Body, top: f32, len: f32, colour: Rgb) -> Drape {
     let y0 = b.at.hip.y + top;
     let turn = move |i: usize| lerp(-0.42, 1.75, i as f32 / 120.0);
-    let pts: Vec<Vec3> = (0..=120).map(|i| b.ring(y0, turn(i), 0.0175)).collect();
+    let pts: Vec<Vec3> = (0..=120).map(|i| b.ring(y0, turn(i), 0.008)).collect();
     let hips: Vec<Vec3> = (0..=120).map(|i| widest(b, turn(i), 0.024)).collect();
     Drape::new(Cut { kind: Kind::Skirt, cols: 14, rows: 7, closed: false, bone: HIPS, stiff: 22.0, colour, trim: Some(colour.lit(1.35)), pleats: 0.004, part: 104 }, |u, t| {
         let i = (u * 120.0).round() as usize;
@@ -1011,9 +1012,9 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
     let y = if f { if bare { 0.080 } else { 0.118 } } else { 0.090 };
     let cut_ = [-0.030, 0.0, 0.008, 0.016][show.min(3) as usize];
     // how long a miniskirt is: it ends a hand below the hips and no lower
-    let mini = |more: f32| y + 0.124 + more - cut_;
+    let mini = |more: f32| y + 0.104 + more - cut_ + (b.b.seat - 0.5).max(0.0) * 0.045;
     match wear.bottom {
-        1 => hang(&|| skirt(b, y, mini(0.004), 0.040, 0.0140, two, Some(main), 30, 100).check(main.lit(0.80))),
+        1 => hang(&|| skirt(b, y, mini(0.004), 0.032, 0.0105, two, Some(main), 30, 100).check(main.lit(0.80))),
         2 => hang(&|| skirt(b, y, mini(0.0), 0.060, 0.0060, two, Some(GOLD), 28, 100)),
         3 => hang(&|| skirt(b, y, mini(0.0), 0.010, 0.0, two.lit(0.8), Some(two.lit(0.55)), 26, 100)),
         4 => {
@@ -1053,10 +1054,17 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
             hang(&|| wrap(b, y + 0.002, mini(0.0), two));
         }
         11 => w.push(legs(if f { two } else { two.lit(0.75) }, y + 0.01, shin - 0.10, 0.0062)),
-        _ => hang(&|| skirt(b, y, mini(0.0), 0.056, 0.0160, two, Some(two.mix(hex(0xffffff), 0.55)), 30, 100)),
+        _ => hang(&|| skirt(b, y, mini(0.0), 0.038, 0.0110, two, Some(two.mix(hex(0xffffff), 0.55)), 30, 100)),
     }
     if !matches!(wear.bottom, 7 | 9 | 12) {
-        belt(y + 0.010, w, LEATHER.lit(0.7), b);
+        if matches!(wear.bottom, 0..=4 | 13) {
+            let band_colour = two.lit(0.78);
+            w.push(garment(band_colour, 0.012, move |s| band(s.y, y, 0.016).max(s.hole)).snug(0.030).trim());
+            w.push(garment(two.mix(CREAM, 0.55), 0.0135, move |s| band(s.y, y + 0.009, 0.003).max(s.hole)).snug(0.030).trim());
+            gem(b, y, 0.58, 0.65, main, w);
+        } else {
+            belt(y + 0.010, w, LEATHER.lit(0.7), b);
+        }
     }
     let leg = wear.leg;
     if f && wear.bottom != 11 {

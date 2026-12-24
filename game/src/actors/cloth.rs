@@ -41,7 +41,7 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
         o.push(Limb { a: h, b: n, r0: 0.098 * k, r1: 0.064 * k });
         o.push(Limb { a: n, b: a, r0: 0.066 * k, r1: 0.050 * k });
         // the bottom, which lies a little behind
-        o.push(Limb { a: m[HIPS].point(v3(s * b.rump().0.x, b.rump().0.y, b.rump().0.z)), b: m[leg].point(v3(0., -0.10, -0.030)), r0: b.rump().1 + 0.004, r1: 0.084 });
+        o.push(Limb { a: m[if leg == LEG_L { SEAT_L } else { SEAT_R }].point(v3(s * b.rump().0.x, b.rump().0.y, b.rump().0.z)), b: m[leg].point(v3(0., -0.10, -0.030)), r0: b.rump().1 + 0.004, r1: 0.084 });
     }
     o.push(Limb { a: m[HIPS].point(v3(0.050, 0.02, 0.0)), b: m[HIPS].point(v3(-0.050, 0.02, 0.0)), r0: 0.110, r1: 0.110 });
     o.push(Limb { a: m[HIPS].point(v3(0., 0.12, 0.0)), b: m[CHEST].point(v3(0., at.shoulder.y - at.chest - 0.10, -0.01)), r0: 0.100, r1: if f { 0.132 } else { 0.150 + b.b.muscle * 0.02 } });
@@ -278,10 +278,15 @@ impl Drape {
                         q = to * r + side * 0.6;
                         p = axis + q;
                         let mut reach = r;
-                        for s in &solid[..7] {
-                            reach = reach.max(exit(axis + side * 0.6, to, s, 0.014));
+                        // The fitted yoke already follows the sculpted waist. A round
+                        // pelvis proxy here used to force it away from the stomach.
+                        let free = ease(0.075, -0.035, self.rest[i].y);
+                        let gap = 0.006 + self.pleats * ease(0.0, 0.55, (i / w) as f32 / (h - 1) as f32);
+                        for s in &solid[..6] {
+                            reach = reach.max(exit(axis + side * 0.6, to, s, gap));
                         }
                         p += to * (reach - r);
+                        p = home.lerp(p, free);
                     } else {
                         for s in solid {
                             p = s.push(p, 0.036);

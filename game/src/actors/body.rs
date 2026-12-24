@@ -54,6 +54,18 @@ struct Grip {
     swell: f32,
 }
 impl Hold {
+    /// Fraction of free motion left by the support.
+    pub fn give(self) -> f32 {
+        match self {
+            Hold::Free => 1.0,
+            Hold::Apart => 0.76,
+            Hold::Held => 0.62,
+            Hold::Lifted => 0.42,
+            Hold::Band => 0.34,
+            Hold::Pressed => 0.28,
+            Hold::Flat => 0.05,
+        }
+    }
     fn grip(self) -> Grip {
         let g = |x: f32, y: f32, z: f32, size: (f32, f32, f32), tall: f32, slope: f32, soft: f32, brim: f32, swell: f32| Grip { by: v3(x, y, z), size: v3(size.0, size.1, size.2), tall, slope, soft, brim, swell };
         match self {
@@ -73,6 +85,10 @@ pub struct Build {
     pub female: bool,
     pub race: Race,
     pub bust: f32,
+    pub bust_width: f32,
+    pub projection: f32,
+    pub spacing: f32,
+    pub drape: f32,
     pub muscle: f32,
     pub hips: f32,
     pub seat: f32,
@@ -99,7 +115,7 @@ pub struct Build {
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, muzzle: false, hold: Hold::Held, edge: false }
+        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, muzzle: false, hold: Hold::Held, edge: false }
     }
 }
 
@@ -235,8 +251,23 @@ impl Body {
             Curve::new(&[(-0.02, [0.078 + m * 0.010, 0.]), (0.06, [0.0830 + m * 0.014, 0.]), (0.13, [0.0820 + m * 0.018, 0.002]), (0.25, [0.0750 + m * 0.016, 0.005]), (k - 0.06, [0.0610 + m * 0.008, 0.005]), (k, [0.0560 + m * 0.005, 0.003]), (k + 0.05, [0.0535 + m * 0.005, -0.004]), (k + 0.14, [0.0595 + m * 0.014, -0.012]), (k + 0.28, [0.0450 + m * 0.006, -0.007]), (l - 0.03, [0.0330, -0.002]), (l + 0.02, [0.0340, 0.])])
         };
         let bust = if f { (v3(0.0590 + full * 0.0090, 0.402 - full * 0.013, 0.050 + full * 0.020), 0.0510 + full * 0.0325) } else { (v3(0.074 + m * 0.010, 0.420, 0.044 + m * 0.012), 0.070 + m * 0.010) };
-        let grip = b.hold.grip();
-        let bust = if f { (bust.0 + grip.by * bust.1, bust.1) } else { bust };
+        let mut grip = b.hold.grip();
+        let bust = if f {
+            let (mut c, r) = bust;
+            let give = b.hold.give();
+            let load = (0.25 + 0.75 * b.bust) * give;
+            let drop = load * (b.drape - 0.35);
+            c += grip.by * r;
+            c.x += (b.spacing - 0.5) * 0.032 * (0.42 + 0.58 * give);
+            c.y -= r * 0.64 * drop;
+            // Keep the root attached to the ribs as the lower pole descends.
+            grip.size.x *= 1.0 + 0.28 * (b.bust_width - 0.5);
+            grip.size.z *= 1.0 + 0.32 * (b.projection - 0.5) * (0.5 + 0.5 * give);
+            grip.size.y *= 1.0 + 0.18 * drop;
+            grip.tall += 0.52 * drop;
+            grip.slope += 0.21 * drop;
+            (c, r)
+        } else { bust };
         let seat = (v3(0.0625 + s * 0.0085 + h * 0.008, -0.022 - s * 0.009, -0.040 - s * 0.016), if f { 0.0745 } else { 0.064 } + s * 0.0225);
         let big = match b.race {
             Race::Goblin => 1.35,
@@ -465,7 +496,7 @@ impl Body {
         let wide = self.girth();
         let q = v3(q.x / wide, q.y, q.z);
         let long = (b.chin - 0.5) * 0.016;
-        let blunt = (0.5 - b.point) * 0.012;
+        let blunt = (0.5 - b.point) * 0.012 - if b.muzzle { 0.0 } else { 0.0022 };
         let apart = (b.gap - 0.5) * 0.006;
         let lift = (b.eye_y - 0.5) * 0.008;
         let my = (b.mouth_y - 0.5) * 0.008 - long * 0.35;
@@ -645,6 +676,24 @@ impl Body {
             w[leg + 1] += g * e * (1.0 - f);
             w[leg + 2] += g * e * f;
         }
+        // Transfer weight only from its parent so the rest pose and limb blends are preserved.
+        let y = q.y - at.hip.y;
+        let split = ease(0.0, 0.035, q.x);
+        if self.b.female && q.z > 0.055 && y > 0.14 {
+            let (m, r) = self.bust;
+            let t = (q.x - m.x).hypot(y - m.y) / r;
+            let k = split * ease(1.38, 0.25, t) * ease(0.055, m.z + r * 0.72, q.z);
+            let weight = w[CHEST] * k;
+            w[if left { BUST_L } else { BUST_R }] = weight;
+            w[CHEST] -= weight;
+        } else if q.z < -0.045 && y < 0.14 {
+            let (m, r) = self.seat;
+            let t = (q.x - m.x).hypot(y - m.y) / r;
+            let k = split * ease(1.32, 0.22, t) * ease(-0.045, m.z - r * 0.72, q.z);
+            let weight = w[HIPS] * k;
+            w[if left { SEAT_L } else { SEAT_R }] = weight;
+            w[HIPS] -= weight;
+        }
         pack_weights(&w)
     }
 }
@@ -674,6 +723,21 @@ impl FlatXy for Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn soft_weights_and_support_follow_the_shape() {
+        let shape = |bust, drape, hold| Body::new(Build { bust, drape, hold, ..Build::default() });
+        let drop = |size, hold| shape(size, 0., hold).chest().0.y - shape(size, 1., hold).chest().0.y;
+        assert!(drop(0.9, Hold::Free) > drop(0.2, Hold::Free));
+        assert!(drop(0.9, Hold::Free) > drop(0.9, Hold::Band));
+        let b = shape(0.6, 0.5, Hold::Held);
+        for ((m, r), bone, dir) in [(b.chest(), BUST_L, 1.), (b.rump(), SEAT_L, -1.)] {
+            for sign in [-1., 1.] {
+                let (ids, weights) = b.weights(v3(m.x * sign, b.at.hip.y + m.y, m.z + dir * r));
+                assert!(ids.contains(&((bone + usize::from(sign < 0.)) as u8)));
+                assert_eq!(weights.iter().map(|&v| v as u16).sum::<u16>(), 255);
+            }
+        }
+    }
     /// The sculptor skips what looks far away, so a formula must never jump.
     #[test]
     fn the_formula_is_smooth() {

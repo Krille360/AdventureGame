@@ -25,12 +25,17 @@ pub const LEG_R: usize = 19;
 pub const SHIN_R: usize = 20;
 pub const FOOT_R: usize = 21;
 pub const WEAPON: usize = 22;
+// Translating children share their parent's bind pose. Keep animation indices stable.
+pub const BUST_L: usize = 23;
+pub const BUST_R: usize = 24;
+pub const SEAT_L: usize = 25;
+pub const SEAT_R: usize = 26;
 /// Chains of bones for hair and tails start here.
-pub const LOOSE: usize = 23;
+pub const LOOSE: usize = 27;
 pub const BONES: usize = 48;
 
 pub const PARENT: [usize; LOOSE] =
-    [usize::MAX, HIPS, CHEST, NECK, CHEST, ARM_L, FORE_L, HAND_L, FING_L, HAND_L, CHEST, ARM_R, FORE_R, HAND_R, FING_R, HAND_R, HIPS, LEG_L, SHIN_L, HIPS, LEG_R, SHIN_R, HAND_R];
+    [usize::MAX, HIPS, CHEST, NECK, CHEST, ARM_L, FORE_L, HAND_L, FING_L, HAND_L, CHEST, ARM_R, FORE_R, HAND_R, FING_R, HAND_R, HIPS, LEG_L, SHIN_L, HIPS, LEG_R, SHIN_R, HAND_R, CHEST, CHEST, HIPS, HIPS];
 
 /// How far the arms and legs are held out while the figure is sculpted.
 pub const ARM_OUT: f32 = 0.62;

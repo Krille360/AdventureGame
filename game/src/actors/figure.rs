@@ -218,7 +218,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         let front = n.z > 0.02 && q.z > 0.018 * b.big;
         // the face is lit as one calm shape, the way it is drawn
         let calm = v3(q.x * 1.10, q.y * 0.34 + 0.006, q.z + 0.03).norm();
-        let k2 = if q.y > -0.086 * b.big { 0.80 * ease(-0.01, 0.03, q.z) } else { 0.0 };
+        let k2 = if q.y > -0.086 * b.big { 0.68 * ease(-0.01, 0.03, q.z) } else { 0.0 };
         let n = n.lerp(calm, k2).norm();
         let c = if q.y > -0.080 * b.big && q.z > 0.0 { skin.colour } else { shade(skin.colour, skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026) };
         vert_(p, n, c, mat::SKIN, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })
@@ -258,7 +258,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
             }
             continue;
         }
-        m.add(s, |p, n| vert_(p, n, if g.trim || g.mat == mat::GLOW { g.colour } else { let o = b.skin(p + n * 0.034, 0.012) / 0.034; g.colour.lit(1.0 - 0.38 * (0.92 - o).clamp(0.0, 0.8)) }, g.mat, 10 + (i as u8 * 23) % 110, if g.mat == mat::WOUND { let s = b.spot(p); [if s.hole > 0.0 { s.arm / 0.022 + p.z * 5.0 } else { (s.y + 0.17 * p.x + 0.010 * (p.x * 26.0).sin()) / 0.030 }, 0.0] } else if g.mat == mat::KNIT { let s = b.spot(p); [if s.hole > 0.0 { p.z * 90.0 } else { s.round * 13.0 }, 0.0] } else { NO_FACE }));
+        m.add(s, |p, n| vert_(p, n, if g.trim || g.mat == mat::GLOW { g.colour } else { let o = b.skin(p + n * 0.034, 0.012) / 0.034; g.colour.lit(1.0 - 0.38 * (0.92 - o).clamp(0.0, 0.8)) }, g.mat, 10 + ((i * 23) % 110) as u8, if g.mat == mat::WOUND { let s = b.spot(p); [if s.hole > 0.0 { s.arm / 0.022 + p.z * 5.0 } else { (s.y + 0.17 * p.x + 0.010 * (p.x * 26.0).sin()) / 0.030 }, 0.0] } else if g.mat == mat::KNIT { let s = b.spot(p); [if s.hole > 0.0 { p.z * 90.0 } else { s.round * 13.0 }, 0.0] } else { NO_FACE }));
     }
     m
 }
