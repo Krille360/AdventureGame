@@ -279,7 +279,7 @@ impl Drape {
                         p = axis + q;
                         let mut reach = r;
                         for s in &solid[..7] {
-                            reach = reach.max(exit(axis + side * 0.6, to, s, 0.022));
+                            reach = reach.max(exit(axis + side * 0.6, to, s, 0.014));
                         }
                         p += to * (reach - r);
                     } else {

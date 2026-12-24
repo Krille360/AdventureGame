@@ -17,6 +17,56 @@ pub enum Race {
     Beast,
 }
 pub const RACES: [Race; 6] = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast];
+/// What the clothes do to a bust. All but the first are what a garment does; which one depends on how it is sewn.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Hold {
+    /// Held where it is.
+    #[default]
+    Held,
+    /// Nothing holds it: lower, softer, a little apart.
+    Free,
+    /// Carried from below, full on top.
+    Lifted,
+    /// Pushed up and together.
+    Pressed,
+    /// A band straight across, that it swells over.
+    Band,
+    /// Each side for itself, with room between.
+    Apart,
+    /// Bound flat.
+    Flat,
+}
+pub const HOLDS: [Hold; 7] = [Hold::Held, Hold::Free, Hold::Lifted, Hold::Pressed, Hold::Band, Hold::Apart, Hold::Flat];
+/// The same in numbers, as parts of the radius.
+#[derive(Clone, Copy)]
+struct Grip {
+    /// Outwards, upwards, forwards.
+    by: Vec3,
+    /// How wide, tall and deep it becomes.
+    size: Vec3,
+    /// How far up it tapers, and how much it leans back on its way there.
+    tall: f32,
+    slope: f32,
+    /// How softly it goes over into the ribs, in metres.
+    soft: f32,
+    /// Where cloth that carries it ends, above its middle, and how much it swells over that edge.
+    brim: f32,
+    swell: f32,
+}
+impl Hold {
+    fn grip(self) -> Grip {
+        let g = |x: f32, y: f32, z: f32, size: (f32, f32, f32), tall: f32, slope: f32, soft: f32, brim: f32, swell: f32| Grip { by: v3(x, y, z), size: v3(size.0, size.1, size.2), tall, slope, soft, brim, swell };
+        match self {
+            Hold::Held => g(0.0, 0.0, 0.0, (1.0, 1.0, 1.0), 0.55, 0.26, 0.020, 0.83, 0.0),
+            Hold::Free => g(0.10, -0.20, -0.02, (1.02, 1.05, 0.97), 0.90, 0.42, 0.024, 0.86, 0.0),
+            Hold::Lifted => g(-0.07, 0.24, 0.05, (0.99, 0.93, 1.02), 0.34, 0.06, 0.017, 0.58, 0.060),
+            Hold::Pressed => g(-0.25, 0.20, 0.10, (0.97, 0.96, 1.05), 0.36, 0.04, 0.013, 0.50, 0.085),
+            Hold::Band => g(-0.05, 0.02, -0.10, (1.08, 0.93, 0.86), 0.42, 0.10, 0.018, 0.46, 0.095),
+            Hold::Apart => g(0.17, 0.02, 0.02, (0.94, 1.0, 1.0), 0.50, 0.22, 0.012, 0.83, 0.0),
+            Hold::Flat => g(0.04, 0.06, -0.20, (1.12, 1.06, 0.62), 0.60, 0.20, 0.034, 1.05, 0.0),
+        }
+    }
+}
 /// What the shape of someone depends on. All of it lies between 0 and 1.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Build {
@@ -43,10 +93,13 @@ pub struct Build {
     pub wide: f32,
     /// The face of an animal.
     pub muzzle: bool,
+    /// How the clothes hold the bust, and whether they end on it so that it swells over the edge.
+    pub hold: Hold,
+    pub edge: bool,
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, muzzle: false }
+        Build { female: true, race: Race::Human, bust: 0.45, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, muzzle: false, hold: Hold::Held, edge: false }
     }
 }
 
@@ -93,6 +146,7 @@ pub struct Body {
     /// The outline of a face by height: half width, how far forward it reaches, where it is widest, and how deep it is behind that.
     oval: Curve<4>,
     bust: (Vec3, f32),
+    grip: Grip,
     seat: (Vec3, f32),
     arm_dir: (f32, f32),
     leg_dir: (f32, f32),
@@ -181,6 +235,8 @@ impl Body {
             Curve::new(&[(-0.02, [0.078 + m * 0.010, 0.]), (0.06, [0.0830 + m * 0.014, 0.]), (0.13, [0.0820 + m * 0.018, 0.002]), (0.25, [0.0750 + m * 0.016, 0.005]), (k - 0.06, [0.0610 + m * 0.008, 0.005]), (k, [0.0560 + m * 0.005, 0.003]), (k + 0.05, [0.0535 + m * 0.005, -0.004]), (k + 0.14, [0.0595 + m * 0.014, -0.012]), (k + 0.28, [0.0450 + m * 0.006, -0.007]), (l - 0.03, [0.0330, -0.002]), (l + 0.02, [0.0340, 0.])])
         };
         let bust = if f { (v3(0.0590 + full * 0.0090, 0.402 - full * 0.013, 0.050 + full * 0.020), 0.0510 + full * 0.0325) } else { (v3(0.074 + m * 0.010, 0.420, 0.044 + m * 0.012), 0.070 + m * 0.010) };
+        let grip = b.hold.grip();
+        let bust = if f { (bust.0 + grip.by * bust.1, bust.1) } else { bust };
         let seat = (v3(0.0625 + s * 0.0085 + h * 0.008, -0.022 - s * 0.009, -0.040 - s * 0.016), if f { 0.0745 } else { 0.064 } + s * 0.0225);
         let big = match b.race {
             Race::Goblin => 1.35,
@@ -208,7 +264,7 @@ impl Body {
             (0.0080, [0.0742, 0.0858, -0.0060, 0.050]),
             (0.0400, [0.0705, 0.0825, -0.0090, 0.050]),
         ]);
-        Body { b, at, trunk, arm, leg, oval, bust, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), skull: v3(0., at.head + if f { 0.0840 } else { 0.0950 } * big, 0.006), big }
+        Body { b, at, trunk, arm, leg, oval, bust, grip, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), skull: v3(0., at.head + if f { 0.0840 } else { 0.0950 } * big, 0.006), big }
     }
     /// The arm seen from its shoulder: x outwards, y along it upwards.
     pub fn to_arm(&self, p: Vec3) -> Vec3 {
@@ -248,9 +304,17 @@ impl Body {
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
             // rises gently from the collarbone, rounder below
             let q = p - c;
-            let up = if q.y > 0.0 { 1.0 + 0.55 * ease(0.0, r, q.y) } else { 1.0 };
-            let e = egg(v3(q.x, q.y / up, q.z + if q.y > 0.0 { q.y * 0.26 } else { 0.0 }), Vec3::ZERO, v3(r * (1.02 - (r - 0.07).max(0.0) * 3.0), r, r * (0.92 + self.b.bust * 0.12)));
-            o = melt(o, e, 0.020 + snug * 1.15);
+            let g = &self.grip;
+            let up = if q.y > 0.0 { 1.0 + g.tall * ease(0.0, r, q.y) } else { 1.0 };
+            let e = egg(v3(q.x, q.y / up, q.z + if q.y > 0.0 { q.y * g.slope } else { 0.0 }), Vec3::ZERO, v3(r * (1.02 - (r - 0.07).max(0.0) * 3.0), r, r * (0.92 + self.b.bust * 0.12)).scale(g.size));
+            // soft flesh gives way under an edge and swells over it
+            let e = if self.b.edge && g.swell > 0.0 {
+                let v = y - self.brim(p.x);
+                e - r * g.swell * ease(0.0, 0.05, p.z) * (bump(v, r * 0.26, r * 0.34) - 0.55 * bump(v, -r * 0.05, r * 0.16))
+            } else {
+                e
+            };
+            o = melt(o, e, g.soft + snug * 1.15);
         } else {
             let (c, r) = self.bust;
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
@@ -353,7 +417,23 @@ impl Body {
     }
     /// Height above the hips where the bust ends and the ribs begin. Whatever covers it must reach below this.
     pub fn low(&self) -> f32 {
-        self.bust.0.y - self.bust.1
+        self.bust.0.y - self.bust.1 * self.grip.size.y
+    }
+    /// The upper edge of cloth that ends on the bust, above the hips: an arch over each side, a dip between them.
+    pub fn brim(&self, x: f32) -> f32 {
+        let (c, r) = self.bust;
+        let x = x.abs();
+        c.y + r * (self.grip.brim + 0.10 * bump(x, c.x, r * 0.8)) - 0.030 * bump(x, 0.0, 0.040)
+    }
+    /// How deep the line between the two sides is, from nothing to one.
+    pub fn cleft(&self) -> f32 {
+        match self.b.hold {
+            Hold::Pressed => 1.35,
+            Hold::Lifted | Hold::Band => 1.12,
+            Hold::Free | Hold::Apart => 0.55,
+            Hold::Flat => 0.15,
+            Hold::Held => 1.0,
+        }
     }
     /// How full the bust is: its middle and radius.
     pub fn chest(&self) -> (Vec3, f32) {

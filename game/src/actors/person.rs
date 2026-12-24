@@ -73,6 +73,8 @@ pub struct Wear {
     pub tier: u8,
     /// Set for those who wear a cape or not by choice, unset for people whose clothes decide.
     pub chosen: bool,
+    /// How the bust is held: 0 as the clothes are sewn, otherwise a place in `HOLDS`.
+    pub hold: u8,
 }
 impl Extra {
     pub fn tail(&self) -> bool {
@@ -81,7 +83,7 @@ impl Extra {
 }
 impl Default for Wear {
     fn default() -> Self {
-        Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false }
+        Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0 }
     }
 }
 impl Default for Extra {
@@ -122,7 +124,17 @@ impl Look {
             // fair skin is drawn paler and rosier than its swatch
             self.skin = self.skin.mix(hex(0xfff0ea), 0.50);
         }
+        let (hold, edge) = super::outfit::hold(&self);
+        // whoever wants it another way than the clothes do gets it, but then no edge is pressed into it
+        (self.build.hold, self.build.edge) = match HOLDS.get(self.wear.hold as usize) {
+            Some(h) if self.wear.hold > 0 => (*h, edge && *h != Hold::Flat),
+            _ => (hold, edge),
+        };
         self
+    }
+    /// How the bust is held in what is worn now.
+    pub fn held(&self) -> Hold {
+        self.whole().build.hold
     }
     pub fn scale(&self) -> f32 {
         let k = 1.06 + self.tall * 0.12;

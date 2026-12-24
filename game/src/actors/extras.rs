@@ -63,7 +63,7 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
         // up from the head: how far to the side, how tall, how wide, how round
         let (side, tall, wide, round) = [(0.62, 0.105, 0.052, 0.0), (0.60, 0.120, 0.055, 0.0), (0.66, 0.135, 0.060, 0.0), (0.34, 0.240, 0.038, 0.6), (0.80, 0.070, 0.050, 1.0), (0.82, 0.072, 0.050, 1.0)][e.kin as usize - 1];
         for s in [-1.0f32, 1.0] {
-            let (p, d) = on(b, s * 1.25, 1.35 - side * 0.8, -0.012);
+            let (p, d) = on(b, s * 1.25, 1.35 - side * 0.8, 0.006);
             let up = (v3(d.x * 0.8, 1.2, -0.05)).norm();
             let x = v3(up.y, -up.x, 0.).norm();
             for (k, col, fwd) in [(1.0, fur, 0.0f32), (0.68, fur.mix(hex(0xf6c8c0), 0.7), 0.014)] {

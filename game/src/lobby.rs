@@ -37,10 +37,12 @@ const HORN: [u32; 6] = [0x2a1f28, 0xe6dcc4, 0x7c2f38, 0xc99a45, 0x4a4377, 0xd8dc
 const EMBER: [u32; 6] = [0xff4a5a, 0xff8a3a, 0xb05aff, 0x4fd0ff, 0x6af07a, 0xffd24a];
 const LEGC: [u32; 6] = [0x2a2434, 0xf4efe6, 0x7c2f38, 0x35507f, 0x5b4a3a, 0x8f6f9a];
 const SHOEC: [u32; 6] = [0x6d4634, 0x2a2434, 0x7c2f38, 0xd8dcd4, 0x35507f, 0xc08a3a];
+/// How a bust is held, and what one is told about it.
+const HELD: [(&str, &str); 7] = [("As the clothes are sewn", ""), ("Natural", "Nothing holds it. Lower, softer, a little apart."), ("Lifted", "Carried from below, full on top."), ("Pushed together", "Up and in, with a deep line between."), ("Banded", "A band straight across that it swells over."), ("Apart", "Each side for itself, with room between."), ("Bound flat", "Pressed close to the ribs. Good for archery.")];
 type List = &'static [(u8, &'static str)];
-const TOPS: [List; 2] = [&[(0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset")], &[(10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
+const TOPS: [List; 2] = [&[(0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
 const BOTTOMS: [List; 2] = [&[(0, "Pleated miniskirt"), (1, "Tartan miniskirt"), (2, "Swinging miniskirt"), (3, "Leather miniskirt"), (4, "Layered miniskirt"), (5, "Long skirt with slit"), (6, "Shorts"), (7, "High-cut shorts"), (8, "Sarong"), (9, "Ribbon briefs"), (10, "Battle skirt"), (12, "Bodysuit and train"), (13, "Wrap miniskirt"), (11, "Trousers")], &[(11, "Trousers"), (6, "Shorts")]];
-const LEGS: List = &[(0, "Bare"), (1, "Thigh-highs"), (2, "Garter straps"), (3, "Stockings"), (4, "Fishnet"), (5, "Leather straps"), (6, "One stocking")];
+const LEGS: List = &[(0, "Bare"), (1, "Thigh-highs"), (2, "Garter straps"), (3, "Sheer tights"), (4, "Fishnet tights"), (7, "Fishnet thigh-highs"), (5, "Leather straps"), (6, "One stocking")];
 const SHOES: [List; 2] = [&[(0, "Ankle boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Heels"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (0, "Short boots"), (4, "Sandals"), (5, "Barefoot")]];
 const SHOW: [List; 2] = [&[(0, "Covered"), (1, "Fitted"), (2, "Daring"), (3, "Bold")], &[(0, "Buttoned"), (1, "Open collar"), (2, "Open shirt"), (3, "Bare chest")]];
 const KIN: List = &[(1, "Cat"), (2, "Wolf"), (3, "Fox"), (4, "Hare"), (5, "Bear"), (6, "Lion")];
@@ -454,7 +456,7 @@ impl Maker {
         l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: !f && r.f() < 0.2, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
         let mut one = |l: List| l[r.below(l.len())].0;
         let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
-        l.wear = Wear { own: *r.pick(&[0, 1, 2, 2]), top, bottom, legs, shoes, show: r.below(4) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true };
+        l.wear = Wear { own: *r.pick(&[0, 1, 2, 2]), top, bottom, legs, shoes, show: r.below(4) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0 };
         l.main = hex(*r.pick(&CLOTH));
         l.second = l.wear.cape.unwrap_or(hex(*r.pick(&CLOTH)));
         self.dyed = true;
@@ -826,6 +828,16 @@ impl Maker {
         title(ui, x, y, if self.look.wear.own == 2 { "How daring" } else { "Style" });
         if let Some(v) = seg(ui, x, y, w, SHOW[s], self.look.wear.show) {
             self.look.wear.show = v;
+        }
+        if s == 0 {
+            title(ui, x, y, "Bust");
+            let l: Vec<(u8, &str)> = HELD.iter().enumerate().map(|(i, h)| (i as u8, h.0)).collect();
+            if let Some(v) = seg(ui, x, y, w, &l, self.look.wear.hold) {
+                self.look.wear.hold = v;
+            }
+            // what it is just now, also when the clothes decide
+            let now = HOLDS.iter().position(|h| *h == self.look.held()).unwrap_or(0);
+            note(ui, x, y, w, if now == 0 { "Held where it is." } else { HELD[now].1 });
         }
         title(ui, x, y, "Coat");
         if let Some(Some(c)) = self.colours(ui, "coat", x, y, w, &CLOTH, Some(self.look.main), false) {

@@ -25,9 +25,22 @@ void main(){
     float q=length(vPos-uEye); if(q<1.9+.5*noise(vPos.xz*5.+vPos.y*3.)) discard;
     if(uShow.w>0.){ vec3 a=uShow.xyz-uEye; float l=length(a), t=dot(vPos-uEye,a)/(l*l); if(t<.93){ float r=length(vPos-uEye-a*t); if(r<uShow.w*(.35+.65*max(t,0.))*(.80+.45*noise(vPos.xz*4.+vPos.y*5.))) discard; } }
   }
-  if(vMat==19.){ vec2 q=vec2(vUv.x+vUv.y,vUv.x-vUv.y)*.5; vec2 f=abs(fract(q)-.5); if(max(f.x,f.y)<.40) discard; }
   vec3 n=normalize(vNorm); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
   float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart;
+  bool skin=vMat==1.||vMat==19.||vMat==25.;
+  if(vMat==19.||vMat==25.){
+    // the pattern repeats, so whole steps of 64 and 256 can carry the colour of the thread
+    float k=floor((vUv.x+32.)/64.), b=floor((vUv.y+64.)/256.); vec3 th=vec3(floor(k/16.),mod(k,16.),b)/15.; th*=th;
+    if(vMat==19.){
+      vec2 p=vec2(vUv.x-k*64.,vUv.y-b*256.), q=vec2(p.x+p.y,p.x-p.y)*.5, w=max(fwidth(q),vec2(1e-4)), d=.5-abs(fract(q)-.5);
+      // a thread is never drawn thinner than a pixel, only paler
+      const float T=.038; vec2 e=max(vec2(T),w*.55), a=clamp((e+w*.5-d)/w,0.,1.)*min(T/e,1.);
+      float knot=1.-smoothstep(.03,.075,length(d)); c=mix(c,th,max(1.-(1.-a.x)*(1.-a.y),knot*.9*(1.-smoothstep(.08,.25,w.x))));
+    } else {
+      // denser where the leg turns away from the eye, thinner over the knee
+      float e=1.-abs(dot(normalize(vNorm),normalize(uEye-vPos))); c=mix(c,th,.50+.42*smoothstep(.15,.95,e));
+    }
+  }
   if(vMat==1.){
     if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw); c=mix(c,f.rgb,f.a); }
   } else if(vMat==13.) c=texture(uFace,vUv).rgb;
@@ -79,6 +92,7 @@ void main(){
     c*=1.+k*(.10*(f.y-.4)-.34*smoothstep(.70-.08,.70,e)+.10*(noise(vec2(floor(q.x),r)*1.7)-.5));
   }
   else if(vMat==24.){ c*=1.+(noise(vPos.xy*3.)-.5)*.05; }
+  else if(vMat==26.){ float w=fwidth(vUv.x), f=fract(vUv.x); c*=.95+.09*f-.34*smoothstep(.90-w,.97,f)*(1.-smoothstep(.3,.8,w)); }
   else if(vMat==20.){ float w=fwidth(vUv.x), r=abs(fract(vUv.x)-.5)*2.; c*=1.+(smoothstep(.15,.55,r)-.72)*.42*(1.-smoothstep(.20,.60,w)); }
   else if(vMat==5.){ glow=.62+.38*uNight; c=mix(c*.98,c*1.15,uNight); }
   else if(vMat==10.) glow=1.;
@@ -89,15 +103,15 @@ void main(){
   vec3 dusk=mix(uShade,vec3(dot(uShade,vec3(.3,.5,.2))),.55*smoothstep(.62,.88,min(c.r,min(c.g,c.b))));
   vec3 amb=mix(dusk*.92,mix(dusk,uSkyTop,.25)+.06,up);
   // shade on skin is warm, as if light came through it
-  if(vMat==1.) amb=mix(amb,dot(amb,vec3(.3,.5,.2))*vec3(1.30,.98,.95),.72);
-  vec3 sun=uSunCol; if(vMat==1.) sun=mix(sun,vec3(dot(sun,vec3(.35,.5,.15)))*vec3(1.05,1.01,1.0),.65);
+  if(skin) amb=mix(amb,dot(amb,vec3(.3,.5,.2))*vec3(1.30,.98,.95),.72);
+  vec3 sun=uSunCol; if(skin) sun=mix(sun,vec3(dot(sun,vec3(.35,.5,.15)))*vec3(1.05,1.01,1.0),.65);
   vec3 light=mix(amb,sun,sh);
   vec3 lamp=vec3(0.);
   for(int i=0;i<8;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=smoothstep(uLamp[i].w,0.,l); lamp+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
   // many lamps in one room add up, but not without end
   light+=lamp/(1.+.36*max(lamp.r,0.));
   vec3 o=c*light;
-  if(vMat==1.){ float nv=max(dot(n,v),0.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
+  if(skin){ float nv=max(dot(n,v),0.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
   vec3 h=normalize(v+uSun);
   if(vMat==3.){
     // the ring of light around the head, frayed where the strands part
@@ -112,7 +126,7 @@ void main(){
   if(vMat==24.) o+=uSunCol*.14*smoothstep(.72,.98,dot(n,h))*sh;
   if(vMat==22.) o+=uSunCol*.16*smoothstep(.62,.98,dot(n,h))*sh;
   if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-max(dot(n,v),0.),3.));
-  float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:vMat==1.?.25:1.);
+  float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:skin?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);
   // the brightest parts bend over instead of burning out
   o=mix(o,.80+.22*(1.-exp(-(o-.80)/.22)),step(.80,o));
@@ -125,5 +139,5 @@ void main(){
   vec3 fd=normalize(vPos-uEye); fd.y=max(fd.y,.0)*.5+.02;
   o=mix(o,sky(normalize(fd)),clamp(f,0.,1.));
   oCol=vec4(o,uGlass>0.?see*uGlass:1.);
-  oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+vMat*.137));
+  oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+(skin?1.:vMat)*.137));
 }

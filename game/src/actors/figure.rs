@@ -158,7 +158,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         // the line between, drawn a little darker and thinning out upwards
         let (m, r) = b.chest();
         let k = bump(p.x, 0.0, 0.013) * ease(m.y - r, m.y - r * 0.6, s.y) * ease(m.y + r * 0.95, m.y + r * 0.25, s.y) * ease(0.062, 0.085, r);
-        c.mix(skin.warm.lit(0.62), k * 0.62)
+        c.mix(skin.warm.lit(0.62), (k * 0.62 * b.cleft()).min(0.85))
     };
     // three pieces of the same surface, finer where there is more to see
     let body = |p: Vec3| {
@@ -228,7 +228,37 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
     other.idx.chunks_mut(3).for_each(|t| t.swap(1, 2));
     m.add(&other, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
     for (i, (g, s)) in wear.iter().zip(&ws).enumerate() {
-        m.add(s, |p, n| vert_(p, n, if g.trim || g.mat == mat::GLOW { g.colour } else { let o = b.skin(p + n * 0.034, 0.012) / 0.034; g.colour.lit(1.0 - 0.38 * (0.92 - o).clamp(0.0, 0.8)) }, g.mat, 10 + (i as u8 * 23) % 110, if g.mat == mat::KNIT { let s = b.spot(p); [if s.hole > 0.0 { p.z * 90.0 } else { s.round * 13.0 }, 0.0] } else if g.mat == mat::NET { let s = b.spot(p); [s.round * 9.0, s.leg * 105.0] } else { NO_FACE }));
+        if matches!(g.mat, mat::NET | mat::SHEER) {
+            // the skin itself, with threads drawn on it
+            let k = |v: u8| ((v as f32 / 255.0).sqrt() * 15.0).round();
+            let (x0, y0) = ((k(g.colour.0) * 16.0 + k(g.colour.1)) * 64.0, k(g.colour.2) * 256.0);
+            let first = m.idx.len();
+            m.add(s, |p, n| {
+                let q = b.to_leg(v3(p.x.abs(), p.y, p.z));
+                // counted from the front to the back on both sides
+                vert_(p, n, tint(p, n), g.mat, 1, [x0 + q.x.atan2(q.z) / PI * 26.0, y0 - q.y.min(0.5) * 91.0])
+            });
+            // where the two counts meet at the back, one corner of each such face goes on counting past the end
+            let mut past: std::collections::HashMap<u32, u32> = Default::default();
+            for t in first / 3..m.idx.len() / 3 {
+                let i = [m.idx[t * 3], m.idx[t * 3 + 1], m.idx[t * 3 + 2]];
+                let x = i.map(|i| m.verts[i as usize].uv[0]);
+                let hi = x[0].max(x[1]).max(x[2]);
+                for k in 0..3 {
+                    if hi - x[k] > 26.0 {
+                        let v = *past.entry(i[k]).or_insert_with(|| {
+                            let mut v = m.verts[i[k] as usize];
+                            v.uv[0] += 52.0;
+                            m.verts.push(v);
+                            m.verts.len() as u32 - 1
+                        });
+                        m.idx[t * 3 + k] = v;
+                    }
+                }
+            }
+            continue;
+        }
+        m.add(s, |p, n| vert_(p, n, if g.trim || g.mat == mat::GLOW { g.colour } else { let o = b.skin(p + n * 0.034, 0.012) / 0.034; g.colour.lit(1.0 - 0.38 * (0.92 - o).clamp(0.0, 0.8)) }, g.mat, 10 + (i as u8 * 23) % 110, if g.mat == mat::WOUND { let s = b.spot(p); [if s.hole > 0.0 { s.arm / 0.022 + p.z * 5.0 } else { (s.y + 0.17 * p.x + 0.010 * (p.x * 26.0).sin()) / 0.030 }, 0.0] } else if g.mat == mat::KNIT { let s = b.spot(p); [if s.hole > 0.0 { p.z * 90.0 } else { s.round * 13.0 }, 0.0] } else { NO_FACE }));
     }
     m
 }

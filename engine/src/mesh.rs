@@ -19,8 +19,12 @@ pub mod mat {
     pub const MOON: u8 = 16;
     pub const FLAG: u8 = 17;
     pub const CLAY: u8 = 18;
-    /// Threads with holes between them, drawn from the coordinates that come along.
+    /// Skin under a net of thin threads. The colour of the threads is packed into the coordinates that come along.
     pub const NET: u8 = 19;
+    /// Skin under thin cloth, packed the same way.
+    pub const SHEER: u8 = 25;
+    /// Linen wound in turns, one step of the first coordinate for each.
+    pub const WOUND: u8 = 26;
     /// Ribbed knitwear, by the same coordinates.
     pub const KNIT: u8 = 20;
     /// Fur, combed along the coordinates.
