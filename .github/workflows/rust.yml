@@ -40,23 +40,23 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
-      - name: Publish Lodgings update
+      - name: Publish Endurance update
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          tag=v0.5.0-lodgings
+          tag=v0.6.0-endurance
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release already exists"
             exit 0
           fi
           gh release create "$tag" release-files/eldoria release-files/eldoria.exe \
-            --target "$RELEASE_SHA" --title "Eldoria v0.5.0 Lodgings" \
-            --notes "Rent a room at the Sleeping Griffin for 40 gold per in-game day. Follow the innkeeper to the room, collect your key and press E beside the guest bed to save and log out.
+            --target "$RELEASE_SHA" --title "Eldoria v0.6.0 Endurance" \
+            --notes "All classes spend energy on attacks, dashes and sprinting. Pause to recover or use an Energy Potion. Move during attacks, press back to cancel a sword strike and dash in the direction your swordsman faces. Enemies can finish more attacks and parries.
 
-          Once per rental, logging out at the guest bed restores health and class resource on your next login and grants 25% faster out-of-combat health recovery for ten minutes. Beds and tents no longer skip time to morning.
+          Create a Dwarf, choose shorter heights and adjust waist width. Layer jackets over shirts and try new menswear. This update also revises equipment grips, hair clearance, tail openings and body contours.
 
-          This update also adds denser nearby terrain on Ultra, filters roof and paving edges, and adjusts hand grips and finger contact for held items.
+          Remap actions, inventory and movement under Settings > Controls. The HUD groups action slots more closely. Graphics presets move up one quality level, with new Ultra anti-aliasing and more detailed nearby terrain.
 
           Choose eldoria.exe for Windows or eldoria for Linux. On Linux, run chmod +x eldoria before launching."
