@@ -39,12 +39,12 @@ struct Collection {
     accent: u32,
 }
 const SETS: [Collection; 6] = [
-    Collection { id: "swordsman", name: "Rose duelist", pieces: [&[24, 0, 3, 5, 16, 23, 10], &[0, 1, 2, 6, 13], &[1, 2, 6], &[0, 3]], mens: [10, 6, 0, 0], accent: 0x983957 },
-    Collection { id: "knight", name: "Dawn guard", pieces: [&[7, 2, 14, 19, 1], &[10, 3, 11], &[5, 1], &[2, 1]], mens: [1, 11, 0, 1], accent: 0x704055 },
-    Collection { id: "hunter", name: "Briar scout", pieces: [&[8, 4, 6, 12, 20], &[13, 6, 7, 9], &[6, 5, 0], &[1, 0, 4]], mens: [8, 6, 0, 1], accent: 0x63402d },
-    Collection { id: "mage", name: "Starfall", pieces: [&[13, 3, 5, 9, 14, 18, 22], &[4, 2, 5, 8, 12], &[7, 3, 4], &[3, 4]], mens: [9, 11, 0, 4], accent: 0x8770ad },
-    Collection { id: "alchemist", name: "Amber vial", pieces: [&[17, 0, 1, 9, 11, 21], &[1, 4, 8, 11, 12], &[3, 2, 7], &[0, 3]], mens: [9, 11, 0, 0], accent: 0x316763 },
-    Collection { id: "smith", name: "Ember forge", pieces: [&[19, 8, 10, 15, 21], &[3, 6, 7, 11], &[5, 4, 0], &[0, 1]], mens: [1, 11, 0, 0], accent: 0x492f37 },
+    Collection { id: "swordsman", name: "Rose duelist", pieces: [&[24, 0, 3, 5, 16, 23, 10, 25, 27, 29], &[0, 1, 2, 6, 13], &[1, 2, 6], &[0, 3]], mens: [10, 6, 0, 0], accent: 0x983957 },
+    Collection { id: "knight", name: "Dawn guard", pieces: [&[7, 2, 14, 19, 1, 26, 30], &[10, 3, 11], &[5, 1], &[2, 1]], mens: [1, 11, 0, 1], accent: 0x704055 },
+    Collection { id: "hunter", name: "Briar scout", pieces: [&[8, 4, 6, 12, 20, 26, 28, 29], &[13, 6, 7, 9], &[6, 5, 0], &[1, 0, 4]], mens: [8, 6, 0, 1], accent: 0x63402d },
+    Collection { id: "mage", name: "Starfall", pieces: [&[13, 3, 5, 9, 14, 18, 22, 25, 27, 30], &[4, 2, 5, 8, 12], &[7, 3, 4], &[3, 4]], mens: [9, 11, 0, 4], accent: 0x8770ad },
+    Collection { id: "alchemist", name: "Amber vial", pieces: [&[17, 0, 1, 9, 11, 21, 28, 30], &[1, 4, 8, 11, 12], &[3, 2, 7], &[0, 3]], mens: [9, 11, 0, 0], accent: 0x316763 },
+    Collection { id: "smith", name: "Ember forge", pieces: [&[19, 8, 10, 15, 21, 26, 29], &[3, 6, 7, 11], &[5, 4, 0], &[0, 1]], mens: [1, 11, 0, 0], accent: 0x492f37 },
 ];
 impl Collection {
     fn outfit(&self, female: bool) -> [u8; 4] {
@@ -140,7 +140,7 @@ impl Item {
     fn icon(self) -> &'static str {
         match (self.kind, self.id) {
             (SET, _) => "M5 8L12 4L16 9L20 4L27 8L24 15L21 13L21 19L25 28H7L11 19V13L8 15ZM11 18H21M14 13H18",
-            (TOP, 2 | 5 | 7 | 14 | 16 | 19) => "M7 6Q10 3 16 8Q22 3 25 6L22 18L24 25L16 29L8 25L10 18ZM13 11L19 15L13 19L19 23M19 11L13 15L19 19L13 23",
+            (TOP, 2 | 5 | 7 | 14 | 16 | 19 | 25 | 26) => "M7 6Q10 3 16 8Q22 3 25 6L22 18L24 25L16 29L8 25L10 18ZM13 11L19 15L13 19L19 23M19 11L13 15L19 19L13 23",
             (TOP, _) => "M4 10L11 5Q16 12 21 5L28 10L25 16L22 14V27H10V14L7 16ZM10 23H22",
             (BOTTOM, 11) => "M8 4H24L25 28H18L16 13L14 28H7ZM8 9H24",
             (BOTTOM, 6 | 7 | 9) => "M7 8H25L28 24H18L16 18L14 24H4ZM7 12H25",
@@ -217,9 +217,22 @@ impl Maker {
         if let Some(v) = seg(ui, x, y, w, &[(0, "Stand"), (1, "Walk"), (2, "Run")], b.motion) {
             b.motion = v;
         }
+        let layers = match self.look.wear.base_layers() {
+            (true, true) => "Both layers",
+            (true, false) => "Top only",
+            (false, true) => "Briefs only",
+            (false, false) => "None",
+        };
+        ui.text(x + w, *y - 13., BODY, 12.5, Align::Right, tint(FINE, 1.), &format!("Underwear · {layers}"));
         if b.kind == DYE {
             self.tailoring(ui, x, y, w);
             return;
+        }
+        if female && b.kind == TOP {
+            *y += 8.;
+            if let Some(v) = seg(ui, x, y, w, SHOW[0], self.look.wear.show) {
+                self.look.wear.show = v;
+            }
         }
         title(ui, x, y, "Class style");
         let mut filters = vec![(0, "Any")];
@@ -325,22 +338,42 @@ mod tests {
     }
 
     #[test]
-    fn outer_slots_replace_only_their_own_layer() {
+    fn mini_replaces_both_layers_and_toggling_is_reversible() {
         let b = Body::new(Build::default());
-        let mut look = Look { wear: base_layer(false), ..Default::default() };
         let covered = |look: &Look, p| {
             let spot = b.spot(p);
             dress_only(&b, look).iter().any(|g| !g.trim && (g.edge)(&spot) < 0.)
         };
-        let waist = v3(0., b.at.hip.y, 0.08);
+        let hips = v3(0., b.at.hip.y - 0.045, 0.08);
         let bust = v3(0.06, b.at.hip.y + 0.39, 0.13);
-        assert!(covered(&look, waist) && covered(&look, bust));
-        let skirt = catalogue(true, BOTTOM, 0, "mage")[0];
-        try_on(&mut look, 0, skirt);
-        assert!(!covered(&look, waist) && covered(&look, bust));
-        look.wear.underwear = true;
-        assert!(covered(&look, waist));
-        try_on(&mut look, 0, skirt);
-        assert_eq!(slots(look.wear), EMPTY);
+        for skirt in catalogue(true, BOTTOM, 0, "mage").into_iter().filter(|i| i.name.contains("miniskirt") || i.name == "Battle skirt") {
+            let mut look = Look { wear: base_layer(false), ..Default::default() };
+            assert!(covered(&look, hips) && covered(&look, bust));
+            try_on(&mut look, 0, skirt);
+            for keep in [false, true, false] {
+                look.wear.underwear = keep;
+                assert_eq!(covered(&look, hips), keep, "briefs with {}", skirt.name);
+                assert_eq!(covered(&look, bust), keep, "bra with {}", skirt.name);
+                assert_eq!(look.held(), if keep { Hold::Held } else { Hold::Free });
+            }
+            let top = catalogue(true, TOP, 0, "mage")[0];
+            try_on(&mut look, 0, top);
+            assert!(covered(&look, bust) && !covered(&look, hips));
+            try_on(&mut look, 0, top);
+            assert!(!covered(&look, bust));
+            try_on(&mut look, 0, skirt);
+            assert_eq!(slots(look.wear), EMPTY);
+            assert!(covered(&look, hips) && covered(&look, bust));
+        }
+    }
+
+    #[test]
+    fn open_regalia_respects_the_same_checkbox() {
+        let b = Body::new(Build::default());
+        let hip = b.spot(v3(0., b.at.hip.y - 0.045, 0.08));
+        for keep in [true, false] {
+            let l = Look { wear: Wear { own: 1, show: 3, ..base_layer(keep) }, ..Default::default() };
+            assert_eq!(dress_only(&b, &l).iter().any(|g| !g.trim && (g.edge)(&hip) < 0.), keep);
+        }
     }
 }

@@ -229,6 +229,23 @@ pub fn dress(b: &Body, l: &Look) -> Dressed {
     d.sort_by_key(|q| q.kind == Kind::Cape);
     Dressed { wear, drapes: d }
 }
+impl Wear {
+    /// Resolve both base layers from the current outfit, independent of equip
+    /// order. A mini replaces the whole set unless the player pins it.
+    pub fn base_layers(&self) -> (bool, bool) {
+        if !self.chosen {
+            return (false, false);
+        }
+        if self.underwear {
+            return (true, true);
+        }
+        if self.own != 2 || matches!(self.bottom, 0..=4 | 10 | 13) {
+            return (false, false);
+        }
+        (self.top == BASE, self.bottom == BASE)
+    }
+}
+
 /// What the clothes someone wears do to a bust, and whether they end on it.
 pub fn hold(l: &Look) -> (Hold, bool) {
     let w = &l.wear;
@@ -239,12 +256,15 @@ pub fn hold(l: &Look) -> (Hold, bool) {
     };
     match o {
         Outfit::Own => match w.top {
+            BASE if !w.base_layers().0 => (Hold::Free, false),
             BASE => (Hold::Held, false),
             0 | 4 | 10 if w.underwear => (Hold::Held, false),
             0 | 4 | 10 => (Hold::Free, false),
             2 | 7 | 14 => (Hold::Lifted, true),
             3 => (Hold::Band, true),
-            5 | 16 => (Hold::Pressed, true),
+            5 | 16 | 25 => (Hold::Pressed, true),
+            26 | 28 | 30 => (Hold::Pressed, false),
+            27 | 29 => (Hold::Lifted, false),
             6 | 20 => (Hold::Apart, false),
             21 => (Hold::Pressed, false),
             23 => (Hold::Pressed, true),
@@ -276,12 +296,8 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
         _ => look.outfit,
     };
     let mut w = Vec::new();
-    if wear.chosen {
-        let custom = o == Outfit::Own;
-        let top = wear.underwear || (custom && wear.top == BASE);
-        let bottom = wear.underwear || (custom && wear.bottom == BASE);
-        foundation(b, top, bottom, &mut w);
-    }
+    let (top, bottom) = wear.base_layers();
+    foundation(b, top, bottom, &mut w);
     w.extend(whole(b, o, main, second, &wear, hang));
     if wear.chosen {
         let (metal, edge) = METALS[(wear.tier as usize).min(13)];
@@ -545,7 +561,7 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             let deep = main.lit(0.62);
             let open = show > 1;
             let sweet = b.edge_line();
-            if !own || open { w.push(under(if open { pale } else { DARK })); }
+            if !own { w.push(under(if open { pale } else { DARK })); }
             if f {
                 let low = if show > 2 { 0.300 } else { 0.10 };
                 let d = [0.0, 0.115, 0.0, 0.0][show as usize];
@@ -612,7 +628,7 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             let transfer = if wear.underwear { 0.18 } else { 1.0 };
             if wear.top != BASE {
                 own_top(b, main, wear, show, hang, &mut w);
-                if matches!(wear.top, 4 | 11 | 18 | 20 | 21 | 24) {
+                if matches!(wear.top, 4 | 11 | 18 | 20 | 21 | 24 | 27..=29) {
                     fitted(&mut w, 0.80 * transfer);
                 }
             }
@@ -1034,7 +1050,81 @@ fn own_top(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Vec<G
                 o
             }).trim().detail(0.42));
         }
+        25..=30 if f => crop(b, main, wear, k, w),
         _ => w.push(shirt(CREAM, waist - 0.05, depth, long, 0.0)),
+    }
+}
+/// Six short cuts. Use the supported bust as the reference for the neckline
+/// and hem, so changing size or support does not move a cup off its centre.
+fn crop(b: &Body, main: Rgb, wear: &Wear, k: usize, w: &mut Vec<Garment>) {
+    let (c, r) = b.chest();
+    let at = b.at;
+    let neck = at.neck - at.hip.y;
+    let kind = wear.top;
+    let hem = b.low() - [0.066, 0.032, 0.019, 0.011][k];
+    let dip = c.y - r * [0.04, 0.57, 0.76, 0.89][k];
+    let gap = c.x * [0.12, 0.44, 0.57, 0.68][k];
+    let edge = if matches!(kind, 26 | 28 | 30) { GOLD } else { main.mix(CREAM, 0.64) };
+    let accent = wear.accent;
+    let opening = move |s: &Spot| {
+        let t = (s.y - dip) / (c.y - dip).max(0.018);
+        let half = match kind {
+            // A rounded sweetheart, a straight V and a wide scoop.
+            25 => gap * (1.0 - (1.0 - t.clamp(0., 1.)).powi(2)),
+            26 | 27 => gap * t.clamp(0., 1.) + (s.y - c.y).max(0.) * if kind == 27 { 0.56 } else { 0.40 },
+            28 => gap * ease(0., 1., t) * ease(neck + 0.035, c.y + r * 0.45, s.y),
+            29 => gap * ease(0., 0.8, t) + 0.42 * (s.y - c.y).max(0.),
+            _ => gap * (1.0 - ((s.y - c.y) / (c.y - dip).max(0.025)).abs()).max(0.),
+        };
+        let close = match kind {
+            28 => s.y - neck - 0.025,
+            30 => s.y - c.y - (c.y - dip).max(0.025),
+            _ => -1.0,
+        };
+        (half - s.p.x).min(s.y - dip).min(s.p.z + 0.003).min(-close)
+    };
+    let outline = move |s: &Spot| {
+        let x = s.p.x;
+        let upper = match kind {
+            25 => s.y - (c.y + r * (0.32 + 0.32 * bump(x, c.x, r * 0.72))),
+            26 => (s.y - c.y - r * 0.50).min((x - 0.099).abs() - 0.022),
+            27 => s.y - neck - 0.004,
+            28 => (s.y - c.y - r * 0.24).min((x - lerp(c.x, 0.034, ease(c.y, neck, s.y))).abs() - 0.023),
+            29 => (s.y - c.y - r * 0.43 - 0.013 * s.side * ease(0., 0.05, x)).min(0.063 - x * s.side),
+            _ => (s.y - c.y - r * 0.42).min(x + 0.48 * (s.y - c.y) - 0.130),
+        };
+        let back = if kind == 27 { neck } else { c.y + 0.032 };
+        let top = if matches!(kind, 28 | 30) { lerp(s.y - back, upper, ease(-0.02, 0.012, s.p.z)) } else { upper };
+        let hemline = if kind == 26 { hem - 0.031 * bump(x, 0., 0.057) } else { hem };
+        let torso = (hemline - s.y).max(top).max(s.hole);
+        let cloth = if kind == 27 { torso.min((-s.hole - 0.006).max(s.arm - at.upper + 0.04)) } else { torso };
+        cloth.max(s.y - neck - 0.024).max(opening(s))
+    };
+    let body = garment(main, 0.0062, outline).snug(0.020);
+    w.push(match kind {
+        26 => body.of(mat::WOOD),
+        27 => body.loose(|s| 0.006 + 0.022 * bump(s.arm, 0.085, 0.064) * ease(0., 0.045, s.hole)),
+        29 => body.of(mat::KNIT),
+        _ => body,
+    });
+    // Bind the cut edge and the lower band to the very same surface.
+    w.push(garment(edge, 0.0081, move |s| (outline(s) + 0.004).abs().max(0.005 - s.p.z).max(s.hole + 0.010) - 0.0045).snug(0.020).trim());
+    w.push(garment(accent, 0.0084, move |s| band(s.y, hem + 0.011, 0.009).max(s.hole).max(outline(s))).snug(0.020).trim());
+    match kind {
+        25 => {
+            for y in [0.105, 0.132] {
+                w.push(garment(main, 0.005, move |s| band(s.arm, y, 0.007).max(-s.hole).max(s.off - 0.016)).snug(0.0).trim());
+            }
+        }
+        26 => lacing(b, hem - 0.014, dip - 0.004, w),
+        27 => w.push(garment(accent, 0.009, move |s| band(s.arm, at.upper - 0.049, 0.010).max(-s.hole)).trim()),
+        28 | 30 => {
+            w.push(garment(accent, 0.006, move |s| band(s.y, neck + 0.019, 0.010)).snug(0.008).trim());
+            gem(b, neck + 0.017, 0., 0.62, main, w);
+        }
+        _ => {
+            w.push(garment(accent, 0.006, move |s| band(s.arm, 0.086, 0.022).max(-s.hole).max(s.side * 0.05).max(s.off - 0.016)).snug(0.0));
+        }
     }
 }
 /// Straps over the shoulders.
@@ -1053,7 +1143,7 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
     let two = wear.accent;
     let shin = at.thigh + at.shin;
     // with a bare waist it sits lower
-    let bare = f && show > 1 && matches!(wear.top, 4..=7 | 11 | 13 | 15 | 18..=20 | 22 | 24);
+    let bare = f && (matches!(wear.top, 25..=30) || (show > 1 && matches!(wear.top, 4..=7 | 11 | 13 | 15 | 18..=20 | 22 | 24)));
     let y = if f { if bare { 0.080 } else { 0.118 } } else { 0.090 };
     let cut_ = [-0.030, 0.0, 0.008, 0.016][show.min(3) as usize];
     // how long a miniskirt is: it ends a hand below the hips and no lower
@@ -1242,6 +1332,32 @@ fn lacing(b: &Body, lo: f32, hi: f32, w: &mut Vec<Garment>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_tops_follow_the_supported_bust_and_leave_the_waist_open() {
+        for top in 25..=30 {
+            for size in [0.1, 0.55, 0.95] {
+                let mut look = Look { wear: Wear { chosen: true, own: 2, top, bottom: 0, legs: 0, shoes: 5, ..Default::default() }, ..Default::default() };
+                look.build.bust = size;
+                (look.build.hold, look.build.edge) = hold(&look);
+                let b = Body::new(look.build);
+                let (c, r) = b.chest();
+                for show in 1..=3 {
+                    look.wear.show = show;
+                    let clothes = dress_only(&b, &look);
+                    let covered = |x, y, z| {
+                        let spot = b.spot(v3(x, b.at.hip.y + y, z));
+                        clothes.iter().any(|g| !g.trim && (g.edge)(&spot) < 0.)
+                    };
+                    assert!(!covered(0., 0.145, 0.075), "waist {top} {size} {show}");
+                    assert!(!covered(0., c.y, 0.090), "neckline {top} {size} {show}");
+                    for side in [-1., 1.] {
+                        assert!(covered(side * c.x, c.y, c.z + r), "cup {top} {size} {show}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn layers_soften_relief_and_rigid_pieces_hide_it() {
