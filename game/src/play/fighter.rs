@@ -354,6 +354,24 @@ impl Play {
     }
     /// Someone's keys, from what they have learned.
     pub fn refit(&mut self) {
+        // Older saves could contain a birth gift without a key binding.
+        // Repair once, preserving any bindings the player already chose.
+        if !self.s.on("gifts.bound") {
+            let cls = self.s.cls();
+            for t in data::LIBRARY.iter().filter(|t| t.cls == cls) {
+                if self.s.word(&format!("gift.{}", t.id)).is_empty() || !self.s.knows(t.id) {
+                    continue;
+                }
+                let keys = ["rmb", "z", "x", "c", "r", "g", "v", "t", "q"];
+                if keys.iter().any(|k| self.s.word(&format!("slot.{cls}.{k}")) == t.id) {
+                    continue;
+                }
+                if let Some(k) = t.slots.iter().copied().find(|k| self.s.word(&format!("slot.{cls}.{k}")).is_empty()) {
+                    self.s.say(&format!("slot.{cls}.{k}"), t.id);
+                }
+            }
+            self.s.set("gifts.bound", 1.0);
+        }
         let s = &self.s;
         let cls = s.cls();
         let mut l: Vec<(&'static str, &'static str)> = Vec::new();
