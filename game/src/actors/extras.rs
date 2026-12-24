@@ -66,6 +66,15 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
             let (p, d) = on(b, s * 1.25, 1.35 - side * 0.8, 0.006);
             let up = (v3(d.x * 0.8, 1.2, -0.05)).norm();
             let x = v3(up.y, -up.x, 0.).norm();
+            // Small tufts soften the rim and hide the seam at the scalp.
+            if !e.shaved {
+                for j in 0..5 {
+                    let t = j as f32 / 4.0;
+                    let a = p + x * ((t - 0.5) * wide * 1.15);
+                    let tip = a + up * (0.021 + 0.012 * (t * PI).sin()) + d * 0.005;
+                    h.next().bar(a, tip, 0.007, 0.0007, 5, fur.lit(0.90 + t * 0.18), mat::HAIR);
+                }
+            }
             for (k, col, fwd) in [(1.0, fur, 0.0f32), (0.68, fur.mix(hex(0xf6c8c0), 0.7), 0.014)] {
                 let n = 9;
                 h.next();
@@ -269,17 +278,18 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
         out.push((HIPS, t.upload()));
     }
     if e.wings > 0.0 {
-        out.push((CHEST, wings(b, e.wings, hide).upload()));
+        let cape = if l.wear.cape.is_some() || l.outfit == Outfit::Coat { 0.085 } else { 0.035 };
+        out.push((CHEST, wings(b, e.wings, hide, cape).upload()));
     }
     out
 }
 /// Bat wings between the shoulder blades, half folded.
-fn wings(b: &Body, k: f32, hide: Rgb) -> Builder {
+fn wings(b: &Body, k: f32, hide: Rgb, clearance: f32) -> Builder {
     let mut w = Builder::new();
     let y = b.at.shoulder.y - b.at.chest - 0.02;
     let z = b.ring(b.at.shoulder.y - 0.06, PI, 0.0).z;
     for s in [-1.0f32, 1.0] {
-        let root = v3(s * 0.045, y, z + 0.006);
+        let root = v3(s * 0.045, y, z - clearance);
         let p = |x: f32, up: f32, d: f32| root + v3(s * x * k, up * k, d * (0.6 + 0.4 * k));
         let wrist = p(0.27, 0.33, -0.15);
         let tips = [p(0.62, 0.20, -0.26), p(0.64, -0.14, -0.28), p(0.47, -0.42, -0.25), p(0.20, -0.46, -0.16)];
@@ -307,6 +317,7 @@ fn wings(b: &Body, k: f32, hide: Rgb) -> Builder {
             }
         }
         let bone = hide.lit(0.62);
+        w.next().bar(root + v3(0., 0., clearance + 0.008), root, 0.026, 0.020, 8, bone, mat::PLAIN);
         w.next().bar(root, wrist, 0.020, 0.013, 8, bone, mat::PLAIN);
         for t in tips {
             w.next().bar(wrist, t, 0.0095, 0.0025, 6, bone, mat::PLAIN);

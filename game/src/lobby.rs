@@ -282,6 +282,7 @@ pub struct Maker {
     err: String,
     /// Which palette stands open: hue, colour and light.
     mix: Option<(&'static str, [f32; 3])>,
+    orbiting: bool,
     yaw: f32,
     pitch: f32,
     tilt: f32,
@@ -344,7 +345,7 @@ impl Maker {
         let (coat, cape, _) = dyes("swordsman");
         let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
         look.wear = wardrobe::base_layer(false);
-        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
+        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
     /// How the figure looks with what is chosen now.
     fn worn(&self) -> Look {
@@ -360,19 +361,30 @@ impl Maker {
         self.time += dt;
         let want = self.worn();
         let armed = self.page == 3;
-        if self.model.as_ref().is_none_or(|m| m.1 != want) {
+        // Height is a uniform world scale and needs no new sculpt.
+        let sculpt = Look { tall: 0.5, ..want };
+        if let Some((m, old)) = &mut self.model {
+            m.scale = want.scale();
+            old.tall = want.tall;
+        }
+        if self.model.as_ref().is_none_or(|m| Look { tall: 0.5, ..m.1 } != sculpt) {
             // one at a time: while one is being made, further wishes wait
-            if let Some(c) = a.studio.latest(&want) {
+            if let Some(c) = a.studio.latest(&sculpt) {
                 let mut p = Person::new(c, Stance::None, 0.31);
                 if let Some((old, _)) = &mut self.model {
                     let spread = p.anim.spread;
                     std::mem::swap(&mut p.anim, &mut old.anim);
                     p.anim.spread = spread;
                 }
+                p.scale = want.scale();
                 self.model = Some((p, want));
             }
         }
-        if input.buttons[0] && !panel && !input.pressed[0] {
+        if input.pressed[0] {
+            self.orbiting = !panel;
+        }
+        if !input.buttons[0] { self.orbiting = false; }
+        if self.orbiting && input.buttons[0] && !input.pressed[0] {
             self.yaw += input.drag[0] * 0.012;
             self.pitch = (self.pitch + input.drag[1] * 0.009).clamp(-1.15, 1.35);
         }
@@ -694,6 +706,10 @@ impl Maker {
             title(ui, x, y, "Face");
             if let Some(v) = seg(ui, x, y, w, &[(0, "Mostly human"), (1, "Full beast")], self.look.extra.full as u8) {
                 self.look.extra.full = v == 1;
+            }
+            title(ui, x, y, "Coat");
+            if let Some(v) = seg(ui, x, y, w, &[(0, "Furred"), (1, "Shaved")], self.look.extra.shaved as u8) {
+                self.look.extra.shaved = v == 1;
             }
             title(ui, x, y, "Fur");
             if let Some(Some(c)) = self.colours(ui, "fur", x, y, w, &FUR, Some(self.look.extra.fur), false) {

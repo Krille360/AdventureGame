@@ -125,6 +125,7 @@ impl Garment {
 }
 
 pub struct Skin {
+    pub fur: bool,
     pub colour: Rgb,
     pub warm: Rgb,
 }
@@ -135,6 +136,7 @@ fn shade(c: Rgb, warm: Rgb, open: f32) -> Rgb {
 }
 /// Sculpts body and clothes. `fine` is the size of the smallest detail: 1 for the hero, more for a crowd.
 pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
+    let skin_mat = if skin.fur { 28 } else { mat::SKIN };
     let at = b.at;
     let l = at.upper + at.fore;
     let top = b.skull.y + 0.16 * b.big;
@@ -209,7 +211,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         eprintln!("body {} head {} hand {} clothes {:?}", bs.idx.len() / 3, hs.idx.len() / 3, fs.idx.len() / 3, ws.iter().map(|w| w.idx.len() / 3).collect::<Vec<_>>());
     }
     let mut m = Model::default();
-    m.add(&bs, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
+    m.add(&bs, |p, n| vert_(p, n, tint(p, n), skin_mat, 1, NO_FACE));
     m.prune(0, |p| {
         let s = b.spot(p);
         wear.iter().any(|g| !g.trim && (g.edge)(&s) < -0.022)
@@ -223,12 +225,12 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         let k2 = if q.y > -0.086 * b.big { 0.68 * ease(-0.01, 0.03, q.z) } else { 0.0 };
         let n = n.lerp(calm, k2).norm();
         let c = if q.y > -0.080 * b.big && q.z > 0.0 { skin.colour } else { shade(skin.colour, skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026) };
-        vert_(p, n, c, mat::SKIN, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })
+        vert_(p, n, c, skin_mat, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })
     });
-    m.add(&fs, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
+    m.add(&fs, |p, n| vert_(p, n, tint(p, n), skin_mat, 1, NO_FACE));
     let mut other = Shape { pos: fs.pos.iter().map(|p| v3(-p.x, p.y, p.z)).collect(), normal: fs.normal.iter().map(|n| v3(-n.x, n.y, n.z)).collect(), idx: fs.idx.clone() };
     other.idx.chunks_mut(3).for_each(|t| t.swap(1, 2));
-    m.add(&other, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
+    m.add(&other, |p, n| vert_(p, n, tint(p, n), skin_mat, 1, NO_FACE));
     for (i, (g, s)) in wear.iter().zip(&ws).enumerate() {
         if matches!(g.mat, mat::NET | mat::SHEER) {
             // the skin itself, with threads drawn on it

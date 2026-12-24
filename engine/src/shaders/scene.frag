@@ -60,7 +60,7 @@ void main(){
   float quality=uSurfaces/3.;
   float detail=quality*(1.-smoothstep(12.,56.+14.*uSurfaces,range));
   vec2 wall=projectPlane(vPos,n);
-  bool skin=vMat==1.||vMat==19.||vMat==25.;
+  bool skin=vMat==1.||vMat==19.||vMat==25.||vMat==28.;
   if(vMat==19.||vMat==25.){
     // the pattern repeats, so whole steps of 64 and 256 can carry the colour of the thread
     float k=floor((vUv.x+32.)/64.), b=floor((vUv.y+64.)/256.); vec3 th=vec3(floor(k/16.),mod(k,16.),b)/15.; th*=th;
@@ -74,7 +74,17 @@ void main(){
       float e=1.-abs(dot(normalize(vNorm),normalize(uEye-vPos))); c=mix(c,th,.50+.42*smoothstep(.15,.95,e));
     }
   }
-  if(vMat==1.){
+  if(vMat==1.||vMat==28.){
+    if(vMat==28.){
+      // Short coat in rest space follows the figure through animation.
+      vec2 fur=vec2(vLocal.x+vLocal.z*.71,vLocal.y);
+      float fw=max(fwidth(fur.x)*440., fwidth(fur.y)*95.);
+      float fine=1.-smoothstep(.45,1.8,fw);
+      float coarse=1.-smoothstep(.45,1.8,fw*.22);
+      float strands=noise(fur*vec2(440.,95.));
+      float tufts=noise(fur*vec2(96.,21.)+vec2(8.,3.));
+      c*=1.+fine*(strands-.5)*.32+coarse*(tufts-.5)*.24;
+    }
     if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw); c=mix(c,f.rgb,f.a); }
   } else if(vMat==13.) c=texture(uFace,vUv).rgb;
   else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*smoothstep(.10,.02,abs(t-.55)); gloss=.35; }

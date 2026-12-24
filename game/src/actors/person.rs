@@ -46,6 +46,7 @@ pub struct Extra {
     pub makeup: bool,
     /// The whole head of an animal instead of only its ears.
     pub full: bool,
+    pub shaved: bool,
     pub fur: Rgb,
     pub wings: f32,
     pub horn: Rgb,
@@ -95,7 +96,7 @@ impl Default for Wear {
 }
 impl Default for Extra {
     fn default() -> Self {
-        Extra { kin: 0, horns: 0.0, crown: false, helm: false, beard: false, glasses: false, scar: false, makeup: false, full: false, fur: hex(0x8a8790), wings: 0.0, horn: hex(0x2a1f28), mark: hex(0) }
+        Extra { kin: 0, horns: 0.0, crown: false, helm: false, beard: false, glasses: false, scar: false, makeup: false, full: false, shaved: false, fur: hex(0x8a8790), wings: 0.0, horn: hex(0x2a1f28), mark: hex(0) }
     }
 }
 impl Default for Look {
@@ -126,7 +127,7 @@ impl Look {
     fn whole(mut self) -> Look {
         if self.extra.full && self.extra.kin > 0 {
             self.build.muzzle = true;
-            self.skin = self.extra.fur;
+            if !self.extra.shaved { self.skin = self.extra.fur; }
         } else if self.skin.0 > 0xd8 && self.skin.2 > 0x70 {
             // fair skin is drawn paler and rosier than its swatch
             self.skin = self.skin.mix(hex(0xfff0ea), 0.50);
@@ -184,13 +185,13 @@ impl Draft {
         let look = look.whole();
         let time = std::time::Instant::now();
         let body = Body::new(look.build);
-        let skin = Skin { colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
+        let skin = Skin { fur: look.extra.kin > 0 && look.extra.full && !look.extra.shaved, colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
         let d = garments(&body, &look);
         let mut model = sculpt(&body, &skin, &d, fine);
         if std::env::var("COUNT").is_ok() {
             eprintln!("without hair {} after {:?}", model.idx.len() / 3, time.elapsed());
         }
-        let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine);
+        let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine, look.extra.horns, look.extra.kin);
         if std::env::var("COUNT").is_ok() {
             eprintln!("fine {fine}: {} triangles after {:?}", model.idx.len() / 3, time.elapsed());
         }

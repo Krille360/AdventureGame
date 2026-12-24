@@ -287,7 +287,7 @@ pub fn look_text(l: &Look) -> String {
     o += &format!("face {} {} {} {} {} {}\n", l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall);
     let e = &l.extra;
     o += &format!("extra {} {} {} {} {}\n", e.kin, e.horns, e.crown as u8, e.helm as u8, e.beard as u8);
-    o += &format!("marks {} {} {} {} {} {} {} {}\n", e.glasses as u8, e.scar as u8, e.makeup as u8, e.full as u8, e.wings, c(e.fur), c(e.horn), c(e.mark));
+    o += &format!("marks {} {} {} {} {} {} {} {} {}\n", e.glasses as u8, e.scar as u8, e.makeup as u8, e.full as u8, e.wings, c(e.fur), c(e.horn), c(e.mark), e.shaved as u8);
     let w = &l.wear;
     let some = |c_: Option<Rgb>| c_.map_or("none".into(), c);
     o += &format!("dress {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", w.own, w.top, w.bottom, w.legs, w.shoes, w.show, w.hat as u8, w.chosen as u8, c(w.accent), c(w.leg), c(w.shoe), some(w.cape), some(w.scarf), w.hold, w.underwear as u8, w.lingerie[0], w.lingerie[1]);
@@ -321,6 +321,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             (e.glasses, e.scar, e.makeup, e.full) = (on(0), on(1), on(2), on(3));
             e.wings = w.get(4).and_then(|t| t.parse::<f32>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, 2.0);
             (e.fur, e.horn, e.mark) = (c(5, e.fur), c(6, e.horn), c(7, e.mark));
+            e.shaved = on(8);
         }
         "dress" => {
             let w: Vec<&str> = v.split(' ').collect();

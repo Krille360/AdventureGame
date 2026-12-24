@@ -69,7 +69,20 @@ struct Lock {
     free: bool,
 }
 
+// Coordinates in the scalp frame, shared with the horn roots.
+fn horn_root(b: &Body, sign: f32) -> Vec3 {
+    let a = sign * 0.62;
+    let d = v3(a.sin() * 0.95f32.cos(), 0.95f32.sin(), a.cos() * 0.95f32.cos());
+    let mut r = 0.22 * b.big;
+    for _ in 0..18 {
+        r -= (b.skin(b.skull + d * r, 0.04) + 0.006) * 0.7;
+    }
+    d * (r / b.big)
+}
 pub struct Hair<'a> {
+    horn: f32,
+    kin: u8,
+    roots: [Vec3; 2],
     b: &'a Body,
     m: &'a mut Model,
     colour: Rgb,
@@ -178,6 +191,20 @@ impl Hair<'_> {
             }
             d = d.lerp(want.norm(), 0.55).norm();
             p += d * ds;
+            if self.horn > 0.0 {
+                for (idx, sign) in [-1.0, 1.0].into_iter().enumerate() {
+                    let root = self.roots[idx];
+                    let axis = v3(sign * 0.7, 0.9, -0.3).norm();
+                    let t = (p - root).dot(axis).clamp(-0.008, 0.07 * self.horn);
+                    let c = root + axis * t;
+                    let delta = p - c;
+                    let radius = 0.023 * (0.7 + 0.3 * self.horn) + 0.008;
+                    if delta.len() < radius {
+                        let side = if delta.len() > 0.0001 { delta.norm() } else { v3(0., 0., -1.) };
+                        p = c + side * radius;
+                    }
+                }
+            }
             // combed hair keeps to the head all the way
             let loose = scalp(p) - h;
             if l.curl == [0.0, 0.0] && !l.free && loose > 0.0 && l.keep < 1.0 {
@@ -298,7 +325,17 @@ impl Hair<'_> {
             let a = q.x.abs().atan2(q.z + 0.014);
             let ear = egg(v3(q.x.abs(), q.y, q.z), v3(0.082, -0.018, -0.013), v3(0.020, 0.026, 0.019));
             let strands = 0.0016 * (a * 34.0 + (q.y * 60.0).sin() * 0.4).sin() * ease(0.10, 0.04, q.y);
-            cut(cut(scalp(q) - thick - strands, line(a) - q.y, 0.006), -ear, 0.004)
+            let cap = cut(scalp(q) - thick - strands, line(a) - q.y, 0.006);
+            let cap = if self.kin > 0 {
+                // Leave room where the animal ears emerge above the temples.
+                let base = egg(v3(q.x.abs(), q.y, q.z), v3(0.066, 0.086, -0.035), v3(0.032, 0.030, 0.036));
+                cut(cap, -base, 0.004)
+            } else if matches!(self.b.b.race, Race::Human | Race::Beast) { cut(cap, -ear, 0.004) } else { cap };
+            if self.horn > 0.0 {
+                let root = self.roots[1];
+                let hole = (v3(q.x.abs(), q.y, q.z) - root).len() - 0.026 * (0.7 + 0.3 * self.horn);
+                cut(cap, -hole, 0.003)
+            } else { cap }
         };
         let s = carve(f, v3(-0.11, -0.10, -0.13), v3(0.11, 0.145, 0.105), 0.0050 * self.fine);
         let base = self.m.verts.len() as u32;
@@ -357,7 +394,7 @@ impl Hair<'_> {
     }
 }
 
-pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine: f32) -> Chains {
+pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine: f32, horn: f32, kin: u8) -> Chains {
     let mut chains = Chains::default();
     let at = |q: Vec3| b.skull + q * b.big;
     let string = |a: Vec3, z: Vec3| (0..=LINKS).map(|i| at(a.lerp(z, i as f32 / LINKS as f32))).collect::<Vec<_>>();
@@ -401,7 +438,8 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
     if style == Style::Bald {
         return chains;
     }
-    let mut h = Hair { b, m, colour, part: 60, chains, seed: Rng::new(seed), fine };
+    let roots = if horn > 0.0 { [horn_root(b, -1.0), horn_root(b, 1.0)] } else { [Vec3::ZERO; 2] };
+    let mut h = Hair { horn, kin, roots, b, m, colour, part: 60, chains, seed: Rng::new(seed), fine };
     let table = |p: &'static [(f32, f32)]| {
         move |a: f32| {
             let i = p.iter().position(|q| q.0 >= a).unwrap_or(p.len() - 1).max(1);
