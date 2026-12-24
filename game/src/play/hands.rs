@@ -73,7 +73,7 @@ impl Play {
                 self.mm(id).wish = None;
             }
             self.men[0].wish = None;
-            self.men[0].sprint = false;
+            (self.men[0].sprint, self.men[0].rush) = (false, false);
             return;
         }
         let sens = self.s.f("sens").clamp(0.2, 3.0);
@@ -97,10 +97,32 @@ impl Play {
         let alive = self.men[0].alive;
         let wish = f * z + r * x;
         let run = input.held.contains(&key::LSHIFT);
+        // Shift held goes fast. Struck twice while going forward it turns into a run that needs no holding,
+        // and which ends when one stops, strikes Shift again or is out of breath.
+        self.taps.0 += dt;
+        let ahead = z > 0.0 && alive;
+        if !run {
+            self.taps.1 = false;
+        }
         let h = &mut self.men[0];
+        if !ahead || h.energy < 4.0 || h.guard > 0.0 || h.draw.is_some() {
+            h.rush = false;
+        }
+        if input.hit.contains(&key::LSHIFT) {
+            if h.rush {
+                // this stroke only ends the run: one walks on, however long it is held
+                (h.rush, self.taps) = (false, (9.0, true));
+            } else if ahead && self.taps.0 < 0.34 && h.energy >= 4.0 {
+                h.rush = true;
+                self.taps = (9.0, true);
+            } else {
+                self.taps.0 = 0.0;
+            }
+        }
+        let run = run && !self.taps.1;
         h.wish = (alive && wish.flat() > 0.01).then_some(wish);
         if k(key::S) || k(key::DOWN) { h.retreat(); }
-        h.sprint = run && h.energy >= 4. && h.wish.is_some() && h.guard <= 0.0 && h.draw.is_none();
+        h.sprint = (run || h.rush) && h.energy >= 4. && h.wish.is_some() && h.guard <= 0.0 && h.draw.is_none();
         self.reeling = input.buttons[0] || input.held.contains(&key::E) || input.held.contains(&key::SPACE);
         if input.lost {
             self.release_all();
@@ -131,7 +153,7 @@ impl Play {
             }
             return;
         }
-        if k(key::SPACE) && run && self.s.on("spell.skywalk") && alive && self.men[0].mount.is_none() {
+        if k(key::SPACE) && input.held.contains(&key::LSHIFT) && self.s.on("spell.skywalk") && alive && self.men[0].mount.is_none() {
             let hero = &mut self.men[0];
             if hero.buffs.remove("skywalk").is_some() {
                 hero.vy = 0.0;

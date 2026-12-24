@@ -478,7 +478,7 @@ impl Play {
     }
     /// Fires one can warm oneself or cook by.
     pub fn fires(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
-        self.w.built.fires.iter().map(|f| (f.pos, f.size)).chain(self.camp.fire.iter().map(|f| (f.0, 0.62))).chain(self.shop_fires.iter().copied())
+        self.w.built.fires.iter().map(|f| (f.pos, f.size)).chain(self.camp.fire.iter().map(|f| (f.0, 0.62))).chain(self.bivouacs.iter().filter(|b| b.lit).map(|b| (b.fire, 0.62))).chain(self.shop_fires.iter().copied())
     }
     pub fn near_fire(&self, r: f32) -> Option<Vec3> {
         let p = self.men[0].pos;

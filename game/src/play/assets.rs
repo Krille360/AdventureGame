@@ -115,6 +115,7 @@ pub struct Assets {
     pub guest_door: gl::Mesh,
     pub stairs: gl::Mesh,
     pub tent: gl::Mesh,
+    pub log: gl::Mesh,
     pub bob: gl::Mesh,
     pub thread: gl::Mesh,
 }
@@ -381,7 +382,10 @@ fn hearth() -> Builder {
     let mut b = Builder::new();
     for i in 0..9 {
         let a = i as f32 / 9.0 * TAU;
-        b.next().block(v3(a.sin() * 0.52, 0.08, a.cos() * 0.52), v3(0.26, 0.20, 0.22), v3(0.2 * a, a, 0.1), hex([0x8b858f, 0x9a949c, 0x7b7580][i % 3]), mat::STONE);
+        let k = 0.9 + 0.2 * (i as f32 * 2.3).sin();
+        b.next().push(Mat4::trs(v3(a.sin() * 0.52, 0.07, a.cos() * 0.52), Quat::euler(v3(0.2 * a, a, 0.1)), Vec3::ONE));
+        b.ball(Vec3::ZERO, v3(0.165, 0.115 * k, 0.135 * k), hex([0x8b858f, 0x9a949c, 0x7b7580][i % 3]), mat::PLAIN, 9);
+        b.pop();
     }
     for i in 0..4 {
         let a = i as f32 / 4.0 * TAU + 0.4;
@@ -391,36 +395,86 @@ fn hearth() -> Builder {
     b.next().ball(v3(0., 0.08, 0.), v3(0.26, 0.08, 0.26), hex(0xff9a40), mat::GLOW, 8);
     b
 }
+/// Cloth with two sides that are a thumb's breadth apart, so that neither shines through the other.
+fn canvas(b: &mut Builder, n: usize, m: usize, c: impl Fn(f32, f32) -> Rgb, f: impl Fn(f32, f32) -> Vec3) {
+    b.next();
+    let e = 0.01;
+    for side in [1.0f32, -1.0] {
+        let base = b.verts.len() as u32;
+        for j in 0..=m {
+            for i in 0..=n {
+                let (u, v) = (i as f32 / n as f32, j as f32 / m as f32);
+                let d = |a: f32, q: f32| f((u + a).clamp(0.0, 1.0), (v + q).clamp(0.0, 1.0));
+                let k = (d(e, 0.0) - d(-e, 0.0)).cross(d(0.0, e) - d(0.0, -e)).norm() * side;
+                b.verts.push(vert(f(u, v) + k * 0.007, k, c(u, v).lit(if side > 0.0 { 1.0 } else { 0.72 }), mat::CLOTH, b.part));
+            }
+        }
+        for j in 0..m as u32 {
+            for i in 0..n as u32 {
+                let a = base + j * (n as u32 + 1) + i;
+                let (q, r, t) = (a + 1, a + n as u32 + 1, a + n as u32 + 2);
+                b.idx.extend(if side > 0.0 { [a, q, r, q, t, r] } else { [a, r, q, q, r, t] });
+            }
+        }
+    }
+}
 fn tent() -> Builder {
     let mut b = Builder::new();
-    let (hide, pole) = (hex(0xc9a878), hex(0x6b4a38));
+    let (hide, pole, rope) = (hex(0xc9a878), hex(0x6b4a38), hex(0xd9c9a0));
     let (h, w, l) = (1.9, 1.45, 1.55);
+    // the ridge hangs a little between the poles
+    let ridge = move |z: f32| h - 0.07 * (1.0 - (z / l).powi(2));
     for s in [-1.0f32, 1.0] {
-        let mut wall = |z0: f32, z1: f32, c: Rgb| {
-            let sag = 0.06;
-            let mid = v3(s * (w * 0.5 - sag), h * 0.5, 0.);
-            for (a, b2) in [(v3(0., h, 0.), mid), (mid, v3(s * w, 0.02, 0.))] {
-                let q = [v3(a.x, a.y, z0), v3(a.x, a.y, z1), v3(b2.x, b2.y, z1), v3(b2.x, b2.y, z0)];
-                b.quad(q, c, mat::CLOTH);
-                b.quad([q[3], q[2], q[1], q[0]], c.lit(0.7), mat::CLOTH);
-            }
+        let wall = move |u: f32, v: f32| {
+            let z = (u * 2.0 - 1.0) * l;
+            let sag = (v * PI).sin() * (0.085 + 0.018 * (z * 9.0).cos()) + 0.012 * (z * 17.0 + v * 5.0).sin() * v;
+            let y = lerp(ridge(z), 0.02, v) - sag * 0.35;
+            v3(s * (w * v - sag * 0.8), y, z * (1.0 + 0.03 * v))
         };
-        wall(-l, -l * 0.33, hide);
-        wall(-l * 0.33, l * 0.33, hide.lit(0.92));
-        wall(l * 0.33, l, hide.lit(1.04));
+        let (n, m) = (30, 14);
+        // three hides sewn together, darker along the seams and where the ground has splashed it
+        let shade = move |u: f32, v: f32| {
+            let part = (u * 3.0).floor().min(2.0);
+            let seam = ((u * 3.0 - 1.0).abs().min((u * 3.0 - 2.0).abs()) * 14.0).min(1.0);
+            hide.lit([1.0, 0.93, 1.04][part as usize] * lerp(0.74, 1.0, seam) * lerp(1.0, 0.82, ease(0.82, 1.0, v)))
+        };
+        if s > 0.0 { canvas(&mut b, n, m, shade, move |u, v| wall(1.0 - u, v)); } else { canvas(&mut b, n, m, shade, wall); }
         for z in [-l - 0.05, l + 0.05] {
-            b.next().bar(v3(s * (w + 0.05), 0., z), v3(-s * 0.18, h + 0.25, z), 0.035, 0.03, 7, pole, mat::WOOD);
+            b.next().bar(v3(s * (w + 0.05), 0., z), v3(-s * 0.18, h + 0.25, z), 0.035, 0.03, 10, pole, mat::WOOD);
         }
-        // flaps by the way in, tied to the sides
-        let q = [v3(0., h, l), v3(s * w * 0.98, 0.02, l), v3(s * w * 0.62, 0.02, l + 0.04), v3(0., h * 0.92, l + 0.02)];
-        b.next().quad(q, hide.lit(0.85), mat::CLOTH);
-        b.quad([q[3], q[2], q[1], q[0]], hide.lit(0.85), mat::CLOTH);
+        // flaps by the way in, folded back and tied to the sides
+        let flap = move |u: f32, v: f32| {
+            let top = v3(0., ridge(l) - 0.02, l + 0.01);
+            let out = v3(s * w * 0.97, 0.02, l + 0.03);
+            let inn = v3(s * w * (0.60 + 0.05 * (v * 9.0).sin()), 0.02, l + 0.07 + 0.05 * (u * PI).sin());
+            top.lerp(out.lerp(inn, u), v) + v3(0., 0., 0.035 * (u * 9.0).sin() * v)
+        };
+        let c = move |u: f32, v: f32| hide.lit(0.86 + 0.05 * (u * 9.0).cos() * v);
+        if s > 0.0 { canvas(&mut b, 8, 10, c, flap); } else { canvas(&mut b, 8, 10, c, move |u, v| flap(1.0 - u, v)); }
+        // ropes to pegs in the ground
+        for z in [-l * 0.92, 0.0, l * 0.92] {
+            let (from, peg) = (v3(s * w * 0.52, lerp(ridge(z), 0.02, 0.52), z), v3(s * (w + 0.55), 0.03, z * 1.12));
+            b.next().bar(from, peg + v3(0., 0.09, 0.), 0.008, 0.008, 5, rope, mat::CLOTH);
+            b.next().bar(peg - v3(-s * 0.03, 0.05, 0.), peg + v3(s * 0.03, 0.14, 0.), 0.018, 0.022, 6, pole, mat::WOOD);
+        }
     }
-    let back = [v3(-w, 0.02, -l), v3(w, 0.02, -l), v3(0., h, -l)];
-    b.next().tri(back, hide.lit(0.8), mat::CLOTH);
-    b.tri([back[2], back[1], back[0]], hide.lit(0.8), mat::CLOTH);
-    b.next().bar(v3(0., h + 0.02, -l - 0.2), v3(0., h + 0.02, l + 0.2), 0.035, 0.035, 7, pole, mat::WOOD);
-    b.next().cube(v3(0.35, 0.07, -0.1), v3(0.8, 0.12, 2.1), hex(0x7a5a5a), mat::CLOTH).next().ball(v3(0.35, 0.18, -0.95), v3(0.32, 0.09, 0.16), hex(0xe6dcc4), mat::CLOTH, 8);
+    canvas(&mut b, 10, 10, move |_, v| hide.lit(0.82 - 0.06 * v), move |u, v| v3((1.0 - u * 2.0) * w * v, lerp(h - 0.02, 0.02, v), -l + 0.05 * (u * PI).sin() * (v * PI).sin()));
+    b.next().bar(v3(0., h + 0.02, -l - 0.2), v3(0., h + 0.02, l + 0.2), 0.035, 0.035, 10, pole, mat::WOOD);
+    b.next().cube(v3(0.35, 0.07, -0.1), v3(0.8, 0.12, 2.1), hex(0x7a5a5a), mat::CLOTH).next().ball(v3(0.35, 0.18, -0.95), v3(0.32, 0.09, 0.16), hex(0xe6dcc4), mat::CLOTH, 12);
+    b
+}
+/// A log to sit on by a fire.
+fn log_seat() -> Builder {
+    let mut b = Builder::new();
+    let (bark, cut) = (hex(0x6b4a38), hex(0xc9a06a));
+    let r = |a: f32| 0.17 + 0.012 * (a * 5.0).sin() + 0.008 * (a * 11.0).cos();
+    b.push(Mat4::trs(v3(0., 0.16, 0.), Quat::axis(v3(0., 0., 1.), PI * 0.5), Vec3::ONE));
+    b.lathe(v3(0., -0.55, 0.), &[(r(0.0), 0.0), (r(1.0), 0.3), (r(2.0), 0.7), (r(3.0), 1.1)], 16, bark, mat::WOOD);
+    for (y, n) in [(-0.55, -1.0f32), (0.55, 1.0)] {
+        b.next().lathe(v3(0., y, 0.), if n > 0.0 { &[(0.168, 0.0), (0.0, 0.006)] } else { &[(0.0, -0.006), (0.168, 0.0)] }, 16, cut, mat::WOOD);
+        b.next().lathe(v3(0., y + n * 0.004, 0.), if n > 0.0 { &[(0.10, 0.0), (0.0, 0.006)] } else { &[(0.0, -0.006), (0.10, 0.0)] }, 14, cut.lit(0.86), mat::WOOD);
+    }
+    b.pop();
     b
 }
 fn bob() -> Builder {
@@ -524,7 +578,7 @@ impl Assets {
         door.cube(v3(29.56,1.22,24.),v3(1.51,2.44,0.11),hex(0x955337),mat::WOOD);
         for y in [0.26,2.18] { door.next().cube(v3(29.56,y,24.),v3(1.5,0.1,0.14), timber,mat::WOOD); }
         door.next().ball(v3(30.08,1.1,23.90),Vec3::ONE*0.085,hex(0xe2af55),mat::METAL,12);
-        Assets { sword_lengths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
+        Assets { sword_lengths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)

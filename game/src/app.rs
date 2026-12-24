@@ -781,6 +781,52 @@ pub fn demo(script: &str) {
                 a.play.as_mut().unwrap().men[0].life = n(1);
                 continue;
             }
+            "team" => {
+                // companions, by number
+                let p = a.play.as_mut().unwrap();
+                w[1..].iter().for_each(|i| { p.s.set(&format!("team.{i}"), 1.0); });
+                p.sync_team();
+            }
+            "rival" => {
+                // an adventurer steps out in front, with something to do
+                let p = a.play.as_mut().unwrap();
+                let q = p.men[0].front(n(2), 0.0);
+                p.summon(n(1) as usize, q, Box::leak(w[3].to_string().into_boxed_str()));
+            }
+            "settle" => {
+                // an adventurer makes camp where they are
+                let p = a.play.as_mut().unwrap();
+                println!("settles: {}", p.bivouac(n(1) as usize, true));
+                continue;
+            }
+            "visit" => {
+                // to the first camp there is, from a distance and a side
+                let p = a.play.as_mut().unwrap();
+                let Some(b) = p.bivouacs.first().map(|b| b.fire) else { println!("no camp"); continue };
+                let q = b - Vec3::heading(n(2)) * n(1);
+                p.place(0, q.x, q.z);
+                (p.men[0].yaw, p.view.yaw, p.view.pitch) = (n(2), n(2), -0.22);
+                p.arrive();
+                continue;
+            }
+            "hour" => {
+                let p = a.play.as_mut().unwrap();
+                p.s.set("clock", ((n(1) as f64 - 7.0) / 24.0).rem_euclid(1.0));
+                p.night = needs::night(p.s.f("clock"));
+                continue;
+            }
+            "who" => {
+                // what everybody near is up to
+                let p = a.play.as_ref().unwrap();
+                let h = p.men[0].pos;
+                for m in p.men.iter().skip(1) {
+                    println!("  {} at {:.1} {:.1} ({:.1} m away) speed {:.1} clip {} tool {:?} level {} life {:.0}/{:.0} foe {:?} {}", m.name, m.pos.x, m.pos.z, (m.pos - h).flat(), m.vel.flat(), m.person().is_some_and(|p| p.anim.clip.is_some()), m.tool, m.level, m.life, m.max, m.foe, m.rival.map_or(String::new(), |i| format!("{} carved {}", p.lives[i].task, p.lives[i].spoils)));
+                }
+                for b in &p.bivouacs {
+                    println!("  camp of {} at {:.1} {:.1}: {:?}, fire {}, tent {}", party::RIVALS[b.who].name, b.fire.x, b.fire.z, b.stage, b.lit, b.up);
+                }
+                continue;
+            }
             "friend" => {
                 let c = kinds::class(w[1]).id;
                 a.play.as_mut().unwrap().toggle_buddy(c);

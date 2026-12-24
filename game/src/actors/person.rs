@@ -445,8 +445,10 @@ impl Person {
         }
         // the lower foot stands on the ground
         if !g.air && !fallen && whole.w.abs() > 0.999 {
-            let sole = |f: usize| m[f].point(v3(0., -(rig.at.hip.y - (rig.at.thigh + rig.at.shin) * LEG_OUT.cos()), 0.02)).y;
-            let low = sole(FOOT_L).min(sole(FOOT_R)) - self.pos.y / self.scale;
+            // heel and ball of each foot: whichever is lowest stands on the ground
+            let ankle = rig.at.hip.y - (rig.at.thigh + rig.at.shin) * LEG_OUT.cos();
+            let sole = |f: usize| m[f].point(v3(0., -ankle, -0.050)).y.min(m[f].point(v3(0., -ankle, 0.118)).y);
+            let low = sole(FOOT_L).min(sole(FOOT_R)) - self.pos.y / self.scale - self.anim.hop;
             if low.abs() < 0.25 {
                 m.iter_mut().for_each(|b| b.0[13] -= low);
             }

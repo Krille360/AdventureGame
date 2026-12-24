@@ -503,6 +503,19 @@ impl Play {
         if let Some((p, yaw)) = self.camp.tent {
             s.fixed.push(still(&self.a.tent, Mat4::trs(p, Quat::axis(Vec3::Y, yaw), Vec3::ONE), p, 3.0));
         }
+        for b in &self.bivouacs {
+            if !s.sees(b.fire, 6.0) {
+                continue;
+            }
+            if b.lit {
+                s.fixed.push(still(&self.a.hearth, Mat4::at(b.fire), b.fire, 1.2));
+            }
+            if b.up {
+                s.fixed.push(still(&self.a.tent, Mat4::trs(b.tent, Quat::axis(Vec3::Y, b.yaw), Vec3::ONE), b.tent, 3.0));
+                let q = b.seat();
+                s.fixed.push(still(&self.a.log, Mat4::trs(self.ground(q), Quat::axis(Vec3::Y, (b.fire - q).yaw()), Vec3::ONE), q, 1.0));
+            }
+        }
         if let Some(a) = &self.angling {
             let tip = self.rod_tip();
             s.fixed.push(still(&self.a.bob, Mat4::at(a.bob), a.bob, 0.4));
@@ -537,6 +550,7 @@ impl Play {
                 let (w, d) = h.half();
                 (x - h.x).abs() < w && (z - h.z).abs() < d && y < CITY.h + h.h
             }) || self.camp.tent.is_some_and(|(p, _)| (x - p.x).hypot(z - p.z) < 1.7 && y < p.y + 2.2)
+            || self.bivouacs.iter().any(|b| b.covers(x, z, y))
             || self.men.iter().take(2).any(|f| f.umbrella.is_some() && y < f.pos.y + 2.45
                 && (x - f.pos.x).hypot(z - f.pos.z) < 1.05)
         };

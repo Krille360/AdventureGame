@@ -326,7 +326,7 @@ impl Flora {
                 _ => 0.36,
             };
             if hit > 0.0 {
-                solids.block(Block { x, z, a: hit, b: hit, h: if kind == Kind::Rock { size } else { 4.0 }, round: true });
+                solids.block(Block { x, z, a: hit, b: hit, h: if kind == Kind::Rock { size * 0.60 } else { 4.0 }, round: true });
             }
             o.push(Plant { kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
         };

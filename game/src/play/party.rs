@@ -143,14 +143,23 @@ pub struct Life {
     pub task: &'static str,
     pub x: f32,
     pub z: f32,
-    goal: Option<(f32, f32)>,
+    pub(super) goal: Option<(f32, f32)>,
     t: f32,
     k: f32,
-    dull: f32,
-    busy: bool,
+    pub(super) dull: f32,
+    pub(super) busy: bool,
     pub f: Option<u32>,
+    /// What is under the knife, and since when.
+    pub(super) carve: Option<(u32, f32)>,
+    /// How much has been carved, and how long one has been out since the last rest.
+    pub spoils: u32,
+    out: f32,
 }
 pub const ARENA: (f32, f32, f32) = (-33.0, 81.0, 15.0);
+/// The level from which an adventurer goes looking for a kind of monster.
+fn fit(kind: &str) -> f32 {
+    match kind { "slime" => 0.0, "wolf" => 2.0, "goblin" => 4.0, "goblinthrower" => 5.0, "bandit" => 6.0, "banditarcher" => 7.0, "golem" | "orc" => 9.0, "orcspear" => 10.0, _ => 99.0 }
+}
 fn odds(a: f32, b: f32) -> f32 {
     1.0 / (1.0 + 10f32.powf((b - a) / 400.0))
 }
@@ -475,6 +484,18 @@ impl Play {
                     self.tap(id, "dodge");
                 }
                 return Some(v);
+            }
+        }
+        // with nobody to fight one keeps the leader company, or goes about one's own errands
+        if foe.is_none() && !enemy {
+            if self.m(id).busy() && self.m(id).action.as_ref().is_some_and(|a| a.still) {
+                return None;
+            }
+            if self.m(id).mate.is_some() || own && self.m(id).follow > time {
+                return self.tag_along(id, dt);
+            }
+            if own {
+                return self.amble(id, dt);
             }
         }
         let mut go = to;
@@ -903,7 +924,7 @@ impl Play {
         }
         d as i32
     }
-    fn grow(&mut self, i: usize, xp: f32) {
+    pub(super) fn grow(&mut self, i: usize, xp: f32) {
         let k = format!("rival.{i}.xp");
         let mut v = self.s.f(&k) + xp;
         loop {
@@ -914,7 +935,12 @@ impl Play {
             }
             v -= need;
             self.s.add(&format!("rival.{i}.up"), 1.0);
-            if let Some(id) = self.lives[i].f {
+            if let Some(id) = self.lives[i].f.filter(|id| self.men.iter().any(|m| m.id == *id)) {
+                // stronger at once, and not only the next time one meets
+                let (life, might, t) = Play::strength(i, lv + 1);
+                let f = self.mm(id);
+                f.life = (f.life / f.max * life).max(life * 0.8).min(life);
+                (f.max, f.might, f.level, f.tiers) = (life, might, lv + 1, [t, t]);
                 let p = self.m(id).pos;
                 self.fx.pillar(p, 1.0, 6.0, 0xf0d27a, 0.8);
                 self.snd("level", Some(p), 0.6);
@@ -929,13 +955,19 @@ impl Play {
             "arena" => "at the arena",
             "hunt" => "out hunting",
             "camp" => "scouting a warcamp",
+            "bivouac" => "camping in the wild",
             "stroll" => "walking about town",
             _ => "resting at the Guild",
         }
     }
+    /// Life, force and gear of an adventurer at a level.
+    fn strength(i: usize, lv: u32) -> (f32, f32, usize) {
+        (((140.0 + lv as f32 * 34.0) * class(RIVALS[i].cls).hp).round(), 0.7 + lv as f32 * 0.11, (lv as usize / 5).min(9))
+    }
     fn embody(&mut self, i: usize, x: f32, z: f32) -> u32 {
         let (r, lv) = (&RIVALS[i], self.rival_level(i));
-        let id = self.recruit(r.name, r.cls, lv, (140.0 + lv as f32 * 34.0) * class(r.cls).hp, 0.7 + lv as f32 * 0.11);
+        let (life, might, _) = Play::strength(i, lv);
+        let id = self.recruit(r.name, r.cls, lv, life, might);
         self.place(id, x, z);
         let f = self.mm(id);
         f.rival = Some(i);
@@ -944,10 +976,19 @@ impl Play {
         self.lives[i].f = Some(id);
         id
     }
+    /// Puts an adventurer somewhere with a task, for testing.
+    pub fn summon(&mut self, i: usize, at: Vec3, task: &'static str) {
+        if let Some(id) = self.lives[i].f.take() {
+            self.men.retain(|m| m.id != id);
+        }
+        self.embody(i, at.x, at.z);
+        let l = &mut self.lives[i];
+        (l.task, l.goal, l.t, l.x, l.z) = (task, Some((at.x, at.z)), 600.0, at.x, at.z);
+    }
     pub fn enroll(&mut self) {
         self.lives = (0..RIVALS.len()).map(|i| {
             let a = i as f32 / RIVALS.len() as f32 * TAU;
-            Life { task: "rest", x: 6.0 + a.sin() * 6.0, z: 50.0 + a.cos() * 5.0, goal: None, t: self.rng.range(10.0, 60.0), k: 0.0, dull: 0.0, busy: false, f: None }
+            Life { task: "rest", x: 6.0 + a.sin() * 6.0, z: 50.0 + a.cos() * 5.0, goal: None, t: self.rng.range(10.0, 60.0), k: 0.0, dull: 0.0, busy: false, f: None, carve: None, spoils: 0, out: 0.0 }
         }).collect();
     }
     /// Where to now? A strong adventurer goes farther away.
@@ -978,8 +1019,7 @@ impl Play {
                 (c.x as f32 + a.sin() * (c.r as f32 + 32.0), c.z as f32 + a.cos() * (c.r as f32 + 32.0))
             }
             "hunt" => {
-                let min = |k: &str| match k { "slime" => 0.0, "wolf" => 2.0, "goblin" => 4.0, "goblinthrower" => 5.0, "bandit" => 6.0, "banditarcher" => 7.0, "golem" | "orc" => 9.0, "orcspear" => 10.0, _ => 99.0 };
-                let l: Vec<&Lair> = LAIRS.iter().filter(|q| q.camp.is_empty() && min(q.kind) <= lv && min(q.kind) >= lv.min(9.0) - 7.0 && q.x.hypot(q.z) < 300.0 + lv * 14.0).collect();
+                let l: Vec<&Lair> = LAIRS.iter().filter(|q| q.camp.is_empty() && fit(q.kind) <= lv && fit(q.kind) >= lv.min(9.0) - 7.0 && q.x.hypot(q.z) < 300.0 + lv * 14.0).collect();
                 if l.is_empty() { (8.0, 44.0) } else { let q = l[self.rng.below(l.len())]; (q.x, q.z) }
             }
             _ => (3.0 + r[0] * 10.0, 41.0 + r[1] * 8.0),
@@ -993,11 +1033,14 @@ impl Play {
             if self.lives[i].busy {
                 continue;
             }
-            self.lives[i].t -= dt;
-            if self.lives[i].goal.is_none() || self.lives[i].t < 0.0 {
-                self.plan(i);
+            let camping = self.bivouacs.iter().find(|b| b.who == i).map(|b| (b.fire.x, b.fire.z));
+            if camping.is_none() {
+                self.lives[i].t -= dt;
+                if self.lives[i].goal.is_none() || self.lives[i].t < 0.0 || self.lives[i].task == "bivouac" {
+                    self.plan(i);
+                }
             }
-            let (gx, gz) = self.lives[i].goal.unwrap();
+            let (gx, gz) = camping.or(self.lives[i].goal).unwrap();
             if let Some(id) = self.lives[i].f {
                 if !self.men.iter().any(|f| f.id == id) {
                     self.lives[i].f = None;
@@ -1012,9 +1055,23 @@ impl Play {
                     continue;
                 }
                 let g = if follow { hero + v3(2., 0., 2.) } else { v3(gx, p.y, gz) };
-                self.mm(id).hop_goal = g;
+                if camping.is_none() {
+                    self.mm(id).hop_goal = g;
+                }
+                if self.carves(i, id, dt) || camping.is_some() {
+                    continue;
+                }
                 if !follow && (g - p).flat() < 3.0 {
                     self.pastime(i, id, dt);
+                }
+                // out in the wild one stays the night there, and after a long hunt one catches one's breath
+                let wild = matches!(self.lives[i].task, "hunt" | "camp") && haven(p.x, p.z) > 18.0 && !follow && !rogue;
+                self.lives[i].out = if wild { self.lives[i].out + dt } else { (self.lives[i].out - dt * 2.0).max(0.0) };
+                let f = self.m(id);
+                let quiet = f.foe == Who::None && f.calm > 4.0 && !f.busy() && f.alive;
+                let late = self.night > 0.42;
+                if wild && quiet && (late || self.lives[i].out > 150.0) && self.rng.f() < dt * 0.5 && self.bivouac(i, late) {
+                    self.lives[i].out = 0.0;
                 }
             } else {
                 let l = &mut self.lives[i];
@@ -1027,6 +1084,10 @@ impl Play {
                 } else if task == "hunt" || task == "camp" {
                     let lv = self.rival_level(i) as f32;
                     self.grow(i, dt * (1.6 + lv * 0.12));
+                    // the same nights are spent out there when nobody looks
+                    if camping.is_none() && self.night > 0.42 && haven(self.lives[i].x, self.lives[i].z) > 18.0 && self.rng.f() < dt * 0.2 {
+                        self.bivouac(i, true);
+                    }
                 } else if task == "train" {
                     self.grow(i, dt * 0.8);
                 }
@@ -1054,7 +1115,12 @@ impl Play {
         self.lives[i].dull += dt;
         if self.lives[i].task == "hunt" && self.lives[i].dull > 9.0 {
             self.lives[i].dull = 0.0;
-            self.plan(i);
+            // nothing left here: on to the next lair, and only sometimes home
+            let next = LAIRS.iter().filter(|q| q.camp.is_empty() && (q.x - p.x).hypot(q.z - p.z) > 20.0 && (q.x - p.x).hypot(q.z - p.z) < 170.0 && fit(q.kind) <= self.rival_level(i) as f32).min_by(|a, b| (a.x - p.x).hypot(a.z - p.z).total_cmp(&(b.x - p.x).hypot(b.z - p.z)));
+            match next {
+                Some(q) if self.rng.f() < 0.75 => self.lives[i].goal = Some((q.x, q.z)),
+                _ => self.plan(i),
+            }
         }
         self.lives[i].k -= dt;
         if self.lives[i].k > 0.0 {

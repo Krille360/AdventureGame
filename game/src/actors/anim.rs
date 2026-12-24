@@ -52,11 +52,71 @@ pub struct Gait {
     /// Ready to fight.
     pub ready: bool,
 }
+/// How often the legs go round at a speed, in radians a second. One step is half a turn.
+pub fn cadence(speed: f32) -> f32 {
+    if speed > 0.05 { 5.2 * speed.powf(0.36) } else { 0.0 }
+}
+/// One full step cycle of one leg, from the heel touching down to the same heel touching down again.
+/// Degrees: how far the thigh reaches forward, how far the knee bends, and how the sole lies
+/// (toes up is less than zero).
+struct Cycle {
+    hip: &'static [(f32, f32)],
+    knee: &'static [(f32, f32)],
+    foot: &'static [(f32, f32)],
+    /// When the toes leave the ground.
+    off: f32,
+}
+/// Upright, with a leg that is all but straight when it takes the weight.
+const STROLL: Cycle = Cycle {
+    hip: &[(0.0, 29.0), (0.10, 24.0), (0.20, 15.0), (0.30, 4.5), (0.40, -5.5), (0.50, -14.0), (0.58, -13.0), (0.66, -1.0), (0.76, 18.0), (0.86, 30.0), (0.94, 32.0)],
+    knee: &[(0.0, 3.0), (0.09, 11.0), (0.17, 14.0), (0.28, 8.0), (0.40, 3.0), (0.50, 8.0), (0.60, 35.0), (0.69, 58.0), (0.76, 57.0), (0.86, 31.0), (0.95, 5.0)],
+    foot: &[(0.0, -20.0), (0.08, -4.0), (0.13, 0.0), (0.24, 0.0), (0.35, 0.0), (0.44, 7.0), (0.52, 22.0), (0.60, 50.0), (0.70, 50.0), (0.80, 21.0), (0.90, -9.0)],
+    off: 0.60,
+};
+/// Long quick steps, almost a jog.
+const BRISK: Cycle = Cycle {
+    hip: &[(0.0, 33.0), (0.12, 23.0), (0.25, 6.0), (0.38, -11.0), (0.48, -19.0), (0.57, -12.0), (0.69, 15.0), (0.81, 37.0), (0.92, 40.0)],
+    knee: &[(0.0, 7.0), (0.11, 21.0), (0.24, 16.0), (0.38, 7.0), (0.48, 17.0), (0.58, 55.0), (0.68, 77.0), (0.80, 60.0), (0.92, 19.0)],
+    foot: &[(0.0, -13.0), (0.07, 0.0), (0.18, 0.0), (0.29, 3.0), (0.39, 22.0), (0.48, 48.0), (0.60, 70.0), (0.72, 58.0), (0.84, 19.0), (0.94, -10.0)],
+    off: 0.49,
+};
+/// A real run: the knee comes up, the heel goes to the seat, and both feet leave the ground.
+const RACE: Cycle = Cycle {
+    hip: &[(0.0, 37.0), (0.10, 27.0), (0.20, 10.0), (0.32, -13.0), (0.40, -23.0), (0.50, -17.0), (0.62, 12.0), (0.75, 47.0), (0.85, 57.0), (0.94, 48.0)],
+    knee: &[(0.0, 13.0), (0.10, 33.0), (0.20, 29.0), (0.32, 12.0), (0.40, 18.0), (0.50, 62.0), (0.62, 104.0), (0.75, 99.0), (0.87, 52.0), (0.95, 18.0)],
+    foot: &[(0.0, -4.0), (0.06, 0.0), (0.16, 2.0), (0.27, 20.0), (0.35, 46.0), (0.42, 64.0), (0.54, 96.0), (0.67, 80.0), (0.80, 34.0), (0.91, 0.0)],
+    off: 0.40,
+};
+/// A value on a closed curve through its points.
+fn round(k: &[(f32, f32)], u: f32) -> f32 {
+    let n = k.len();
+    let u = u.rem_euclid(1.0);
+    let i = k.iter().rposition(|q| q.0 <= u).unwrap_or(n - 1);
+    let at = |j: isize| {
+        let j = i as isize + j;
+        let turns = j.div_euclid(n as isize);
+        let q = k[j.rem_euclid(n as isize) as usize];
+        (q.0 + turns as f32, q.1)
+    };
+    let (a, b, c, d) = (at(-1), at(0), at(1), at(2));
+    let w = c.0 - b.0;
+    let t = (u - b.0) / w;
+    let (m0, m1) = ((c.1 - a.1) / (c.0 - a.0) * w, (d.1 - b.1) / (d.0 - b.0) * w);
+    let (t2, t3) = (t * t, t * t * t);
+    b.1 * (2.0 * t3 - 3.0 * t2 + 1.0) + m0 * (t3 - 2.0 * t2 + t) + c.1 * (3.0 * t2 - 2.0 * t3) + m1 * (t3 - t2)
+}
 pub struct Anim {
     pub female: bool,
     pub stance: Stance,
     cur: Pose,
     phase: f32,
+    /// The speed the legs keep up with, which follows the true one closely.
+    pace: f32,
+    /// How much of the stride shows in each bone. A clip that needs a bone takes it over.
+    free: [f32; LOOSE],
+    aloft: f32,
+    /// How far both feet are off the ground in the middle of a running step.
+    pub hop: f32,
     own: f32,
     pub clip: Option<&'static Clip>,
     pub t: f32,
@@ -94,7 +154,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         if std::ptr::eq(c,&super::clips::LOOSE) {
@@ -145,14 +205,19 @@ impl Anim {
         if self.blink < -0.11 {
             self.blink = 1.6 + ((time * 7.3 + self.own).sin() * 0.5 + 0.5) * 3.8;
         }
-        let m = (g.speed / 2.8).min(1.0);
-        let run = ((g.speed - 2.7) / 2.6).clamp(0.0, 1.0);
+        self.pace = damp(self.pace, if g.air { self.pace } else { g.speed }, 11.0, dt);
+        let v = self.pace;
+        // how much one walks at all, and how close that is to a run
+        let m = ease(0.06, 0.55, v);
+        let run = ((v - 3.0) / 4.0).clamp(0.0, 1.0);
         let before = self.phase;
-        if g.speed > 0.2 && !g.air {
-            self.phase += dt * ((3.0 + g.speed * 1.47).min(12.0));
+        if v > 0.15 && !g.air {
+            self.phase += dt * cadence(v);
         }
-        self.step = g.speed > 0.5 && !g.air && (before / PI).floor() != (self.phase / PI).floor();
-        let (s, c) = self.phase.sin_cos();
+        // a heel comes down each time a leg has gone round
+        self.step = v > 0.5 && !g.air && ((before + PI * 0.5) / PI).floor() != ((self.phase + PI * 0.5) / PI).floor();
+        self.phase %= TAU * 64.0;
+        self.aloft = damp(self.aloft, g.air as u8 as f32, 16.0, dt);
         let breath = (time * 2.1 + self.own).sin();
         let mut t: Pose = [[0.0; 3]; LOOSE];
         let mut add = |b: usize, x: f32, y: f32, z: f32| {
@@ -191,34 +256,11 @@ impl Anim {
             }
             Stance::None => {}
         }
-        // walking and running: opposite arms and legs, knees that bend on the way forward
-        // Solve each leg from the ankle path. Keep the sole level on
-        // contact, roll off the toes and flex the knee on the return.
-        for (leg, phase) in [(LEG_R,self.phase),(LEG_L,self.phase+PI)] {
-            let u = (phase / TAU + 0.25).rem_euclid(1.0);
-            let support = lerp(0.58,0.40,run);
-            let t = ((u-support)/(1.0-support)).max(0.0);
-            let sweep = if u < support { 1.0 - 2.0*u/support } else { -1.0 + 2.0*t*t*(3.0-2.0*t) };
-            let lift = (PI*t).sin().powi(2) * (1.25 - 0.5*t);
-            let reach = sweep * (0.36 + 0.105*run) * m;
-            let drop = 0.998 - m * (0.023 + 0.092*sweep*sweep + lift*(0.092+0.21*run));
-            let knee = 2.0 * reach.hypot(drop).min(0.9997).acos();
-            let thigh = -reach.atan2(drop) - knee*0.5 - run*0.05;
-            let roll = m * ((0.24+run*0.46)*bump(u,support,0.10) - 0.105*bump(u,0.94,0.06));
-            add(leg, thigh, 0., 0.);
-            add(leg+1, knee, 0., 0.);
-            add(leg+2, roll-thigh-knee-run*0.05, 0., 0.);
-        }
-        let steady = if self.stance == Stance::Staff || self.stance == Stance::Spear { 0.35 } else { 1.0 };
-        add(ARM_R, -s * (0.25 + run * 0.24) * m * steady, 0.0, 0.0);
-        add(ARM_L, s * (0.26 + run * 0.26) * m, 0.0, 0.0);
-        add(FORE_L, -run * 0.61 * m, 0.0, 0.0);
-        add(FORE_R, -run * 0.55 * m * steady, 0.0, 0.0);
-        add(HIPS, run * 0.05, s * 0.075 * m, c * if self.female { 0.055 } else { 0.025 } * m);
-        add(CHEST, 0.02 + m * 0.04 + run * 0.18 + breath * 0.014, -s * 0.115 * m, -c * if self.female { 0.050 } else { 0.022 } * m);
-        add(NECK, -run * 0.10, 0.0, 0.0);
-        add(HEAD, -run * 0.09 - breath * 0.010, s * 0.08 * m, 0.0);
-        let mut y = if m > 0.0 { (c.abs() * (0.029 + run * 0.025) - 0.014 - 0.012 * run) * m } else { 0.0 };
+        add(CHEST, 0.02 + breath * 0.014, 0.0, 0.0);
+        add(HEAD, -breath * 0.010, 0.0, 0.0);
+        let mut y = 0.0;
+        // the stride itself is worked out beside the pose, and is not smoothed: a knee that lags is a knee that never straightens
+        let (stride, bob) = self.stride(v, run, m, g.ready);
         // at rest the weight is on one leg, the hip goes out and the other knee softens
         let mut sway = 0.0;
         if m < 1.0 && !g.air && !g.ready && g.guard == 0.0 {
@@ -252,7 +294,8 @@ impl Anim {
             y -= 0.045 * q;
         }
         if g.air {
-            t[LEG_R] = [-0.75, 0.0, 0.0];
+            // over a hurdle at speed the front leg reaches out, from a standstill the knees only come up
+            t[LEG_R] = [-0.75 - 0.35 * run, 0.0, 0.0];
             t[SHIN_R] = [1.10, 0.0, 0.0];
             t[LEG_L] = [0.22, 0.0, 0.0];
             t[SHIN_L] = [0.70, 0.0, 0.0];
@@ -264,7 +307,7 @@ impl Anim {
         t[NECK][1] += self.look[0] * 0.35;
         t[HEAD][0] += self.look[1];
         // hands: at ease, or closed around something
-        let run_hand = 0.8 * run;
+        let run_hand = 0.8 * ease(0.2, 1.0, run);
         for (h, sgn, grip) in [(HAND_L, 1.0, self.left_grip), (HAND_R, -1.0, self.grip)] {
             let clock = time + self.own + sgn * 3.71;
             let cycle = (clock / 9.0).floor();
@@ -279,6 +322,7 @@ impl Anim {
             t[h + 3] = if grip { [0.10, sgn * 0.35, -sgn * 0.55] } else { [0.0, 0.0, -sgn * (0.13 + curl * 0.42)] };
         }
         let hands = t;
+        let mut show = [1.0f32; LOOSE];
         let (mut rate, mut spin, mut flip, mut fall) = (15.0, 0.0, 0.0, 0.0f32);
         if let Some(k) = self.clip {
             self.t += dt * self.rate;
@@ -299,7 +343,7 @@ impl Anim {
                     Ease::Pull => u * u,
                 };
                 y += lerp(a.drop, b.drop, u);
-                let legs = 1.0 - m * 0.75;
+                let legs = if k.flip != 0.0 || k.fall != 0.0 { 1.0 } else { 1.0 - m * 0.75 };
                 let base = t;
                 for bone in 0..LOOSE {
                     let f = |k: &Key| k.pose.iter().find(|p| p.0 == bone).map(|p| p.1);
@@ -307,8 +351,10 @@ impl Anim {
                     if p.is_none() && q.is_none() {
                         continue;
                     }
+                    let part = p.is_some() as u8 as f32 * (1.0 - u) + q.is_some() as u8 as f32 * u;
                     let (p, q) = (p.unwrap_or(base[bone]), q.unwrap_or(base[bone]));
                     let w = if (LEG_L..WEAPON).contains(&bone) { legs } else { 1.0 };
+                    show[bone] = 1.0 - w * part;
                     for j in 0..3 {
                         t[bone][j] = lerp(base[bone][j], lerp(p[j], q[j], u), w);
                     }
@@ -347,7 +393,12 @@ impl Anim {
         for (h, closed) in [(HAND_L,self.left_grip), (HAND_R,self.grip)] {
             if closed { t[h+1..=h+3].copy_from_slice(&hands[h+1..=h+3]); }
         }
+        for b in [ARM_L, FORE_L, HAND_L] {
+            show[b] *= 1.0 - self.carry;
+        }
         if self.left_grip && !self.bow && self.clip.is_none() {
+            show[ARM_L] = 0.25;
+            show[FORE_L] = 0.0;
             t[ARM_L][0] = -0.37;
             t[FORE_L][0] = -1.13;
             t[ARM_L][2] = 0.24;
@@ -368,11 +419,80 @@ impl Anim {
             for j in 0..3 {
                 self.cur[b][j] = damp(self.cur[b][j], t[b][j], rate, dt);
             }
-            q[b] = Quat::euler(v3(self.cur[b][0], self.cur[b][1], self.cur[b][2]));
+            self.free[b] = damp(self.free[b], show[b], rate, dt);
+            let k = self.free[b] * (1.0 - self.aloft);
+            let (c, w) = (self.cur[b], stride[b]);
+            q[b] = Quat::euler(v3(c[0] + w[0] * k, c[1] + w[1] * k, c[2] + w[2] * k));
         }
+        let k = self.free[LEG_L].min(self.free[LEG_R]) * (1.0 - self.aloft);
+        self.hop = bob[2] * k;
         self.drop = damp(self.drop, y, rate, dt);
         self.sway = damp(self.sway, sway, 9.0, dt);
         let whole = Quat::axis(Vec3::Y, spin) * Quat::axis(v3(1., 0., 0.), flip - fall * 1.48);
-        (q, v3(self.sway, self.drop, 0.0), whole)
+        (q, v3(self.sway + bob[0] * k, self.drop + bob[1] * k, 0.0), whole)
+    }
+    /// Opposite arms and legs. Gives turns to add to the pose, and how the hips go: sideways, down, and up between two running steps.
+    fn stride(&self, v: f32, run: f32, m: f32, ready: bool) -> (Pose, [f32; 3]) {
+        let mut o: Pose = [[0.0; 3]; LOOSE];
+        if m <= 0.0 {
+            return (o, [0.0; 3]);
+        }
+        let female = self.female;
+        // short steps when one ambles, full ones from a brisk walk and up
+        let size = m * (v / 2.7).min(1.0).powf(0.55);
+        // where between two gaits: 0 to 1 from walk to brisk, 1 to 2 from brisk to a run
+        let gear = if v < 5.4 { ease(3.0, 5.4, v) } else { 1.0 + ease(5.4, 7.0, v) };
+        let (slow, fast, k) = if gear < 1.0 { (&STROLL, &BRISK, gear) } else { (&BRISK, &RACE, gear - 1.0) };
+        let deg = PI / 180.0;
+        let lean = (0.022 + 0.060 * run + 0.055 * (gear - 1.0).max(0.0)) * m;
+        let uu = self.phase / TAU + 0.25;
+        let mut low = 0.0f32;
+        for (leg, u) in [(LEG_R, uu), (LEG_L, uu + 0.5)] {
+            let get = |f: fn(&Cycle) -> &'static [(f32, f32)]| lerp(round(f(slow), u), round(f(fast), u), k) * deg * size;
+            let (hip, knee, foot) = (get(|c| c.hip), get(|c| c.knee).max(0.0), get(|c| c.foot));
+            let thigh = -hip;
+            o[leg][0] = thigh - lean;
+            o[leg + 1][0] = knee;
+            o[leg + 2][0] = foot - thigh - knee;
+            // how far below the hips this foot reaches, for those whose feet nobody holds to the ground
+            low = low.max(0.5 * thigh.cos() + 0.5 * (thigh + knee).cos());
+        }
+        let wave = |at: f32| ((uu - at) * TAU).cos();
+        // the right leg is in front when this is 1, and the weight is on the right foot when that is
+        let (ahead, weight) = (wave(0.98), wave(0.30));
+        let twist = lerp(0.075, 0.11, run) * if female { 1.25 } else { 1.0 } * size;
+        let list = if female { 0.062 } else { 0.034 } * size;
+        let turn = lerp(0.075, 0.13, run) * size;
+        o[HIPS] = [lean, twist * ahead, -list * weight];
+        o[LEG_L][2] = list * weight * 0.8;
+        o[LEG_R][2] = list * weight * 0.8;
+        // the shoulders go the other way, and the head goes neither
+        o[CHEST] = [(0.010 + 0.085 * run) * m, -(twist + turn) * ahead, list * weight * 1.05];
+        o[NECK] = [-lean * 0.5 - 0.035 * run, turn * ahead * 0.35, 0.0];
+        o[HEAD] = [-lean * 0.5 - 0.050 * run, turn * ahead * 0.60, 0.0];
+        // arms swing from the shoulder: farther back than forward, and the elbow closes on the way up
+        let staff = matches!(self.stance, Stance::Staff | Stance::Spear);
+        let calm = if ready { 0.45 } else { 1.0 };
+        let swing = (lerp(0.36, 0.54, gear.min(1.0)) + 0.18 * (gear - 1.0).max(0.0)) * size * calm;
+        let bend = (0.02 + 1.02 * gear.min(1.0) + 0.42 * (gear - 1.0).max(0.0)) * m;
+        for (arm, s, front) in [(ARM_L, 1.0, ahead), (ARM_R, -1.0, -ahead)] {
+            let steady = if arm == ARM_R && staff { 0.28 } else { 1.0 };
+            let tense = if arm == ARM_R && staff || ready { 0.25 } else { 1.0 };
+            o[arm][0] = (0.05 + 0.13 * run - swing * front) * steady * m;
+            // the hands come in towards the middle in a run
+            o[arm][1] = -s * 0.16 * gear.min(1.0) * m * tense;
+            o[arm][2] = s * 0.05 * run * tense;
+            o[arm + 1][0] = -(bend * tense + (0.19 + 0.16 * run) * (0.5 + 0.5 * front) * size * steady);
+            o[arm + 2][0] = -0.10 * front * size * steady;
+        }
+        // both feet are in the air from the moment one leaves until the other lands
+        let off = lerp(slow.off, fast.off, k);
+        let mut hop = 0.0f32;
+        if off < 0.5 {
+            let gap = 0.5 - off + 0.05;
+            let t = (((uu * 2.0).rem_euclid(1.0) * 0.5 - (off - 0.03)) / gap).clamp(0.0, 1.0);
+            hop = (t * PI).sin() * gap * 0.34 * size;
+        }
+        (o, [-0.017 * weight * size * (1.0 - 0.6 * run), (low - 1.0) * 0.80 + hop, hop])
     }
 }

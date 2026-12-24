@@ -622,9 +622,17 @@ impl Hud {
                 continue;
             }
             let Some([x, y]) = lens.at(m.pos + v3(0., m.height + if m.mount.is_some() { 1.4 } else { 0.3 }, 0.)) else { continue };
+            if let Some((t, _)) = m.line.filter(|_| d < 18.0) {
+                says.push((x, y, t));
+                continue;
+            }
             let foe = m.rogue != Who::None;
             if foe {
                 life(ui, x, y - 2.0, m.life / m.max);
+            }
+            // how far an adventurer has come shows beside the name
+            if m.rival.is_some() && d < 16.0 {
+                ui.label(x, y - if foe { 26.0 } else { 18.0 }, BODY, 12.0, Align::Mid, tint(0xf0d9a0, 1.0), &format!("{} · level {}", m.cls.name, m.level));
             }
             ui.label(x, y - if foe { 13.0 } else { 5.0 }, BOLD, 13.0, Align::Mid, tint(if foe { 0xff9b7d } else { 0xdfeaf0 }, 1.0), &m.name);
         }

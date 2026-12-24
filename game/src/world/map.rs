@@ -363,6 +363,8 @@ pub struct Deck {
     pub h0: f32,
     pub h1: f32,
 }
+/// Nothing higher than this can be jumped over or stood on.
+const HURDLE: f32 = 1.75;
 /// What stands in the way, sorted into squares so that few have to be asked.
 #[derive(Default)]
 pub struct Solids {
@@ -485,6 +487,18 @@ impl Solids {
     }
     /// Moves someone, sliding along what is in the way. Says whether something was.
     pub fn walk(&self, p: &mut Vec3, x: f32, z: f32, r: f32) -> bool {
+        self.pass(p, x, z, r, f32::NEG_INFINITY)
+    }
+    /// Is this low enough to get over for someone whose feet are at a height? Knees come up a little on the way.
+    fn under(&self, b: &Block, feet: f32) -> bool {
+        b.h <= HURDLE && feet > f32::NEG_INFINITY && self.foot(b) + b.h <= feet + 0.34
+    }
+    /// The top of something low and broad that somebody stands on or comes down on: a crate, a boulder, a table.
+    pub fn perch(&self, x: f32, z: f32, feet: f32) -> Option<f32> {
+        self.near(x, z).iter().filter(|b| b.a.min(b.b) > 0.22 && self.under(b, feet - 0.16) && b.contact(x, z, 0.05).is_some()).map(|b| self.foot(b) + b.h).max_by(f32::total_cmp)
+    }
+    /// The same as `walk` for someone whose feet are at a height: low things below them are not in the way.
+    pub fn pass(&self, p: &mut Vec3, x: f32, z: f32, r: f32, feet: f32) -> bool {
         // A step shorter than the collider radius cannot cross a thin wall.
         let stride = (r * 0.72).clamp(0.035, 0.30);
         let n = (x.hypot(z) / stride).ceil().max(1.0);
@@ -498,6 +512,9 @@ impl Solids {
                 let mut moved = false;
                 for b in self.near(p.x, p.z) {
                     if let Some((dx, dz)) = b.contact(p.x, p.z, r) {
+                        if self.under(b, feet) {
+                            continue;
+                        }
                         hit = true;
                         p.x += dx;
                         p.z += dz;
@@ -687,6 +704,26 @@ mod tests {
         let at = p;
         s.walk(&mut p, -1., 0., 0.35);
         assert!(p.x < at.x - 0.8);
+    }
+    #[test]
+    fn fences_can_be_jumped_and_crates_stood_on() {
+        let mut s = Solids::default();
+        s.block(Block { x: 160.0, z: 200.0, a: 0.1, b: 5.0, h: 1.2, round: false });
+        s.block(Block { x: 170.0, z: 200.0, a: 0.6, b: 0.6, h: 1.0, round: false });
+        s.block(Block { x: 180.0, z: 200.0, a: 0.1, b: 5.0, h: 3.0, round: false });
+        let foot = soil(160.0, 200.0);
+        let try_it = |x: f32, feet: f32| {
+            let mut p = v3(x - 1.5, 0., 200.0);
+            s.pass(&mut p, 3.0, 0., 0.36, feet);
+            p.x > x
+        };
+        // on foot and after a single hop it stands in the way, after two jumps it does not
+        assert!(!try_it(160.0, foot) && !try_it(160.0, foot + 0.7) && try_it(160.0, foot + 1.0));
+        assert!(!try_it(180.0, soil(180.0, 200.0) + 1.5), "a wall stays a wall");
+        let top = soil(170.0, 200.0) + 1.0;
+        assert_eq!(s.perch(170.0, 200.0, top), Some(top));
+        assert_eq!(s.perch(170.0, 200.0, top - 0.5), None);
+        assert_eq!(s.perch(160.0, 200.0, top + 1.0), None, "nobody balances on a fence");
     }
     #[test]
     fn walls_stop_and_let_slide() {

@@ -6,7 +6,10 @@ use super::*;
 use crate::actors::clips;
 
 pub const WALK: f32 = 2.75;
+/// Shift held: long quick steps.
 pub const SPRINT: f32 = 5.4;
+/// Shift struck twice while walking: a run that goes on by itself.
+pub const RUN: f32 = 7.0;
 
 /// A movement under way, with things that happen at certain moments of it.
 #[derive(Clone)]
@@ -106,6 +109,8 @@ pub struct Fighter {
     pub near: Who,
     pub wish: Option<Vec3>,
     pub sprint: bool,
+    /// Running, which is a step above going fast.
+    pub rush: bool,
     pub hurry: bool,
     pub r: f32,
     pub height: f32,
@@ -160,6 +165,9 @@ pub struct Fighter {
     pub rogue_t: f32,
     /// Where an adventurer on their own is going.
     pub hop_goal: Vec3,
+    pub tag: super::company::Tag,
+    /// Something said out loud, and how long it hangs in the air.
+    pub line: Option<(&'static str, f32)>,
 }
 /// What somebody of a class wears, with better armour from the smith showing in it.
 pub fn attire(l: &Look, cls: &str, tier: usize) -> Look {
@@ -198,8 +206,8 @@ impl Fighter {
         let mut f = Fighter {
             id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
-            slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
-            helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO,
+            slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, rush: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
+            helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None,
         };
         if ai {
             f.slots = ["rmb", "z", "x", "c", "q"].iter().filter_map(|k| LIBRARY.iter().find(|t| t.cls == c.id && t.k == *k).map(|t| (*k, t.id))).collect();
@@ -252,9 +260,9 @@ impl Fighter {
     fn recover_energy(&mut self, dt: f32) {
         self.recovery_delay = (self.recovery_delay - dt).max(0.);
         if self.sprint && self.mount.is_none() && self.wish.is_some() {
-            self.energy = (self.energy - dt * 6.).max(0.);
+            self.energy = (self.energy - dt * if self.rush { 8.5 } else { 6. }).max(0.);
             self.recovery_delay = 0.6;
-            if self.energy < 1. { self.sprint = false; }
+            if self.energy < 1. { (self.sprint, self.rush) = (false, false); }
         } else if self.recovery_delay <= 0. && !self.busy() && self.dash.is_none() && self.draw.is_none() && self.guard <= 0.01 {
             let rate = if self.calm > 5. { 21. } else if self.wish.is_none() { 13. } else { 6. };
             self.energy = (self.energy + dt * rate).min(100.);
@@ -595,7 +603,8 @@ impl Play {
         }
         let feather = f.buff("feather");
         if f.jumps < if feather { 3 } else { 2 } {
-            f.vy = if f.jumps > 0 { 5.2 } else { 5.9 } * if f.buff("bounce") { 1.3 } else if feather { 1.15 } else { 1.0 };
+            // the second one carries over a fence
+            f.vy = if f.jumps > 0 { 6.3 } else { 5.9 } * if f.buff("bounce") { 1.3 } else if feather { 1.15 } else { 1.0 };
             f.jumps += 1;
             let (p, again, flip) = (f.pos, f.jumps > 1, !f.busy() && f.mount.is_none());
             if again && flip {
@@ -840,6 +849,10 @@ impl Play {
             *d += dt * f.action.as_ref().map_or(1., |a| clips::DRAW.dur/a.dur);
         }
         f.flash = (f.flash - dt * 7.0).max(0.0);
+        if let Some(l) = &mut f.line {
+            l.1 -= dt;
+        }
+        f.line.take_if(|l| l.1 <= 0.0);
         if !f.alive {
             f.down_t -= dt;
             if f.down_t <= 0.0 {
@@ -963,7 +976,7 @@ impl Play {
         walk *= 1. - 0.51 * ease(0., 0.93, depth);
         let horse = f.mount.is_some();
         let c = f.cls;
-        let base = if horse { (if f.ai { 15.5 } else if f.sprint { 18.0 } else { 11.5 }) / c.speed } else if me { if f.sprint { SPRINT } else { WALK } } else if f.ai { if f.hurry { 10.5 } else { 7.6 } } else { 7.0 };
+        let base = if horse { (if f.ai { 15.5 } else if f.sprint { 18.0 } else { 11.5 }) / c.speed } else if me { if f.rush { RUN } else if f.sprint { SPRINT } else { WALK } } else if f.ai { if f.hurry { super::company::HASTE } else { super::company::PACE } } else { 7.0 };
         let k = |b: bool, v: f32| if b { v } else { 1.0 };
         let top = base * c.speed * run * k(f.buff("haste2"), 1.25) * k(f.slow > 0.0, 0.5) * k(f.sick > 0.0, 0.75) * k(f.buff("swift"), 1.15) * walk;
         let to = if m > 0.0 { want * top } else { Vec3::ZERO };
@@ -986,7 +999,8 @@ impl Play {
         let y0 = f.pos.y - f.air;
         let r = f.r * 0.9;
         let start = f.pos;
-        if self.w.solids.walk(&mut f.pos, v.x * dt, v.z * dt, r) {
+        let feet = f.pos.y;
+        if self.w.solids.pass(&mut f.pos, v.x * dt, v.z * dt, r, feet) {
             // Remove only the component pushing into the contact, keeping tangent motion.
             let correction = f.pos - start - v * dt;
             let len2 = correction.dot(correction);
@@ -999,6 +1013,9 @@ impl Play {
         if let Some(d) = &self.deep {
             if f.pos.x > DEPTH { ground = ground.max(d.step_height(f.pos)); }
         }
+        if let Some(top) = self.w.solids.perch(f.pos.x, f.pos.z, feet) {
+            ground = ground.max(top);
+        }
         let surface = self.sky.surface.height(f.pos.x, f.pos.z, ground);
         if outside && f.buff("float") {
             ground = ground.max(surface + 0.14);
@@ -1006,7 +1023,8 @@ impl Play {
         let submerged = outside && ground + 0.025 < surface;
         if f.air > 0.0 {
             // keep the height when the ground slopes
-            f.air = (f.air + (y0 - ground) * 0.6).max(0.0);
+            let d = y0 - ground;
+            f.air = (f.air + d * if d.abs() > 0.3 { 1.0 } else { 0.6 }).max(0.0);
         } else if y0 - ground > 0.75 {
             f.air = y0 - ground;
         }
@@ -1057,13 +1075,13 @@ impl Play {
         let wade = submerged && f.air == 0.;
         let mut splash = if wade && dust.take().is_some() { 1.0_f32 } else { 0. };
         if speed > 1.5 && f.air == 0.0 {
-            f.step_t += dt * if horse { speed / 9.0 } else { (3.0 + speed * 1.47).min(12.0) * 0.3 / PI };
+            f.step_t += dt * if horse { speed / 9.0 } else { cadence(speed / f.look.stature_ratio()) * 0.3 / PI };
             if f.step_t > 0.3 {
                 f.step_t -= 0.3;
                 let stone = in_city(p.x, p.z, 0.0) && street(p.x, p.z) < 0.3;
                 let floor = if wade { "splash" } else if horse { "hoof" } else if indoors(p.x, p.z).is_some() { "stepWood" } else if stone || p.x > 2600.0 { "stepStone" } else { "stepGrass" };
                 noise.push((floor, if me { 0.8 } else { 0.35 }));
-                if !wade && speed > 6.0 {
+                if !wade && speed > 5.0 {
                     self.fx.puff(p + v3(0., 0.05, 0.), &[0xcdbb98], Cloud { n: if horse { 2 } else { 1 }, size: if horse { 0.3 } else { 0.15 }, speed: 0.6, ..Default::default() });
                 }
                 if wade {
@@ -1126,7 +1144,7 @@ impl Play {
         let fighting = f.calm < 5.0;
         let speed = if f.mount.is_some() || !up { 0.0 } else { f.vel.flat() };
         let (pos, yaw, vel, big, lean) = (f.pos, f.yaw, f.vel, if f.hop.y == 0.0 { 1.0 } else { f.hop.y }, f.hop.x);
-        let gait = Gait { speed, air: f.air > 0.25 && f.mount.is_none() && !f.buff("skywalk"), guard: f.guard, ready: fighting && f.tool.is_empty() && f.mount.is_none() };
+        let gait = Gait { speed: speed / f.look.stature_ratio(), air: f.air > 0.25 && f.mount.is_none() && !f.buff("skywalk"), guard: f.guard, ready: fighting && f.tool.is_empty() && f.mount.is_none() };
         let stance = stance_of(f.cls.stance);
         let sheathed = !fighting && f.cls.id == "swordsman" || !f.tool.is_empty();
         let mut lift = 0.0;
