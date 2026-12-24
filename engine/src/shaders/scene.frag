@@ -69,7 +69,7 @@ void main(){
   vec3 n=dot(vNorm,vNorm)>1e-8?normalize(vNorm):vec3(0.,1.,0.); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
   float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart;
   float range=length(vPos-uEye);
-  float quality=uSurfaces/3.;
+  float quality=min(uSurfaces/3.,1.);
   float detail=quality*(1.-smoothstep(12.,56.+14.*uSurfaces,range));
   vec2 wall=projectPlane(vPos,n);
   bool skin=vMat==1.||vMat==19.||vMat==25.||vMat==28.;
@@ -132,6 +132,16 @@ void main(){
         float dist=length(local*vec2(.88,1.32));
         float rock=smoothstep(.72,.93,seed)*(1.-smoothstep(.14-width,.14+width,dist))*mid*fade;
         c=mix(c,vec3(.48,.43,.35)*(.85+.28*seed),rock*.75*(1.-pale));
+        if(uSurfaces>3.5){
+          vec2 bed=turn*uv*17.;
+          vec2 drift=vec2(noise(bed),noise(bed+37.))-.5;
+          float grit=noise(uv*86.+drift*2.)-.5;
+          float close=fade*mid*(1.-pale*.7);
+          float seam=smoothstep(.15,.43,abs(noise(bed*.21+drift*.28)-.5));
+          c*=1.+close*(grit*.28*visible(uv*86.)-.16*seam);
+          c+=close*vec3(.034,.024,-.016)*drift.x;
+          n=normalize(n+close*(.16+.14*seam)*vec3(drift.x,0.,drift.y));
+        }
         vec2 slope=vec2(dFdx(ridges),dFdy(ridges))*mid;
         vec3 dx=dFdx(vPos),dy=dFdy(vPos);
         vec3 grainNormal=dx*inversesqrt(max(dot(dx,dx),1e-9))*slope.x+dy*inversesqrt(max(dot(dy,dy),1e-9))*slope.y;
@@ -271,6 +281,11 @@ void main(){
     if(uSurfaces>2.5){
       vec2 pores=uv*370.;
       float amp=visible(pores)*fade;
+      if(uSurfaces>3.5){
+        vec2 fibres=uv*vec2(180.,250.);
+        float dye=(noise(fibres)-.5)*visible(fibres);
+        c*=1.+fade*(.065*dye+.045*(noise(uv*35.)-.5));
+      }
       vec2 micro=vec2(noise(pores),noise(pores+19.))-.5;
       vec3 tangent=normalize(cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0)));
       n=normalize(n+amp*.085*(micro.x*tangent+micro.y*cross(n,tangent)));

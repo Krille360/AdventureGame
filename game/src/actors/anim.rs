@@ -259,6 +259,7 @@ impl Anim {
             t[h + 2] = [0.0, 0.0, -sgn * b];
             t[h + 3] = if grip { [0.10, sgn * 0.35, -sgn * 0.55] } else { [0.0, 0.0, -sgn * (0.13 + curl * 0.42)] };
         }
+        let hands = t;
         let (mut rate, mut spin, mut flip, mut fall) = (15.0, 0.0, 0.0, 0.0f32);
         if let Some(k) = self.clip {
             self.t += dt * self.rate;
@@ -322,6 +323,15 @@ impl Anim {
                     t[b][j] = lerp(t[b][j], v[j], k);
                 }
             }
+        }
+        // Attack clips can turn the wrist, but fingers retain their grip.
+        for (h, closed) in [(HAND_L,self.left_grip), (HAND_R,self.grip)] {
+            if closed { t[h+1..=h+3].copy_from_slice(&hands[h+1..=h+3]); }
+        }
+        if self.left_grip && self.clip.is_none() {
+            t[ARM_L][0] = -0.37;
+            t[FORE_L][0] = -1.13;
+            t[ARM_L][2] = 0.24;
         }
         let mut q = [Quat::ID; LOOSE];
         for b in 0..LOOSE {

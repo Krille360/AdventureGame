@@ -274,7 +274,7 @@ impl App {
         p.bindings = self.set.bindings;
         p.graphics = self.set.graphics;
         p.w.flora.lod = p.graphics.lod;
-        p.w.ground.ultra = p.graphics.surfaces >= 3;
+        p.w.ground.quality = p.graphics.surfaces;
         let mut adjusted;
         let input = if self.set.invert {
             adjusted = input.clone();

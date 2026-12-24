@@ -87,11 +87,13 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
     let back = |x: f32, y: f32, z: f32, turn: Quat| p.hold(CHEST) * Mat4::trs(v3(x, y, z), turn, Vec3::ONE);
     let axis = |a: Vec3, t: f32| Quat::axis(a, t);
     let (side, z) = (v3(1., 0., 0.), v3(0., 0., 1.));
+    let left = p.hold(HAND_L) * Mat4::trs(p.socket(true),axis(side, PI*0.5),Vec3::ONE);
+    let shield = left * Mat4::trs(Vec3::ZERO,axis(Vec3::Y, PI*0.5),Vec3::ONE);
+    if cls == "knight" && w.ready { contact(s, shield, true, 0.016); }
+    if cls == "hunter" && (w.ready || w.out) { contact(s, left, true, 0.016); }
     if w.out || w.held && !matches!(cls, "swordsman" | "hunter" | "knight" | "smith" | "alchemist") {
         let bottle = p.hold(HAND_R) * Mat4::trs(p.socket(false),axis(side, PI*0.5),Vec3::ONE);
-        if cls == "hunter" {
-            contact(s, p.hold(HAND_L)*Mat4::at(p.socket(true)), true, 0.016);
-        } else if cls != "alchemist" || w.ready {
+        if cls != "hunter" && (cls != "alchemist" || w.ready) {
             contact(s, if cls == "alchemist" { bottle } else { p.hold(WEAPON) }, false, p.anim.handle);
         }
     }
@@ -110,10 +112,10 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         }
         "hunter" => {
             put(&a.quiver, back(-0.08, 0.14, -0.20, axis(z, -0.4)));
-            put(mesh, if w.out || w.ready { p.hold(HAND_L) * Mat4::at(p.socket(true)) } else { back(0.02, 0.10, -0.25, axis(z, 0.7)) });
+            put(mesh, if w.out || w.ready { left } else { back(0.02, 0.10, -0.25, axis(z, 0.7)) });
         }
         "knight" => {
-            put(&a.shield, if w.ready { p.hold(FORE_L) * Mat4::trs(v3(0.07, -0.17, 0.0), axis(Vec3::Y, PI / 2.0), Vec3::ONE) } else { back(0.0, 0.08, -0.17, axis(Vec3::Y, PI)) });
+            put(&a.shield, if w.ready { shield } else { back(0.0, 0.08, -0.17, axis(Vec3::Y, PI)) });
             put(mesh, if w.out { p.hold(WEAPON) } else { back(0.16, 0.36, -0.24, axis(z, PI - 0.5)) });
         }
         "alchemist" => {

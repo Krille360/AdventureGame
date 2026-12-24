@@ -411,6 +411,11 @@ impl Maker {
             m.yaw = self.yaw;
             m.anim.stance = if armed && !matches!(c.id, "hunter" | "alchemist") { stance_of(c.stance) } else { Stance::None };
             m.anim.grip = armed && c.id != "hunter";
+            m.anim.left_grip = armed && matches!(c.id, "hunter" | "knight");
+            if armed {
+                let name = crate::play::scene::weapon_of(c.id, 0);
+                if a.models.has(&name) { m.anim.handle = a.models.get(&name).handle.max(0.012); }
+            }
             if armed != self.armed && armed {
                 m.anim.play(if c.id == "swordsman" { &clips::TWIRL } else if matches!(c.id, "mage" | "alchemist") { &clips::INSPECT } else { &clips::LOOK }, 1.0);
             }

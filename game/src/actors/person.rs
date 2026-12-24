@@ -303,6 +303,12 @@ impl Person {
         let wind = wind * (0.72 / (1.0 + wind.len() * 0.092));
         let wind = wind + Vec3::Y * (wind.flat() * 0.36 * (0.7 + 0.3 * (time * 2.1).sin()));
         let (mut pose, shift, whole) = self.anim.update(dt, time, g);
+        // Keep the blade trajectory but transfer handle tilt to the wrist.
+        if self.anim.grip && self.anim.stance != Stance::None {
+            let across = Quat::axis(v3(1.,0.,0.), PI * 0.5);
+            pose[HAND_R] = pose[HAND_R] * pose[WEAPON] * across.inv();
+            pose[WEAPON] = across;
+        }
         let hip = self.cast.rig.at.hip.y;
         // a roll turns around the hips, a fall around the feet
         let fallen = self.anim.clip.is_some_and(|c| c.fall > 0.0);

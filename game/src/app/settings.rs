@@ -4,7 +4,7 @@ use crate::input::{Bindings, ACTIONS};
 use lobby::{INK, PAPER, PAPER2, RED};
 
 const LEVELS: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
-const FINE: [f32; 4] = [0.25, 0.5, 0.5, 0.75];
+const FINE: [f32; 4] = [0.5, 0.5, 0.75, 1.];
 const GOLD: u32 = 0xe9be79;
 const MUTED: u32 = 0x726474;
 
@@ -59,13 +59,13 @@ impl Settings {
                 "full" => s.full = unit > 0.5,
                 "invert" => s.invert = unit > 0.5,
                 "sens" => s.sensitivity = Some(v.clamp(0.2, 2.5)),
-                "aa" => s.graphics.aa = quality.min(2),
+                "aa" => s.graphics.aa = quality,
                 "lod" => s.graphics.lod = quality,
                 "lighting" => s.graphics.lighting = quality,
                 "shadows" => s.graphics.shadows = quality,
                 "particles" => s.graphics.particles = quality,
                 "water" => s.graphics.water = quality,
-                "surfaces" => s.graphics.surfaces = quality,
+                "surfaces" => s.graphics.surfaces = v.clamp(0., 4.) as u8,
                 "occlusion" => s.graphics.occlusion = quality,
                 _ => {}
             }
@@ -216,14 +216,14 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                 }
                 let g = &mut s.graphics;
                 let rows: [(&str, &mut u8, &[&str]); 8] = [
-                    ("Anti-aliasing", &mut g.aa, &["Off", "FXAA", "Crisp FXAA"]),
+                    ("Anti-aliasing", &mut g.aa, &["Off", "FXAA", "Crisp FXAA", "Ultra AA"]),
                     ("Level of detail (LOD)", &mut g.lod, &LEVELS),
                     ("Lighting", &mut g.lighting, &["Basic", "Cel", "Soft", "Rich"]),
                     ("Shadows", &mut g.shadows, &["Off", "Hard", "Soft", "Ultra"]),
                     ("Ambient occlusion", &mut g.occlusion, &["Off", "Low", "High", "Ultra"]),
                     ("Particles", &mut g.particles, &LEVELS),
                     ("Water", &mut g.water, &LEVELS),
-                    ("Surface detail", &mut g.surfaces, &LEVELS),
+                    ("Surface detail", &mut g.surfaces, &["Basic", "Low", "Medium", "High", "Ultra"]),
                 ];
                 for (i, (name, value, names)) in rows.into_iter().enumerate() {
                     let i = i as f32 + 1.;
@@ -357,16 +357,16 @@ mod tests {
     fn quality_settings_round_trip_and_accept_old_files() {
         let old = Settings::parse("volume 0\nfine 0.5\nink 0.25\nfull 1\nsens NaN\n");
         assert_eq!((old.volume, old.ink, old.full, old.sensitivity), (0., 0.25, true, None));
-        assert_eq!(old.preset(), Some(2));
+        assert_eq!(old.preset(), Some(1));
         assert_eq!(old.adaptive, 0);
         for q in 0..4 {
             let mut s = Settings { adaptive: q, graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
             assert_eq!(s.preset(), Some(q));
-            s.graphics.lod = (q + 1) % 4;
+            s.graphics.lod = (s.graphics.lod + 1) % 4;
             assert_eq!(s.preset(), None);
             assert_eq!(Settings::parse(&s.text()), s);
         }
         let bad = Settings::parse("lod 700\naa 3\nfine NaN\nshadows -1\n");
-        assert_eq!((bad.graphics.lod, bad.graphics.aa, bad.fine, bad.graphics.shadows), (3, 2, 0.5, 0));
+        assert_eq!((bad.graphics.lod, bad.graphics.aa, bad.fine, bad.graphics.shadows), (3, 3, 0.5, 0));
     }
 }

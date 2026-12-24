@@ -83,6 +83,9 @@ pub struct Hair<'a> {
     horn: f32,
     kin: u8,
     roots: [Vec3; 2],
+    socket: Vec3,
+    ear_up: Vec3,
+    curve: Vec<(Vec3, f32)>,
     b: &'a Body,
     m: &'a mut Model,
     colour: Rgb,
@@ -155,6 +158,26 @@ impl Hair<'_> {
     }
     /// The last two are where on the hair a point lies: across it, counted in strands, and along it.
     fn strand(&mut self, q: Vec3, n: Vec3, c: Rgb, uv: [f32; 2]) -> u32 {
+        // Apply clearance to ribbon edges and braid strands as well as guides.
+        let mut p = v3(q.x.abs(), q.y, q.z);
+        if self.kin == 0 && p.x > 0.045 && p.y.abs() < 0.09 {
+            let ear = |v: Vec3| self.b.ear(self.b.skull + v*self.b.big)/self.b.big;
+            let gap = 0.006 - ear(p);
+            if gap > 0. { p += gradient(&ear, p, 0.0015)*gap.min(0.026); }
+        } else if self.kin > 0 {
+            let d = p-self.socket;
+            let t = d.dot(self.ear_up).clamp(0.,0.105);
+            let away = d-self.ear_up*t;
+            let radius = (0.024 + 0.012*ease(0.,0.022,t))*(1.-0.65*ease(0.04,0.11,t));
+            if away.len() < radius { p += away.norm()*(radius-away.len()); }
+        }
+        if self.horn > 0. && p.y > 0.035 {
+            for &(centre,r) in &self.curve {
+                let d = p-centre;
+                if d.len() < r { p += d.norm()*(r-d.len()); }
+            }
+        }
+        let q = v3(p.x*q.x.signum(), p.y, p.z);
         let w = self.b.skull + q * self.b.big;
         let (bones, weights) = self.weights(w);
         self.m.verts.push(SkinVert { v: vert(w, n, c, mat::HAIR, self.part), bones, weights, uv });
@@ -338,9 +361,7 @@ impl Hair<'_> {
     /// A layer close to the scalp, so that skin never shows between the locks.
     fn cap(&mut self, thick: f32, line: impl Fn(f32) -> f32) {
         self.part = (self.part + 29) & 127;
-        let side = [0.0, 0.62, 0.60, 0.66, 0.34, 0.80, 0.82][self.kin.min(6) as usize];
-        let (root, dir) = super::extras::on(self.b, 1.25, 1.35 - side * 0.8, 0.0);
-        let socket = (root + v3(0., self.b.at.head, 0.) - self.b.skull) / self.b.big + dir * 0.012;
+        let socket = self.socket;
         let f = |q: Vec3| {
             let a = q.x.abs().atan2(q.z + 0.014);
             let ear = if q.x.abs() > 0.048 && q.y.abs() < 0.085 {
@@ -461,7 +482,21 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         return chains;
     }
     let roots = if horn > 0.0 { [horn_root(b, -1.0), horn_root(b, 1.0)] } else { [Vec3::ZERO; 2] };
-    let mut h = Hair { horn, kin, roots, b, m, colour, part: 60, chains, seed: Rng::new(seed), fine };
+    let side = [0.0, 0.62, 0.60, 0.66, 0.34, 0.80, 0.82][kin.min(6) as usize];
+    let (root, dir) = super::extras::on(b, 1.25, 1.35 - side * 0.8, 0.0);
+    let socket = (root + v3(0., b.at.head, 0.) - b.skull) / b.big + dir * 0.012;
+    let ear_up = v3(dir.x*0.8,1.2,-0.05).norm();
+    let mut curve = Vec::new();
+    if horn > 0. {
+        let mut p = roots[1];
+        let dx = 0.62f32.sin()*0.95f32.cos();
+        for j in 0..=18 {
+            let t = j as f32/18.;
+            curve.push((p, (0.023*(1.-t).powf(0.75)*(0.7+0.3*horn)+0.006)/b.big));
+            p += v3(dx*(1.9-t*2.6),0.42+t*0.95,-0.55*(1.-t*1.35)).norm()*(0.0205*horn.powf(0.8)/b.big);
+        }
+    }
+    let mut h = Hair { horn, kin, roots, socket, ear_up, curve, b, m, colour, part: 60, chains, seed: Rng::new(seed), fine };
     let table = |p: &'static [(f32, f32)]| {
         move |a: f32| {
             let i = p.iter().position(|q| q.0 >= a).unwrap_or(p.len() - 1).max(1);

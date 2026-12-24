@@ -346,7 +346,6 @@ impl Play {
             self.s.set("inn.rest", 0.0);
             let hero = &mut self.men[0];
             hero.life = hero.max;
-        if s.on("energy.tracked") { hero.energy = s.f("energy").clamp(0.,100.); }
             hero.res = hero.pool;
             hero.energy = 100.;
             hero.buffs.insert("rested", 600.0);

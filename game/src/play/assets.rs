@@ -455,6 +455,10 @@ impl Assets {
         let props = [Arrow, Glow, Flask, Orb, Rock, Spear, Spike, Icicle, Wave, Star, Anvil, Judge, Barrel, Trap, TrapShut, Falcon, Phoenix, Bloom, Banner, Dome, Shield, Web, Meat].into_iter().map(|p| (p, prop(p).upload())).collect();
         let mut s = Builder::new();
         shield(&mut s);
+        s.next().bar(v3(0.,-0.085,0.), v3(0.,0.085,0.), 0.016,0.016,12,hex(0x643a25),mat::WOOD);
+        for y in [-0.085,0.085] {
+            s.next().bar(v3(0.,y,0.), v3(0.,y,0.09), 0.013,0.017,8,hex(0xc59751),mat::METAL);
+        }
         let mut q = Builder::new();
         q.bar(v3(0., -0.24, 0.), v3(0., 0.24, 0.), 0.06, 0.075, 10, hex(0x7a4c30), mat::WOOD);
         for i in 0..6 {

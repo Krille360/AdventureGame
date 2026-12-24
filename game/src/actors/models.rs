@@ -218,7 +218,9 @@ impl Models {
                         let a = m.pos[face[i] as usize];
                         let b = m.pos[face[(i+1)%3] as usize];
                         if a.y * b.y <= 0.0 && (b.y-a.y).abs() > 0.00001 {
-                            radius = radius.max(a.lerp(b, -a.y/(b.y-a.y)).flat());
+                            let r = a.lerp(b, -a.y/(b.y-a.y)).flat();
+                            // Ignore the bowstring and guard outside the grip.
+                            if r <= 0.041 { radius = radius.max(r); }
                         }
                     }
                 }

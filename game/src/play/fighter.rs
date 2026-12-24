@@ -1117,7 +1117,8 @@ impl Play {
                 else if !f.eats.is_empty() { format!("held.{}", f.eats) }
                 else { super::scene::weapon_of(class.id, f.tiers[0]) };
             p.anim.handle = if a.models.has(&handle) { a.models.get(&handle).handle.max(0.012) } else { 0.016 };
-            p.anim.left_grip = class.id == "hunter" && (fighting || gait.ready);
+            let ready = f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0 && f.mount.is_none();
+            p.anim.left_grip = (class.id == "hunter" && (ready || p.anim.grip)) || (class.id == "knight" && ready);
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);

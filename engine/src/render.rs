@@ -19,15 +19,15 @@ pub struct Graphics {
 }
 impl Graphics {
     pub fn preset(level: u8) -> Self {
-        let q = level.min(3);
-        Self { aa: q.min(2), lod: q, lighting: q, shadows: q, particles: q, water: q, surfaces: q, occlusion: q }
+        let q = level.saturating_add(1).min(3);
+        Self { aa: if level >= 3 { 3 } else { q.min(2) }, lod: q, lighting: q, shadows: q, particles: q, water: q, surfaces: level.min(3) + 1, occlusion: q }
     }
     fn shadow_size(self) -> u32 {
         [1, 1536, 3072, 4096][self.shadows.min(3) as usize]
     }
 }
 impl Default for Graphics {
-    fn default() -> Self { Self::preset(2) }
+    fn default() -> Self { Self::preset(1) }
 }
 const NEAR: f32 = 0.12;
 const FAR: f32 = 1400.0;
