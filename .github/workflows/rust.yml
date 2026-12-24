@@ -40,23 +40,23 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
-      - name: Publish Endurance update
+      - name: Publish Fletching update
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          tag=v0.6.0-endurance
+          tag=v0.7.0-fletching
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release already exists"
             exit 0
           fi
           gh release create "$tag" release-files/eldoria release-files/eldoria.exe \
-            --target "$RELEASE_SHA" --title "Eldoria v0.6.0 Endurance" \
-            --notes "All classes spend energy on attacks, dashes and sprinting. Pause to recover or use an Energy Potion. Move during attacks, press back to cancel a sword strike and dash in the direction your swordsman faces. Enemies can finish more attacks and parries.
+            --target "$RELEASE_SHA" --title "Eldoria v0.7.0 Fletching" \
+            --notes "Hunters start with 50 arrows. Craft replacements or buy them from the smith, and switch to a knife for close combat. Bow animations now follow the draw and release. Mages spend mana on spells and can recover it by resting or drinking a mana potion.
 
-          Create a Dwarf, choose shorter heights and adjust waist width. Layer jackets over shirts and try new menswear. This update also revises equipment grips, hair clearance, tail openings and body contours.
+          The character designer groups controls by feature and lets you choose underwear pieces independently. Single, twin, half-up and crown braids now weave continuous locks from the scalp. Front locks fall over the shoulders, with revised hair placement around ears.
 
-          Remap actions, inventory and movement under Settings > Controls. The HUD groups action slots more closely. Graphics presets move up one quality level, with new Ultra anti-aliasing and more detailed nearby terrain.
+          Eating and drinking animations now bring food, water and potions to the mouth.
 
           Choose eldoria.exe for Windows or eldoria for Linux. On Linux, run chmod +x eldoria before launching."
