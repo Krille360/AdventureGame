@@ -50,7 +50,7 @@ fn band(v: f32, mid: f32, half: f32) -> f32 {
 }
 /// Folds where cloth gathers at the elbow and the waist.
 fn folds(s: &Spot, at: f32) -> f32 {
-    0.0022 * ((s.arm - at) * 170.0 + s.p.z * 40.0).sin() * bump(s.arm, at, 0.07)
+    0.0026 * ((s.arm - at) * 105.0 + s.p.z * 34.0).sin() * bump(s.arm, at, 0.07)
 }
 impl Body {
     /// The point on the body at a height and a direction, a little way out.
@@ -63,11 +63,16 @@ impl Body {
         v3(s * r, y, c * r)
     }
 }
+/// The hips where they reach farthest in one direction.
+fn widest(b: &Body, turn: f32, out: f32) -> Vec3 {
+    let (a, z) = (b.ring(b.at.hip.y - 0.006, turn, out), b.ring(b.at.hip.y - 0.050, turn, out));
+    if a.flat() > z.flat() { a } else { z }
+}
 fn skirt(b: &Body, top: f32, len: f32, flare: f32, pleats: f32, colour: Rgb, trim: Option<Rgb>, cols: usize, part: u8) -> Drape {
     let y0 = b.at.hip.y + top;
     let rows = ((len / 0.062) as usize).clamp(5, 13);
     let pts: Vec<Vec3> = (0..=240).map(|i| b.ring(y0, i as f32 / 240.0 * TAU, 0.0145)).collect();
-    let hips: Vec<Vec3> = (0..=240).map(|i| b.ring(b.at.hip.y - 0.01, i as f32 / 240.0 * TAU, 0.020)).collect();
+    let hips: Vec<Vec3> = (0..=240).map(|i| widest(b, i as f32 / 240.0 * TAU, 0.020)).collect();
     Drape::new(Cut { kind: Kind::Skirt, cols, rows, closed: true, bone: HIPS, stiff: if len < 0.5 { 20.0 } else { 9.0 }, colour, trim, pleats, part }, |u, t| {
         let i = (u * 240.0).round() as usize % 240;
         let (a, h) = (pts[i], hips[i]);
@@ -89,7 +94,7 @@ fn pin(b: &Body, a: f32) -> Vec3 {
     let (s, c) = a.sin_cos();
     let mut r = 0.22;
     for _ in 0..16 {
-        r -= (b.skin(v3(s * r, y, c * r - 0.02), 0.03) - 0.018) * 0.7;
+        r -= (b.skin(v3(s * r, y, c * r - 0.02), 0.03) - 0.024) * 0.7;
     }
     v3(s * r, y, c * r - 0.02)
 }
@@ -283,7 +288,14 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
     let waist = if f { 0.205 } else { 0.160 };
     let under = |c: Rgb| garment(c, 0.0035, |s| (-0.085 - s.y).max(s.y - 0.055).max(s.hole));
     // lower at the front, in a curve
-    let neckline = move |s: &Spot, depth: f32, wide: f32| s.p.y - (n + 0.004 - if s.p.z > -0.01 { depth * (1.0 - (s.p.x / wide).powi(2)).max(0.0) } else { 0.012 });
+    let neckline = move |s: &Spot, depth: f32, wide: f32| {
+        // a soft bell, and measured across the line itself, so that a trim along it is equally wide everywhere
+        let w = wide * 1.22;
+        let t = (s.p.x / w).min(1.0);
+        let front = ease(-0.045, 0.0, s.p.z);
+        let slope = front * depth * 4.0 * t * (1.0 - t * t) / w;
+        (s.p.y - (n + 0.004 - lerp(0.012, depth * (1.0 - t * t).powi(2), front))) / (1.0 + slope * slope).sqrt()
+    };
     match o {
         Outfit::Traveller => {
             if f {
@@ -552,7 +564,7 @@ fn open_skirt(b: &Body, top: f32, len: f32, flare: f32, pleats: f32, colour: Rgb
     let rows = ((len / 0.066) as usize).clamp(5, 13);
     let turn = move |i: usize| lerp(gap, TAU - gap, i as f32 / 240.0);
     let pts: Vec<Vec3> = (0..=240).map(|i| b.ring(y0, turn(i), 0.0185)).collect();
-    let hips: Vec<Vec3> = (0..=240).map(|i| b.ring(b.at.hip.y - 0.01, turn(i), 0.027)).collect();
+    let hips: Vec<Vec3> = (0..=240).map(|i| widest(b, turn(i), 0.027)).collect();
     let over = if part == 104 { 0.018 } else { 0.0 };
     Drape::new(Cut { kind: Kind::Skirt, cols, rows, closed: false, bone: HIPS, stiff: if len < 0.5 { 20.0 } else { 9.0 }, colour, trim, pleats, part }, |u, t| {
         let i = (u * 240.0).round() as usize;
@@ -560,6 +572,22 @@ fn open_skirt(b: &Body, top: f32, len: f32, flare: f32, pleats: f32, colour: Rgb
         let y = y0 - len * t;
         let k = ease(0.0, (top + 0.01).max(0.05), y0 - y);
         let r = lerp(a.flat(), h.flat().max(a.flat()), k) + flare * (t * 0.75 + t * t * 0.25) + over;
+        let d = v3(a.x, 0., a.z).norm();
+        v3(d.x * r, y - b.at.hip.y, d.z * r)
+    })
+}
+/// The loose end of a skirt wound around the hips: it lies over the rest in front, cut on the slant.
+fn wrap(b: &Body, top: f32, len: f32, colour: Rgb) -> Drape {
+    let y0 = b.at.hip.y + top;
+    let turn = move |i: usize| lerp(-0.42, 1.75, i as f32 / 120.0);
+    let pts: Vec<Vec3> = (0..=120).map(|i| b.ring(y0, turn(i), 0.0175)).collect();
+    let hips: Vec<Vec3> = (0..=120).map(|i| widest(b, turn(i), 0.024)).collect();
+    Drape::new(Cut { kind: Kind::Skirt, cols: 14, rows: 7, closed: false, bone: HIPS, stiff: 22.0, colour, trim: Some(colour.lit(1.35)), pleats: 0.004, part: 104 }, |u, t| {
+        let i = (u * 120.0).round() as usize;
+        let (a, h) = (pts[i], hips[i]);
+        let y = y0 - len * (1.26 - 0.42 * u) * t;
+        let k = ease(0.0, (top + 0.01).max(0.05), y0 - y);
+        let r = lerp(a.flat(), h.flat().max(a.flat()), k) + 0.086 * (t * 0.75 + t * t * 0.25) + 0.020 * ease(0.0, 0.2, t);
         let d = v3(a.x, 0., a.z).norm();
         v3(d.x * r, y - b.at.hip.y, d.z * r)
     })
@@ -573,14 +601,23 @@ fn own_top(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Vec<G
     let two = wear.accent;
     let waist = if f { 0.150 } else { 0.05 };
     let k = show.min(3) as usize;
-    let neckline = move |s: &Spot, depth: f32, wide: f32| s.p.y - (n + 0.004 - if s.p.z > -0.01 { depth * (1.0 - (s.p.x / wide).powi(2)).max(0.0) } else { 0.012 });
+    let neckline = move |s: &Spot, depth: f32, wide: f32| {
+        // a soft bell, and measured across the line itself, so that a trim along it is equally wide everywhere
+        let w = wide * 1.22;
+        let t = (s.p.x / w).min(1.0);
+        let front = ease(-0.045, 0.0, s.p.z);
+        let slope = front * depth * 4.0 * t * (1.0 - t * t) / w;
+        (s.p.y - (n + 0.004 - lerp(0.012, depth * (1.0 - t * t).powi(2), front))) / (1.0 + slope * slope).sqrt()
+    };
     let sweet = move |s: &Spot| s.y - 0.452 + 0.030 * bump(s.p.x, 0.0, 0.040) * ease(-0.02, 0.02, s.p.z);
     let depth = if f { [0.0, 0.075, 0.120, 0.150][k] } else { [0.0, 0.085, 0.200, 0.300][k] };
     let wide = if f { 0.080 } else { 0.060 };
     // a shirt under it all, with sleeves of some length
     let shirt = move |c: Rgb, lo: f32, d: f32, sleeve: f32, puff: f32| garment(c, 0.0, move |s| from(s, lo).max(neckline(s, d, wide)).max(s.arm - sleeve)).loose(move |s| 0.0045 + puff * bump(s.arm, sleeve - 0.05, 0.06) + folds(s, at.upper));
     let long = l - 0.018;
-    if f {
+    // anything short ends below the bust, however large it is
+    let low = if f { (b.low() - 0.014).min(0.296) } else { 0.296 };
+    if f && !matches!(wear.bottom, 7 | 9 | 12) {
         w.push(garment(DARK, 0.0030, |s| (-0.085 - s.y).max(s.y - 0.045).max(s.hole)));
     }
     match wear.top {
@@ -634,49 +671,49 @@ fn own_top(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Vec<G
         }
         4 => {
             let sleeve = [long, 0.15, 0.13, 0.08][k];
-            let lo = move |s: &Spot| 0.292 - 0.008 * (s.round * 2.0).cos();
+            let lo = move |s: &Spot| low - 0.004 - 0.008 * (s.round * 2.0).cos();
             w.push(garment(main, 0.0, move |s| (if s.hole > 0.0 { -1.0 } else { lo(s) - s.y }).max(neckline(s, depth, wide)).max(s.arm - sleeve)).loose(move |s| 0.0068 + folds(s, 0.12)).snug(0.032));
-            w.push(garment(two, 0.0094, move |s| band(s.y - 0.292 + 0.008 * (s.round * 2.0).cos(), 0.008, 0.009).max(s.hole)).snug(0.032).trim());
+            w.push(garment(two, 0.0094, move |s| band(s.y - low + 0.004 + 0.008 * (s.round * 2.0).cos(), 0.008, 0.009).max(s.hole)).snug(0.032).trim());
             w.push(garment(two, 0.0094, move |s| (neckline(s, depth, wide).abs() - 0.0060).max(s.arm - 0.02)).snug(0.032).trim());
             w.push(garment(two, 0.0100, move |s| band(s.arm, sleeve - 0.008, 0.009).max(-s.hole)).trim());
         }
         5 | 7 => {
             let plate = wear.top == 7;
             let c = if plate { hex(METALS[(wear.tier as usize).clamp(1, 13)].0) } else { main };
-            let lo = if show < 2 { waist - 0.02 } else { 0.298 };
+            let lo = if show < 2 { waist - 0.02 } else { low };
             if show < 2 {
                 // a bodice down to the waist for those who want it
                 w.push(garment(two, 0.0050, move |s| (lo - s.y).max(s.y - 0.330).max(s.hole)).snug(0.05));
             }
-            w.push(garment(c, 0.0085, move |s| (0.300 - s.y).max(sweet(s)).max(s.hole)).snug(0.024).of(if plate { mat::METAL } else { mat::CLOTH }));
-            for (y, top) in [(0.306, false), (0.0, true)] {
+            w.push(garment(c, 0.0085, move |s| (low - s.y).max(sweet(s)).max(s.hole)).snug(0.024).of(if plate { mat::METAL } else { mat::CLOTH }));
+            for (y, top) in [(low + 0.006, false), (0.0, true)] {
                 w.push(garment(GOLD, 0.0110, move |s| (if top { sweet(s).abs() } else { (s.y - y).abs() } - 0.0048).max(s.hole)).snug(0.024).trim());
             }
             gem(b, 0.405, 0.0, 0.70, two, w);
             if show < 3 {
                 straps(b, if plate { LEATHER } else { two }, w);
             }
-            w.push(garment(two, 0.0034, move |s| band(s.p.y, n + 0.034, 0.0085)).snug(0.0).trim());
+            w.push(garment(two, 0.0034, move |s| band(s.p.y, n + 0.043, 0.0075)).snug(0.0).trim());
         }
         6 => {
             // two broad bands from the waist over the bust to the neck
-            let v = move |s: &Spot| (0.012 + 0.32 * (s.y - 0.300).max(0.0) * ease(0.50, 0.42, s.y)).min(0.060) - s.p.x;
-            let lo = if show > 1 { 0.296 } else { waist - 0.03 };
-            w.push(garment(main, 0.0064, move |s| (lo - s.y).max(if s.p.z > -0.02 && s.y > 0.30 { v(s) } else { -1.0 }).max(s.p.y - n - 0.012).max(if s.p.z < 0.0 { s.y - 0.380 } else { -1.0 }).max(s.hole + 0.030 * ease(0.36, 0.48, s.y))).snug(0.030));
+            let v = move |s: &Spot| (0.012 + 0.32 * (s.y - low - 0.004).max(0.0) * ease(0.50, 0.42, s.y)).min(0.060) - s.p.x;
+            let lo = if show > 1 { low } else { waist - 0.03 };
+            w.push(garment(main, 0.0064, move |s| (lo - s.y).max(if s.p.z > -0.02 && s.y > low + 0.004 { v(s) } else { -1.0 }).max(s.p.y - n - 0.012).max(if s.p.z < 0.0 { s.y - 0.380 } else { -1.0 }).max(s.hole + 0.030 * ease(0.36, 0.48, s.y))).snug(0.030));
             w.push(garment(two, 0.0084, move |s| band(s.y, lo + 0.008, 0.008).max(s.hole)).snug(0.030).trim());
             w.push(garment(two, 0.0072, move |s| band(s.p.y, n + 0.014, 0.0110)).snug(0.02).trim());
-            gem(b, 0.318, 0.0, 0.62, two, w);
+            gem(b, low + 0.022, 0.0, 0.62, two, w);
         }
         8 | 9 => {
             let coat = wear.top == 9;
             if f || show < 3 {
                 if f && show > 1 {
-                    w.push(garment(CREAM, 0.0050, move |s| (if coat { waist - 0.04 } else { 0.296 } - s.y).max(sweet(s)).max(s.hole)).snug(0.026));
+                    w.push(garment(CREAM, 0.0050, move |s| (if coat { waist - 0.04 } else { low } - s.y).max(sweet(s)).max(s.hole)).snug(0.026));
                 } else {
                     w.push(shirt(CREAM, waist - 0.05, depth, long, 0.0));
                 }
             }
-            let lo = if coat { waist - 0.03 } else { if f { 0.262 } else { 0.170 } };
+            let lo = if coat { waist - 0.03 } else { if f { low - 0.034 } else { 0.170 } };
             let x = 0.056;
             w.push(garment(main, 0.0, move |s| from(s, lo).max(s.p.y - n - 0.010).max(s.arm - l + 0.05).max(if s.p.z > 0.0 { x - s.p.x } else { -1.0 })).loose(move |s| 0.0148 + folds(s, at.upper)).snug(0.06).of(if coat { mat::CLOTH } else { mat::WOOD }));
             w.push(garment(GOLD, 0.0172, move |s| ((s.p.x - x).abs() - 0.0044).max(lo - s.y).max(s.p.y - n - 0.008).max(-s.p.z).max(s.arm)).snug(0.06).trim());
@@ -684,6 +721,61 @@ fn own_top(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Vec<G
             w.push(garment(two, 0.0185, move |s| band(s.arm, l - 0.072, 0.019).max(-s.hole)).trim());
             if coat {
                 hang(&|| open_skirt(b, waist - 0.01, 0.74, 0.13, 0.010, main, Some(GOLD), 22, 104, 0.62));
+            }
+        }
+        11 => {
+            // ribbed knitwear with a wide scoop, sleeves of its own on the upper arms and a collar to match
+            let lo = if show < 2 { waist - 0.03 } else { low - 0.006 };
+            let d = [0.050, 0.098, 0.128, 0.146][k];
+            w.push(garment(main, 0.0050, move |s| (lo - s.y).max(neckline(s, d, 0.066)).max(s.hole + 0.010 - 0.030 * ease(0.36, 0.48, s.y))).snug(0.028).of(mat::KNIT));
+            w.push(garment(main.lit(1.25), 0.0066, move |s| (neckline(s, d, 0.066).abs() - 0.0030).max(s.hole + 0.010 - 0.030 * ease(0.36, 0.48, s.y))).snug(0.028).trim());
+            w.push(garment(main, 0.0052, move |s| band(s.arm, 0.088, if show == 0 { 0.060 } else { 0.026 }).max(-s.hole).max(s.off - 0.014)).snug(0.0).of(mat::KNIT));
+            w.push(garment(main, 0.0040, move |s| band(s.p.y, n + 0.036, 0.0145)).snug(0.0).of(mat::KNIT).trim());
+        }
+        12 | 13 => {
+            // closed at the neck, with an opening over the bust
+            let (m, r) = b.chest();
+            let halter = wear.top == 13;
+            let grow: f32 = [0.0f32, 0.75, 1.0, 1.15][k];
+            let (rx, ry) = ((if halter { 0.030f32 } else { 0.046 } * grow).max(0.001), (if halter { 0.046f32 } else { 0.031 } * grow).max(0.001));
+            let cy = m.y + r * if halter { 0.62 } else { 0.60 };
+            let key = move |s: &Spot| if grow > 0.0 && s.p.z > 0.0 { (1.0 - (s.p.x / rx).hypot((s.y - cy) / ry)) * rx.min(ry) } else { -1.0 };
+            let lo = if halter && show > 1 { low - 0.004 } else { waist - 0.05 };
+            let side = move |s: &Spot| if halter { s.hole + 0.034 * ease(0.36, 0.48, s.y) + 0.034 * ease(0.43, 0.49, s.y) } else { s.arm - long };
+            w.push(garment(main, 0.0052, move |s| if halter { lo - s.y } else { from(s, lo) }.max(s.p.y - n - 0.030).max(key(s)).max(side(s))).snug(0.026));
+            if halter {
+                w.push(garment(two, 0.0072, move |s| (key(s).abs() - 0.0034).max(-s.p.z)).snug(0.026).trim());
+                w.push(garment(two, 0.0074, move |s| band(s.y, lo + 0.008, 0.008).max(s.hole)).snug(0.026).trim());
+                w.push(garment(GOLD, 0.0062, move |s| band(s.p.y, n + 0.034, 0.0085)).snug(0.0).of(mat::METAL).trim());
+                gem(b, n - at.hip.y + 0.012, 0.0, 0.62, two, w);
+                // airy sleeves held by rings of gold
+                w.push(garment(CREAM.mix(two, 0.18), 0.0, move |s| (0.060 - s.arm).max(s.arm - 0.225).max(-s.hole).max(s.off - 0.056)).snug(0.0).loose(|s| 0.006 + 0.036 * bump(s.arm, 0.150, 0.080) + 0.0014 * (s.p.z * 260.0).sin()));
+                for t in [0.064, 0.222] {
+                    w.push(garment(GOLD, 0.0110, move |s| band(s.arm, t, 0.0075).max(-s.hole).max(s.off - 0.020)).snug(0.0).of(mat::METAL).trim());
+                }
+            } else {
+                // a harness of narrow straps that meet in a ring
+                let y0 = low - 0.012;
+                w.push(garment(two, 0.0086, move |s| band(s.y, y0, 0.0055).max(s.hole)).snug(0.040).trim());
+                w.push(garment(two, 0.0086, move |s| ((s.y - y0 + 0.75 * s.p.x).abs() * 0.8 - 0.0052).max(s.y - y0).max(0.10 - s.y).max(-s.p.z).max(s.hole)).snug(0.040).trim());
+                w.push(garment(two, 0.0086, move |s| band(s.p.x, 0.092, 0.0052).max(y0 - s.y).max(s.hole)).snug(0.026).trim());
+                let p = b.ring(at.hip.y + y0, 0.0, 0.0125);
+                w.push(garment(STEEL, 0.0, |_| 1.0).with(move |_, x| { let q = x - p; (q.x.hypot(q.y) - 0.0125).hypot(q.z) - 0.0030 }).of(mat::METAL).trim().detail(0.36));
+            }
+        }
+        14 => {
+            // a corset with a bandeau, seamed in gold all the way down
+            let lo = waist - 0.05;
+            w.push(garment(main, 0.0056, move |s| (lo - s.y).max(sweet(s)).max(s.hole)).snug(0.030).of(mat::WOOD));
+            w.push(garment(GOLD, 0.0076, move |s| (sweet(s).abs() - 0.0044).max(s.hole)).snug(0.030).trim());
+            w.push(garment(GOLD, 0.0072, move |s| band(s.p.x, 0.030 + 0.10 * (s.y - 0.16).max(0.0), 0.0032).max(lo - s.y).max(sweet(s)).max(-s.p.z)).snug(0.030).trim());
+            w.push(garment(two, 0.0068, move |s| band(s.y, low - 0.012, 0.0065).max(s.hole)).snug(0.034).trim());
+            // gloves to above the elbow
+            if show > 0 {
+                w.push(garment(main, 0.0042, move |s| (at.upper - 0.085 - s.arm).max(s.arm - l + 0.004).max(-s.hole)).of(mat::WOOD));
+                w.push(garment(GOLD, 0.0066, move |s| band(s.arm, at.upper - 0.082, 0.0055).max(-s.hole)).trim());
+            } else {
+                w.push(shirt(CREAM, waist - 0.05, 0.05, long, 0.0));
             }
         }
         _ => w.push(shirt(CREAM, waist - 0.05, depth, long, 0.0)),
@@ -705,7 +797,7 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
     let two = wear.accent;
     let shin = at.thigh + at.shin;
     // with a bare waist it sits lower
-    let bare = f && show > 1 && matches!(wear.top, 4..=7);
+    let bare = f && show > 1 && matches!(wear.top, 4..=7 | 11 | 13);
     let y = if f { if bare { 0.095 } else { 0.150 } } else { 0.090 };
     let cut_ = [0.0, 0.0, 0.010, 0.030][show.min(3) as usize];
     match wear.bottom {
@@ -738,10 +830,20 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
             hang(&|| skirt(b, y, 0.265 - cut_ + (y - 0.150), 0.095, 0.0240, LEATHER.lit(0.8), Some(hex(METALS[1].0)), 18, 100));
             hang(&|| skirt(b, y + 0.004, 0.135 + (y - 0.150) * 0.5, 0.105, 0.0200, hex(METALS[(wear.tier as usize).clamp(1, 13)].0), Some(GOLD), 18, 104));
         }
+        12 => {
+            // the lower part of a bodysuit, cut high, with a long skirt behind
+            w.push(garment(main, 0.0042, move |s| (s.y - y + 0.010).max(s.hole).max(-0.115 + 0.62 * (s.p.x - 0.02).max(0.0) - s.y)).snug(0.030).of(mat::WOOD));
+            w.push(garment(GOLD, 0.0076, move |s| ((-0.108 + 0.62 * (s.p.x - 0.02).max(0.0) - s.y).abs() * 0.85 - 0.0038).max(s.hole).max(0.022 - s.p.x)).snug(0.030).trim());
+            hang(&|| open_skirt(b, y - 0.005, 0.86, 0.120, 0.0120, two, Some(GOLD), 20, 100, 1.35));
+        }
+        13 => {
+            hang(&|| skirt(b, y, 0.262 - cut_ + (y - 0.150), 0.070, 0.0030, two.lit(0.90), Some(two.lit(1.30)), 28, 100));
+            hang(&|| wrap(b, y + 0.002, 0.272 - cut_ + (y - 0.150), two));
+        }
         11 => w.push(legs(if f { two } else { two.lit(0.75) }, y + 0.01, shin - 0.10, 0.0062)),
         _ => hang(&|| skirt(b, y, 0.295 - cut_ + (y - 0.150), 0.120, 0.0200, two, Some(two.mix(hex(0xffffff), 0.55)), 30, 100)),
     }
-    if wear.bottom != 9 && wear.bottom != 7 {
+    if !matches!(wear.bottom, 7 | 9 | 12) {
         belt(y + 0.010, w, LEATHER.lit(0.7), b);
     }
     let leg = wear.leg;
@@ -764,6 +866,14 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
             5 => {
                 for t in [0.105, 0.145, 0.185] {
                     w.push(garment(leg.mix(LEATHER, 0.5), 0.0062, move |s| band(s.leg, t, 0.0070).max(s.hole).max(s.y + 0.08)).snug(0.012).of(mat::WOOD).trim());
+                }
+            }
+            6 => {
+                // a stocking on one leg and a strap on the other
+                w.push(garment(leg, 0.0028, |s| (0.150 - s.leg).max(s.hole).max(s.y + 0.09).max(-s.p.x * s.side)).snug(0.012));
+                w.push(garment(GOLD, 0.0052, |s| band(s.leg, 0.156, 0.0060).max(s.hole).max(s.y + 0.08).max(-s.p.x * s.side)).snug(0.012).trim());
+                for t in [0.140, 0.158] {
+                    w.push(garment(leg.mix(LEATHER, 0.3), 0.0056, move |s| band(s.leg, t, 0.0052).max(s.hole).max(s.y + 0.08).max(s.p.x * s.side)).snug(0.012).of(mat::WOOD).trim());
                 }
             }
             _ => {}

@@ -75,29 +75,33 @@ pub fn gradient(f: &impl Fn(Vec3) -> f32, p: Vec3, e: f32) -> Vec3 {
 /// Blocks far from the surface are skipped, so a whole figure takes a few hundredths of a second.
 pub fn carve(f: impl Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> Shape {
     const B: usize = 4;
-    let n = |a: f32, b: f32| (((b - a) / step).ceil() as usize + 1).div_ceil(B) * B + 1;
+    const E: usize = B + 1;
+    const NONE: u32 = u32::MAX;
+    let n = |a: f32, b: f32| (((b - a) / step).ceil() as usize + 1).div_ceil(B);
     let (nx, ny, nz) = (n(lo.x, hi.x), n(lo.y, hi.y), n(lo.z, hi.z));
-    let id = |i: usize, j: usize, k: usize| i + nx * (j + ny * k);
     let at = |i: usize, j: usize, k: usize| lo + v3(i as f32, j as f32, k as f32) * step;
-    let mut val = vec![f32::NAN; nx * ny * nz];
-    let mut blocks = Vec::new();
+    // only blocks near the surface get any room: `slot` says which, by block
+    let mut slot = vec![NONE; nx * ny * nz];
+    let of = |i: usize, j: usize, k: usize| i + nx * (j + ny * k);
+    let mut val: Vec<[f32; E * E * E]> = Vec::new();
+    let mut blocks: Vec<[usize; 3]> = Vec::new();
     let reach = step * B as f32 * 0.5 * 1.7321 * 2.6;
-    for bk in 0..(nz - 1) / B {
-        for bj in 0..(ny - 1) / B {
-            for bi in 0..(nx - 1) / B {
-                let h = B as f32 * 0.5;
-                let c = at(bi * B, bj * B, bk * B) + v3(h, h, h) * step;
-                if f(c).abs() > reach {
+    // large blocks first, so that empty space costs next to nothing
+    const S: usize = 4;
+    for sk in 0..nz.div_ceil(S) {
+        for sj in 0..ny.div_ceil(S) {
+            for si in 0..nx.div_ceil(S) {
+                let h = (B * S) as f32 * 0.5;
+                if f(at(si * B * S, sj * B * S, sk * B * S) + v3(h, h, h) * step).abs() > reach * S as f32 {
                     continue;
                 }
-                blocks.push((bi * B, bj * B, bk * B));
-                for k in 0..=B {
-                    for j in 0..=B {
-                        for i in 0..=B {
-                            let (i, j, k) = (bi * B + i, bj * B + j, bk * B + k);
-                            let v = &mut val[id(i, j, k)];
-                            if v.is_nan() {
-                                *v = f(at(i, j, k));
+                for bk in sk * S..((sk + 1) * S).min(nz) {
+                    for bj in sj * S..((sj + 1) * S).min(ny) {
+                        for bi in si * S..((si + 1) * S).min(nx) {
+                            let h = B as f32 * 0.5;
+                            if f(at(bi * B, bj * B, bk * B) + v3(h, h, h) * step).abs() <= reach {
+                                slot[of(bi, bj, bk)] = blocks.len() as u32;
+                                blocks.push([bi, bj, bk]);
                             }
                         }
                     }
@@ -105,36 +109,59 @@ pub fn carve(f: impl Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> Shape {
             }
         }
     }
-    let mut cell = vec![u32::MAX; nx * ny * nz];
+    for (n, &[bi, bj, bk]) in blocks.iter().enumerate() {
+        // corners shared with a block that is done already are copied from it
+        let old = |a: usize, b: usize, c: usize| if a > bi || b > bj || c > bk { NONE } else { slot[of(bi - a, bj - b, bk - c)] };
+        let done = [old(1, 0, 0), old(0, 1, 0), old(0, 0, 1)].map(|s| if (s as usize) < n { s } else { NONE });
+        let mut v = [0f32; E * E * E];
+        for k in 0..E {
+            for j in 0..E {
+                for i in 0..E {
+                    v[i + E * (j + E * k)] = if i == 0 && done[0] != NONE {
+                        val[done[0] as usize][B + E * (j + E * k)]
+                    } else if j == 0 && done[1] != NONE {
+                        val[done[1] as usize][i + E * (B + E * k)]
+                    } else if k == 0 && done[2] != NONE {
+                        val[done[2] as usize][i + E * (j + E * B)]
+                    } else {
+                        f(at(bi * B + i, bj * B + j, bk * B + k))
+                    };
+                }
+            }
+        }
+        val.push(v);
+    }
+    let mut cell = vec![[NONE; B * B * B]; blocks.len()];
     let mut s = Shape { pos: Vec::new(), normal: Vec::new(), idx: Vec::new() };
     let e = step * 0.2;
-    for &(bi, bj, bk) in &blocks {
-        for k in bk..bk + B {
-            for j in bj..bj + B {
-                for i in bi..bi + B {
-                    let c: [f32; 8] = std::array::from_fn(|q| val[id(i + (q & 1), j + (q >> 1 & 1), k + (q >> 2))]);
+    for (n, &[bi, bj, bk]) in blocks.iter().enumerate() {
+        let v = &val[n];
+        for k in 0..B {
+            for j in 0..B {
+                for i in 0..B {
+                    let c: [f32; 8] = std::array::from_fn(|q| v[i + (q & 1) + E * (j + (q >> 1 & 1) + E * (k + (q >> 2)))]);
                     let inside = c.iter().filter(|v| **v < 0.0).count();
                     if inside == 0 || inside == 8 {
                         continue;
                     }
-                    let (mut sum, mut n) = (Vec3::ZERO, 0.0);
+                    let (mut sum, mut m) = (Vec3::ZERO, 0.0);
                     for q in 0..8usize {
                         for b in [1usize, 2, 4] {
                             if q & b == 0 && (c[q] < 0.0) != (c[q | b] < 0.0) {
                                 let t = c[q] / (c[q] - c[q | b]);
                                 let w = |bit: usize, axis: usize| (q >> axis & 1) as f32 + if b == bit { t } else { 0.0 };
                                 sum += v3(w(1, 0), w(2, 1), w(4, 2));
-                                n += 1.0;
+                                m += 1.0;
                             }
                         }
                     }
-                    let mut p = at(i, j, k) + sum * (step / n);
+                    let mut p = at(bi * B + i, bj * B + j, bk * B + k) + sum * (step / m);
                     let g = gradient(&f, p, e);
                     for _ in 0..2 {
                         p -= g * f(p).clamp(-step * 0.5, step * 0.5);
                     }
                     let g = gradient(&f, p, e);
-                    cell[id(i, j, k)] = s.pos.len() as u32;
+                    cell[n][i + B * (j + B * k)] = s.pos.len() as u32;
                     s.pos.push(p);
                     s.normal.push(g);
                 }
@@ -142,26 +169,32 @@ pub fn carve(f: impl Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> Shape {
         }
     }
     let mut quad = |a: u32, b: u32, c: u32, d: u32, flip: bool| {
-        if [a, b, c, d].contains(&u32::MAX) {
+        if [a, b, c, d].contains(&NONE) {
             return;
         }
         s.idx.extend(if flip { [a, c, b, b, c, d] } else { [a, b, c, b, d, c] });
     };
-    for &(bi, bj, bk) in &blocks {
-        for k in bk.max(1)..bk + B {
-            for j in bj.max(1)..bj + B {
-                for i in bi.max(1)..bi + B {
-                    let u = val[id(i, j, k)] < 0.0;
-                    if u != (val[id(i + 1, j, k)] < 0.0) {
-                        quad(cell[id(i, j - 1, k - 1)], cell[id(i, j, k - 1)], cell[id(i, j - 1, k)], cell[id(i, j, k)], !u);
-                    }
-                    if u != (val[id(i, j + 1, k)] < 0.0) {
-                        quad(cell[id(i - 1, j, k - 1)], cell[id(i, j, k - 1)], cell[id(i - 1, j, k)], cell[id(i, j, k)], u);
-                    }
-                    if u != (val[id(i, j, k + 1)] < 0.0) {
-                        quad(cell[id(i - 1, j - 1, k)], cell[id(i, j - 1, k)], cell[id(i - 1, j, k)], cell[id(i, j, k)], !u);
-                    }
-                }
+    let at_cell = |i: usize, j: usize, k: usize| match slot[of(i / B, j / B, k / B)] {
+        NONE => NONE,
+        n => cell[n as usize][i % B + B * (j % B + B * (k % B))],
+    };
+    for (n, &[bi, bj, bk]) in blocks.iter().enumerate() {
+        let v = |i: usize, j: usize, k: usize| val[n][i + E * (j + E * k)] < 0.0;
+        for c in 0..B * B * B {
+            let (x, y, z) = (c % B, c / B % B, c / (B * B));
+            let (i, j, k) = (bi * B + x, bj * B + y, bk * B + z);
+            if i == 0 || j == 0 || k == 0 {
+                continue;
+            }
+            let u = v(x, y, z);
+            if u != v(x + 1, y, z) {
+                quad(at_cell(i, j - 1, k - 1), at_cell(i, j, k - 1), at_cell(i, j - 1, k), at_cell(i, j, k), !u);
+            }
+            if u != v(x, y + 1, z) {
+                quad(at_cell(i - 1, j, k - 1), at_cell(i, j, k - 1), at_cell(i - 1, j, k), at_cell(i, j, k), u);
+            }
+            if u != v(x, y, z + 1) {
+                quad(at_cell(i - 1, j - 1, k), at_cell(i, j - 1, k), at_cell(i - 1, j, k), at_cell(i, j, k), !u);
             }
         }
     }

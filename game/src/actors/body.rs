@@ -90,6 +90,8 @@ pub struct Body {
     /// Along the limb: radius, how far forward its middle lies.
     arm: Curve<2>,
     leg: Curve<2>,
+    /// The outline of a face by height: half width, how far forward it reaches, where it is widest, and how deep it is behind that.
+    oval: Curve<4>,
     bust: (Vec3, f32),
     seat: (Vec3, f32),
     arm_dir: (f32, f32),
@@ -108,6 +110,8 @@ pub struct Spot {
     /// Metres along the arm and the leg, below zero on the trunk.
     pub arm: f32,
     pub leg: f32,
+    /// How far outside the arm it lies, for sleeves that must not catch on anything else.
+    pub off: f32,
     /// Distance out through the armhole, below zero on the trunk.
     pub hole: f32,
     /// 0 straight ahead, pi straight back.
@@ -127,6 +131,9 @@ impl Body {
         } else {
             Frame { hip: v3(0.088, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.184 + m * 0.028, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
         };
+        // the last half of these two sliders reaches much further than the first
+        let full = b.bust + (b.bust - 0.4).max(0.0) * 1.5;
+        let s = s + (s - 0.45).max(0.0) * 1.7;
         let trunk = if f {
             Curve::new(&[
                 (-0.105, [0.030, 0.026, 0.036]),
@@ -173,12 +180,12 @@ impl Body {
         } else {
             Curve::new(&[(-0.02, [0.078 + m * 0.010, 0.]), (0.06, [0.0830 + m * 0.014, 0.]), (0.13, [0.0820 + m * 0.018, 0.002]), (0.25, [0.0750 + m * 0.016, 0.005]), (k - 0.06, [0.0610 + m * 0.008, 0.005]), (k, [0.0560 + m * 0.005, 0.003]), (k + 0.05, [0.0535 + m * 0.005, -0.004]), (k + 0.14, [0.0595 + m * 0.014, -0.012]), (k + 0.28, [0.0450 + m * 0.006, -0.007]), (l - 0.03, [0.0330, -0.002]), (l + 0.02, [0.0340, 0.])])
         };
-        let bust = if f { (v3(0.059 + b.bust * 0.012, 0.402 - b.bust * 0.012, 0.050 + b.bust * 0.018), 0.050 + b.bust * 0.034) } else { (v3(0.074 + m * 0.010, 0.420, 0.044 + m * 0.012), 0.070 + m * 0.010) };
-        let seat = (v3(0.062 + s * 0.008 + h * 0.008, -0.022 - s * 0.010, -0.040 - s * 0.014), if f { 0.074 } else { 0.064 } + s * 0.022);
+        let bust = if f { (v3(0.0590 + full * 0.0090, 0.402 - full * 0.013, 0.050 + full * 0.020), 0.0510 + full * 0.0325) } else { (v3(0.074 + m * 0.010, 0.420, 0.044 + m * 0.012), 0.070 + m * 0.010) };
+        let seat = (v3(0.0625 + s * 0.0085 + h * 0.008, -0.022 - s * 0.009, -0.040 - s * 0.016), if f { 0.0745 } else { 0.064 } + s * 0.0225);
         let big = match b.race {
             Race::Goblin => 1.35,
             Race::Orc => 1.06,
-            _ if f => 1.09,
+            _ if f => 1.12,
             _ => 1.10,
         };
         // slender or broad: everything but the bones
@@ -189,7 +196,19 @@ impl Body {
         let (mut arm, mut leg) = (arm, leg);
         arm.v.iter_mut().for_each(|v| v[0] *= stout);
         leg.v.iter_mut().for_each(|v| v[0] *= 1.0 + (stout - 1.0) * 0.7);
-        Body { b, at, trunk, arm, leg, bust, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), skull: v3(0., at.head + 0.098 * big, 0.006), big }
+        let oval = Curve::new(&[
+            (-0.0885, [0.0050, 0.0665, 0.0560, 0.012]),
+            (-0.0845, [0.0125, 0.0725, 0.0520, 0.018]),
+            (-0.0790, [0.0215, 0.0762, 0.0460, 0.024]),
+            (-0.0690, [0.0385, 0.0785, 0.0330, 0.030]),
+            (-0.0570, [0.0545, 0.0802, 0.0190, 0.034]),
+            (-0.0430, [0.0665, 0.0820, 0.0080, 0.038]),
+            (-0.0270, [0.0730, 0.0838, 0.0010, 0.042]),
+            (-0.0100, [0.0742, 0.0850, -0.0030, 0.046]),
+            (0.0080, [0.0742, 0.0858, -0.0060, 0.050]),
+            (0.0400, [0.0705, 0.0825, -0.0090, 0.050]),
+        ]);
+        Body { b, at, trunk, arm, leg, oval, bust, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), skull: v3(0., at.head + if f { 0.0840 } else { 0.0950 } * big, 0.006), big }
     }
     /// The arm seen from its shoulder: x outwards, y along it upwards.
     pub fn to_arm(&self, p: Vec3) -> Vec3 {
@@ -210,7 +229,7 @@ impl Body {
     pub fn spot(&self, p: Vec3) -> Spot {
         let q = v3(p.x.abs(), p.y, p.z);
         let (a, l) = (self.to_arm(q), self.to_leg(q));
-        Spot { hole: self.armpit(q), p: q, y: p.y - self.at.hip.y, arm: { let d = self.armpit(q); (-a.y).min(if d > 0.0 { d * 12.0 } else { d * 3.0 }) }, leg: if p.y < self.at.hip.y { -l.y } else { self.at.hip.y - p.y }, round: q.x.atan2(p.z), side: p.x.signum() }
+        Spot { off: a.x.hypot(a.z) - self.arm_at(-a.y), hole: self.armpit(q), p: q, y: p.y - self.at.hip.y, arm: { let d = self.armpit(q); (-a.y).min(if d > 0.0 { d * 12.0 } else { d * 3.0 }) }, leg: if p.y < self.at.hip.y { -l.y } else { self.at.hip.y - p.y }, round: q.x.atan2(p.z), side: p.x.signum() }
     }
     fn trunk(&self, p: Vec3, snug: f32) -> f32 {
         let y = p.y - self.at.hip.y;
@@ -230,8 +249,8 @@ impl Body {
             // rises gently from the collarbone, rounder below
             let q = p - c;
             let up = if q.y > 0.0 { 1.0 + 0.55 * ease(0.0, r, q.y) } else { 1.0 };
-            let e = egg(v3(q.x, q.y / up, q.z + if q.y > 0.0 { q.y * 0.26 } else { 0.0 }), Vec3::ZERO, v3(r * 1.02, r, r * (0.90 + self.b.bust * 0.12)));
-            o = melt(o, e, 0.022 + snug * 1.6);
+            let e = egg(v3(q.x, q.y / up, q.z + if q.y > 0.0 { q.y * 0.26 } else { 0.0 }), Vec3::ZERO, v3(r * (1.02 - (r - 0.07).max(0.0) * 3.0), r, r * (0.92 + self.b.bust * 0.12)));
+            o = melt(o, e, 0.020 + snug * 1.15);
         } else {
             let (c, r) = self.bust;
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
@@ -332,11 +351,23 @@ impl Body {
         }
         cut(o, -q.y, 0.008) * k
     }
+    /// Height above the hips where the bust ends and the ribs begin. Whatever covers it must reach below this.
+    pub fn low(&self) -> f32 {
+        self.bust.0.y - self.bust.1
+    }
+    /// How full the bust is: its middle and radius.
+    pub fn chest(&self) -> (Vec3, f32) {
+        self.bust
+    }
+    /// The middle of the bottom on the left side, from the hips, and its radius.
+    pub fn rump(&self) -> (Vec3, f32) {
+        self.seat
+    }
     pub fn foot_x(&self) -> f32 {
         self.at.hip.x + (self.at.thigh + self.at.shin) * self.leg_dir.0
     }
     fn neck(&self, p: Vec3) -> f32 {
-        let r = if self.b.female { 0.0385 } else { 0.0500 + self.b.muscle * 0.006 };
+        let r = if self.b.female { 0.0325 } else { 0.0500 + self.b.muscle * 0.006 };
         let n = self.at.neck;
         let c = self.skull;
         let mut o = rod(v3(0., n - 0.03, -0.014), v3(0., c.y - 0.01, -0.020), r * 1.06, r).dist(p);
@@ -344,7 +375,7 @@ impl Body {
             o = melt(o, egg(p, v3(0., n + 0.035, r * 0.74), v3(0.009, 0.014, 0.010)), 0.012);
         }
         // the two cords from behind the ears down to the pit of the throat
-        melt(o, rod(v3(0.040, c.y - 0.045, -0.024), v3(0.010, self.collar() + 0.004, 0.034), 0.009, 0.007).dist(p), 0.022)
+        melt(o, rod(v3(r + 0.0015, c.y - 0.045, -0.024), v3(0.010, self.collar() + 0.004, 0.032), 0.0075, 0.0060).dist(p), 0.022)
     }
     /// The head without ears and neck. x is always positive here.
     fn face(&self, p: Vec3) -> f32 {
@@ -360,35 +391,43 @@ impl Body {
         let my = (b.mouth_y - 0.5) * 0.008 - long * 0.35;
         let f = b.female;
         let beast = matches!(b.race, Race::Orc | Race::Goblin);
-        let j = (b.jaw - 0.5) * 0.010 + if beast { 0.010 } else { 0.0 };
-        let w = if f { 0.0 } else { 0.003 };
-        let mut o = egg(q, v3(0., 0.030, -0.014), v3(0.0800 + w * 0.5, 0.0935, 0.0985));
-        // the front of the face: a gentle plane from forehead to mouth
-        o = melt(o, egg(q, v3(0., -0.008, 0.026), v3(0.0685 + w, 0.0880, 0.0600)), 0.030);
-        // jaw: from its corner under the ear forward to the chin
-        let corner = v3(0.0385 + w * 2.6 + j * 0.6, -0.052 - w * 1.4, 0.004);
-        let chin = v3((0.0085 + w * 1.3 + j * 0.4 + blunt).max(0.002), -0.1010 - w * 0.6 - long, 0.0605 + w * 0.4);
-        o = melt(o, rod(corner, chin, 0.0215, 0.0135 + w * 0.8).dist(q), 0.030);
-        o = melt(o, egg(q, v3(0., -0.062, 0.034), v3(0.0385 + w + j * 0.5 + blunt * 0.5, 0.0420 + long * 0.4, 0.0440)), 0.024);
-        // cheeks and cheekbones
+        let j = (b.jaw - 0.5) * 0.012 + if beast { 0.012 } else { 0.0 };
+        // men have a longer face and more jaw, everyone else a short one that narrows to a small chin
+        let w = if f { 0.0 } else { 0.0035 };
+        let down = if f { 0.0 } else { 0.0065 } + if beast { 0.006 } else { 0.0 };
+        let mut o = egg(q, v3(0., 0.030, -0.014), v3(0.0800 + w * 0.4, 0.0935, 0.0985));
+        // the face is drawn the way one would draw its outline: so wide and so deep at every height,
+        // round over the cheeks and then quickly in to a small chin
         let c = (b.cheeks - 0.5) * 0.010;
-        o = melt(o, egg(q, v3(0.0350, -0.0310, 0.0420), v3(0.0290 + c * 0.6, 0.0330, 0.0330 + c * 0.5)), 0.026);
-        // brow, then the hollows the eyes lie in
-        o = melt(o, rod(v3(0.010, 0.0165, 0.0830), v3(0.0520, 0.0150, 0.0620), if f { 0.0040 } else { 0.0062 }, 0.0040).dist(q), 0.018);
-        o = cut(o, -egg(q, v3(0.0335 + apart, -0.0090 + lift, 0.0990), v3(0.0235, 0.0170, 0.0185)), 0.016);
-        o = melt(o, egg(q, v3(0.0335 + apart, -0.0095 + lift, 0.0610), v3(0.0190, 0.0190, 0.0200)), 0.006);
-        // nose
+        let y = if q.y < 0.0 { q.y * 0.0885 / (0.0885 + down + long) } else { q.y };
+        let [half, front, mid, back] = self.oval.at(y);
+        let low = ease(-0.026, -0.060, y);
+        let half = half + w * (0.4 + 0.9 * low * ease(-0.087, -0.074, y)) + j * bump(y, -0.050, 0.030) + c * bump(y, -0.028, 0.026) + (blunt * 0.9 + w * 0.5 + if beast { 0.004 } else { 0.0 }) * ease(-0.046, -0.074, y) * ease(-0.0885, -0.080, y);
+        let z = q.z - mid;
+        let d = if z > 0.0 { front - mid } else { back };
+        let (u, v) = (q.x / half, z / d);
+        let l = u.hypot(v);
+        let r = l * 0.74 + (u.powi(4) + v.powi(4)).sqrt().sqrt() * 0.26;
+        let m = half.min(d);
+        let e = (r - 1.0) * m * (q.x.hypot(z) / (l * m).max(1e-5)).clamp(1.0, 1.5) * 0.86;
+        let e = cut(e, (y - 0.040).max(-0.0875 - y), 0.012);
+        o = melt(o, e, 0.022);
+        // the shallow beds the eyes are painted in, so that they stay flat from the side as well
+        o = melt(o, rod(v3(0.010, 0.0080, 0.0825), v3(0.0500, 0.0060, 0.0640), if f { 0.0030 } else { 0.0056 }, 0.0030).dist(q), 0.018);
+        o = cut(o, -egg(q, v3(0.0360 + apart, -0.0215 + lift, 0.1015), v3(0.0280, 0.0180, 0.0170)), 0.020);
+        // a small nose with its tip a little up
         let n = (b.nose - 0.4) * 0.006 + if f { 0.0 } else { 0.0030 };
-        let (root, tip) = (v3(0., 0.0060, 0.0815), v3(0., -0.0390 - n * 0.4, 0.0975 + n));
-        o = melt(o, rod(root, tip, 0.0036, 0.0046 + n * 0.3).dist(q), 0.013);
-        o = melt(o, egg(q, v3(0.0055 + n * 0.4, -0.0415, 0.0890 + n * 0.5), v3(0.0052 + n * 0.3, 0.0042, 0.0060)), 0.0060);
+        let ny = -0.0430 - down * 0.6;
+        let (root, tip) = (v3(0., -0.0200, 0.0815), v3(0., ny - n * 0.3, 0.0895 + n));
+        o = melt(o, rod(root, tip, 0.0016 + n * 0.3, 0.0024 + n * 0.4).dist(q), 0.010);
+        o = melt(o, egg(q, v3(0.0036 + n * 0.5, ny - 0.0012, 0.0850 + n * 0.5), v3(0.0040 + n * 0.4, 0.0030, 0.0050)), 0.0060);
         if beast {
-            o = melt(o, egg(q, v3(0., -0.036, 0.090), v3(0.017, 0.012, 0.016 + if b.race == Race::Goblin { 0.020 } else { 0.0 })), 0.016);
+            o = melt(o, egg(q, v3(0., ny + 0.002, 0.088), v3(0.017, 0.012, 0.016 + if b.race == Race::Goblin { 0.020 } else { 0.0 })), 0.016);
         }
-        // lips and the point of the chin
-        o = melt(o, rod(v3(0., -0.0645 + my, 0.0835), v3(0.0125, -0.0660 + my, 0.0785), 0.0032, 0.0014).dist(q), 0.0070);
-        o = melt(o, rod(v3(0., -0.0715 + my, 0.0818), v3(0.0095, -0.0705 + my, 0.0785), 0.0040, 0.0018).dist(q), 0.0070);
-        o = melt(o, egg(q, v3(0., -0.1030 - w * 0.5 - long, 0.0650 + w * 0.4), v3((0.0120 + w + blunt).max(0.006), 0.0105, 0.0100)), 0.014);
+        // hardly any lips, and the soft point of the chin
+        let ly = -0.0600 - down * 0.8 + my;
+        o = melt(o, rod(v3(0., ly, 0.0790), v3(0.0080, ly - 0.0006, 0.0765), 0.0016, 0.0006).dist(q), 0.0050);
+        o = melt(o, rod(v3(0., ly - 0.0056, 0.0778), v3(0.0060, ly - 0.0052, 0.0755), 0.0020, 0.0008).dist(q), 0.0050);
         if b.muzzle {
             // the short snout of an animal, with cheeks where the whiskers grow
             o = melt(o, rod(v3(0., -0.044, 0.060), v3(0., -0.054, 0.112), 0.030, 0.019).dist(q), 0.020);
@@ -403,7 +442,7 @@ impl Body {
         1.0 + (self.b.width - 0.5) * 0.16
     }
     fn ear(&self, p: Vec3) -> f32 {
-        let q = (p - self.skull) * (1.0 / self.big) - v3(0.0755 * self.girth(), -0.0060, -0.0100);
+        let q = (p - self.skull) * (1.0 / self.big) - v3(0.0755 * self.girth(), -0.0200, -0.0130);
         let k = 0.85 + self.b.ears * 0.30;
         let q = q * (1.0 / k);
         // lean the ear out from the head

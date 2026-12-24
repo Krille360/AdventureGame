@@ -21,6 +21,8 @@ pub mod mat {
     pub const CLAY: u8 = 18;
     /// Threads with holes between them, drawn from the coordinates that come along.
     pub const NET: u8 = 19;
+    /// Ribbed knitwear, by the same coordinates.
+    pub const KNIT: u8 = 20;
     pub const WOOD: u8 = 9;
     pub const GLOW: u8 = 10;
     pub const ROOF: u8 = 11;

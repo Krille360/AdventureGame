@@ -75,7 +75,7 @@ impl Garment {
     }
     pub fn trim(mut self) -> Self {
         self.trim = true;
-        self.detail = 0.55;
+        self.detail = 0.50;
         self
     }
     pub fn detail(mut self, d: f32) -> Self {
@@ -91,6 +91,11 @@ impl Garment {
 pub struct Skin {
     pub colour: Rgb,
     pub warm: Rgb,
+}
+/// Skin that lies in a fold is darker and warmer. `open` is one where nothing is in the way of the light.
+fn shade(c: Rgb, warm: Rgb, open: f32) -> Rgb {
+    let k = (0.94 - open).clamp(0.0, 0.85);
+    c.mix(warm.lit(0.80), k * 0.62)
 }
 /// Sculpts body and clothes. `fine` is the size of the smallest detail: 1 for the hero, more for a crowd.
 pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
@@ -111,7 +116,14 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
             + 0.40 * ease(l + 0.075, l + 0.17, s.arm)
             + 0.20 * bump(s.arm, l + 0.09, 0.012)
             + if p.y < 0.03 { 0.25 } else { 0.0 };
-        skin.colour.mix(skin.warm, warm.min(0.6))
+        let c = shade(skin.colour.mix(skin.warm, warm.min(0.6)), skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026);
+        if !b.b.female || p.z < 0.0 {
+            return c;
+        }
+        // the line between, drawn a little darker and thinning out upwards
+        let (m, r) = b.chest();
+        let k = bump(p.x, 0.0, 0.013) * ease(m.y - r, m.y - r * 0.6, s.y) * ease(m.y + r * 0.95, m.y + r * 0.25, s.y) * ease(0.062, 0.085, r);
+        c.mix(skin.warm.lit(0.62), k * 0.62)
     };
     // three pieces of the same surface, finer where there is more to see
     let body = |p: Vec3| {
@@ -127,9 +139,9 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
     let hi = wrist.max(tip) + v3(0.05, 0.05, 0.085);
     let wide = 0.095 * b.big + if matches!(b.b.race, Race::Human | Race::Beast) { 0.02 } else { 0.14 * b.big };
     let (bs, hs, fs, ws) = std::thread::scope(|t| {
-        let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.22), v3(reach, cut_y + 0.03, 0.26), 0.0085 * fine));
-        let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.0042 * fine));
-        let fs = t.spawn(|| carve(hand, lo, hi, 0.0031 * fine));
+        let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.26), v3(reach, cut_y + 0.03, 0.30), 0.0062 * fine));
+        let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.0031 * fine));
+        let fs = t.spawn(|| carve(hand, lo, hi, 0.0026 * fine));
         let ws: Vec<_> = wear
             .iter()
             .map(|g| {
@@ -146,7 +158,11 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
                             None => o,
                         }
                     };
-                    carve(f, v3(-reach, -0.03, -0.26), v3(reach, at.neck + 0.12, 0.30), 0.0085 * fine * g.detail)
+                    carve(f, v3(-reach, -0.03, -0.30), v3(reach, at.neck + 0.12, 0.34), {
+                        let s = 0.0062 * fine * g.detail;
+                        // narrow trims fall to pieces when they are carved too coarsely
+                        if g.detail < 0.8 && fine < 3.0 { s.min(0.0044) } else { s }
+                    })
                 })
             })
             .collect();
@@ -163,17 +179,18 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         let q = p - b.skull;
         let front = n.z > 0.02 && q.z > 0.018 * b.big;
         // the face is lit as one calm shape, the way it is drawn
-        let calm = v3(q.x * 1.15, q.y * 0.40 + 0.004, q.z + 0.03).norm();
-        let k2 = if q.y > -0.095 * b.big { 0.72 * ease(-0.01, 0.03, q.z) } else { 0.0 };
+        let calm = v3(q.x * 1.10, q.y * 0.34 + 0.006, q.z + 0.03).norm();
+        let k2 = if q.y > -0.086 * b.big { 0.80 * ease(-0.01, 0.03, q.z) } else { 0.0 };
         let n = n.lerp(calm, k2).norm();
-        vert_(p, n, skin.colour, mat::SKIN, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })
+        let c = if q.y > -0.080 * b.big && q.z > 0.0 { skin.colour } else { shade(skin.colour, skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026) };
+        vert_(p, n, c, mat::SKIN, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })
     });
     m.add(&fs, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
     let mut other = Shape { pos: fs.pos.iter().map(|p| v3(-p.x, p.y, p.z)).collect(), normal: fs.normal.iter().map(|n| v3(-n.x, n.y, n.z)).collect(), idx: fs.idx.clone() };
     other.idx.chunks_mut(3).for_each(|t| t.swap(1, 2));
     m.add(&other, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
     for (i, (g, s)) in wear.iter().zip(&ws).enumerate() {
-        m.add(s, |p, n| vert_(p, n, g.colour, g.mat, 10 + (i as u8 * 23) % 110, if g.mat == mat::NET { let s = b.spot(p); [s.round * 9.0, s.leg * 105.0] } else { NO_FACE }));
+        m.add(s, |p, n| vert_(p, n, if g.trim || g.mat == mat::GLOW { g.colour } else { let o = b.skin(p + n * 0.034, 0.012) / 0.034; g.colour.lit(1.0 - 0.38 * (0.92 - o).clamp(0.0, 0.8)) }, g.mat, 10 + (i as u8 * 23) % 110, if g.mat == mat::KNIT { let s = b.spot(p); [if s.hole > 0.0 { p.z * 90.0 } else { s.round * 13.0 }, 0.0] } else if g.mat == mat::NET { let s = b.spot(p); [s.round * 9.0, s.leg * 105.0] } else { NO_FACE }));
     }
     m
 }

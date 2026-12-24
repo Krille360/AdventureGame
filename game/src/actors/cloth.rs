@@ -41,12 +41,12 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
         o.push(Limb { a: h, b: n, r0: 0.098 * k, r1: 0.064 * k });
         o.push(Limb { a: n, b: a, r0: 0.066 * k, r1: 0.050 * k });
         // the bottom, which lies a little behind
-        o.push(Limb { a: m[HIPS].point(v3(s * 0.062, -0.020, -0.050 - b.b.seat * 0.018)), b: m[leg].point(v3(0., -0.10, -0.030)), r0: 0.082 + b.b.seat * 0.022, r1: 0.082 });
+        o.push(Limb { a: m[HIPS].point(v3(s * b.rump().0.x, b.rump().0.y, b.rump().0.z)), b: m[leg].point(v3(0., -0.10, -0.030)), r0: b.rump().1 + 0.004, r1: 0.084 });
     }
     o.push(Limb { a: m[HIPS].point(v3(0.050, 0.02, 0.0)), b: m[HIPS].point(v3(-0.050, 0.02, 0.0)), r0: 0.110, r1: 0.110 });
     o.push(Limb { a: m[HIPS].point(v3(0., 0.12, 0.0)), b: m[CHEST].point(v3(0., at.shoulder.y - at.chest - 0.10, -0.01)), r0: 0.100, r1: if f { 0.132 } else { 0.150 + b.b.muscle * 0.02 } });
     for arm in [ARM_L, ARM_R] {
-        o.push(Limb { a: m[arm].pos(), b: m[arm + 1].pos(), r0: b.arm_at(0.03) + 0.006, r1: b.arm_at(at.upper) + 0.006 });
+        o.push(Limb { a: m[arm].pos(), b: m[arm + 1].pos(), r0: b.arm_at(0.03) + 0.012, r1: b.arm_at(at.upper) + 0.008 });
     }
     o.push(Limb { a: m[ARM_L].point(v3(-0.02, 0.0, 0.0)), b: m[ARM_R].point(v3(0.02, 0.0, 0.0)), r0: if f { 0.066 } else { 0.082 }, r1: if f { 0.066 } else { 0.082 } });
     for arm in [ARM_L, ARM_R] {

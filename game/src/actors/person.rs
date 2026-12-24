@@ -118,6 +118,9 @@ impl Look {
         if self.extra.full && self.extra.kin > 0 {
             self.build.muzzle = true;
             self.skin = self.extra.fur;
+        } else if self.skin.0 > 0xd8 && self.skin.2 > 0x70 {
+            // fair skin is drawn paler and rosier than its swatch
+            self.skin = self.skin.mix(hex(0xfff0ea), 0.50);
         }
         self
     }
@@ -157,7 +160,13 @@ impl Draft {
         let skin = Skin { colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
         let d = garments(&body, &look);
         let mut model = sculpt(&body, &skin, &d, fine);
+        if std::env::var("COUNT").is_ok() {
+            eprintln!("without hair {}", model.idx.len() / 3);
+        }
         let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine);
+        if std::env::var("COUNT").is_ok() {
+            eprintln!("fine {fine}: {} triangles", model.idx.len() / 3);
+        }
         let mut low = sculpt(&body, &skin, &d, 3.4);
         hair::grow(&mut low, &body, look.style, look.hair, look.seed, 3.0);
         Draft { look, model, low, strands: chains.points }

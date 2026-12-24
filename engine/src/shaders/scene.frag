@@ -59,6 +59,14 @@ void main(){
     c*=mix(1.,(.86+.24*hash(id))*mix(.62,1.,smoothstep(.0,.16,f.y))*mix(.80,1.,smoothstep(.0,.07,min(f.x,1.-f.x))),far); }
   else if(vMat==12.){ float along=abs(n.x)>abs(n.z)?vPos.z:vPos.x; vec2 q=n.y>.7?vPos.xz*1.1:vec2(along*.9,vPos.y*1.5); q.x+=step(1.,mod(floor(q.y),2.))*.5; vec2 f=fract(q),id=floor(q); float far=smoothstep(90.,30.,length(vPos-uEye));
     c*=mix(1.,(.90+.16*hash(id))*mix(.78,1.,smoothstep(.01,.06,min(min(f.x,1.-f.x)*1.5,min(f.y,1.-f.y)))),far); }
+  else if(vMat==3.){
+    // combed strands, finer than any corner of the shape, that fade out when they get narrower than a pixel
+    vec2 fw=fwidth(vUv); float x=vUv.x, y=vUv.y;
+    float a=noise(vec2(x*1.0,y*.35)), b=noise(vec2(x*2.6+17.,y*.55+3.));
+    float ka=1.-smoothstep(.35,1.1,fw.x), kb=1.-smoothstep(.14,.45,fw.x);
+    c*=1.+(a-.5)*.24*ka+(b-.5)*.16*kb; c*=1.-.26*kb*smoothstep(.76,.88,noise(vec2(x*1.1+41.,y*.16)));
+  }
+  else if(vMat==20.){ float w=fwidth(vUv.x), r=abs(fract(vUv.x)-.5)*2.; c*=1.+(smoothstep(.15,.55,r)-.72)*.42*(1.-smoothstep(.20,.60,w)); }
   else if(vMat==5.){ glow=.62+.38*uNight; c=mix(c*.98,c*1.15,uNight); }
   else if(vMat==10.) glow=1.;
   float ndl=dot(n,uSun); if(vMat==6.) ndl=ndl*.5+.35;
@@ -67,7 +75,10 @@ void main(){
   // on snow and other pale things the shade is greyer, or it looks painted blue
   vec3 dusk=mix(uShade,vec3(dot(uShade,vec3(.3,.5,.2))),.55*smoothstep(.62,.88,min(c.r,min(c.g,c.b))));
   vec3 amb=mix(dusk*.92,mix(dusk,uSkyTop,.25)+.06,up);
-  vec3 light=mix(amb,uSunCol,sh);
+  // shade on skin is warm, as if light came through it
+  if(vMat==1.) amb=mix(amb,dot(amb,vec3(.3,.5,.2))*vec3(1.30,.98,.95),.72);
+  vec3 sun=uSunCol; if(vMat==1.) sun=mix(sun,vec3(dot(sun,vec3(.35,.5,.15)))*vec3(1.05,1.01,1.0),.65);
+  vec3 light=mix(amb,sun,sh);
   vec3 lamp=vec3(0.);
   for(int i=0;i<8;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=smoothstep(uLamp[i].w,0.,l); lamp+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
   // many lamps in one room add up, but not without end
@@ -75,7 +86,12 @@ void main(){
   vec3 o=c*light;
   if(vMat==1.){ float nv=max(dot(n,v),0.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
   vec3 h=normalize(v+uSun);
-  if(vMat==3.){ float r=n.y+(noise(vec2(atan(n.x,n.z)*14.,vPos.y*3.))-.5)*.35; o+=(c*.62+.06)*smoothstep(.12,.04,abs(r-.42))*sh+.05*smoothstep(.12,.05,abs(r-.42)); }
+  if(vMat==3.){
+    // the ring of light around the head, frayed where the strands part
+    float far=smoothstep(.35,1.1,fwidth(vUv.x)), q=mix(noise(vec2(vUv.x*.9,vUv.y*.2)),.5,far), r=n.y+(q-.5)*.26;
+    float ring=smoothstep(.15,.03,abs(r-.46)); o+=(c*.95+.10)*ring*(.30+.70*sh)*(.55+.45*smoothstep(.35,.65,q));
+    o+=(c*.30+.03)*smoothstep(.10,.02,abs(r-.22))*sh;
+    o+=c*uSkyTop*.30*pow(1.-max(dot(n,v),0.),3.); }
   if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-max(dot(n,v),0.),3.));
   float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:vMat==1.?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);

@@ -35,7 +35,7 @@ impl Studio {
                 let i = (0..q.len()).max_by_key(|i| (q[*i].0, *i)).unwrap();
                 let (k, l) = q.remove(i);
                 drop(q);
-                let d = Draft::new(l, [1.95, 1.55, 1.2][k as usize]);
+                let d = Draft::new(l, [2.3, 1.7, 1.2][k as usize]);
                 if give.send((k, d)).is_err() {
                     return;
                 }
