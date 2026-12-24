@@ -257,7 +257,33 @@ impl Play {
         self.men[0].eats = "bottle";
         self.act(0, "do.drink", &DRINK, Do { face: Some(yaw), walk: 0.7, lock: 0.7, speed: 1.35, at: vec![(0.85, 0)], ..Default::default() });
     }
+    /// Flowers for everybody nearby.
+    fn posy(&mut self) {
+        if self.s.have("posy") == 0 || !self.men[0].alive {
+            return;
+        }
+        let p = self.men[0].pos;
+        let l: Vec<usize> = (0..self.folk.len()).filter(|i| self.folk[*i].c.active && !self.folk[*i].c.dead && (self.folk[*i].c.pos - p).flat() < 6.0).collect();
+        if l.is_empty() {
+            return self.tell("There is nobody here to give them to.");
+        }
+        self.give("posy", -1);
+        for i in l {
+            self.feel(i, 7.0);
+            let q = self.folk[i].c.pos;
+            self.fx.icon(q + v3(0., 2.3, 0.), Shape::Heart, 0xff9ab8, Icon { size: 0.5, life: 1.2, ..Default::default() });
+            if self.rng.f() < 0.5 {
+                let t = self.pick(&["For me? They match nothing I own. I love them.", "Oh! Nobody ever brings flowers to work.", "You shouldn’t have. No, you should. More often."]);
+                self.folk[i].say(t, 3.2);
+            }
+        }
+        self.snd("equip", Some(p), 0.8);
+        self.store();
+    }
     pub fn use_item(&mut self, id: &str) {
+        if id == "posy" {
+            return self.posy();
+        }
         if is_potion(id) { self.quaff(id) } else { let _ = self.eat(id); }
     }
     /// The keys 1 to 9.
@@ -267,7 +293,7 @@ impl Play {
             return self.tell("Nothing on that key. Assign an item there from your bag.");
         }
         if id == "waterskin" { return self.sip(); }
-        if !is_potion(&id) && self.portions(&id) == 0 {
+        if !is_potion(&id) && id != "posy" && self.portions(&id) == 0 {
             return self.tell("Buy or cook this food first.");
         }
         self.use_item(&id);

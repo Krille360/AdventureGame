@@ -14,6 +14,7 @@ fn purse_of(kind: &str) -> (f64, f64, f64) {
     match kind {
         "kitchen" => (700.0, 46.0, 3500.0),
         "apothecary" => (1500.0, 85.0, 9000.0),
+        k if goods(k).is_some() => (260.0, 24.0, 1200.0),
         "smithy" => (4000.0, 160.0, 60000.0),
         _ => (6000.0, 0.0, 1e9),
     }
@@ -23,6 +24,14 @@ pub fn shop_name(kind: &str) -> &'static str {
         "kitchen" => "The kitchen",
         "apothecary" => "The apothecary",
         "smithy" => "The smithy",
+        "fruit" => "The fruit stall",
+        "greens" => "The greengrocer",
+        "fishery" => "The fish stall",
+        "bakery" => "The baker",
+        "dairy" => "The cheese stall",
+        "pots" => "The potter",
+        "flowers" => "The flower stall",
+        "stewpot" => "The stew pot",
         _ => "The Guild",
     }
 }
@@ -31,8 +40,24 @@ pub fn takes(kind: &str, id: &str) -> bool {
         "kitchen" => is_food(id),
         "apothecary" => is_potion(id) || matches!(id, "herb" | "shroom" | "jelly" | "rune"),
         "smithy" => is_metal(id),
-        _ => true,
+        // a fish seller buys fish
+        "fishery" => item(id).is_some_and(|i| i.kind == "fish"),
+        k => goods(k).is_none_or(|l| l.iter().any(|g| g.0 == id)),
     }
+}
+/// A stall on the market sells what lies on its table, and nothing else: what it has, and how many when it is full.
+pub fn goods(kind: &str) -> Option<&'static [(&'static str, u32)]> {
+    Some(match kind {
+        "fruit" => &[("apple", 14), ("pear", 10), ("orange", 8), ("plum", 10), ("grapes", 6), ("berries", 5)],
+        "greens" => &[("carrot", 12), ("potato", 14), ("cabbage", 8), ("onion", 10), ("button", 8), ("spice", 3)],
+        "fishery" => &[("roach", 7), ("perch", 5), ("trout", 4), ("pike", 2), ("salmon", 1), ("fish_h", 2)],
+        "bakery" => &[("bread", 12), ("tart", 3), ("pie", 2), ("pancakes", 2), ("toast", 3), ("flour", 8)],
+        "dairy" => &[("cheese", 9), ("milk", 8), ("egg", 14), ("honey", 6)],
+        "pots" => &[("water", 10), ("cider", 6), ("honey", 3), ("milk", 3)],
+        "flowers" => &[("posy", 8), ("herb", 6), ("tea", 4), ("honey", 3)],
+        "stewpot" => &[("stew", 8), ("broth", 4), ("bread", 6), ("ale", 9), ("onion", 5), ("potato", 6)],
+        _ => return None,
+    })
 }
 /// Which town one is in, by the name its shops go under.
 pub fn town_id(x: f32, z: f32, m: f32) -> &'static str {
@@ -88,7 +113,7 @@ impl Play {
             }
             "apothecary" => vec![("potion~0", 4), ("potion", 3), ("mana~0", 3), ("mana", 2), ("antidote", 3), ("might~0", 2), ("ember", 2), ("swift", 1), ("mystery", 3), ("giggle", 2), ("fizz", 2), ("charm", 1), ("cloud", 1), ("tiny_p~0", 1)],
             "smithy" => vec![("iron", 3), ("copper", 5), ("coal", 8)],
-            _ => vec![],
+            k => goods(k).unwrap_or(&[]).to_vec(),
         };
         for (id, n) in l {
             self.s.set(&format!("stock.{k}.{id}"), n as f64);
@@ -139,7 +164,7 @@ impl Play {
         }
         if sold > 0 {
             self.snd("coin", None, 1.0);
-            if kind == "apothecary" && is_potion(id) || kind == "kitchen" && is_food(id) || kind == "smithy" && gear_of(id).is_some() {
+            if kind == "apothecary" && is_potion(id) || kind != "guild" && is_food(id) || kind == "smithy" && gear_of(id).is_some() {
                 self.s.add("deed.supplied", sold as f64);
             }
             self.store();
@@ -213,7 +238,12 @@ impl Play {
                     let id = ["copper", "coal", "iron", "coal"][self.rng.below(4)];
                     self.restore(k, id, 8.0, 1.0);
                 }
-                _ => {}
+                // a cart comes in with some of everything
+                kind => for &(id, full) in goods(kind).unwrap_or(&[]) {
+                    if self.rng.f() < 0.55 {
+                        self.restore(k, id, full as f32, 1.0 + (full / 5) as f64);
+                    }
+                },
             }
             // the townsfolk buy most of what lies out
             if kind != "guild" {

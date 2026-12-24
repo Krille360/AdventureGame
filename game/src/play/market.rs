@@ -83,7 +83,17 @@ impl Play {
             "lessons" => Page::Fireside,
             _ => {
                 let t = self.host_folk().map_or("Market stall".into(), |f| if f.d.title.is_empty() { f.c.name.clone() } else { f.d.title.to_string() });
-                Page::Trade("kitchen", t, "“Fresh this morning. Some of it was fresh yesterday morning, too.”".into(), false)
+                let (kind, line) = match shop {
+                    "fruit" => ("fruit", "“Squeeze them all you like. Then buy the one you squeezed.”"),
+                    "greens" => ("greens", "“Straight out of the ground. I left some of the ground on, so you can tell.”"),
+                    "bakery" => ("bakery", "“Up at three every morning. It shows in me, not in the bread.”"),
+                    "dairy" => ("dairy", "“The red one is mild. The yellow one is not. Nobody has come back about the white one.”"),
+                    "pots" => ("pots", "“You pay for what is in the jug. Bring the jug back, or do not. I make jugs.”"),
+                    "flowers" => ("flowers", "“For somebody you like? Or somebody you have to apologise to? Same flowers.”"),
+                    "stewpot" => ("stewpot", "“Is good. Is hot. Is mostly not goblin.”"),
+                    _ => ("kitchen", "“Fresh this morning. Some of it was fresh yesterday morning, too.”"),
+                };
+                Page::Trade(kind, t, line.into(), false)
             }
         }
     }
@@ -158,7 +168,7 @@ impl Play {
             Page::Tools(rods) => self.tools_page(rods),
             Page::Angler => {
                 let l = self.rods();
-                Sheet::new("The Wet Wager", vec![Block::P("“People laugh at the price. Then they see what lives down there. Then they pay.”".into()), self.wallet(), Block::Soft("Stand at the water’s edge and press O to cast. When the float dives, press E or attack at once. Then hold the button to reel in, and let go before the line snaps. Better rods reach rarer fish.".into()), Block::List(l)], vec![button("Sell fish and food", |p| p.go(Page::Trade("kitchen", "The Wet Wager".into(), "“Fresh? I will be the judge of fresh.”".into(), true)))]).wide()
+                Sheet::new("The Wet Wager", vec![Block::P("“People laugh at the price. Then they see what lives down there. Then they pay.”".into()), self.wallet(), Block::Soft("Stand at the water’s edge and press O to cast. When the float dives, press E or attack at once. Then hold the button to reel in, and let go before the line snaps. Better rods reach rarer fish.".into()), Block::List(l)], vec![button("Buy and sell fish", |p| p.go(Page::Trade("fishery", "The Wet Wager".into(), "“Fresh? I will be the judge of fresh.”".into(), p.selling)))]).wide()
             }
             Page::Draper => {
                 let l = UMBRELLAS.iter().map(|u| {

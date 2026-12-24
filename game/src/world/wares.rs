@@ -21,6 +21,7 @@ pub enum Trade {
     Arms,
     Leather,
     Flowers,
+    Stew,
 }
 
 fn pick(care: Care, l: [usize; 3]) -> usize {
@@ -387,6 +388,28 @@ pub fn roast(b: &mut Builder, seed: f32, care: Care) {
     b.next().lathe(Vec3::ZERO, &[(0.013, 0.06), (0.011, 0.155), (0.019, 0.168), (0.017, 0.186), (0.0, 0.190)], pick(care, [4, 8, 14]), hex(0xeee2cc), mat::PEEL);
     b.pop();
 }
+/// An umbrella rolled up tight, lying down.
+fn umbrella(b: &mut Builder, c: Rgb, care: Care) {
+    let sides = pick(care, [6, 16, 40]);
+    b.push(Mat4::trs(Vec3::ZERO, Quat::axis(v3(1., 0., 0.), PI * 0.5), Vec3::ONE));
+    turned(b, &[(0.010, -0.36), (0.022, -0.34), (0.042, -0.10), (0.036, 0.20), (0.012, 0.26)], sides, mat::CLOTH, |_, _| c, Some((8.0, 0.45)));
+    b.next().bar(v3(0., 0.24, 0.), v3(0., 0.46, 0.), 0.009, 0.009, pick(care, [4, 7, 12]), hex(0x8a5a38), mat::WOOD);
+    b.next().bar(v3(0., -0.42, 0.), v3(0., -0.35, 0.), 0.004, 0.009, pick(care, [4, 6, 10]), hex(0xc99a45), mat::METAL);
+    b.pop();
+}
+/// A bowl of stew, with a spoon in it.
+fn stew(b: &mut Builder, r: f32, seed: f32, care: Care) {
+    pot(b, 1, r, hex(0x8a6a4c), care);
+    b.next().lathe(v3(0., r * 0.56, 0.), &[(r * 0.86, 0.0), (0.0, r * 0.03)], pick(care, [7, 14, 28]), hex(0x9a5a30), mat::GILL);
+    for i in 0..pick(care, [0, 7, 12]) {
+        let a = i as f32 * 2.39996 + seed;
+        let d = r * 0.20 * (i as f32).sqrt().min(3.4);
+        b.next().block(v3(a.sin() * d, r * 0.59, a.cos() * d), Vec3::ONE * r * 0.17, v3(a, a * 2.0, 0.4), [hex(0xe0803a), hex(0xd9b878), hex(0x7a4028), hex(0x7fa356)][i % 4], mat::PEEL);
+    }
+    if care > 0 {
+        b.next().bar(v3(r * 0.2, r * 0.6, 0.), v3(r * 1.35, r * 1.05, 0.), r * 0.05, r * 0.07, pick(care, [4, 6, 12]), hex(0xa07a50), mat::WOOD);
+    }
+}
 /// Bowls, jars, jugs and mugs, glazed or plain.
 pub fn pot(b: &mut Builder, sort: usize, r: f32, c: Rgb, care: Care) {
     let sides = pick(care, [7, 18, 40]);
@@ -558,6 +581,12 @@ pub fn stall(trade: Trade, seed: u32, care: Care) -> Builder {
                 fish(&mut b, i / 5, l, r.f() * 6.0, care);
                 b.pop();
             }
+            // the rods lie along the front
+            for i in 0..2 {
+                let z = 0.545 - i as f32 * 0.05;
+                b.next().bar(v3(-1.45, 0.122, z), v3(1.42, 0.114, z - 0.02), 0.014, 0.005, pick(care, [4, 7, 14]), hex([0xa07a50, 0x6b4538][i]), mat::WOOD);
+                b.next().bar(v3(-1.45, 0.122, z), v3(-1.05, 0.121, z), 0.020, 0.017, pick(care, [4, 8, 16]), hex(0x3a2d33), mat::CLOTH);
+            }
             // half a lemon here and there
             for i in 0..4 {
                 b.push(Mat4::trs(v3(-1.1 + i as f32 * 0.72, 0.09, 0.42), Quat::ID, Vec3::ONE));
@@ -618,9 +647,16 @@ pub fn stall(trade: Trade, seed: u32, care: Care) -> Builder {
                 cloth(&mut b, 0, hex(l[(i * 3 + 1) % 7]), care);
                 b.pop();
             }
-            for i in 0..8 {
+            let folded = if trade == Trade::Cloth { 5 } else { 8 };
+            for i in 0..folded {
                 b.push(Mat4::trs(v3(0.12 + (i % 4) as f32 * 0.37, 0.014, -0.26 + (i / 4) as f32 * 0.46), Quat::axis(Vec3::Y, r.range(-0.07, 0.07)), Vec3::ONE));
                 cloth(&mut b, 1, hex(l[(i * 2) % 7]), care);
+                b.pop();
+            }
+            for i in folded..8 {
+                // umbrellas, rolled up
+                b.push(Mat4::trs(v3(0.96, 0.050, 0.06 + (i - folded) as f32 * 0.14), Quat::axis(Vec3::Y, PI * 0.5 + r.range(-0.05, 0.05)), Vec3::ONE));
+                umbrella(&mut b, hex([0xa93a3f, 0x35507f, 0xe0b04a][i - folded]), care);
                 b.pop();
             }
         }
@@ -651,6 +687,28 @@ pub fn stall(trade: Trade, seed: u32, care: Care) -> Builder {
                 b.push(Mat4::trs(v3(0., 0.20, 0.), Quat::ID, Vec3::ONE * r.range(1.05, 1.30)));
                 blossoms(&mut b, hex(l[(i * 3 + row) % 7]), r.f() * 9.0, care);
                 b.pop();
+                b.pop();
+            }
+        }
+        Trade::Stew => {
+            for (x, z, k) in [(-1.15, -0.10, 0.23), (-0.55, -0.18, 0.19)] {
+                b.push(Mat4::trs(v3(x, 0.014, z), Quat::axis(Vec3::Y, x), Vec3::ONE));
+                pot(&mut b, 0, k, hex(0x4a4048), care);
+                b.pop();
+            }
+            for i in 0..7 {
+                b.push(Mat4::trs(v3(-0.05 + (i % 4) as f32 * 0.32 + (i / 4) as f32 * 0.12, 0.014, 0.30 - (i / 4) as f32 * 0.34), Quat::axis(Vec3::Y, r.f() * TAU), Vec3::ONE));
+                stew(&mut b, 0.115, r.f() * 9.0, care);
+                b.pop();
+            }
+            for i in 0..3 {
+                b.push(Mat4::trs(v3(0.35 + i as f32 * 0.24, 0.014, -0.40), Quat::axis(Vec3::Y, 1.4 + r.range(-0.2, 0.2)), Vec3::ONE));
+                bread(&mut b, 0, 0.13, r.f() * 9.0, care);
+                b.pop();
+            }
+            for i in 0..4 {
+                b.push(Mat4::trs(v3(1.22 + (i % 2) as f32 * 0.16, 0.014, -0.30 + (i / 2) as f32 * 0.17), Quat::axis(Vec3::Y, r.f() * TAU), Vec3::ONE));
+                pot(&mut b, 3, 0.10, hex(0x8a6a4c), care);
                 b.pop();
             }
         }

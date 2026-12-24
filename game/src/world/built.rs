@@ -693,7 +693,7 @@ fn clear_doorways(h: &mut Heap, solids: &mut Solids, lamps: &mut [Lamp], porches
 pub const STALLS: [(f32, f32, Trade); 14] = [
     (-12.5, 3.0, Trade::Fruit), (-11.5, 17.0, Trade::Pots), (12.5, 3.0, Trade::Fish), (12.5, 15.0, Trade::Cloth), (8.0, 25.5, Trade::Greens),
     (-82.0, -11.4, Trade::Bread), (-74.8, -16.7, Trade::Cloth), (-77.5, -25.1, Trade::Cheese), (-86.5, -25.1, Trade::Pots), (-89.2, -16.7, Trade::Flowers),
-    (-439.0, 106.6, Trade::Arms), (-436.0, 117.5, Trade::Leather), (-430.7, 100.4, Trade::Flasks), (-425.8, 118.6, Trade::Greens),
+    (-439.0, 106.6, Trade::Arms), (-436.0, 117.5, Trade::Leather), (-430.7, 100.4, Trade::Flasks), (-425.8, 118.6, Trade::Stew),
 ];
 /// Small things that used to be plain balls: flowers under the windows and in vases, food on plates, jars, and
 /// everything on the market tables. They are taken out of the heap and made as what they are.

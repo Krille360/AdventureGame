@@ -429,7 +429,7 @@ impl Play {
                 if i.raw { c.text = "Raw. Cook before eating.".into(); }
                 else if i.uses {
                     let q = id.clone();
-                    c.acts.push(button("Drink", move |p| { p.close(); p.use_item(&q); }));
+                    c.acts.push(button(if i.kind == "posy" { "Give away" } else { "Drink" }, move |p| { p.close(); p.use_item(&q); }));
                 } else if i.heal > 0.0 { c.note = format!("{} ready", self.portions(id)); }
             }
             {
