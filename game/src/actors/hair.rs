@@ -1037,7 +1037,9 @@ mod tests {
                     assert!(p.len().is_finite());
                     let span = spans.entry(root(&parent,i)).or_insert((false,false));
                     span.0 |= p.y > 0.118 && scalp(p).abs() < 0.008;
-                    span.1 |= match style {
+                    // The close-fitting scalp cap also spans crown to nape.
+                    // Only count ends that emerge clear of its 6 mm surface.
+                    span.1 |= scalp(p) > 0.011 && match style {
                         Style::Braid | Style::LowTwin => p.y < -0.375,
                         Style::Crown => p.z < -0.095 && p.y > 0.072,
                         _ => p.z < -0.115 && p.y > 0.036,
