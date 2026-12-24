@@ -9,6 +9,8 @@ uniform sampler2DShadow uShadow;
 uniform sampler2D uFace;
 uniform mat4 uShadowMat;
 uniform vec4 uFlash;
+uniform vec3 uDoor, uInward;
+uniform float uThreshold;
 uniform vec4 uLamp[8];
 uniform float uFog, uWet, uGlass, uRain;
 uniform vec4 uMood;
@@ -48,6 +50,16 @@ vec2 projectPlane(vec3 p,vec3 n){
   return abs(n.y)>.75?p.xz:vec2(abs(n.x)>abs(n.z)?p.z:p.x,p.y);
 }
 void main(){
+  // Project the doorway onto each view ray. Only replace pixels behind it.
+  if(uThreshold>0.5){
+    vec3 ray=vPos-uEye;
+    float depth=dot(ray,uInward);
+    float t=dot(uDoor-uEye,uInward)/max(depth,.0001);
+    vec3 hit=uEye+ray*t-uDoor;
+    bool through=depth>0. && t>0. && t<=1. && hit.y>-.025 && hit.y<3.35
+        && abs(dot(hit.xz,vec2(-uInward.z,uInward.x)))<1.44;
+    if(through != (uThreshold>1.5)) discard;
+  }
   if(dot(vPos,uCutA.xyz)+uCutA.w<0.||dot(vPos,uCutB.xyz)+uCutB.w<0.) discard;
   // leaves right in front of the camera step aside
   if(vMat==6.){

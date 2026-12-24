@@ -975,9 +975,9 @@ impl Play {
         let wade = submerged && f.air == 0.;
         let mut splash = if wade && dust.take().is_some() { 1.0_f32 } else { 0. };
         if speed > 1.5 && f.air == 0.0 {
-            f.step_t += dt * speed / if horse { 9.0 } else { 7.0 };
+            f.step_t += dt * if horse { speed / 9.0 } else { (3.0 + speed * 1.47).min(12.0) * 0.3 / PI };
             if f.step_t > 0.3 {
-                f.step_t = 0.0;
+                f.step_t -= 0.3;
                 let stone = in_city(p.x, p.z, 0.0) && street(p.x, p.z) < 0.3;
                 let floor = if wade { "splash" } else if horse { "hoof" } else if indoors(p.x, p.z).is_some() { "stepWood" } else if stone || p.x > 2600.0 { "stepStone" } else { "stepGrass" };
                 noise.push((floor, if me { 0.8 } else { 0.35 }));

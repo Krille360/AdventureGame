@@ -477,12 +477,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
                 }
             }
             if style == Style::Bun {
-                for i in 0..9 {
-                    let a = i as f32 / 9.0 * TAU;
-                    let (s, c) = a.sin_cos();
-                    let root = tie + v3(s * 0.026, c * 0.026, -0.022);
-                    h.ring(root, tie + v3(0., 0.004, -0.030), a);
-                }
+                h.coil(tie, 1.0);
             } else {
                 for i in 0..11 {
                     let a = i as f32 / 11.0 * TAU;
@@ -663,11 +658,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
                     h.lock(&Lock { root, dir: tie - root, keep: 9.0, len: (tie - root).len() * 1.16, width: 0.0175, thick: 0.0060, lift: [0.0115, 0.0150], curl: [0.0, 0.0], free: false });
                 }
             }
-            for i in 0..9 {
-                let a = i as f32 / 9.0 * TAU;
-                let (s, c) = a.sin_cos();
-                h.ring(tie + v3(s * 0.027, c * 0.022, -0.018), tie + v3(0., 0.0, -0.028), a);
-            }
+            h.coil(tie, 0.83);
             h.frame(-0.098, 0.0130);
             h.fringe(8, 0.110, 0.8, 0.0170);
         }
@@ -807,11 +798,12 @@ impl Hair<'_> {
         let s = carve(|p| slab(p, c, v3(r, 0.006, r), 0.005), c - Vec3::ONE * 0.03, c + Vec3::ONE * 0.03, 0.0035 * self.fine);
         self.blob(&s, hex(0xb8343f), mat::CLOTH);
     }
-    /// One turn of a bun.
-    fn ring(&mut self, a: Vec3, mid: Vec3, turn: f32) {
-        let q = Quat::axis(v3(0., 0., 1.), -turn);
-        let i = q.inv();
-        let s = carve(|p| egg(i.rot(p - a.lerp(mid, 0.35)), Vec3::ZERO, v3(0.013, 0.031, 0.024)), a - Vec3::ONE * 0.05, a + Vec3::ONE * 0.05, 0.0042 * self.fine);
-        self.blob(&s, self.colour, mat::HAIR);
+    // Wind a continuous plait from the tie into the centre of the bun.
+    fn coil(&mut self, tie: Vec3, height: f32) {
+        self.weave(|t| {
+            let a = TAU * 2.15 * t;
+            let r = 0.034 * (1.0 - t) + 0.002;
+            tie + v3(r * a.sin(), height * r * a.cos(), -0.006 - 0.033*t)
+        }, 24, 0.014, false);
     }
 }

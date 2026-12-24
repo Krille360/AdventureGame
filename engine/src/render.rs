@@ -111,6 +111,8 @@ const MARK: [Attr; 4] = [Attr::F32(0, 3), Attr::F32(1, 2), Attr::U8n(2, 4), Attr
 #[derive(Default)]
 pub struct Scene<'a> {
     pub fixed: Vec<Fixed<'a>>,
+    pub doorway: Option<(Vec3, Vec3)>,
+    pub beyond: Vec<Fixed<'a>>,
     pub casters: Vec<Fixed<'a>>,
     pub figures: Vec<Figure<'a>>,
     pub crowds: Vec<Crowd<'a>>,
@@ -299,6 +301,11 @@ impl Renderer {
         let sided = |two: bool| if two { gl::disable(gl::CULL) } else { gl::enable(gl::CULL) };
         let [fixed, figure, crowd] = prog;
         fixed.bind().mat("uView", view);
+        if !shadow {
+            if let Some((at, dir)) = s.doorway {
+                fixed.vec3("uDoor", at).vec3("uInward", dir).float("uThreshold", 1.0);
+            }
+        }
         let extra = if shadow { s.casters.as_slice() } else { &[] };
         for f in s.fixed.iter().chain(extra).filter(|f| (!shadow || f.shadow) && seen(&pl, f.centre, f.radius)) {
             sided(f.two_sided || shadow);
@@ -308,6 +315,16 @@ impl Renderer {
             }
             self.count.set(self.count.get() + f.mesh.count / 3);
             f.mesh.draw();
+        }
+        if !shadow && s.doorway.is_some() {
+            fixed.float("uThreshold", 2.0).vec4("uFlash", [0.0;4]);
+            for f in s.beyond.iter().filter(|f| seen(&pl, f.centre, f.radius)) {
+                sided(f.two_sided);
+                fixed.mat("uModel", &f.model);
+                self.count.set(self.count.get() + f.mesh.count / 3);
+                f.mesh.draw();
+            }
+            fixed.float("uThreshold", 0.0);
         }
         crowd.bind().mat("uView", view).vec2("uWind", e.wind[0], e.wind[1]).float("uClock", e.time).vec4("uPush", e.push);
         if !shadow {

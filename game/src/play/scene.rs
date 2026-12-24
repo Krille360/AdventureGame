@@ -202,6 +202,7 @@ impl Play {
         } else if !deep {
             self.things(&mut s, eye);
         }
+        self.stair_view(&mut s, eye);
         self.draw_rooms(&mut s, eye);
         if let Some(b) = &self.notes {
             b.draw(&mut s, eye);
@@ -352,6 +353,35 @@ impl Play {
             let side = Quat::axis(Vec3::Y, f.yaw + PI / 2.0).rot(v3(0., 0., 1.));
             let m = Mat4::trs(f.at.pos - v3(0., sink, 0.), Quat::axis(side, fall) * Quat::axis(Vec3::Y, f.at.yaw), Vec3::ONE * f.at.scale);
             s.fixed.push(still(self.w.flora.tree(f.kind), m, f.at.pos, 9.0));
+        }
+    }
+    fn stair_view<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
+        let Some((index, raw)) = &self.next_floor else { return };
+        let (door, toward) = if let Some(d) = &self.deep {
+            (d.down, d.down - d.seal)
+        } else {
+            let Some(i) = (0..DUNGEONS.len()).find(|&i| number(i,0) == *index) else { return };
+            let (door, out, _) = self.gate(i);
+            (door, door - out)
+        };
+        let inward = Vec3::heading(toward.yaw());
+        let mut at = door - inward * if self.deep.is_some() { 1.65 } else { 2.35 };
+        at.y = self.w.solids.height(at.x,at.z);
+        if (at-eye).dot(inward) < 0.1 { return; }
+        let entry = v3(raw.at[0].x, FLOOR, raw.at[0].z);
+        let forward = raw.at[1] - entry;
+        let len = forward.flat().clamp(2.0,5.0);
+        let turn = Quat::axis(Vec3::Y, inward.yaw() - forward.yaw());
+        let foot = at - Vec3::Y * 1.68;
+        let map = Mat4::trs(foot, turn, Vec3::ONE) * Mat4::at(entry * -1.0);
+        s.doorway = Some((at,inward));
+        let stairs = Mat4::trs(foot, Quat::axis(Vec3::Y, inward.yaw()+PI), v3(1.,1.,len));
+        s.beyond.push(still(&self.a.stairs,stairs,foot,7.0));
+        for part in &raw.still {
+            let centre = map.point(part.centre);
+            if (centre-eye).len() < 42.0 + part.radius {
+                s.beyond.push(still(&part.mesh,map,centre,part.radius));
+            }
         }
     }
     fn dungeon<'a>(&'a self, s: &mut Scene<'a>, d: &'a Deep, eye: Vec3) {

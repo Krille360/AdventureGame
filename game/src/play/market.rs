@@ -470,7 +470,7 @@ impl Play {
             Block::P("“Out there you learn slowly, and it bites. In here you learn fast, and I shout. Pick one.”".into()),
             Block::Craft(c.craft.into(), k.0, k.1),
             Block::Craft("Defence".into(), d.0, d.1),
-            Block::Soft("Your craft raises all your damage by 1.2 % per level, defence lowers damage taken by 0.8 %. Sparring teaches most, then targets, then dummies. Fighting monsters teaches too, but slowly.".into()),
+            Block::Soft("Each new combat craft level grants 2 Strength and 2 Agility. Craft raises damage by 1.2 % per level. Defence lowers damage taken by 0.8 %. Sparring teaches most, then targets, then dummies. Fighting monsters teaches too, but slowly.".into()),
             Block::Head("Spar".into()),
             Block::List(l),
         ], vec![button("Target drill, 45 seconds", |p| {

@@ -182,7 +182,7 @@ impl Save {
         let sch = Save::scholar(self.cls());
         match k {
             "str" => vec![format!("+{:.1} % damage", self.stat("str") * if sch { 0.4 } else { 1.2 })],
-            "agi" => vec![format!("+{:.1} % run speed", (self.run_speed() - 1.0) * 100.0), format!("+{:.1} % attack speed", (self.haste() - 1.0) * 100.0), format!("−{:.1} % cooldowns", (1.0 - self.cooldown()) * 100.0)],
+            "agi" => vec![format!("+{:.1} % run speed", (self.run_speed() - 1.0) * 100.0), format!("+{:.1} % attack speed", (self.haste() / 0.74 - 1.0) * 100.0), format!("−{:.1} % cooldowns", (1.0 - self.cooldown()) * 100.0)],
             "vit" => vec![format!("+{} life", self.stat("vit") * 9.0), format!("−{:.1} % damage taken", self.tough() * 100.0), format!("+{:.0} % healing over time", (self.mend() - 1.0) * 100.0)],
             "int" => vec![format!("+{:.1} % damage", self.stat("int") * if sch { 1.2 } else { 0.4 }), format!("+{} resource", self.stat("int") * 1.5), format!("+{:.0} % resource recovery", (self.regen() - 1.0) * 100.0)],
             _ => vec![format!("+{:.1} % critical chance", self.crit() * 100.0), format!("+{:.0} % critical damage", self.crit_power() * 100.0), format!("+{:.0} % luck when gathering and fishing", (self.luck() - 1.0) * 100.0)],

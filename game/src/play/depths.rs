@@ -154,13 +154,13 @@ impl Deep {
     }
 }
 pub(super) struct Raw {
-    still: Vec<Still>,
+    pub(super) still: Vec<Still>,
     blocks: Vec<Vec<f32>>,
     lamps: Vec<Vec<f32>>,
     nodes: Vec<(String, [f32; 5])>,
     chests: Vec<Vec<f32>>,
     mobs: Vec<(String, f32, f32)>,
-    at: [Vec3; 4],
+    pub(super) at: [Vec3; 4],
     pub hall: [f32; 4],
     grid: String,
 }
@@ -186,7 +186,7 @@ fn read(n: usize) -> Raw {
         i += 1;
     }
 }
-fn number(d: usize, f: usize) -> usize {
+pub(super) fn number(d: usize, f: usize) -> usize {
     DUNGEONS[..d].iter().map(|d| d.floors.len()).sum::<usize>() + f
 }
 
