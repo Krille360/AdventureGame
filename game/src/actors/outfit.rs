@@ -321,7 +321,8 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
 /// Independent cuts with a shared palette for matching sets. All curves are
 /// in body space so the lace and straps move with the cloth.
 fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Garment>) {
-    let [bra, brief] = if b.b.female { styles } else { [0, 0] };
+    let female = b.b.female;
+    let [bra, brief] = if female { styles } else { [0, 0] };
     let palette = |id| match id {
         1 => (hex(0x9d3459), hex(0xffb7bc)),
         2 => (hex(0x202441), hex(0xbb9a59)),
@@ -384,7 +385,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
                 2 => -0.127 + (x - 0.022).max(0.) * (0.62 + 0.23 * front) - s.y,
                 4 => -0.153 + 0.02 * x - s.y,
                 5 => -0.124 + (x - 0.025).max(0.) * 0.63 - s.y + lace(s),
-                _ => -0.122 + (if b.b.female { 0.46 } else { 0.08 }) * (x - 0.026).max(0.) - s.y,
+                _ => -0.122 + (if female { 0.46 } else { 0.08 }) * (x - 0.026).max(0.) - s.y,
             };
             y.max(s.hole)
         };
