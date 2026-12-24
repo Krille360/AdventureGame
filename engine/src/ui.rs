@@ -146,7 +146,8 @@ impl Ui {
         self.pictures.iter().any(|p| p.0 == name)
     }
     pub fn drop_pictures(&mut self, start: &str) {
-        self.pictures.retain(|p| !p.0.starts_with(start));
+        // something drawn this very frame may still need them: they only lose their names until the next one begins
+        self.pictures.iter_mut().filter(|p| p.0.starts_with(start)).for_each(|p| p.0.clear());
     }
     pub fn begin(&mut self, w: u32, h: u32, mouse: Mouse) {
         self.k = h.max(1) as f32 / HIGH;
@@ -156,6 +157,7 @@ impl Ui {
         if !mouse.down && !mouse.clicked {
             self.held = None;
         }
+        self.pictures.retain(|p| !p.0.is_empty());
         self.verts.clear();
         self.idx.clear();
         self.cmds.clear();

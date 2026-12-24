@@ -48,7 +48,7 @@ struct Lens {
 impl Lens {
     fn at(&self, p: Vec3) -> Option<[f32; 2]> {
         let (x, y, z) = self.m.project(p);
-        (z.abs() < 1.0 && x.abs() < 1.05 && y.abs() < 1.05).then_some([(x + 1.0) * 0.5 * self.w, (1.0 - y) * 0.5 * self.h])
+        (z > 0.1 && x.abs() < 1.05 && y.abs() < 1.05).then_some([(x + 1.0) * 0.5 * self.w, (1.0 - y) * 0.5 * self.h])
     }
 }
 /// A bar with the value it has just lost behind it.

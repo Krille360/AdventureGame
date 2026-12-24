@@ -158,7 +158,7 @@ impl Anim {
             Stance::Staff | Stance::Spear => {
                 add(ARM_R, -0.42, 0.0, -0.16);
                 add(FORE_R, -0.86, 0.0, 0.0);
-                add(WEAPON, 2.85, 0.0, 0.0);
+                add(WEAPON, 1.47, 0.0, 0.0);
             }
             Stance::None => {}
         }
