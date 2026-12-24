@@ -458,7 +458,13 @@ impl Strands {
         }
         let steps = (dt / 0.0085).ceil().clamp(1.0, 5.0) as usize;
         let sd = (dt / steps as f32).min(0.012);
+        // The shoulder line and spine define the chest plane even when the
+        // head turns away from the torso. Guide roots remain in head space.
+        let shoulders = solid[10];
+        let centre = (shoulders.a + shoulders.b) * 0.5;
+        let forward = (shoulders.a - shoulders.b).cross(solid[7].b - solid[7].a).norm();
         for (k, rest) in self.rest.iter().enumerate() {
+            let front = rest[0].z > 0.020 && rest.last().unwrap().z > 0.065;
             let (p, old) = (&mut self.p[k], &mut self.old[k]);
             let carry = (head.point(rest[0]) - p[0]) * 0.88;
             for i in 1..rest.len() {
@@ -492,6 +498,15 @@ impl Strands {
                                 p[i] = s.push(p[i], 0.013);
                             }
                         }
+                        if front {
+                            let depth = (p[i] - centre).dot(forward);
+                            let limit = 0.018 + 0.050 * ease(0., 0.15, rest[0].y - rest[i].y);
+                            if depth < limit {
+                                let correction = forward * (limit - depth);
+                                p[i] += correction;
+                                old[i] += correction;
+                            }
+                        }
                     }
                 }
             }
@@ -511,6 +526,24 @@ impl Strands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn front_guides_stay_over_the_chest_in_wind_and_turns() {
+        let b = Body::new(super::super::body::Build::default());
+        let rig = Rig::new(b.at);
+        let mut pose = [Quat::ID; LOOSE];
+        let chain: Vec<Vec3> = (0..5).map(|i| b.skull + v3(0.08,-0.065-i as f32*0.065,0.036+i as f32*0.022)).collect();
+        let mut strands = Strands::new(&[chain],&rig.inv[HEAD]);
+        let mut out = [Mat4::ID;4];
+        for i in 0..120 {
+            pose[HEAD] = Quat::axis(Vec3::Y, (i as f32 * 0.07).sin()*0.95);
+            let m = rig.solve(&pose, Vec3::ZERO, Mat4::ID);
+            let solid = limbs(&b,&m);
+            strands.step(1./60.,&m[HEAD],&solid,v3(2.,0.,-9.),&mut out);
+            assert!((strands.p[0][0]-m[HEAD].point(strands.rest[0][0])).len()<0.00001);
+            for p in &strands.p[0][1..] { assert!(p.z > 0.0 && p.len().is_finite()); }
+        }
+    }
 
     #[test]
     fn short_hem_does_not_invert_when_the_hips_turn() {

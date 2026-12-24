@@ -91,6 +91,8 @@ pub struct Hair<'a> {
     colour: Rgb,
     part: u8,
     chains: Chains,
+    // Front and rear guides must never share the same lock.
+    front: Option<bool>,
     seed: Rng,
     fine: f32,
 }
@@ -125,14 +127,19 @@ impl Hair<'_> {
         let mut v = [0f32; BONES];
         v[HEAD] = 1.0;
         let n = self.chains.points.len();
-        if n > 0 {
+        let depth = (self.b.skull.y - w.y) / self.b.big;
+        // The entire scalp and both temples rotate rigidly with the skull.
+        if n == 0 || depth <= 0.065 { return ([HEAD as u8,0,0,0],[255,0,0,0]); }
+        {
             // the two nearest strings share the hair between them
             let c = |k: usize| {
                 let p = &self.chains.points[k];
                 let q = p.iter().map(|q| (*q - w).len()).fold(f32::MAX, f32::min);
                 1.0 / (0.02 + v3(p[1].x - w.x, 0., p[1].z - w.z).len().min(q)).powi(3)
             };
-            let mut near: Vec<(f32, usize)> = (0..n).map(|k| (c(k), k)).collect();
+            let mut near: Vec<(f32, usize)> = (0..n)
+                .filter(|&k| self.front.is_none_or(|front| if front { k == (w.x > 0.) as usize } else { k >= 2 }))
+                .map(|k| (c(k), k)).collect();
             near.sort_by(|a, b| b.0.total_cmp(&a.0));
             near.truncate(2);
             let sum: f32 = near.iter().map(|k| k.0).sum();
@@ -141,7 +148,7 @@ impl Hair<'_> {
                 let (dir, len) = ((p[LINKS] - p[0]).norm(), (p[LINKS] - p[0]).len());
                 let t = ((w - p[0]).dot(dir) / len * LINKS as f32).clamp(-1.0, LINKS as f32 - 0.51);
                 let g = g / sum;
-                let hang = ease(-0.6, 0.5, t);
+                let hang = ease(0.065, 0.155, depth) * ease(-0.1, 0.75, t);
                 v[HEAD] -= g * hang;
                 let i = (t - 0.5).max(0.0);
                 let (a, f) = (i as usize, i.fract());
@@ -162,7 +169,7 @@ impl Hair<'_> {
         let mut p = v3(q.x.abs(), q.y, q.z);
         if self.kin == 0 && p.x > 0.045 && p.y.abs() < 0.09 {
             let ear = |v: Vec3| self.b.ear(self.b.skull + v*self.b.big)/self.b.big;
-            let gap = 0.006 - ear(p);
+            let gap = 0.0025 - ear(p);
             if gap > 0. { p += gradient(&ear, p, 0.0015)*gap.min(0.026); }
         } else if self.kin > 0 {
             let d = p-self.socket;
@@ -250,20 +257,31 @@ impl Hair<'_> {
     }
     /// Turns a path into a lock with narrower ones on top of it.
     fn dress(&mut self, path: &[Vec3], width: f32, thick: f32) {
-        // Part each whole lock before generating its smaller ribbons.
         let mut routed = path.to_vec();
-        if !self.b.b.muzzle {
-            let at = path.iter().min_by(|a,b| (a.y+0.02).abs().total_cmp(&(b.y+0.02).abs())).unwrap();
-            let front = at.z > -0.012;
-            let long = !matches!(self.b.b.race, Race::Human | Race::Beast);
+        let temple = path.iter().min_by(|a,b| (a.y+0.02).abs().total_cmp(&(b.y+0.02).abs())).unwrap();
+        let front = temple.z > -0.012;
+        if self.chains.points.len() == 5 { self.front = Some(front); }
+        // Comb around the ear along the skull's arc. A linear displacement in
+        // depth leaves a ledge projecting away from the temple.
+        if self.kin == 0 && !self.b.b.muzzle {
             for p in &mut routed {
-                let t = ease(0.043, 0.004, p.y) * ease(-0.109, -0.045, p.y)
-                    * ease(0.040, 0.072, p.x.abs());
-                let gap = width * 0.78 + 0.006;
-                let z = if front { p.z.max(0.008 + gap) } else {
-                    p.z.min(if long { -0.063 - gap } else { -0.037 - gap })
+                let t = ease(0.067, 0.002, p.y) * ease(-0.105, -0.044, p.y);
+                if t <= 0. || p.x.abs()<0.035 {continue;}
+                let side = p.x.signum();
+                let x = p.x.abs()/self.b.girth();
+                let z = p.z + 0.014;
+                let yaw = x.atan2(z);
+                // Spread the combed sections over an arc instead of stacking
+                // neighbouring locks on the same boundary.
+                let angle = if front {
+                    yaw - 0.30 * ease(0.87, 1.58, yaw)
+                } else {
+                    yaw + 0.54 * (1. - ease(1.48, 2.98, yaw))
                 };
-                p.z = lerp(p.z, z, t);
+                let angle = lerp(yaw,angle,t);
+                let r = lerp(x.hypot(z),x.hypot(z).min(0.094),t);
+                p.x = side * self.b.girth() * angle.sin() * r;
+                p.z = angle.cos() * r - 0.014;
             }
         }
         let path = routed.as_slice();
@@ -306,12 +324,14 @@ impl Hair<'_> {
     #[allow(clippy::too_many_arguments)]
     fn drape(&mut self, from: [f32; 2], to: [f32; 2], width: f32, thick: f32, lift: [f32; 3], bow: f32, hook: f32) {
         let end = if to[1] < 0.030 { (to[1] - 0.030) / 0.0935 } else { ((to[1] - 0.030) / (0.0935 + lift[2])).min(0.98).asin() };
-        let n = (((from[1] - end) * 11.0 / self.fine) as usize).clamp(6, 26);
+        let n = (((from[1] - end) * 16.0 / self.fine) as usize).clamp(12, 42);
         let path: Vec<Vec3> = (0..=n).map(|i| {
             let t = i as f32 / n as f32;
             let yaw = lerp(from[0], to[0], ease(-0.35, 1.0, t) * 1.0) + bow * (t * PI).sin() + hook * t.powi(4);
             let up = if t < 0.5 { lerp(lift[0], lift[1], (t * PI).sin()) } else { lerp(lift[2], lift[1], (t * PI).sin()) };
-            Self::shell(yaw, lerp(from[1], end, t), up)
+            let mut q = Self::shell(yaw, lerp(from[1], end, t), lerp(0.002, up, ease(0., 0.32, t)));
+            q.x *= self.b.girth();
+            q
         }).collect();
         self.dress(&path, width, thick);
     }
@@ -333,7 +353,7 @@ impl Hair<'_> {
             let (side, top, out) = (g(|k| k.0), g(|k| k.1), g(|k| k.2));
             // it follows the lock at first, then finds its own way
             let gone = ease(0.45, 1.0, t);
-            let mid = mid + side * (at * (0.80 + 0.35 * gone) + bend * 0.0050 * gone * (whole * 6.0).min(1.6)) + top * (up * ease(0.0, 0.12, t) * (1.0 - 0.3 * gone));
+            let mid = mid + side * (at * ease(0., 0.18, t) * (0.80 + 0.35 * gone) + bend * 0.0050 * gone * (whole * 6.0).min(1.6)) + top * (up * ease(0.0, 0.12, t) * (1.0 - 0.3 * gone));
             // swells quickly from the root, then tapers to a point
             let w = width * (0.45 + 0.55 * ease(0.0, 0.35, t)) * (1.0 - t.powf(2.6)).max(0.0).powf(0.90) + 0.0002;
             let h = thick * (0.7 + 0.3 * ease(0.0, 0.3, t)) * (1.0 - t.powi(3)).max(0.0).sqrt() + 0.0001;
@@ -367,8 +387,9 @@ impl Hair<'_> {
             let ear = if q.x.abs() > 0.048 && q.y.abs() < 0.085 {
                 self.b.ear(self.b.skull + v3(q.x.abs(), q.y, q.z) * self.b.big) / self.b.big - 0.005
             } else { 1.0 };
-            let strands = 0.0016 * (a * 34.0 + (q.y * 60.0).sin() * 0.4).sin() * ease(0.10, 0.04, q.y);
-            let cap = cut(scalp(q) - thick - strands, line(a) - q.y, 0.006);
+            let strands = 0.0007 * (a * 34.0 + (q.y * 60.0).sin() * 0.4).sin() * ease(0.10, 0.04, q.y);
+            let scalp_point = v3(q.x / self.b.girth(), q.y, q.z);
+            let cap = cut(scalp(scalp_point) - thick.min(0.006) - strands, line(a) - q.y, 0.004);
             let cap = if self.kin > 0 {
                 // Leave room where the animal ears emerge above the temples.
                 let base = egg(v3(q.x.abs(), q.y, q.z), socket, v3(0.021, 0.024, 0.019));
@@ -383,7 +404,7 @@ impl Hair<'_> {
         let s = carve(f, v3(-0.11, -0.10, -0.13), v3(0.11, 0.145, 0.105), 0.0050 * self.fine);
         let base = self.m.verts.len() as u32;
         for (p, n) in s.pos.iter().zip(&s.normal) {
-            self.vertex(*p, *n, self.colour.lit(0.93));
+            self.vertex(*p, *n, self.colour.lit(0.99));
         }
         self.m.idx.extend(s.idx.iter().map(|i| i + base));
     }
@@ -406,7 +427,7 @@ impl Hair<'_> {
                 let y = hem - 0.026 * t.abs().powf(2.4) - mid + 0.008 * j[0] * if sweep.abs() < 0.05 { 0.30 } else { 1.0 } + if layer == 0 { 0.004 } else { 0.0 };
                 let k = 0.0025 * layer as f32;
                 let from = [yaw * 1.25 - sweep * 0.55, 1.40 - 0.16 * t.abs()];
-                self.drape(from, [yaw + 0.10 * sweep + 0.03 * j[1], y], width * if layer == 0 { 0.66 } else { 0.84 } * (1.0 + 0.12 * j[1]), 0.0060, [0.012 + k, 0.0205 + k, 0.0165 + k + 0.002 * j[0]], -sweep * 0.10, sweep * 0.10 + 0.05 * j[1] - 0.05 * t);
+                self.drape(from, [yaw + 0.10 * sweep + 0.03 * j[1], y], width * if layer == 0 { 0.66 } else { 0.84 } * (1.0 + 0.12 * j[1]), 0.0060, [0.003, 0.012 + k, 0.012 + k + 0.002 * j[0]], -sweep * 0.10, sweep * 0.10 + 0.05 * j[1] - 0.05 * t);
             }
         }
     }
@@ -415,7 +436,7 @@ impl Hair<'_> {
         for s in [-1.0, 1.0] {
             for (a, y, w, k) in [(1.16, 0.010, 1.0, 0.0), (1.02, 0.0, 1.0, 0.0018), (0.90, 0.030, 0.72, 0.0030)] {
                 let j = [self.seed.range(-1.0, 1.0), self.seed.range(-1.0, 1.0)];
-                self.drape([s * (a + 0.10), 1.26], [s * (a - 0.02 + 0.03 * j[0]), hem + y + 0.008 * j[1]], width * w, 0.0072, [0.013 + k, 0.0215 + k, 0.0125 + k], s * 0.05, -s * 0.13);
+                self.drape([s * (a + 0.10), 1.26], [s * (a - 0.02 + 0.03 * j[0]), hem + y + 0.008 * j[1]], width * w, 0.0072, [0.003, 0.011 + k, 0.009 + k], s * 0.05, -s * 0.13);
             }
         }
     }
@@ -444,12 +465,12 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
     match style {
         Style::Long | Style::Layers | Style::Flow | Style::Hime | Style::Wavy | Style::HalfUp | Style::Crown => {
             let k = match style { Style::Flow => 1.65, Style::Layers => 1.10, Style::Hime => 1.25, Style::Crown => 0.95, _ => 1.0 };
-            for (x, z, x1, z1, l) in [(0.078, 0.030, 0.082, 0.052, 0.30 * k), (0.072, -0.060, 0.090, -0.085, 0.40 * k)] {
+            for (x, z, x1, z1, l) in [(0.078, 0.036, 0.094, 0.116, 0.245 * k), (0.072, -0.060, 0.090, -0.102, 0.40 * k)] {
                 for s in [-1.0, 1.0] {
-                    chains.points.push(string(v3(s * x, -0.030, z), v3(s * x1, -0.030 - l, z1)));
+                    chains.points.push(string(v3(s * x, -0.065, z), v3(s * x1, -0.065 - l, z1)));
                 }
             }
-            chains.points.push(string(v3(0., -0.030, -0.105), v3(0., -0.03 - 0.41 * k, -0.095)));
+            chains.points.push(string(v3(0., -0.065, -0.105), v3(0., -0.065 - 0.41 * k, -0.125)));
         }
         Style::Ponytail => chains.points.push(string(v3(0., 0.055, -0.135), v3(0., -0.33, -0.175))),
         Style::Braid => chains.points.push(string(v3(0.073, -0.036, 0.017), v3(0.070, -0.34, 0.135))),
@@ -468,13 +489,19 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         _ => {}
     }
     // nothing hangs through the chest
-    for p in chains.points.iter_mut().flatten() {
-        for _ in 0..8 {
-            let e = 0.034 - b.skin(*p, 0.03);
-            if e > 0.0 && p.y < b.at.neck + 0.02 {
-                let mut g = gradient(&|q| b.skin(q, 0.03), *p, 0.004);
-                g.y *= 0.2;
-                *p += g.norm() * e;
+    let parted = chains.points.len() == 5;
+    for (index, chain) in chains.points.iter_mut().enumerate() {
+        for p in chain {
+            for _ in 0..8 {
+                let e = 0.020 - b.skin(*p, 0.018);
+                if e <= 0. || p.y >= b.at.neck + 0.02 { break; }
+                if parted {
+                    p.z += if index < 2 { e } else { -e };
+                } else {
+                    let mut g = gradient(&|q| b.skin(q, 0.018), *p, 0.004);
+                    g.y *= 0.2;
+                    *p += g.norm() * e;
+                }
             }
         }
     }
@@ -496,28 +523,24 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             p += v3(dx*(1.9-t*2.6),0.42+t*0.95,-0.55*(1.-t*1.35)).norm()*(0.0205*horn.powf(0.8)/b.big);
         }
     }
-    let mut h = Hair { horn, kin, roots, socket, ear_up, curve, b, m, colour, part: 60, chains, seed: Rng::new(seed), fine };
+    let mut h = Hair { horn, kin, roots, socket, ear_up, curve, b, m, colour, part: 60, chains, front: None, seed: Rng::new(seed), fine };
     let table = |p: &'static [(f32, f32)]| {
         move |a: f32| {
             let i = p.iter().position(|q| q.0 >= a).unwrap_or(p.len() - 1).max(1);
             lerp(p[i - 1].1, p[i].1, ease(p[i - 1].0, p[i].0, a))
         }
     };
-    let soft = table(&[(0., 0.046), (0.7, 0.036), (1.15, -0.004), (1.38, -0.034), (1.75, -0.014), (2.2, -0.052), (PI, -0.066)]);
+    let soft = table(&[(0., 0.046), (0.7, 0.036), (1.15, 0.006), (1.48, 0.009), (1.78, 0.005), (2.25, -0.022), (PI, -0.052)]);
     match style {
         Style::Long => {
             h.cap(0.0105, soft);
-            h.skirt(4, 2.35, 3.05, 0.55, 0.52, 0.030, [0.012, 0.020], 0.02, true);
-            h.skirt(4, 1.50, 2.35, 0.62, 0.48, 0.027, [0.012, 0.022], 0.03, true);
-            h.skirt(6, 1.25, 3.05, 1.47, 0.42, 0.029, [0.016, 0.027], 0.05, true);
-            h.skirt(1, 1.00, 1.30, 0.95, 0.36, 0.020, [0.015, 0.022], 0.0, true);
+            h.fall(style, 0.395, 0.234);
             h.frame(-0.088, 0.0170);
             h.fringe(9, 0.108, 0.35, 0.0175);
         }
         Style::Bob => {
             h.cap(0.0105, soft);
-            h.skirt(5, 1.75, 3.05, 0.50, 0.190, 0.027, [0.013, 0.026], -0.45, false);
-            h.skirt(6, 1.20, 3.05, 1.47, 0.255, 0.029, [0.016, 0.032], -0.40, false);
+            h.fall(style, 0.123, 0.11);
             h.frame(-0.100, 0.0200);
             h.fringe(9, 0.112, -0.15, 0.0180);
         }
@@ -610,41 +633,30 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         }
         Style::Layers => {
             h.cap(0.0110, soft);
-            h.skirt(5, 1.70, 3.05, 0.45, 0.56, 0.027, [0.012, 0.022], 0.10, true);
-            h.skirt(5, 1.35, 3.00, 0.85, 0.42, 0.027, [0.015, 0.030], 0.35, true);
-            h.skirt(6, 1.20, 3.05, 1.47, 0.30, 0.028, [0.018, 0.036], 0.55, true);
+            h.fall(style, 0.385, 0.221);
             h.frame(-0.104, 0.0185);
             h.fringe(8, 0.112, 0.7, 0.0190);
         }
         Style::Flow => {
             h.cap(0.0110, soft);
-            h.skirt(5, 2.20, 3.05, 0.50, 0.92, 0.031, [0.012, 0.024], 0.06, true);
-            h.skirt(4, 1.50, 2.35, 0.62, 0.78, 0.028, [0.012, 0.026], 0.08, true);
-            h.skirt(6, 1.25, 3.05, 1.47, 0.70, 0.030, [0.016, 0.030], 0.10, true);
-            h.skirt(1, 1.00, 1.30, 0.95, 0.46, 0.019, [0.015, 0.024], 0.05, true);
+            h.fall(style, 0.715, 0.351);
             h.frame(-0.096, 0.0165);
             h.fringe(9, 0.112, 0.55, 0.0175);
         }
         Style::Hime => {
             h.cap(0.0108, soft);
-            h.skirt(6, 1.75, 3.05, 0.50, 0.66, 0.030, [0.012, 0.018], 0.0, true);
-            h.skirt(7, 1.35, 3.05, 1.47, 0.62, 0.030, [0.015, 0.021], 0.0, true);
-            // cut straight beside the cheeks, and straight across the forehead
-            h.skirt(3, 1.02, 1.47, 0.85, 0.215, 0.019, [0.015, 0.018], 0.0, false);
+            h.fall(style, 0.502, 0.111);
             h.fringe(11, 0.104, 0.0, 0.0165);
         }
         Style::Wavy => {
             h.cap(0.0115, soft);
-            for (n, up, len, lift) in [(5, 0.50, 0.50, 0.026), (6, 0.90, 0.46, 0.034), (6, 1.47, 0.42, 0.038)] {
-                h.waves(n, up, len, lift);
-            }
+            h.fall(style, 0.397, 0.224);
             h.frame(-0.104, 0.0185);
             h.fringe(8, 0.114, 0.6, 0.0190);
         }
         Style::HalfUp | Style::Crown => {
             h.cap(0.0110, soft);
-            h.skirt(4, 2.35, 3.05, 0.40, 0.50, 0.030, [0.012, 0.020], 0.04, true);
-            h.skirt(4, 1.50, 2.35, 0.45, 0.44, 0.027, [0.012, 0.022], 0.06, true);
+            h.fall(style, 0.381, 0.161);
             let tie = v3(0., 0.050, -0.112);
             for i in 0..9 {
                 for s in [-1.0, 1.0] {
@@ -654,7 +666,6 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
                 }
             }
             if style == Style::HalfUp {
-                h.skirt(4, 2.40, 3.05, 0.90, 0.40, 0.026, [0.020, 0.032], 0.10, true);
                 h.band(tie + v3(0., 0., -0.012), 0.0150);
                 for s in [-1.0, 1.0] {
                     h.plait(|t| { let a = lerp(0.95, 2.75, t) * s; (a, lerp(0.42, 0.18, t)) }, 11, 0.0125);
@@ -746,19 +757,62 @@ impl Hair<'_> {
         }
     }
     /// Long locks that swing from side to side on their way down.
-    fn waves(&mut self, n: usize, up: f32, len: f32, lift: f32) {
-        for i in 0..n * 2 {
-            let j = self.seed.range(-1.0, 1.0);
-            let yaw = lerp(1.22, TAU - 1.22, (i as f32 + 0.5) / (n * 2) as f32);
-            let root = self.on_scalp(yaw, up + 0.05 * j);
-            let d = ray(yaw, 0.0);
-            let from = self.m.verts.len();
-            self.lock(&Lock { root, dir: v3(d.x, -0.9, d.z), keep: 0.05, len: len * (1.0 + 0.10 * j), width: 0.0270, thick: 0.0115, lift: [0.014, lift], curl: [0.10, 0.12 * j], free: true });
-            let big = self.b.big;
-            let side = v3(d.z, 0., -d.x);
-            for v in &mut self.m.verts[from..] {
-                let y = (self.b.skull.y - v.v.pos.y) / big;
-                v.v.pos += side * ((y * 34.0 + i as f32 * 1.3).sin() * 0.0095 * ease(0.0, 0.14, y) * big);
+    /// Each section runs from a buried root to its own hem. Sample the dome
+    /// independently of length so very long hair still curves around the ear.
+    fn fall(&mut self, style: Style, hem: f32, front_hem: f32) {
+        let n = if self.fine < 2.0 { 14 } else { 10 };
+        for s in [-1.0,1.0] {
+            for i in 0..n+2 {
+                let front = i < 2;
+                let u = (i as f32 - 1.5) / n as f32;
+                let a = if front { 1.04 + 0.17 * i as f32 } else { lerp(1.62,PI,u) };
+                let jitter = self.seed.range(-1.,1.);
+                let length = if front { front_hem * (0.88 + 0.12*i as f32) }
+                    else { hem * (0.9 + 0.1*u) };
+                let end = length * (1. + jitter * if style==Style::Layers {0.24} else if style==Style::Hime {0.012} else {0.055});
+                let mut path = Vec::new();
+                let steps = if self.fine < 2. { 16 } else { 10 };
+                for j in 0..=steps {
+                    let t = j as f32 / steps as f32;
+                    let yaw = s * (a + 0.055*(1.-t) + 0.018*jitter);
+                    let mut q = Self::shell(yaw, 1.48*(1.-t), lerp(0.001,0.010+0.001*jitter,ease(0.,0.55,t)));
+                    q.x *= self.b.girth();
+                    path.push(q);
+                }
+                let start = path[steps];
+                let steps = ((end + 0.03)/0.010).ceil() as usize;
+                for j in 1..=steps {
+                    let t = j as f32 / steps as f32;
+                    let y = lerp(0.030,-end,t);
+                    let neck = ease(-0.006,-0.13,y);
+                    let shoulder = ease(-0.070,-0.225,y);
+                    let mut p = v3(start.x,y,start.z);
+                    if front {
+                        p.x += s*neck*(0.003 + 0.015*shoulder);
+                        p.z += 0.014*neck + 0.065*shoulder;
+                    } else {
+                        p.x *= 1. - 0.12*neck + 0.18*shoulder;
+                        p.z = lerp(start.z,-0.050-0.054*u,neck)-0.036*shoulder;
+                    }
+                    if style==Style::Bob {
+                        p.x *= 1. - 0.16*ease(0.60,1.,t);
+                        p.z += 0.009*ease(0.60,1.,t);
+                    }
+                    if style==Style::Wavy {
+                        p += v3(a.cos()*s,0.,-a.sin()) * ((y*34.+a*4.).sin()*0.013*neck);
+                    }
+                    if y < -0.075 {
+                        // Resolve shoulders on the correct side before skinning.
+                        for _ in 0..6 {
+                            let gap = 0.013 - self.b.skin(self.b.skull + p*self.b.big,0.012)/self.b.big;
+                            if gap <= 0. {break;}
+                            p.z += if front {gap} else {-gap};
+                        }
+                    }
+                    path.push(p);
+                }
+                let width = if front {0.014} else {0.023 * (14. / n as f32)};
+                self.dress(&path,width,0.0075);
             }
         }
     }
@@ -862,5 +916,40 @@ impl Hair<'_> {
             let r = 0.034 * (1.0 - t) + 0.002;
             tie + v3(r * a.sin(), height * r * a.cos(), -0.006 - 0.033*t)
         }, 24, 0.014, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temples_are_pinned_and_forelocks_never_follow_back_guides() {
+        for (race, width, fine) in [(Race::Elf, 0., 1.), (Race::Elf, 1., 2.2), (Race::Human, 0.5, 1.6)] {
+            let b = Body::new(Build { race, width, ears: 1., ..Default::default() });
+            for style in [Style::Long, Style::Flow, Style::Layers, Style::Wavy, Style::Hime] {
+                let mut m = Model::default();
+                let chains = grow(&mut m, &b, style, hex(0xf3dd94), 17, fine, 0., 0);
+                assert_eq!(chains.points.len(), 5);
+                let mut tips = [0; 2];
+                for v in m.verts {
+                    let p = (v.v.pos - b.skull) / b.big;
+                    assert!(p.len().is_finite());
+                    if p.y > -0.064 {
+                        assert_eq!((v.bones[0], v.weights[0]), (HEAD as u8, 255));
+                    }
+                    if p.y < -0.17 && p.z > 0.055 {
+                        let side = (p.x > 0.) as usize;
+                        tips[side] += 1;
+                        for (bone, weight) in v.bones.into_iter().zip(v.weights) {
+                            if weight > 0 && bone as usize != HEAD {
+                                assert_eq!((bone as usize - LOOSE) / LINKS, side);
+                            }
+                        }
+                    }
+                }
+                if style != Style::Hime { assert!(tips.iter().all(|n| *n > 0), "{style:?}"); }
+            }
+        }
     }
 }
