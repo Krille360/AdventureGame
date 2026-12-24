@@ -113,6 +113,22 @@ fn shape(k: Kind, near: bool) -> Builder {
                         b.verts.push(vert(v, nrm, c.lit(k), mat::LEAVES, b.part));
                     }
                     b.idx.extend([i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0 + 4, i0 + 2, i0 + 1, i0 + 4, i0 + 3, i0 + 2]);
+                    if near {
+                        // Alternating sprays along each side soften the triangular tiers.
+                        for k in 0..7 {
+                            let side = if k % 2 == 0 { 1. } else { -1. };
+                            let t = 0.38 + k as f32 * 0.087;
+                            let a = a0 + side * w * (1. - t);
+                            let root = top.lerp(p(a, tip, y - rad * 0.14), t);
+                            let leaf = p(a + side * w * 0.64, tip * (t + 0.18), root.y - rad * r.range(0.10, 0.29));
+                            let index = b.verts.len() as u32;
+                            let cross = p(a + PI * 0.5, 0.081 * rad, 0.);
+                            for (v, light) in [(root - cross, 0.83), (root + cross, 1.03), (leaf, 1.21)] {
+                                b.verts.push(vert(v, nrm, c.lit(light), mat::LEAVES, b.part));
+                            }
+                            b.idx.extend([index, index + 1, index + 2]);
+                        }
+                    }
                 }
             }
         }

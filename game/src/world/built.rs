@@ -195,6 +195,33 @@ pub const GOLD: Rgb = hex(0xd9a441);
 fn stills(cells: Cells) -> Vec<Still> {
     cells.into_iter().map(|((.., small), b)| Still::new(&b, if small { 95.0 } else { 1e9 }, false)).collect()
 }
+/// Offshore peaks in the original layout are single cones. Break their
+/// silhouettes into asymmetric ridges, with snow on the higher shoulders.
+fn offshore(b: &mut Builder, p: Vec3, size: Vec3, colour: Rgb) {
+    let seed = p.x * 0.172 + p.z * 0.231;
+    let base = p - Vec3::Y * (size.y * 0.5);
+    let height = size.y * (0.50 + 0.14 * seed.sin());
+    let lean = Vec3::heading(seed) * (size.x * 0.23);
+    let point = |ring: usize, j: usize| {
+        let t = ring as f32 / 9.;
+        let a = (j % 29) as f32 * TAU / 29.;
+        let ridge = (a * 5. + seed + t).sin() * 0.13 + (a * 11. - seed).sin() * 0.095;
+        let rough = (a * 7. + t * 19. + seed).sin() * 0.054;
+        let radius = size.x * (1. - t).powf(0.82) * (0.91 + ridge + rough);
+        let rise = height * (t + (t * PI).sin() * (ridge * 0.41 + rough));
+        base + lean * t + Vec3::heading(a) * radius + Vec3::Y * rise
+    };
+    for ring in 0..9 {
+        for j in 0..29 {
+            let (a, c) = (point(ring, j), point(ring, j + 1));
+            let (d, e) = (point(ring + 1, j), point(ring + 1, j + 1));
+            let cap = ease(0.61, 0.91, (d.y - base.y) / height + 0.08 * (seed + j as f32 * 2.).sin());
+            let tone = colour.lit(0.66 + ring as f32 * 0.04).mix(hex(0xe4eeff), cap);
+            b.tri([a, c, d], tone, mat::PLAIN);
+            if ring < 8 { b.tri([d, c, e], tone, mat::PLAIN); }
+        }
+    }
+}
 /// Reads a heap of simple shapes and builds them into the squares they stand in.
 fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) {
     let n = f.i32() as usize;
@@ -257,9 +284,14 @@ fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) {
         let top = s.x.max(s.y).max(s.z);
         let m = stuff(k, lit, c, s);
         let b = cell(cells, p, top < 0.75);
+        if k == 5 && s.x > 75. && s.y > 60. && (2040.0..2350.0).contains(&p.flat()) {
+            offshore(b, p, s, c);
+            continue;
+        }
         // rows of shingles and planks are one surface, not hundreds of outlined tiles
         let thin = k == 0 && s.y < 0.17 && s.x < 4.0 && s.z < 4.0 && top > 0.6 && q.x.abs() + q.z.abs() > 0.02;
         let plank = k == 0 && s.y < 0.12 && q.x.abs() + q.y.abs() + q.z.abs() < 0.02 && top > 3.0;
+        let m = if thin { mat::ROOF } else if plank { mat::WOOD } else { m };
         if thin || plank {
             b.part = 90 + (thin as u8) * 7;
         } else {

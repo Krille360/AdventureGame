@@ -31,12 +31,15 @@ void main(){
   }
   vec3 v=normalize(uEye-vPos), n=normalize(vec3(slope.x,1.,slope.y));
   vec3 reflection=reflect(-v,n);
-  float fr=pow(1.-clamp(dot(n,v),0.,1.),4.);
+  float fr=pow(1.-clamp(mix(v.y,dot(n,v),near),0.,1.),4.);
   vec3 c=mix(vec3(.32,.76,.70),vec3(.055,.242,.395),1.-exp(-.65*depth));
   float caustic=1.-smoothstep(.012,.065,abs(a-b));
   if(uWater>2.5) caustic+=.7*(1.-smoothstep(.01,.07,abs(noise(p*2.8+t*.3)-a)));
   c+=vec3(.17,.24,.21)*caustic*near*exp(-depth*.64);
   c*=mix(uShade,uSunCol,.77);
+  // The finest wave normals would alias to white flecks on the horizon.
+  float fade=1.-smoothstep(48.,190.,d);
+  reflection=normalize(mix(reflect(-v,vec3(0.,1.,0.)),reflection,fade));
   c=mix(c,sky(reflection),.13+.73*fr);
   float wave=noise(p*2.2+t*.4)+.44*sin(9.*depth-t*2.+3.*a);
   float foam=1.-smoothstep(.06,.48,depth+(wave-.5)*.34);

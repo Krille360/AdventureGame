@@ -90,7 +90,7 @@ fn button(ui: &mut Ui, r: Rect, name: &str, selected: bool, primary: bool) -> bo
     let over = ui.over(r);
     let bg = if primary { if over { 0x852838 } else { RED } } else if selected { INK } else if over { 0xf9dca4 } else { PAPER2 };
     let fg = if selected || primary { PAPER } else { INK };
-    ui.plate(r, 5., tint(bg, 1.));
+    ui.plate(r, 5. / r.w, tint(bg, 1.));
     let size = if r.h > 48. { 19. } else { 15. };
     ui.text(r.x + r.w * 0.5, r.y + r.h * 0.5 + size * 0.36, BOLD, size, Align::Mid, tint(fg, 1.), name);
     ui.pressed(r)
@@ -175,7 +175,7 @@ impl App {
     }
 pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>) -> bool {
         let ui = &mut self.ui;
-        let width = (ui.w - 50.).clamp(650., 818.);
+        let width = (ui.w - 36.).clamp(636., 818.);
         let r = panel(ui, width, [814., 470., 680.][self.tab as usize], "Settings");
         let row = |i: f32| rect(r.x, r.y + 130. + i * 44., r.w, 36.);
         let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 36.);

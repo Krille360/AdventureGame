@@ -16,7 +16,7 @@ type Queue = Arc<(Mutex<Vec<(u8, Look)>>, Condvar)>;
 pub struct Studio {
     queue: Queue,
     made: Receiver<(u8, Draft)>,
-    done: RefCell<Vec<(Rc<Cast>, f32)>>,
+    done: RefCell<Vec<(Rc<Cast>, f32, u8)>>,
     asked: RefCell<Vec<(u8, Look)>>,
     time: Cell<f32>,
 }
@@ -45,7 +45,9 @@ impl Studio {
     }
     /// `care`: 0 for the crowd, 1 for those one speaks with, 2 for the hero.
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
-        if let Some(c) = self.done.borrow_mut().iter_mut().find(|c| c.0.asked == *l) {
+        // A portrait may finish before the hero enters the game. Never use a
+        // thumbnail sculpt for the full-size figure just because its look matches.
+        if let Some(c) = self.done.borrow_mut().iter_mut().find(|c| c.0.asked == *l && c.2 >= care) {
             c.1 = self.time.get();
             return Some(c.0.clone());
         }
@@ -60,7 +62,7 @@ impl Studio {
     /// The figure somebody is trying things on with. While one is being made no other is begun, so that a pulled
     /// slider does not leave a hundred wishes behind.
     pub fn latest(&self, l: &Look) -> Option<Rc<Cast>> {
-        if self.done.borrow().iter().any(|c| c.0.asked == *l) || !self.asked.borrow().iter().any(|q| q.0 == 2) {
+        if self.done.borrow().iter().any(|c| c.0.asked == *l && c.2 == 2) || !self.asked.borrow().iter().any(|q| q.0 == 2) {
             return self.cast(l, 2);
         }
         None
@@ -74,12 +76,14 @@ impl Studio {
         if let Ok((k, d)) = self.made.try_recv() {
             self.asked.borrow_mut().retain(|l| l.1 != d.asked);
             let c = Rc::new(d.finish([224, 448, 896][k as usize]));
-            self.done.borrow_mut().push((c, self.time.get()));
+            let mut cache = self.done.borrow_mut();
+            cache.retain(|prev| prev.0.asked != c.asked || prev.2 > k);
+            cache.push((c, self.time.get(), k));
         }
         let mut d = self.done.borrow_mut();
-        if d.len() > 70 {
+        if d.len() > 36 {
             let t = self.time.get();
-            if let Some(i) = (0..d.len()).filter(|i| Rc::strong_count(&d[*i].0) == 1 && t - d[*i].1 > 40.0).min_by(|a, b| d[*a].1.total_cmp(&d[*b].1)) {
+            if let Some(i) = (0..d.len()).filter(|i| Rc::strong_count(&d[*i].0) == 1 && (d[*i].2 == 2 || t - d[*i].1 > 12.0)).min_by(|a, b| d[*a].1.total_cmp(&d[*b].1)) {
                 d.remove(i);
             }
         }

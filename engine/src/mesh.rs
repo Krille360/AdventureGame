@@ -25,6 +25,7 @@ pub mod mat {
     pub const SHEER: u8 = 25;
     /// Linen wound in turns, one step of the first coordinate for each.
     pub const WOUND: u8 = 26;
+    pub const LACE: u8 = 27;
     /// Ribbed knitwear, by the same coordinates.
     pub const KNIT: u8 = 20;
     /// Fur, combed along the coordinates.

@@ -331,6 +331,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
         5 => (hex(0x601633), hex(0xe4aa74)),
         _ => (hex(0x443650), hex(0xd7b0aa)),
     };
+    let fabric = |id| if matches!(id, 1 | 5) { mat::LACE } else { mat::CLOTH };
     let lace = |s: &Spot| 0.0035 * (s.round * 32.).cos();
     if top {
         let (c, piping) = palette(bra);
@@ -352,7 +353,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
         };
         let hem = move |s: &Spot| low - s.y + if bra == 5 { lace(s) + 0.027 * (s.round * 2.).sin().abs() } else { 0. };
         let cup = move |s: &Spot| hem(s).max(neckline(s)).max(s.hole);
-        w.push(garment(c, 0.0028, cup).snug(0.008).detail(0.74));
+        w.push(garment(c, 0.0028, cup).of(fabric(bra)).snug(0.008).detail(0.74));
         w.push(garment(piping, 0.0038, move |s| {
             let rim = if bra == 0 { 1. } else { band(neckline(s), -0.006, 0.0035) };
             let seam = if bra == 5 { band(s.p.x, 0.056, 0.003).max(s.y - m.y + r * 0.55) } else { 1. };
@@ -389,7 +390,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
             };
             y.max(s.hole)
         };
-        w.push(garment(c, 0.0027, move |s| waist(s).max(leg(s))).snug(0.009).detail(0.72));
+        w.push(garment(c, 0.0027, move |s| waist(s).max(leg(s))).of(fabric(brief)).snug(0.009).detail(0.72));
         w.push(garment(piping, 0.0038, move |s| {
             let trim = if matches!(brief, 1 | 2 | 5) { band(leg(s), -0.006, 0.0035) } else { 1. };
             band(waist(s), -0.006, 0.0035).min(trim).max(waist(s)).max(leg(s))
@@ -1171,7 +1172,7 @@ fn crop(b: &Body, main: Rgb, wear: &Wear, k: usize, w: &mut Vec<Garment>) {
         _ => body,
     });
     // Bind the cut edge and the lower band to the very same surface.
-    w.push(garment(edge, 0.0081, move |s| (outline(s) + 0.004).abs().max(0.005 - s.p.z).max(s.hole + 0.010) - 0.0045).snug(0.020).trim());
+    w.push(garment(edge, 0.0089, move |s| (outline(s) + 0.005).abs().max(0.005 - s.p.z).max(s.hole + 0.010) - 0.0052).snug(0.020).trim());
     w.push(garment(accent, 0.0084, move |s| band(s.y, hem + 0.011, 0.009).max(s.hole).max(outline(s))).snug(0.020).trim());
     match kind {
         25 => {
@@ -1395,6 +1396,22 @@ fn lacing(b: &Body, lo: f32, hi: f32, w: &mut Vec<Garment>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn string_backs_are_narrower_than_briefs_and_keep_a_waistband() {
+        let b = Body::new(Build::default());
+        for id in 0..6 {
+            let mut pieces = Vec::new();
+            foundation(&b, false, true, [0, id], &mut pieces);
+            let covered = |x, y| {
+                let spot = b.spot(v3(x, b.at.hip.y + y, -0.115));
+                pieces.iter().any(|g| !g.trim && (g.edge)(&spot) < 0.)
+            };
+            assert!(covered(0., -0.045), "centre {id}");
+            assert_eq!(covered(0.035, -0.045), !matches!(id, 1 | 3), "width {id}");
+            assert!((-10..=12).any(|j| covered(0.09, j as f32 * 0.01)), "band {id}");
+        }
+    }
 
     #[test]
     fn short_tops_follow_the_supported_bust_and_leave_the_waist_open() {

@@ -139,7 +139,19 @@ void main(){
   if(detail>0.){
     // Unlike screen-space grain, the weave follows the animated rest pose.
     vec2 local=vec2(vLocal.x+.47*vLocal.z,vLocal.y-.33*vLocal.z);
-    if(vMat==2.){
+    if(vMat==27.){
+      // Embroidered rosettes sit on the same rest-space mesh as the lining.
+      vec2 uv=local*31.;
+      float fade=visible(uv*1.35);
+      uv.x+=.5*mod(floor(uv.y),2.);
+      vec2 cell=fract(uv)-.5;
+      float radius=length(cell);
+      float rose=abs(radius-.27-.097*cos(5.*atan(cell.y,cell.x)));
+      float border=abs(abs(cell.x)+abs(cell.y)-.49);
+      float stitch=1.-smoothstep(.012,.065,min(rose,min(border,abs(radius-.072))));
+      c=mix(c,c*1.23+vec3(.18,.125,.11),fade*stitch);
+      gloss=.12+.08*stitch*fade;
+    } else if(vMat==2.){
       vec2 thread=local*185.;
       float silk=sin(thread.x*6.283)*sin(thread.y*6.283)*visible(thread);
       c*=1.+detail*(.075*silk+.06*(noise(local*45.)-.5));
@@ -166,7 +178,11 @@ void main(){
         vec2 lip=sign(f)*smoothstep(vec2(.38),vec2(.49),abs(f));
         vec3 tangent=abs(n.x)>abs(n.z)?vec3(0,0,1):vec3(1,0,0);
         n=normalize(n+detail*.32*(lip.x*tangent+lip.y*(abs(n.y)>.75?vec3(0,0,1):vec3(0,1,0))));
-        c*=1.+detail*.10*(noise(wall*6.)-.5);
+        c*=1.+detail*.13*(noise(wall*6.)-.5);
+        if(vMat==11.){
+          float lipShade=smoothstep(.22,.46,f.y);
+          c*=1.+detail*(.19*lipShade-.10*(1.-smoothstep(-.45,-.29,f.y)));
+        }
       }
       c*=1.+detail*(.11*(noise(wall*18.)-.5)*visible(wall*18.)+.13*(noise(wall*1.7)-.5));
       gloss=detail*uWet*.26;
@@ -243,6 +259,13 @@ void main(){
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);
   // the brightest parts bend over instead of burning out
   o=mix(o,.80+.22*(1.-exp(-(o-.80)/.22)),step(.80,o));
+  if(vMat==5.){
+    vec3 glass=reflect(-v,n);
+    float stripe=1.-smoothstep(.0,.11,abs(fract(wall.x*.86+wall.y*.39)-.55));
+    c=mix(c,vec3(.47,.68,.82)+.17*glass.y,.38*(1.-uNight)*detail);
+    c+=detail*(.1*stripe+.12*pow(1.-abs(dot(n,v)),3.));
+    c+=vec3(.19,.072,.012)*uNight;
+  }
   o=mix(o,c*1.12,glow);
   o=mix(o,uFlash.rgb,max(uFlash.a,0.));
   if(vMat==14.){ float s=noise(vec2(vPos.x*5.+vPos.z*7.,vPos.y*2.6+uTime*6.)),t=noise(vec2(vPos.x*9.-vPos.z*5.,vPos.y*1.5+uTime*8.)); o=mix(vec3(.55,.80,.88),vec3(1.),step(.55,s)*.6+.35*step(.62,t))*mix(uShade,uSunCol,.6); see=mix(.45,.85,step(.5,s)); if(s*.6+t*.5<.28) discard; }
@@ -251,6 +274,10 @@ void main(){
     o=mix(vec3(.30,.62,.70),vec3(.88,.97,1.),vCol.r*vCol.r*vCol.r*.0)*mix(uShade,uSunCol,.7); o=mix(o,sky(reflect(-v,w)),.22+.5*fr); o+=smoothstep(.07,.02,abs(a-b))*.22; see=.90; }
   float d=length(vPos-uEye); float f=1.-exp(-pow(d*uFog,1.6));
   vec3 fd=normalize(vPos-uEye); fd.y=max(fd.y,.0)*.5+.02;
+  if(range>160. && length(vPos.xz)>1870.) {
+    // At sea level distant ridges recede into haze.
+    f=max(f,.42*(1.-smoothstep(0.,90.,vPos.y)));
+  }
   o=mix(o,sky(normalize(fd)),clamp(f,0.,1.));
   oCol=vec4(o,uGlass>0.?see*uGlass:1.);
   oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+(skin?1.:vMat)*.137));
