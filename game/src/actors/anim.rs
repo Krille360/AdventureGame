@@ -125,11 +125,11 @@ impl Anim {
         if self.blink < -0.11 {
             self.blink = 1.6 + ((time * 7.3 + self.own).sin() * 0.5 + 0.5) * 3.8;
         }
-        let m = (g.speed / 4.6).min(1.0);
-        let run = ((g.speed - 4.2) / 3.4).clamp(0.0, 1.0);
+        let m = (g.speed / 2.8).min(1.0);
+        let run = ((g.speed - 2.7) / 2.6).clamp(0.0, 1.0);
         let before = self.phase;
         if g.speed > 0.2 && !g.air {
-            self.phase += dt * (4.6 + g.speed * 1.10);
+            self.phase += dt * ((3.0 + g.speed * 1.47).min(12.0));
         }
         self.step = g.speed > 0.5 && !g.air && (before / PI).floor() != (self.phase / PI).floor();
         let (s, c) = self.phase.sin_cos();
@@ -140,11 +140,11 @@ impl Anim {
             t[b][1] += y;
             t[b][2] += z;
         };
-        let out = (if self.female { 0.13f32 } else { 0.17 }).max(self.spread);
+        let out = (if self.female { 0.19f32 } else { 0.22 }).max(self.spread);
         add(ARM_L, 0.03, 0.0, out);
         add(ARM_R, 0.03, 0.0, -out);
-        add(FORE_L, -0.16, 0.0, 0.0);
-        add(FORE_R, -0.16, 0.0, 0.0);
+        add(FORE_L, -0.29, 0.0, 0.0);
+        add(FORE_R, -0.29, 0.0, 0.0);
         // Slow, independent shifts keep relaxed shoulders and wrists alive.
         let idle = (1.0 - m) * if g.ready || g.air { 0.0 } else { 1.0 };
         let relax = (time * 0.83 + self.own).sin();
@@ -172,24 +172,24 @@ impl Anim {
             Stance::None => {}
         }
         // walking and running: opposite arms and legs, knees that bend on the way forward
-        let l = (0.50 + run * 0.42) * m;
+        let l = (0.40 + run * 0.25) * m;
         add(LEG_R, s * l - run * 0.12, 0.0, 0.0);
         add(LEG_L, -s * l - run * 0.12, 0.0, 0.0);
-        let k = (0.51 + run * 0.76) * m;
-        add(SHIN_R, c.max(0.0) * k + 0.05, 0.0, 0.0);
-        add(SHIN_L, (-c).max(0.0) * k + 0.05, 0.0, 0.0);
-        add(FOOT_R, -s * 0.28 * m - c.max(0.0) * 0.10 * m, 0.0, 0.0);
-        add(FOOT_L, s * 0.28 * m - (-c).max(0.0) * 0.10 * m, 0.0, 0.0);
+        let k = (0.46 + run * 0.57) * m;
+        add(SHIN_R, (-c + 0.26 * s).max(0.0).powi(2) * k + 0.05, 0.0, 0.0);
+        add(SHIN_L, (c - 0.26 * s).max(0.0).powi(2) * k + 0.05, 0.0, 0.0);
+        add(FOOT_R, -s * 0.28 * m - (-c).max(0.0) * 0.23 * m, 0.0, 0.0);
+        add(FOOT_L, s * 0.28 * m - c.max(0.0) * 0.23 * m, 0.0, 0.0);
         let steady = if self.stance == Stance::Staff || self.stance == Stance::Spear { 0.35 } else { 1.0 };
-        add(ARM_R, -s * (0.34 + run * 0.34) * m * steady, 0.0, 0.0);
-        add(ARM_L, s * (0.38 + run * 0.50) * m, 0.0, 0.0);
-        add(FORE_L, -run * 0.85 * m, 0.0, 0.0);
+        add(ARM_R, -s * (0.25 + run * 0.24) * m * steady, 0.0, 0.0);
+        add(ARM_L, s * (0.26 + run * 0.26) * m, 0.0, 0.0);
+        add(FORE_L, -run * 0.61 * m, 0.0, 0.0);
         add(FORE_R, -run * 0.55 * m * steady, 0.0, 0.0);
-        add(HIPS, run * 0.05, s * 0.13 * m, c * if self.female { 0.055 } else { 0.025 } * m);
-        add(CHEST, 0.02 + m * 0.04 + run * 0.18 + breath * 0.014, -s * 0.20 * m, -c * if self.female { 0.050 } else { 0.022 } * m);
+        add(HIPS, run * 0.05, s * 0.075 * m, c * if self.female { 0.055 } else { 0.025 } * m);
+        add(CHEST, 0.02 + m * 0.04 + run * 0.18 + breath * 0.014, -s * 0.115 * m, -c * if self.female { 0.050 } else { 0.022 } * m);
         add(NECK, -run * 0.10, 0.0, 0.0);
         add(HEAD, -run * 0.09 - breath * 0.010, s * 0.08 * m, 0.0);
-        let mut y = if m > 0.0 { (c.abs() * (0.045 + run * 0.045) - 0.022 - 0.02 * run) * m } else { 0.0 };
+        let mut y = if m > 0.0 { (c.abs() * (0.029 + run * 0.025) - 0.014 - 0.012 * run) * m } else { 0.0 };
         // at rest the weight is on one leg, the hip goes out and the other knee softens
         let mut sway = 0.0;
         if m < 1.0 && !g.air && !g.ready && g.guard == 0.0 {
@@ -237,12 +237,16 @@ impl Anim {
         // hands: at ease, or closed around something
         let run_hand = 0.8 * run;
         for (h, sgn, grip) in [(HAND_L, 1.0, self.left_grip), (HAND_R, -1.0, self.grip)] {
-            let curl = idle * (0.035 * (time * 1.7 + self.own + sgn).sin()).max(0.0);
+            let clock = time + self.own + sgn * 3.71;
+            let cycle = (clock / 9.0).floor();
+            let peak = 2.0 + 5.0 * (cycle * 37.17 + self.own + sgn).sin().abs();
+            let close = (1.0 - ((clock - cycle * 9.0 - peak) / 0.94).powi(2)).max(0.0).powi(2);
+            let curl = idle * (0.15 + 0.07 * (clock * 1.7).sin() + 0.74 * close);
             let (a, b) = if grip { (1.25, 1.35) } else { (0.24 + run_hand + curl, 0.34 + run_hand + curl) };
             // fingers bend towards the palm, which looks inwards
             t[h + 1] = [0.0, 0.0, -sgn * a];
             t[h + 2] = [0.0, 0.0, -sgn * b];
-            t[h + 3] = if grip { [0.10, sgn * 0.35, -sgn * 0.55] } else { [0.0, 0.0, -sgn * 0.10] };
+            t[h + 3] = if grip { [0.10, sgn * 0.35, -sgn * 0.55] } else { [0.0, 0.0, -sgn * (0.13 + curl * 0.42)] };
         }
         let (mut rate, mut spin, mut flip, mut fall) = (15.0, 0.0, 0.0, 0.0f32);
         if let Some(k) = self.clip {

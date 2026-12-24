@@ -1,6 +1,6 @@
 //! What the hands do: keys and mouse, what lies within reach, and what happens when one takes hold of it.
 
-use super::depths::DUNGEONS;
+
 use super::furniture::LOTS;
 use super::wild::Breed;
 use super::wilds::{Deed, Offer};
@@ -130,8 +130,18 @@ impl Play {
             }
             return;
         }
-        if k(key::SPACE) {
-            self.jump(0);
+        if k(key::SPACE) && run && self.s.on("spell.skywalk") && alive && self.men[0].mount.is_none() {
+            let hero = &mut self.men[0];
+            if hero.buffs.remove("skywalk").is_some() {
+                hero.vy = 0.0;
+                self.tell("Skywalk released");
+            } else {
+                hero.buffs.insert("skywalk", 3600.0);
+                hero.vy = 4.2;
+                self.tell("Skywalk active. Space to rise, Shift + Space to land.");
+            }
+        } else if k(key::SPACE) {
+            if self.men[0].buff("skywalk") { self.men[0].vy = 4.2; } else { self.jump(0); }
         }
         for (i, b) in ["lmb", "rmb", "c"].into_iter().enumerate() {
             if input.pressed[i] {
@@ -222,16 +232,7 @@ impl Play {
         };
         let spot = |k: &str| self.w.built.spot(k).pos;
         if let Some(d) = &self.deep {
-            offer(d.up, 2.8, if d.f > 0 { "Climb to the floor above" } else { "Leave the dungeon" }, Deed::Up, false);
-            if d.f > 0 {
-                offer(d.up, 2.8, "Leave the dungeon", Deed::Leave, true);
-            }
-            let last = d.f + 1 == d.def().floors.len();
-            if d.clear && !last {
-                offer(d.down, 3.0, &format!("Descend to floor {}", d.f + 2), Deed::Down, false);
-            } else if d.clear {
-                offer(d.down, 3.0, "Return to the surface", Deed::Leave, false);
-            } else {
+            if !d.clear {
                 offer(d.down, 3.0, "Sealed. The guardian still stands", Deed::Sealed, false);
             }
             for (i, n) in d.nodes.iter().enumerate() {
@@ -241,9 +242,6 @@ impl Play {
                 offer(c.0, 2.2, "Open the coffer", Deed::Coffer(i), false);
             }
         } else {
-            for (i, d) in DUNGEONS.iter().enumerate() {
-                offer(self.gate(i).0, 4.6, &format!("Enter {}", d.name), Deed::Gate(i), false);
-            }
             let inside = hall_at(p.x, p.z).is_some();
             if calm > 1.5 && me.mount.is_none() {
                 if let Some((t, _)) = self.camp.tent {

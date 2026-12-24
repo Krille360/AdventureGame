@@ -107,6 +107,7 @@ pub struct Build {
     pub mouth_y: f32,
     /// Slender or broad, on the whole.
     pub wide: f32,
+    pub stature: f32,
     /// The face of an animal.
     pub muzzle: bool,
     /// How the clothes hold the bust, and whether they end on it so that it swells over the edge.
@@ -115,7 +116,7 @@ pub struct Build {
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, muzzle: false, hold: Hold::Held, edge: false }
+        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
     }
 }
 
@@ -196,11 +197,19 @@ impl Body {
         let m = b.muscle + if b.race == Race::Orc { 0.5 } else { 0.0 };
         let h = b.hips - 0.5;
         let s = if f { b.seat } else { b.seat * 0.5 };
-        let at = if f {
+        let mut at = if f {
             Frame { hip: v3(0.086 + h * 0.012, 0.955, 0.), chest: 1.225, neck: 1.500, head: 1.560, shoulder: v3(0.150 + m * 0.012, 1.436, -0.012), upper: 0.285, fore: 0.255, thigh: 0.445, shin: 0.430 }
         } else {
             Frame { hip: v3(0.088, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.184 + m * 0.028, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
         };
+        let leg = b.stature * 0.15;
+        at.thigh += leg * 0.52;
+        at.shin += leg * 0.48;
+        at.hip.y += leg;
+        at.chest += leg;
+        at.shoulder.y += leg;
+        at.neck += leg;
+        at.head += leg;
         // the last half of these two sliders reaches much further than the first
         let full = b.bust + (b.bust - 0.4).max(0.0) * 1.5;
         let s = s + (s - 0.45).max(0.0) * 1.7;

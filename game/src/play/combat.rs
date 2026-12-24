@@ -412,8 +412,13 @@ impl Play {
         let (n, cap, c, top) = crate::save::school(place);
         let (using, cls) = (self.m(0).using, self.m(0).cls);
         let name = self.skill_name(using);
+        let k = k / 30.0;
         let l = self.s.practise(using, n * k, cap);
         let h = self.s.hone(cls.id, c * k, top);
+        if h.is_some() {
+            self.s.add("trained.str", 2.0);
+            self.s.add("trained.agi", 2.0);
+        }
         if let Some(l) = l {
             self.snd("level", None, 0.6);
             self.tell(format!("{name}: practice level {l}"));

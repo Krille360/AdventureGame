@@ -632,39 +632,15 @@ fn drone(f: f32, q: f32, cut: Cut, seed: u32) -> Wave {
     Arc::new((0..n).map(|i| if i < k { let t = i as f32 / k as f32; v[i] * t.sqrt() + v[n + i] * (1.0 - t).sqrt() } else { v[i] }).collect())
 }
 
-/// Rain on an uneven surface, with a soft bed and short, irregular impacts.
-/// Overlap the ends so the ambience can repeat without a seam.
-fn rain_drone(roof: bool) -> Wave {
-    let n = RATE as usize * 7;
-    let overlap = RATE as usize / 3;
-    let mut rng = Rng::new(if roof { 913 } else { 147 });
-    let mut filter = Sieve::default();
-    let mut samples = vec![0.0; n + overlap];
-    for x in &mut samples {
-        let (_, low) = filter.step(rng.f() * 2.0 - 1.0, if roof { 390.0 } else { 1800.0 }, 0.72);
-        *x = low * 0.27;
+// Mono 14.7 kHz signed PCM. Interpolate to the mixer rate once per bank.
+fn weather_wave(bytes: &[u8]) -> Wave {
+    let mut samples = Vec::with_capacity(bytes.len() / 2 * 3);
+    let mut previous = 0.0;
+    for b in bytes.chunks_exact(2) {
+        let x = i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0;
+        samples.extend([lerp(previous, x, 1.0/3.0), lerp(previous, x, 2.0/3.0), x]);
+        previous = x;
     }
-    let count = if roof { 280 } else { 620 };
-    for _ in 0..count {
-        let start = rng.below(n);
-        let hz = if roof { rng.range(320.0, 1150.0) } else { rng.range(1250.0, 5100.0) };
-        let duration = rng.range(0.008, if roof { 0.055 } else { 0.026 });
-        let gain = rng.range(0.035, 0.16);
-        let mut phase = 0.0;
-        for j in 0..(duration * RATE as f32) as usize {
-            let t = j as f32 / RATE as f32;
-            let u = (t / duration).min(1.0);
-            phase += TAU * hz * (1.0 - 0.24 * u) / RATE as f32;
-            let at = (start + j) % n;
-            samples[at] += gain * (phase.sin() * 0.65 + (rng.f() * 2.0 - 1.0) * 0.35)
-                * (u * 30.0).min(1.0) * (1.0 - u).powi(3);
-        }
-    }
-    for i in 0..overlap {
-        let t = i as f32 / overlap as f32;
-        samples[i] = samples[i] * t + samples[n + i] * (1.0 - t);
-    }
-    samples.truncate(n);
     Arc::new(samples)
 }
 
@@ -691,6 +667,8 @@ pub struct Bank {
     tunes: Tunes,
     playing: Option<(&'static str, u32, f32)>,
     old: Vec<(u32, f32)>,
+    drops: Vec<Wave>,
+    next_drop: f32,
     drones: Vec<(u32, f32, f32)>,
     gust: f32,
 }
@@ -701,7 +679,7 @@ impl Default for Bank {
 }
 impl Bank {
     pub fn new() -> Bank {
-        Bank { effects: HashMap::new(), cries: HashMap::new(), last: HashMap::new(), time: 0.0, rng: Rng::new(9), tunes: Default::default(), playing: None, old: Vec::new(), drones: Vec::new(), gust: 0.0 }
+        Bank { effects: HashMap::new(), cries: HashMap::new(), last: HashMap::new(), time: 0.0, rng: Rng::new(9), tunes: Default::default(), playing: None, old: Vec::new(), drops: Vec::new(), next_drop: 0.0, drones: Vec::new(), gust: 0.0 }
     }
     /// The tunes one is likely to need are written in the background, one after the other.
     pub fn rehearse(&self, names: &[&'static str]) {
@@ -777,8 +755,31 @@ impl Bank {
         }
         if self.drones.is_empty() {
             for (i, (f, q, c)) in [(420., 0.6, Cut::Band), (3200., 0.7, Cut::Band), (900., 0.5, Cut::Band), (520., 1.6, Cut::Band), (2600., 0.4, Cut::Band), (620., 1.0, Cut::Low), (1150., 2.4, Cut::Band)].into_iter().enumerate() {
-                self.drones.push((a.repeat(&drone(f, q, c, 40 + i as u32), 0.0), 0.0, 0.0));
+                let wave = match i {
+                    0 => weather_wave(include_bytes!("wind.pcm")),
+                    4 => {
+                        let rain = weather_wave(include_bytes!("rain.pcm"));
+                        self.drops = rain.chunks(RATE as usize / 2).map(|slice| {
+                            let mut v = slice.to_vec();
+                            let n = v.len();
+                            for (j, x) in v.iter_mut().enumerate() {
+                                *x *= (j.min(n - 1 - j) as f32 / 900.0).min(1.0);
+                            }
+                            Arc::new(v)
+                        }).collect();
+                        rain
+                    }
+                    5 => Arc::new(vec![0.0; 128]),
+                    _ => drone(f, q, c, 40 + i as u32),
+                };
+                self.drones.push((a.repeat(&wave, 0.0), 0.0, 0.0));
             }
+        }
+        self.next_drop -= dt;
+        if let Some(w) = around.filter(|w| !w.deep && !w.inside && w.rain > 0.05 && self.next_drop <= 0.0) {
+            let i = self.rng.below(self.drops.len());
+            a.play(&self.drops[i], 0.38 * w.rain, self.rng.range(-0.85, 0.85), self.rng.range(0.77, 1.16));
+            self.next_drop = self.rng.range(0.36, 1.7) / w.rain.max(0.18);
         }
         self.gust += dt;
         let gust = 0.6 + 0.4 * (self.gust * 0.31).sin() * (self.gust * 0.13 + 2.0).sin();
@@ -786,7 +787,7 @@ impl Bank {
             let water = if w.inside || w.water > 30.0 { 0.0 } else { 0.055 / (1.0 + (w.water / 7.0).powi(2)) };
             let talk = (w.crowd / 14.0).min(1.0) * if w.inside { 0.5 } else { 1.0 };
             let wind = if w.deep { 0.006 } else if w.inside { 0.004 } else if w.city { 0.012 } else { 0.022 + w.high * 0.09 };
-            [wind * gust * (0.5 + w.wind * 0.42), if w.inside || w.city || w.deep { 0.002 } else { 0.006 * gust * (1.0 - w.high) }, water, talk * 0.03, if w.deep { 0.0 } else { w.rain * if w.inside { 0.012 } else { 0.075 } }, if w.deep { 0.0 } else { w.rain * if w.roof { 0.11 } else { 0.03 } }, talk * 0.014]
+            [wind * (w.wind * 3.2).min(15.0) * (0.8 + gust * 0.2), if w.inside || w.city || w.deep { 0.002 } else { 0.006 * gust * (1.0 - w.high) }, water, talk * 0.03, if w.deep { 0.0 } else { w.rain * if w.inside { 0.065 } else if w.roof { 0.16 } else { 0.29 } }, if w.deep { 0.0 } else { w.rain * if w.roof { 0.11 } else { 0.03 } }, talk * 0.014]
         });
         // voices rise and fall a little
         let babble = 0.75 + 0.35 * (self.gust * 5.1).sin() * (self.gust * 3.3 + 1.0).sin();

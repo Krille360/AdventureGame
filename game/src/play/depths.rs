@@ -113,6 +113,21 @@ impl Deep {
     pub fn in_hall(&self, p: Vec3) -> bool {
         p.x > self.hall[0] && p.x < self.hall[1] && p.z > self.hall[2] && p.z < self.hall[3]
     }
+    pub fn relic(&self) -> Option<Vec3> {
+        (self.clear && self.floor().boss == "heart").then(|| v3((self.hall[0]+self.hall[1])*0.5, FLOOR, self.hall[2]+11.0))
+    }
+    pub fn stairs(&self) -> (Vec3, Vec3, f32) {
+        let v = self.up - self.spawn;
+        let dir = v3(v.x, 0., v.z).norm();
+        (v3(self.up.x, FLOOR, self.up.z), dir, v.flat().clamp(2.0, 5.0))
+    }
+    pub fn step_height(&self, p: Vec3) -> f32 {
+        let (top, dir, len) = self.stairs();
+        let delta = top - p;
+        let t = delta.dot(dir);
+        if t < -0.5 || t > len || delta.dot(dir.cross(Vec3::Y)).abs() > 1.45 { return FLOOR; }
+        FLOOR + (12.0 * (1.0 - t.max(0.0) / len)).ceil() * 0.14
+    }
     pub fn roof(&self, p: Vec3) -> f32 {
         FLOOR + if self.in_hall(p) { 10.5 } else { 5.4 }
     }
@@ -138,7 +153,7 @@ impl Deep {
         }
     }
 }
-struct Raw {
+pub(super) struct Raw {
     still: Vec<Still>,
     blocks: Vec<Vec<f32>>,
     lamps: Vec<Vec<f32>>,
@@ -200,7 +215,9 @@ impl Play {
         self.raze();
         let def = &DUNGEONS[d];
         let fl = &def.floors[f];
-        let r = read(number(d, f));
+        let index = number(d, f);
+        let r = self.next_floor.take().filter(|(i, _)| *i == index)
+            .map_or_else(|| read(index), |(_, floor)| floor);
         let day = self.s.get("day");
         let solids = &mut self.w.solids;
         solids.deck(Deck { x0: PIT - 2.0, x1: PIT + SIDE as f32 * TILE + 2.0, z0: Z0 - 2.0, z1: -Z0 + 2.0, h0: FLOOR, h1: FLOOR });
@@ -254,7 +271,7 @@ impl Play {
         }
         self.deep = Some(deep);
         self.arrive();
-        self.snd("door", None, 1.0);
+
         self.shout(def.name, if f > 0 { format!("Floor {}", f + 1) } else { format!("“{}”", def.line) });
         self.store();
     }
@@ -297,7 +314,7 @@ impl Play {
         self.s.add("gold", g as f64);
         let name = self.foe(id).map_or(String::new(), |e| e.c.name.clone());
         let title = if last { format!("{} is conquered", def.name) } else { "The seal breaks".into() };
-        self.notice(&title, &[format!("{name} falls. {g} gold lies among the bones."), if last { "There is nothing below this. Probably.".into() } else { "The stairs down are open.".into() }]);
+        self.notice(&title, &[format!("{name} falls. {g} gold lies among the bones."), if def.id == "abyss" && last { "Find the floating star where the Heart fell to learn Skywalk.".into() } else if last { "There is nothing below this. Probably.".into() } else { "The stairs down are open.".into() }]);
         self.store();
     }
     /// One stroke of the pickaxe. Gives what came loose.
@@ -345,7 +362,77 @@ impl Play {
         }
         self.store();
     }
+    fn descend(&mut self, d: usize, f: usize) {
+        self.enter(d, f);
+        let floor = self.deep.as_ref().unwrap();
+        let (top, dir, len) = floor.stairs();
+        let start = top - dir * (len * 0.24);
+        let y = floor.step_height(start);
+        self.place(0, start.x, start.z);
+        self.men[0].pos.y = y;
+        self.view.yaw = (dir * -1.0).yaw();
+        self.men[0].yaw = self.view.yaw;
+        self.view.pitch = -0.28;
+        self.arrive();
+        self.stair_delay = 1.1;
+    }
     pub fn depths_update(&mut self, dt: f32) {
+        self.stair_delay = (self.stair_delay - dt).max(0.0);
+        let hero = &self.men[0];
+        let p = hero.pos;
+        let walking = hero.alive && hero.air < 0.25 && self.stair_delay == 0.0 && self.open == Page::None;
+        let wish = hero.wish.unwrap_or(Vec3::ZERO);
+        let approaching = |at: Vec3| walking && wish.dot(v3(at.x-p.x,0.,at.z-p.z)) > 0.02;
+        let mut next = None;
+        if let Some(l) = &self.deep {
+            if let Some(at) = l.relic().filter(|_| !self.s.on("spell.skywalk")) {
+                if (p - at).len() < 1.9 && hero.alive {
+                    self.s.set("spell.skywalk", 1.0);
+                    self.notice("Skywalk learned", &["Shift + Space toggles Skywalk. Space raises you. Cast again to land.".into()]);
+                    self.store();
+                    return;
+                }
+            }
+            let (d, f) = (l.d, l.f);
+            if (p-l.up).flat() < 1.2 && approaching(l.up) {
+                if f == 0 { self.surface(); } else {
+                    self.enter(d, f-1);
+                    let prev = self.deep.as_ref().unwrap();
+                    let at = prev.down + (prev.seal-prev.down).norm() * 2.4;
+                    self.place(0, at.x, at.z);
+                    self.view.yaw = 0.0;
+                    self.men[0].yaw = 0.0;
+                    self.arrive();
+                }
+                self.stair_delay = 1.2;
+                return;
+            }
+            if l.clear && (p-l.down).flat() < 14.0 {
+                let last = f+1 == l.def().floors.len();
+                if (p-l.down).flat() < 1.65 && approaching(l.down) {
+                    if last { self.surface(); self.stair_delay = 1.2; } else { self.descend(d, f+1); }
+                    return;
+                }
+                if !last { next = Some(number(d, f+1)); }
+            }
+        } else {
+            for i in 0..DUNGEONS.len() {
+                let (door, _, _) = self.gate(i);
+                let dist = (p-door).flat();
+                if dist < 14.0 {
+                    next = Some(number(i, 0));
+                    if dist < 2.35 && approaching(door) {
+                        self.descend(i, 0);
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(index) = next {
+            if self.next_floor.as_ref().is_none_or(|(i,_)| *i != index) {
+                self.next_floor = Some((index, read(index)));
+            }
+        } else { self.next_floor = None; }
         let p = self.men[0].pos;
         let Some(l) = &mut self.deep else { return };
         l.t += dt;

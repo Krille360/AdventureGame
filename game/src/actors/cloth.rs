@@ -229,8 +229,8 @@ impl Drape {
         // Carry most of the short garment with the moving pelvis. Move both
         // samples equally, so this translation does not become extra velocity.
         let short = self.kind == Kind::Skirt && self.pins[0].y - self.rest[(h - 1) * w].y <= 0.33;
-        if short {
-            let carry = self.pins.iter().enumerate().fold(Vec3::ZERO, |d, (i, pin)| d + (m.point(*pin) - self.p[i])) * (0.82 / w as f32);
+        {
+            let carry = self.pins.iter().enumerate().fold(Vec3::ZERO, |d, (i, pin)| d + (m.point(*pin) - self.p[i])) * ((if short { 0.94 } else { 0.84 }) / w as f32);
             for i in w..self.p.len() {
                 self.p[i] += carry;
                 self.old[i] += carry;
@@ -243,7 +243,7 @@ impl Drape {
         for _ in 0..steps {
             for i in w..w * h {
                 let r = i / w;
-                let v = (self.p[i] - self.old[i]) * (1.0 - 2.6 * sd);
+                let v = (self.p[i] - self.old[i]) * (1.0 - 8.2 * sd);
                 let v = if v.len() > 0.09 { v * (0.09 / v.len()) } else { v };
                 self.old[i] = self.p[i];
                 let home = m.point(self.rest[i]);
@@ -443,15 +443,20 @@ impl Strands {
         let sd = (dt / steps as f32).min(0.012);
         for (k, rest) in self.rest.iter().enumerate() {
             let (p, old) = (&mut self.p[k], &mut self.old[k]);
+            let carry = (head.point(rest[0]) - p[0]) * 0.88;
+            for i in 1..rest.len() {
+                p[i] += carry;
+                old[i] += carry;
+            }
             for _ in 0..steps {
                 p[0] = head.point(rest[0]);
                 for i in 1..rest.len() {
-                    let v = (p[i] - old[i]) * (1.0 - 3.4 * sd);
+                    let v = (p[i] - old[i]) * (1.0 - 9.4 * sd);
                     let v = if v.len() > 0.08 { v * (0.08 / v.len()) } else { v };
                     old[i] = p[i];
                     let home = head.point(rest[i]);
-                    let will = if i == 1 { 70.0 } else { 22.0 / i as f32 };
-                    p[i] = p[i] + v + (v3(0., -9.0, 0.) + wind * (0.8 / (1.0 + wind.len() * 0.12))) * (sd * sd) + (home - p[i]) * (will * will * sd * sd).min(0.5);
+                    let will = if i == 1 { 70.0 } else { 27.0 / i as f32 };
+                    p[i] = p[i] + v + (v3(0., -9.0, 0.) + wind * 1.12) * (sd * sd) + (home - p[i]) * (will * will * sd * sd).min(0.5);
                 }
                 for _ in 0..2 {
                     for i in 1..rest.len() {

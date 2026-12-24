@@ -409,13 +409,13 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             chains.points.push(string(v3(0., -0.030, -0.105), v3(0., -0.03 - 0.41 * k, -0.130)));
         }
         Style::Ponytail => chains.points.push(string(v3(0., 0.055, -0.135), v3(0., -0.33, -0.175))),
-        Style::Braid => chains.points.push(string(v3(0.060, -0.070, 0.020), v3(0.070, -0.34, 0.135))),
+        Style::Braid => chains.points.push(string(v3(0.073, -0.036, 0.017), v3(0.070, -0.34, 0.135))),
         Style::Side => chains.points.push(string(v3(0.088, 0.020, -0.055), v3(0.135, -0.36, -0.030))),
         Style::Twin => for s in [-1.0, 1.0] {
             chains.points.push(string(v3(s * 0.098, 0.060, -0.062), v3(s * 0.175, -0.44, -0.085)));
         },
         Style::LowTwin => for s in [-1.0, 1.0] {
-            chains.points.push(string(v3(s * 0.066, -0.075, -0.010), v3(s * 0.082, -0.35, 0.120)));
+            chains.points.push(string(v3(s * 0.074, -0.036, -0.010), v3(s * 0.082, -0.35, 0.120)));
         },
         Style::Drill => for s in [-1.0, 1.0] {
             chains.points.push(string(v3(s * 0.088, -0.010, 0.020), v3(s * 0.112, -0.27, 0.095)));
@@ -497,7 +497,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         }
         Style::Braid => {
             h.cap(0.0115, soft);
-            h.skirt(7, 1.25, 3.05, 1.47, 0.215, 0.028, [0.014, 0.016], -0.5, false);
+            h.skirt(5, 1.35, 3.05, 1.18, 0.154, 0.022, [0.008, 0.009], -0.32, false);
             h.braid(0, 16, 1.12);
             h.frame(-0.090, 0.0135);
             h.fringe(9, 0.106, 0.45, 0.0170);
@@ -638,7 +638,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         }
         Style::LowTwin => {
             h.cap(0.0115, soft);
-            h.skirt(7, 1.25, 3.05, 1.47, 0.215, 0.028, [0.014, 0.016], -0.5, false);
+            h.skirt(5, 1.35, 3.05, 1.18, 0.154, 0.022, [0.008, 0.009], -0.32, false);
             h.braid(0, 17, 1.05);
             h.braid(1, 17, 1.05);
             h.frame(-0.090, 0.0135);
@@ -720,11 +720,7 @@ impl Hair<'_> {
         let pts = self.chains.points[k].clone();
         let along = bend(pts.iter().map(|p| (*p - b.skull) * (1.0 / b.big)).collect());
         let z = along(1.0);
-        for i in 0..n {
-            let t = i as f32 / (n - 1) as f32;
-            let s = if i % 2 == 0 { 1.0 } else { -1.0 };
-            self.bead(along(t) + v3(s * 0.0075 * fat, 0., 0.), v3(0.0155, 0.0185, 0.0135) * (fat * (1.0 - 0.35 * t)), s * 0.55);
-        }
+        self.weave(along, n, 0.020 * fat, true);
         self.band(z + v3(0., -0.010, 0.), 0.0110);
         for i in 0..5 {
             let g = i as f32 / 5.0 * TAU;
@@ -733,18 +729,39 @@ impl Hair<'_> {
     }
     /// A braid laid around the head. `at` gives the direction for each part of it.
     fn plait(&mut self, at: impl Fn(f32) -> (f32, f32), n: usize, r: f32) {
-        for i in 0..n {
-            let t = i as f32 / (n - 1) as f32;
-            let (yaw, up) = at(t);
-            let (p, d) = (self.on_scalp(yaw, up), ray(yaw, up));
-            let s = if i % 2 == 0 { 1.0 } else { -1.0 };
-            let c = p + d * (0.012 + r * 0.5) + v3(0., s * r * 0.42, 0.);
-            // the beads lie along the head
-            let q = Quat::axis(Vec3::Y, yaw) * Quat::axis(v3(0., 0., 1.), s * 0.5);
-            let inv = q.inv();
-            let big = r * 1.7;
-            let sh = carve(|p| egg(inv.rot(p - c), Vec3::ZERO, v3(r * 1.35, r * 0.92, r)), c - Vec3::ONE * big, c + Vec3::ONE * big, 0.0036 * self.fine);
-            self.blob(&sh, self.colour, mat::HAIR);
+        let path = (0..=n * 3).map(|i| {
+            let (yaw, up) = at(i as f32 / (n * 3) as f32);
+            self.on_scalp(yaw, up) + ray(yaw, up) * (0.008 + r * 0.42)
+        }).collect();
+        self.weave(bend(path), n, r, false);
+    }
+    // A three-strand plait traces a figure eight across the centreline.
+    fn weave(&mut self, path: impl Fn(f32) -> Vec3, n: usize, radius: f32, hanging: bool) {
+        let steps = n * 6;
+        let rings = if self.fine > 1.4 { 5u32 } else { 8 };
+        for strand in 0..3 {
+            self.part = (self.part + 29) & 127;
+            let base = self.m.verts.len() as u32;
+            for i in 0..=steps {
+                let t = i as f32 / steps as f32;
+                let axis = (path(t + 0.002) - path(t - 0.002)).norm();
+                let side = axis.cross(if hanging { v3(0.,0.,1.) } else { path(t).norm() }).norm();
+                let outward = axis.cross(side);
+                let angle = TAU * ((n as f32 / 4.0).round() * t + strand as f32 / 3.0);
+                let r = radius * if hanging { 1.0 - 0.44 * t } else { 1.0 };
+                let centre = path(t) + side * (angle.sin() * r * 0.65)
+                    + outward * ((2.0 * angle).sin() * r * 0.43);
+                for j in 0..rings {
+                    let a = TAU * j as f32 / rings as f32;
+                    let normal = side * a.cos() + outward * a.sin();
+                    self.strand(centre + normal * (r * 0.48), normal, self.colour.lit(0.94 + strand as f32 * 0.04), [a * 2.0, t * 3.0]);
+                    if i > 0 {
+                        let a = base + (i as u32 - 1) * rings + j;
+                        let b = base + (i as u32 - 1) * rings + (j + 1) % rings;
+                        self.m.idx.extend([a,b,a+rings,b,b+rings,a+rings]);
+                    }
+                }
+            }
         }
     }
     /// A corkscrew around one of the strings.
@@ -785,13 +802,6 @@ impl Hair<'_> {
             self.m.verts[i as usize].v.colour[3] = m;
         }
         self.m.idx.extend(s.idx.iter().map(|i| i + base));
-    }
-    fn bead(&mut self, c: Vec3, r: Vec3, lean: f32) {
-        let q = Quat::axis(v3(0., 0., 1.), lean);
-        let i = q.inv();
-        let m = r.x.max(r.y) * 1.3;
-        let s = carve(|p| egg(i.rot(p - c), Vec3::ZERO, r) + 0.0006 * ((i.rot(p - c).x * 900.0).sin()), c - Vec3::ONE * m, c + Vec3::ONE * m, 0.0035 * self.fine);
-        self.blob(&s, self.colour, mat::HAIR);
     }
     fn band(&mut self, c: Vec3, r: f32) {
         let s = carve(|p| slab(p, c, v3(r, 0.006, r), 0.005), c - Vec3::ONE * 0.03, c + Vec3::ONE * 0.03, 0.0035 * self.fine);

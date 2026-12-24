@@ -5,8 +5,8 @@ use super::kinds::*;
 use super::*;
 use crate::actors::clips;
 
-pub const WALK: f32 = 5.2;
-pub const SPRINT: f32 = 8.9;
+pub const WALK: f32 = 2.75;
+pub const SPRINT: f32 = 5.4;
 
 /// A movement under way, with things that happen at certain moments of it.
 #[derive(Clone)]
@@ -521,7 +521,7 @@ impl Play {
         }
         let feather = f.buff("feather");
         if f.jumps < if feather { 3 } else { 2 } {
-            f.vy = if f.jumps > 0 { 8.6 } else { 9.4 } * if f.buff("bounce") { 1.3 } else if feather { 1.15 } else { 1.0 };
+            f.vy = if f.jumps > 0 { 5.2 } else { 5.9 } * if f.buff("bounce") { 1.3 } else if feather { 1.15 } else { 1.0 };
             f.jumps += 1;
             let (p, again, flip) = (f.pos, f.jumps > 1, !f.busy() && f.mount.is_none());
             if again && flip {
@@ -548,7 +548,7 @@ impl Play {
         if id == 0 && o.src != Who::None && (r == Got::Parry || r == Got::Block || r == Got::Miss && rolling && !self.god) && self.time - self.lesson_t > 0.5 {
             self.lesson_t = self.time;
             let k = if r == Got::Parry { 1.4 } else { 1.0 } * if matches!(o.src, Who::Man(_)) { 3.0 } else { 0.7 };
-            if let Some(h) = self.s.hone("defence", k, 20) {
+            if let Some(h) = self.s.hone("defence", k / 30.0, 20) {
                 self.snd("level", None, 0.8);
                 self.tell(format!("Defence is now {h}. You take {:.0} % less damage.", h as f32 * 0.8));
             }
@@ -914,6 +914,9 @@ impl Play {
             }
         }
         let mut ground = self.w.solids.height(f.pos.x, f.pos.z);
+        if let Some(d) = &self.deep {
+            if f.pos.x > DEPTH { ground = ground.max(d.step_height(f.pos)); }
+        }
         let surface = self.sky.surface.height(f.pos.x, f.pos.z, ground);
         if outside && f.buff("float") {
             ground = ground.max(surface + 0.14);
@@ -925,7 +928,14 @@ impl Play {
         } else if y0 - ground > 0.75 {
             f.air = y0 - ground;
         }
-        f.vy -= 25.0 * dt * k(f.buff("feather") && f.vy < 0.0, 0.22);
+        if f.buff("skywalk") && f.alive && !horse {
+            f.vy = (f.vy - dt * 8.0).max(0.0);
+            let ceiling = self.deep.as_ref().map_or(ground + 24.0, |d| d.roof(f.pos) - 2.2);
+            f.air = (f.pos.y - ground).clamp(0.0, (ceiling - ground).max(0.0));
+            if f.pos.y >= ceiling { f.vy = 0.0; }
+        } else {
+            f.vy -= 25.0 * dt * k(f.buff("feather") && f.vy < 0.0, 0.22);
+        }
         let was = f.air;
         f.air = (f.air + f.vy * dt).max(0.0);
         let mut dust = None;
@@ -1033,7 +1043,7 @@ impl Play {
         let fighting = f.calm < 5.0;
         let speed = if f.mount.is_some() || !up { 0.0 } else { f.vel.flat() };
         let (pos, yaw, vel, big, lean) = (f.pos, f.yaw, f.vel, if f.hop.y == 0.0 { 1.0 } else { f.hop.y }, f.hop.x);
-        let gait = Gait { speed, air: f.air > 0.25 && f.mount.is_none(), guard: f.guard, ready: fighting && f.tool.is_empty() && f.mount.is_none() };
+        let gait = Gait { speed, air: f.air > 0.25 && f.mount.is_none() && !f.buff("skywalk"), guard: f.guard, ready: fighting && f.tool.is_empty() && f.mount.is_none() };
         let stance = stance_of(f.cls.stance);
         let sheathed = !fighting && f.cls.id == "swordsman" || !f.tool.is_empty();
         let mut lift = 0.0;
@@ -1059,7 +1069,7 @@ impl Play {
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);
-            p.update(dt, time, gait, wind - vel * 0.55, near);
+            p.update(dt, time, gait, wind - vel * 0.18, near);
             if p.anim.trailing() && class.blade[1] > 0.0 && near {
                 blade = Some((p.at(WEAPON, v3(0., class.blade[0], 0.)), p.at(WEAPON, v3(0., class.blade[1], 0.))));
             }

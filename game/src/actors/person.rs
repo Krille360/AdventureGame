@@ -125,6 +125,7 @@ impl Default for Look {
 impl Look {
     /// Someone with the whole head of an animal has fur all over.
     fn whole(mut self) -> Look {
+        self.build.stature = self.tall - 0.5;
         if self.extra.full && self.extra.kin > 0 {
             self.build.muzzle = true;
             if !self.extra.shaved { self.skin = self.extra.fur; }
@@ -145,7 +146,7 @@ impl Look {
         self.whole().build.hold
     }
     pub fn scale(&self) -> f32 {
-        let k = 1.06 + self.tall * 0.12;
+        let k = 1.085 + self.tall * 0.07;
         k * match self.build.race {
             Race::Orc => 1.10,
             Race::Goblin => 0.64,
@@ -287,12 +288,14 @@ impl Person {
             let (w, low) = d.width();
             let hands = at.shoulder.y - at.hip.y - at.upper - at.fore - 0.12;
             let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
-            anim.spread = ((there + 0.045 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
+            anim.spread = ((there + 0.064 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
         }
         Person { anim, springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, cast }
     }
     /// `near` people have cloth and hair that move for real, the others keep theirs still.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait, wind: Vec3, near: bool) {
+        let wind = wind * (0.72 / (1.0 + wind.len() * 0.092));
+        let wind = wind + Vec3::Y * (wind.flat() * 0.36 * (0.7 + 0.3 * (time * 2.1).sin()));
         let (mut pose, shift, whole) = self.anim.update(dt, time, g);
         let hip = self.cast.rig.at.hip.y;
         // a roll turns around the hips, a fall around the feet
@@ -311,11 +314,15 @@ impl Person {
         // the shoulder in its parent's space so the hand remains on the arm.
         for _ in 0..2 {
             let colliders = limbs(&self.cast.body, &m);
-            let torso = &colliders[6];
+            let torso = &colliders[7];
             for arm in [ARM_L, ARM_R] {
                 let joint = m[arm].pos();
                 let elbow = m[arm + 1].pos();
-                let corrected = torso.push(elbow, 0.045);
+                let wrist = m[arm + 2].pos();
+                let mut corrected = torso.push(elbow, 0.066);
+                if self.anim.clip.is_none() && !g.ready {
+                    corrected += (colliders[6].push(wrist, 0.068) - wrist) * 0.48;
+                }
                 let from = elbow - joint;
                 let to = corrected - joint;
                 if (corrected - elbow).len() > 0.0005 && from.len() > 0.01 && to.len() > 0.01 {
@@ -416,6 +423,13 @@ impl Person {
 mod tests {
     use super::*;
 
+    #[test]
+    fn stature_changes_leg_length_but_preserves_ankle_height() {
+        let body = |tall| Body::new(Look { tall, ..Default::default() }.whole().build).at;
+        let (a,b) = (body(0.0),body(1.0));
+        assert!(a.shin < b.shin && a.thigh < b.thigh);
+        assert!(((a.hip.y-a.shin-a.thigh)-(b.hip.y-b.shin-b.thigh)).abs() < 0.0001);
+    }
     #[test]
     fn fitting_room_mesh_and_hair_share_the_bone_budget() {
         for (top, bottom, size) in [(BASE, BASE, 0.1), (18, 7, 0.9), (24, 0, 0.55)] {

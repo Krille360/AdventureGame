@@ -355,6 +355,12 @@ impl Play {
         }
     }
     fn dungeon<'a>(&'a self, s: &mut Scene<'a>, d: &'a Deep, eye: Vec3) {
+        let (top, dir, len) = d.stairs();
+        s.fixed.push(still(&self.a.stairs, Mat4::trs(top, Quat::axis(Vec3::Y, dir.yaw()), v3(1.,1.,len)), top, 7.0));
+        if let Some(at) = d.relic().filter(|_| !self.s.on("spell.skywalk")) {
+            let at = at + Vec3::Y * (1.25 + 0.12 * (self.time * 2.0).sin());
+            self.a.put(s, Prop::Star, Mat4::trs(at, Quat::axis(Vec3::Y,self.time),Vec3::ONE * 0.65), at, 2.0, hex(0x84eaff), 1.0);
+        }
         d.still.iter().for_each(|q| q.draw(s, eye, 90.0));
         for n in &d.nodes {
             if (n.pos - eye).flat() < 60.0 {

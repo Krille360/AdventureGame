@@ -98,10 +98,10 @@ impl Save {
         l
     }
     pub fn stat(&self, k: &str) -> f32 {
-        self.f(&format!("stats.{k}"))
+        self.f(&format!("stats.{k}")) + self.f(&format!("trained.{k}"))
     }
     pub fn free_points(&self) -> i32 {
-        (self.level() as i32 - 1) * 3 - STATS.iter().map(|k| self.stat(k) as i32).sum::<i32>()
+        (self.level() as i32 - 1) * 3 - STATS.iter().map(|k| self.f(&format!("stats.{k}")) as i32).sum::<i32>()
     }
     pub fn gear(&self, cls: &str, slot: char) -> usize {
         (self.u(&format!("gear.{cls}.{slot}")) as usize).min(COST.len() - 1)
@@ -148,7 +148,7 @@ impl Save {
         let (a, b) = if Save::scholar(cls) { ("int", "str") } else { ("str", "int") };
         let force = 1.0 + self.stat(a) * 0.012 + self.stat(b) * 0.004;
         let t = self.gear(cls, 'w');
-        (1.0 + (self.level() - 1) as f32 * 0.07) * if Save::scholar(cls) { FOCUS[t] } else { STEEL[t] } * (1.0 + self.craft(cls).0 as f32 * 0.012) * force
+        (0.60 + (self.level() - 1) as f32 * 0.082) * if Save::scholar(cls) { FOCUS[t] } else { STEEL[t] } * (1.0 + self.craft(cls).0 as f32 * 0.012) * force
     }
     pub fn run_speed(&self) -> f32 {
         1.0 + (self.stat("agi") * 0.004).min(0.25)
@@ -157,7 +157,7 @@ impl Save {
         1.0 - (self.stat("agi") * 0.005).min(0.3)
     }
     pub fn haste(&self) -> f32 {
-        1.0 + (self.stat("agi") * 0.003).min(0.25)
+        0.74 + (self.stat("agi") * 0.007).min(0.60)
     }
     pub fn mend(&self) -> f32 {
         1.0 + self.stat("vit") * 0.02
@@ -346,6 +346,15 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn training_does_not_spend_level_points() {
+        let mut s = Save::default();
+        let before = (s.free_points(), s.haste(), s.power("swordsman"));
+        s.add("trained.str", 2.0);
+        s.add("trained.agi", 2.0);
+        assert_eq!(before.0, s.free_points());
+        assert!(s.haste() > before.1 && s.power("swordsman") > before.2);
+    }
     #[test]
     fn legacy_dress_has_neutral_shape_and_keeps_its_piece_ids() {
         let s = Save::parse("eldoria 10\ndress 2 17 13 3 2 1 0 1 222222 333333 444444 none none 4");

@@ -361,13 +361,12 @@ impl Maker {
         self.time += dt;
         let want = self.worn();
         let armed = self.page == 3;
-        // Height is a uniform world scale and needs no new sculpt.
-        let sculpt = Look { tall: 0.5, ..want };
-        if let Some((m, old)) = &mut self.model {
+        // Apply scale immediately while the new leg proportions are sculpted.
+        let sculpt = want;
+        if let Some((m, _)) = &mut self.model {
             m.scale = want.scale();
-            old.tall = want.tall;
         }
-        if self.model.as_ref().is_none_or(|m| Look { tall: 0.5, ..m.1 } != sculpt) {
+        if self.model.as_ref().is_none_or(|m| m.1 != sculpt) {
             // one at a time: while one is being made, further wishes wait
             if let Some(c) = a.studio.latest(&sculpt) {
                 let mut p = Person::new(c, Stance::None, 0.31);
@@ -413,7 +412,7 @@ impl Maker {
         let head = skull * k;
         // from head to toe, or close to the face
         let d = lerp(5.3, 1.45, self.z);
-        let y = lerp(0.98 * k, head - 0.02, self.z);
+        let y = lerp(1.09, head - 0.02, self.z);
         let fov = 30.0f32.to_radians();
         // the figure stands in the free part to the right
         let off = -0.13 * aspect * 2.0 * d * (fov * 0.5).tan();
