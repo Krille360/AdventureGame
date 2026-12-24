@@ -2,7 +2,7 @@ name: Eldoria in Rust
 
 on:
   push:
-    branches: [rust, 'fix/uncapped-vsync']
+    branches: [rust]
   pull_request:
     paths: ['engine/**', 'game/**', 'Cargo.*', '.github/workflows/rust.yml']
   workflow_dispatch:
@@ -75,21 +75,20 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
-      - name: Publish Precision update
+      - name: Publish VSync update
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          tag=v0.9.0-precision
+          tag=v0.9.1
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release already exists"
             exit 0
           fi
           gh release create "$tag" release-files/eldoria release-files/eldoria.exe \
-            --target "$RELEASE_SHA" --title "Eldoria v0.9.0 Precision" \
-            --notes "The renderer checks visibility earlier, loads terrain and world geometry on demand and paints faces on background threads. Choose an FPS counter corner in Settings under Graphics. Enemy labels and targeting now check line of sight.
-
-          Swords, scabbards, bows and quivers scale with the character. Hunters reach for an arrow before drawing. Practice improves draw speed and reduces weapon energy costs. For the best accuracy, shoot targets at the Training Yard from at least five metres away. Bullseyes count double. Mage spells use mana only.
+            --target "$RELEASE_SHA" --title "Eldoria v0.9.1 – VSync" \
+            --notes "VSync now defaults to off on Windows and Linux. Toggle it in Settings under Graphics. The game saves your choice independently of the dynamic resolution target. Driver settings may still limit frame rate.
 
           Choose eldoria.exe for Windows or eldoria for Linux. On Linux, run chmod +x eldoria before launching."
+          gh release view "$tag" --json url,assets --jq '.url, (.assets[] | [.name,.size,.url] | @tsv)'
