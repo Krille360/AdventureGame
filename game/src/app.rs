@@ -698,7 +698,7 @@ pub fn demo(script: &str) {
                 let p = a.play.as_mut().unwrap();
                 p.open = match w[1] {
                     "stats" => Page::Stats, "skills" => Page::Skills, "bag" => Page::Bag, "journal" => Page::Journal, "party" => Page::Party, "map" => Page::Map, "menu" => Page::Menu,
-                    "board" => Page::Board, "reception" => Page::Reception, "story" => Page::Story, "knight" => Page::Knight, "master" => Page::Master, "tomes" => Page::Tomes, "trainer" => Page::Trainer,
+                    "board" => Page::Board, "reception" => Page::Reception, "maps" => Page::Maps, "story" => Page::Story, "knight" => Page::Knight, "master" => Page::Master, "tomes" => Page::Tomes, "trainer" => Page::Trainer,
                     "weapons" => Page::Smithy(true), "armour" => Page::Smithy(false), "inn" => Page::Inn, "kitchen" => Page::Kitchen(true), "arena" => Page::Arena, "stable" => Page::Stable, "camp" => Page::Camp,
                     "draper" => Page::Draper, "angler" => Page::Angler, "brew" => Page::Brew(true), "forge" => Page::Forge(0, true), "lot" => Page::Lot(0), "decor" => Page::Decor(0), "steward" => Page::Steward,
                     "guild" => Page::Trade("guild", "The Guild counter".into(), "“Anything.”".into(), true), "food" => Page::Trade("kitchen", "The kitchen".into(), "“Fresh.”".into(), false),

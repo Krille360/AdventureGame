@@ -195,6 +195,16 @@ impl Play {
             Page::Board => self.board_page(),
             Page::Quest(id) => self.quest_page(id),
             Page::Reception => self.reception(),
+            Page::Maps => {
+                let here = self.men[0].pos;
+                let l = chart::road_maps().map(|(i, name, x, z, price)| {
+                    let own = self.s.on(&format!("roadmap.{i}")) || self.chart.knows(x, z);
+                    let way = ["south", "south-east", "east", "north-east", "north", "north-west", "west", "south-west"][(((x - here.x).atan2(z - here.z) / TAU * 8.0).round().rem_euclid(8.0)) as usize % 8];
+                    let km = (x - here.x).hypot(z - here.z) / 1000.0;
+                    row(format!("The road to {name}"), format!("{km:.1} km to the {way}"), if own { "On your map".into() } else { format!("{} gold", super::shop::thousands(price as f64)) }, move |p| p.buy_map(i)).off(own)
+                }).collect();
+                Sheet::new("Road maps", vec![Block::P("“Bertil copies them from the big one on the wall. He is slow, but nobody has fallen into the sea yet.”".into()), self.wallet(), Block::Soft("Your own map is blank where you have never been. It fills in as you walk, further from high ground, and around every waystone you wake.".into()), Block::List(l)], vec![button("Back", |p| p.back())]).wide()
+            }
             Page::Backroom => Sheet::new("The backroom", vec![Block::P("“Through the door behind the desk. Lockers, maps, a stove, and Bertil, who has been sorting the same crate since spring. Members may rest there. Do not touch the skull.”".into())], vec![button("Go in", |p| {
                 p.close();
                 let b = p.w.built.spot("guild.back").pos;
@@ -592,6 +602,7 @@ impl Play {
             button("Party", |p| p.go(Page::Party)),
             button("The backroom", |p| p.go(Page::Backroom)),
             button("Upstairs", |p| p.go(Page::Upstairs)),
+            button("Road maps", |p| p.go(Page::Maps)),
             button("How does this work?", |p| p.go(Page::Help)),
         ]);
         let mut body = vec![Block::P(hi), Block::Soft(self.standing_line())];
@@ -1282,7 +1293,7 @@ impl Play {
     }
     fn map_page(&mut self) -> Sheet {
         let title = self.deep.as_ref().map_or("The Known World".to_string(), |d| format!("{}, floor {}", d.def().name, d.f + 1));
-        Sheet::new(title, vec![Block::World, Block::Soft("Scroll to zoom, drag to move. Click a discovered waystone (blue) to travel, companions beside you come along. Thick lines are national borders, stars are capitals, red triangles are dragon peaks, purple arches are dungeons and dashed circles are enemy camps.".into())], vec![]).tab(5)
+        Sheet::new(title, vec![Block::World, Block::Soft("It fills in where you walk, and the Guild sells road maps. Scroll to zoom, drag to move, click a blue waystone to travel. Stars are capitals, red triangles dragon peaks, arches dungeons and dashed circles enemy camps.".into())], vec![]).tab(5)
     }
     /// A waystone was chosen on the map.
     pub fn travel_by_map(&mut self, i: usize) {

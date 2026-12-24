@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod atlas;
 pub mod brain;
+pub mod chart;
 pub mod combat;
 pub mod company;
 pub mod craft;
@@ -107,6 +108,7 @@ pub enum Page {
     Board,
     Quest(u32),
     Reception,
+    Maps,
     Backroom,
     Upstairs,
     Escort,
@@ -246,6 +248,8 @@ pub struct Play {
     pub camp: wilds::Camp,
     /// Camps that adventurers have pitched.
     pub bivouacs: Vec<company::Bivouac>,
+    /// What is drawn on the great map so far.
+    pub chart: chart::Chart,
     /// The way the hero has been walking.
     pub trailing: f32,
     pub fallen_trees: Vec<wilds::Fallen>,
@@ -316,7 +320,7 @@ impl Play {
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
-            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
+            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), saved: 6.0, step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
@@ -338,6 +342,7 @@ impl Play {
             }
             self.view.far = 6.4;
         }
+        self.open_chart();
         let (x, z) = (self.s.f("x"), self.s.f("z"));
         let old = !new && (x, z) != (0.0, 0.0) && !self.w.solids.blocked(x, z, 0.3);
         let (x, z) = if old { (x, z) } else if self.outcast() { let h = self.w.built.spot("hollow.spawn").pos; (h.x, h.z) } else { (0.0, 88.0) };
@@ -425,6 +430,8 @@ impl Play {
         self.s.set("energy.tracked", 1.);
         self.s.set("energy", self.men[0].energy as f64);
         self.s.set("first", self.first as u32 as f64);
+        let known = self.chart.text();
+        self.s.say("charted", &known);
         self.saved = -1.0;
     }
 
@@ -732,6 +739,7 @@ impl Play {
                 *l = (*l + dt * 3.0).min(1.0);
             }
         }
+        self.charting();
         if p.x < DEPTH {
             for i in 0..SHRINES.len() {
                 let (name, x, z) = SHRINES[i];
@@ -741,7 +749,8 @@ impl Play {
                     let g = self.ground(q);
                     self.snd("quest", None, 1.0);
                     self.fx.pillar(g, 1.2, 8.0, 0x8fd0ea, 0.9);
-                    self.tell(format!("Waystone discovered: {name}"));
+                    self.chart.reveal(q.x, q.z, 240.0);
+                    self.tell(format!("Waystone discovered: {name}. The land around it is on your map."));
                     self.store();
                 }
             }

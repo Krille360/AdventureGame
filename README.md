@@ -34,7 +34,8 @@ Heroes and settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/sh
 | Key | |
 | --- | --- |
 | `W A S D`, mouse | walk and look |
-| `Space` / `Shift` / `F` | jump, twice for a flip / sprint or gallop / dodge |
+| `Space` / `F` | jump, twice for a flip or to get over a fence / dodge |
+| `Shift` | held: walk fast, or gallop. Twice while `W` is down: run. `Shift` again, or letting go of `W`, stops the run |
 | Left and right button | attack and second skill |
 | `Z` `X` `C` `R` `G` `V` `T`, `Q` | skills, and the ultimate |
 | `E` / `O` | talk, read, carve, gather / chop, fish, second choice |

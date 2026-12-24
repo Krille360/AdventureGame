@@ -110,7 +110,7 @@ pub const ACTIONS: [(u16,&str,&str); 46] = [
     (31,"S","Back / cancel"),
     (30,"A","Left"),
     (32,"D","Right"),
-    (42,"Shift","Sprint"),
+    (42,"Shift","Fast · twice: run"),
     (57,"Space","Jump"),
     (18,"E","Interact"),
     (24,"O","Alternate"),

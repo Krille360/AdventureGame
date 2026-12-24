@@ -39,6 +39,8 @@ pub struct Atlas {
     pub at: [f32; 2],
     pub zoom: f32,
     grip: Option<([f32; 2], f32)>,
+    /// Which state of the chart the paper over it was painted from.
+    paper: u32,
 }
 fn frontier(x: f64, z: f64) -> f64 {
     // the nearest place where the land is another, looked for in a few steps
@@ -177,7 +179,7 @@ impl Atlas {
                 }
             }
         });
-        Atlas { ask, made, asked: HashSet::new(), tiles: HashMap::new(), drawn: None, at: [0.0; 2], zoom: 1.0, grip: None }
+        Atlas { ask, made, asked: HashSet::new(), tiles: HashMap::new(), drawn: None, at: [0.0; 2], zoom: 1.0, grip: None, paper: 0 }
     }
     /// Takes in what has been painted, and paints the map in the corner anew when one has moved.
     pub fn update(&mut self, ui: &mut Ui, p: Vec3, deep: Option<&Deep>) {
@@ -519,6 +521,12 @@ impl Play {
         let at = |x: f32, y: f32| (r.x + r.w * 0.5 + (x - a.at[0]) * k, r.y + r.h * 0.5 + (y - a.at[1]) * k);
         let (x, y) = at(-s / 2.0, -s / 2.0);
         ui.picture(rect(x, y, s * k, s * k), "world", [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+        if a.paper != self.chart.age || !ui.has_picture("paper") {
+            a.paper = self.chart.age;
+            ui.set_picture("paper", chart::SHEET as u32, chart::SHEET as u32, &self.chart.paper());
+        }
+        ui.picture(rect(x, y, s * k, s * k), "paper", [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+        let known = |x: f64, z: f64| self.chart.knows(x as f32, z as f32);
         let mark = |ui: &mut Ui, t: &str, x: f32, y: f32, size: f32, c: u32| {
             for i in 0..8 {
                 let (u, v) = (i as f32 * PI / 4.0).sin_cos();
@@ -536,15 +544,15 @@ impl Play {
                 ui.shape(&[f(-6.0 * q, -8.0 * q), f(0.0, -20.0 * q), f(6.0 * q, -8.0 * q), f(0.0, -4.0 * q)], tint(0xefeae2, 1.0), tint(0xefeae2, 1.0));
             }
         };
-        RANGES.iter().for_each(|p| hill(ui, p));
-        for c in &CAMPS {
+        RANGES.iter().filter(|p| known(p.x, p.z)).for_each(|p| hill(ui, p));
+        for c in CAMPS.iter().filter(|c| known(c.x, c.z)) {
             let (x, y) = at(c.x as f32, c.z as f32);
             dashes(ui, x, y, (c.r as f32 * k).max(4.0), |_, _| true);
             if z > 2.4 {
                 mark(ui, c.name, x, y + c.r as f32 * k + 13.0, 11.0, 0xf0a08a);
             }
         }
-        for (i, q) in PEAKS.iter().enumerate() {
+        for (i, q) in PEAKS.iter().enumerate().filter(|(_, q)| known(q.x, q.z)) {
             let (x, y) = at(q.x as f32, q.z as f32);
             summit(ui, x, y, if z > 1.6 { 0.75 } else { 0.6 }, self.wyrm_dead(i));
             if z > 1.6 {
@@ -553,18 +561,21 @@ impl Play {
         }
         for (i, d) in DUNGEONS.iter().enumerate() {
             let q = self.gate(i).0;
+            if !self.chart.knows(q.x, q.z) {
+                continue;
+            }
             let (x, y) = at(q.x, q.z);
             arch(ui, x, y, if z > 1.6 { 0.75 } else { 0.55 });
             if z > 1.6 {
                 mark(ui, d.name, x, y + 18.0, 12.0, 0xd4baff);
             }
         }
-        for q in &STOPS {
+        for q in STOPS.iter().filter(|q| known(q.x, q.z)) {
             let (x, y) = at(q.x as f32, q.z as f32);
             ui.fill(rect(x - 3.0, y - 3.0, 6.0, 6.0), INK);
             ui.fill(rect(x - 1.9, y - 1.9, 3.8, 3.8), PAPER);
         }
-        for (i, w) in SHRINES.iter().enumerate() {
+        for (i, w) in SHRINES.iter().enumerate().filter(|(_, w)| self.chart.knows(w.1 + 3.0, w.2)) {
             let (x, y) = at(w.1 + 3.0, w.2);
             let on = self.s.on(&format!("found.{i}"));
             dot(ui, x, y, if z > 1.6 { 3.8 } else { 2.8 }, tint(if on { 0x8fd0ea } else { 0x8d8490 }, 1.0), PAPER);
@@ -576,6 +587,11 @@ impl Play {
         if z < 3.2 {
             ui.fade = (3.4 - z).clamp(0.0, 1.0);
             for (id, p, big) in [("empire", (-560.0, 640.0), 26.0), ("elf", (1010.0, -760.0), 21.0), ("beast", (1000.0, 960.0), 21.0), ("human", (1590.0, -330.0), 14.0)] {
+                // a land has a name on the map when one has been to any part of it
+                let seat = SEATS.iter().find(|s| match id { "elf" => s.name == "Sylvanor", "beast" => s.name == "Thornfang", _ => s.name == "Lastlight Keep" });
+                if !self.chart.knows(p.0, p.1) && !(if id == "empire" { self.chart.knows(0.0, 0.0) } else { seat.is_some_and(|s| known(s.x, s.z)) }) {
+                    continue;
+                }
                 let (name, sub, c) = land_of(id);
                 let (x, y) = at(p.0, p.1);
                 mark(ui, name, x, y, big, c);
@@ -592,7 +608,7 @@ impl Play {
             }
             ui.fade = 1.0;
         }
-        for (name, x, z) in std::iter::once(("Lightholm", 0.0, 0.0)).chain(SEATS.iter().map(|c| (c.name, c.x as f32, c.z as f32))) {
+        for (name, x, z) in std::iter::once(("Lightholm", 0.0, 0.0)).chain(SEATS.iter().map(|c| (c.name, c.x as f32, c.z as f32))).filter(|t| self.chart.knows(t.1, t.2)) {
             let (x, y) = at(x, z);
             for (r, c) in [(9.6, INK), (7.4, tint(0xffcf4a, 1.0))] {
                 let q = |i: usize| {

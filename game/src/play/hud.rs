@@ -121,10 +121,10 @@ impl Hud {
     fn me(&mut self, ui: &mut Ui, p: &Play, dt: f32) {
         let h = &p.men[0];
         let s = &p.s;
-        let r = rect(90.0, 20.0, 262.0, 108.0);
+        let r = rect(90.0, 20.0, 262.0, 130.0);
         ui.shape(&[[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w * 0.96, r.y + r.h], [r.x, r.y + r.h]], tint(INKED, 1.0), tint(INKED, 1.0));
         // the face, a little askew
-        let (c, a) = ([22.0 + 39.0, r.y + r.h * 0.5], -3.0f32.to_radians());
+        let (c, a) = ([22.0 + 39.0, r.y + 54.0], -3.0f32.to_radians());
         let quad = |d: f32| [[-d, -d], [d, -d], [d, d], [-d, d]].map(|q: [f32; 2]| [c[0] + q[0] * a.cos() - q[1] * a.sin(), c[1] + q[0] * a.sin() + q[1] * a.cos()]);
         ui.shape(&quad(42.0), tint(PAPER, 1.0), tint(PAPER, 1.0));
         ui.shape(&quad(39.0), tint(INKED, 1.0), tint(INKED, 1.0));
@@ -135,10 +135,14 @@ impl Hud {
         let rank = format!("Rank {}", p.rank());
         let rw = ui.width(HEAD_F, 14.0, &rank);
         let mut name = format!("{} · {}", s.name, h.cls.name);
-        while ui.width(HEAD_F, 16.0, &name) > w - rw - 8.0 && name.chars().count() > 4 {
+        let mut size = 16.0;
+        while size > 12.5 && ui.width(HEAD_F, size, &name) > w - rw - 8.0 {
+            size -= 0.5;
+        }
+        while ui.width(HEAD_F, size, &name) > w - rw - 8.0 && name.chars().count() > 4 {
             name.pop();
         }
-        ui.label(x, 46.0, HEAD_F, 16.0, Align::Left, paper, &name);
+        ui.label(x, 46.0, HEAD_F, size, Align::Left, paper, &name);
         ui.label(x + w, 46.0, HEAD_F, 14.0, Align::Right, tint(GOLD, 1.0), &rank);
         let k = h.life / h.max;
         let lag = self.glide("life", k, 3.0, dt);
@@ -154,14 +158,21 @@ impl Hud {
         let dim = tint(0xd9cdb8, 1.0);
         ui.label(x, 106.5, BODY, 12.0, Align::Left, dim, &format!("Lv {l} · {} / {} · Energy {}", h.life.ceil(), h.max.round(), h.energy.floor()));
         ui.label(x + w, 106.5, BODY, 12.0, Align::Right, dim, &format!("{} gold", thousands(s.get("gold"))));
-        let each = (w - 12.0) / 3.0;
-        for (i, (k, c)) in [("food", 0xd99a4a), ("water", 0x5fa8d9), ("warmth", 0xe0683c)].into_iter().enumerate() {
-            let q = rect(x + i as f32 * (each + 6.0), 112.0, each, 6.0);
+        // what the body asks for: something to eat, something to drink, and not to freeze
+        let each = (w - 16.0) / 3.0;
+        for (i, (k, c, icon, name, want)) in [
+            ("food", 0xe0a050, "meat", "Food", "Hungry!"),
+            ("water", 0x6fb8e8, "drop", "Water", "Thirsty!"),
+            ("warmth", 0xf07a48, "fire", "Warmth", "Cold!"),
+        ].into_iter().enumerate() {
+            let x = x + i as f32 * (each + 8.0);
             let v = s.f(k);
-            if v < 25.0 {
-                ui.fill(q.inset(-2.0), tint(0xe2493c, 0.5 + 0.5 * (p.time * 4.5).sin()));
-            }
-            bar(ui, q, v / 100.0, c, None, 0x3c2f3c);
+            let low = v < 25.0;
+            let beat = if low { 0.55 + 0.45 * (p.time * 4.5).sin() } else { 1.0 };
+            let hue = tint(if low { 0xff6a5a } else { c }, beat);
+            ui.icon(rect(x - 1.0, 116.0, 22.0, 22.0), icons::line(icon), 2.8, hue);
+            ui.label(x + 23.0, 126.5, BODY, 11.5, Align::Left, if low { hue } else { dim }, if low { want } else { name });
+            bar(ui, rect(x + 23.0, 131.0, each - 23.0, 6.0), v / 100.0, if low { 0xe2493c } else { c }, None, 0x4a3f55);
         }
         // what works in the body just now, above the quick keys
         let mut l: Vec<(String, bool)> = h.buffs.iter().filter(|b| !buff_name(b.0).is_empty()).map(|(k, t)| (format!("{} {}", buff_name(k), t.ceil()), false)).collect();
@@ -190,14 +201,14 @@ impl Hud {
         }
         let lines = ui.wrap(BODY, 13.5, 258.0, &b);
         let h = 16.0 + 23.2 + lines.len() as f32 * 19.6;
-        ui.sideways(rect(26.0, 146.0, 286.0, h), tint(INKED, 0.85), tint(INKED, 0.0));
-        ui.fill(rect(22.0, 146.0, 4.0, h), tint(RED, 1.0));
-        ui.label(40.0, 171.5, HEAD_F, 16.0, Align::Left, tint(PAPER, 1.0), &a);
+        ui.sideways(rect(26.0, 164.0, 286.0, h), tint(INKED, 0.85), tint(INKED, 0.0));
+        ui.fill(rect(22.0, 164.0, 4.0, h), tint(RED, 1.0));
+        ui.label(40.0, 189.5, HEAD_F, 16.0, Align::Left, tint(PAPER, 1.0), &a);
         for (i, l) in lines.iter().enumerate() {
-            ui.label(40.0, 191.5 + i as f32 * 19.6, BODY, 13.5, Align::Left, tint(PAPER, 1.0), l);
+            ui.label(40.0, 209.5 + i as f32 * 19.6, BODY, 13.5, Align::Left, tint(PAPER, 1.0), l);
         }
         // those who came along
-        let mut y = 146.0 + h + 16.0;
+        let mut y = 164.0 + h + 16.0;
         for f in p.men.iter().filter(|f| f.id > 0 && f.rogue == Who::None && f.helper.is_none() && !f.in_bout && (f.rival.is_none() || f.follow > p.time)) {
             ui.label(22.0, y + 11.0, BODY, 13.0, Align::Left, tint(PAPER, 1.0), &f.name);
             bar(ui, rect(22.0, y + 17.0, 170.0, 5.0), f.life / f.max, GREEN, None, 0x4a3f55);
@@ -296,7 +307,7 @@ impl Hud {
             x += 52.0;
         }
         let mut x = 24.0;
-        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Sprint")] {
+        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Walk fast · twice to run")] {
             x += cap(ui, x, ui.h - 36.0, 11.0, &p.bindings.label(k), false) + 4.0;
             x += ui.label(x, ui.h - 23.5, BODY, 12.5, Align::Left, paper, t) + 12.0;
         }
