@@ -302,6 +302,11 @@ impl Hud {
         }
         // skills, from the right
         let h = &p.men[0];
+        if h.is("hunter") || h.is("mage") {
+            let msg = if h.is("hunter") {format!("Arrows {}/50   ·   [{}] Knife",p.s.arrows(),p.bindings.label("N"))}
+                else {format!("Mana {:.0} / {:.0}{}",h.res.floor(),h.pool,if h.buff("mana_delay") {"  ·  Recovering soon"} else {""})};
+            ui.label(ui.w-24.,ui.h-if ui.w<980.{263.}else{167.},BOLD,14.,Align::Right,paper,&msg);
+        }
         let rows: [&[(&'static str,&str)];2] = [
             &[("f1","F1"),("f2","F2"),("f3","F3"),("f4","F4"),("f5","F5"),("f6","F6"),("f7","F7"),("v","V"),("t","T")],
             &[("r","R"),("g","G"),("dodge","F"),("z","Z"),("x","X"),("c","C"),("q","Q"),("rmb","RMB"),("lmb","LMB")]
@@ -316,7 +321,7 @@ impl Hud {
                 let r = rect(x, foot - 23.0 - size, size, size);
                 let sk = p.skill_at(0, k);
                 let cd = h.cd.get(k).copied().unwrap_or(0.0);
-                let short = sk.as_ref().is_some_and(|s| h.energy < h.exertion(k,s.1.ult) || s.1.cost > 0.0 && h.res < s.1.cost);
+                let short = sk.as_ref().is_some_and(|s| h.energy < h.exertion(k,s.1.ult) || h.res < h.spell_cost(s.1.cost) || super::fighter::Fighter::ammo(s.0) > p.s.arrows());
                 let held = h.held.contains_key(k);
                 let full = k == "q" && sk.is_some() && !short && cd <= 0.0;
                 let back = if sk.is_none() { tint(INKED, 0.66) } else if held { tint(RED, 1.0) } else if full { tint(GOLD, 1.0) } else { tint(if size > 60.0 { 0x362c42 } else { INKED }, 1.0) };

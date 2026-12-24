@@ -366,7 +366,8 @@ impl Play {
         format!("{who}Level {}{prac}, {} gold.", t.lv, money(t.gold as f64))
     }
     pub fn cost_text(&self, k: &Skill) -> String {
-        if k.cost > 0.0 { format!(" {}", b(format!("{} {}.", k.cost, self.men[0].cls.res))) } else { String::new() }
+        let cost = self.men[0].spell_cost(k.cost);
+        if cost > 0.0 { format!(" {}", b(format!("{} {}.", cost, self.men[0].cls.res))) } else { String::new() }
     }
     pub fn letter(&self, id: &str) -> Option<(&'static str, u32)> {
         let w = self.s.word(&format!("gift.{id}"));
@@ -474,6 +475,12 @@ impl Play {
                     p.tell("Fill your waterskin at a well or lake.");
                 }
             }).off(s.have("hide") < 2 || s.u("skins") >= 4)];
+        if cls.id == "hunter" {
+            body.insert(1,Block::Soft(format!("Quiver {}/50 · Knife [{}] · Buy arrows at the weaponsmith.",s.arrows(),self.bindings.label("N"))));
+            opts.push(button("Craft 10 arrows · 2 sticks + 1 iron ore", |p| {
+                if p.s.restock_arrows(true)>0 { p.store(); p.tell("Made 10 arrows."); }
+            }).off(s.arrows()>40 || s.have("stick")<2 || s.have("iron")<1));
+        }
         if cls.id == "alchemist" {
             opts.push(button("Brew potions", |p| p.go(Page::Brew(false))));
         }

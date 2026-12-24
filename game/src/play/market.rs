@@ -506,6 +506,14 @@ impl Play {
         let t = title.clone();
         let mut opts = vec![button("Ore and materials", move |p| p.go(Page::Trade("smithy", t, "“Ore, coal, hides, timber, and steel you made yourself. I pay by weight and by mood.”".into(), false)))];
         if weapon {
+            if c.id == "hunter" {
+                let n = (50-self.s.arrows()).min(10);
+                let label = if n == 0 { "Quiver full".to_string() } else { format!("Buy {n} arrows · {n} gold") };
+                opts.push(button(label, |p| {
+                    let got = p.s.restock_arrows(false);
+                    if got>0 {p.store(); p.tell(format!("Bought {got} arrows."));}
+                }).off(n==0 || self.s.u("gold")<n));
+            }
             let rods = self.host_folk().is_some_and(|f| f.realm == "human" || !f.d.sign.is_empty() && f.realm == "elf");
             opts.push(button("Tools", move |p| p.go(Page::Tools(rods))));
         } else {

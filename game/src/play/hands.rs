@@ -152,6 +152,10 @@ impl Play {
                 self.release(0, b);
             }
         }
+        if k(49) && self.men[0].is("hunter") {
+            self.press(0,"knife");
+            self.release(0,"knife");
+        }
         for (c, s) in SKILLS {
             if k(c) {
                 self.press(0, s);

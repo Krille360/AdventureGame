@@ -235,6 +235,9 @@ impl Play {
             "knight.disc" => self.act(id, k, &HURL, Do { speed: 1.5, lock: 0.5, walk: 0.1, armor: true, at: vec![(0.37, 0)], ..d() }),
             "knight.banner" => self.act(id, k, &SLAM, Do { lock: 0.6, walk: 0.0, armor: true, at: vec![(0.36, 0)], ..d() }),
             // ================= Hunter =================
+            "hunter.knife" => {
+                self.act(id,k,&SLASH1,Do { lock:0.32, walk:0.85, at:vec![(0.15,0)], ..d() });
+            }
             "hunter.lmb" => {
                 self.act(id, k, &DRAW, Do { lock: 0.0, walk: 1.0, ..d() });
                 self.mm(id).draw = Some(0.0);
@@ -820,6 +823,10 @@ impl Play {
                 self.rune(p, 9.0, 0xf0c987, 10.0, Paint::Magic, 0.2);
                 self.zone(Zone { kind: "banner", owner: id, pos: p, life: 10.0, every: 0.5, ..Default::default() });
             }
+            "hunter.knife" => {
+                self.s_(id,"swing",0.7);
+                self.arc(id,1.55,1.05,19.,Hit {kb:1.2, stun:0.09, ..h()});
+            }
             "hunter.z" => {
                 let p = self.ground(self.m(id).front(1.2, 0.0)) + v3(0., 0.08, 0.);
                 self.snd("clang", Some(p), 0.4);
@@ -990,6 +997,7 @@ impl Play {
         if !f.alive || f.stun > 0.0 {
             return;
         }
+        if id == 0 && !self.s.shoot(1) { self.mm(id).stop(); return; }
         let k = ((h - 0.08) / 0.47).clamp(0.0, 1.0);
         let (o, mut v) = self.aim_from(id);
         if let Some(t) = self.mark(self.m(id).target) {

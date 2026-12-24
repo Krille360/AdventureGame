@@ -218,6 +218,17 @@ impl Fighter {
     pub fn buff(&self, k: &str) -> bool {
         self.buffs.contains_key(k)
     }
+    pub fn spell_cost(&self, base: f32) -> f32 {
+        let cost = base * if self.buff("overload") { 0.5 } else { 1. };
+        if self.is("mage") { cost.max(12.) } else { cost }
+    }
+    pub fn ammo(skill: &str) -> u32 {
+        match skill {
+            "hunter.lmb" | "hunter.q" | "hunter.bomb" => 1,
+            "hunter.rmb" => 3, "hunter.x" => 4, "hunter.volley" => 7,
+            _ => 0,
+        }
+    }
     pub fn exertion(&self, key: &str, ult: bool) -> f32 {
         match key {
             "dodge" => 24.,
@@ -437,6 +448,7 @@ impl Play {
     pub fn skill_at(&self, id: u32, key: &str) -> Option<(&'static str, Skill)> {
         let f = self.m(id);
         match key {
+            "knife" if f.is("hunter") => Some(("hunter.knife", Skill { name:"Hunter knife", icon:"sword", cost:0., cd:0.52, desc:"Close-range slash.", support:false, ult:false, instant:false, passive:false })),
             "lmb" => Some((basic(f.cls.id), f.cls.basic)),
             "dodge" => Some((dodge(f.cls.id), f.cls.dodge)),
             _ => {
@@ -478,6 +490,11 @@ impl Play {
             }
             return;
         };
+        let ammo = Fighter::ammo(sid);
+        if me && ammo > self.s.arrows() {
+            self.tell(format!("Need {ammo} arrows. Craft in Bag or buy at the weaponsmith."));
+            return;
+        }
         let level = self.m(id).level;
         let f = self.mm(id);
         f.held.insert(key, 0.0);
@@ -500,7 +517,7 @@ impl Play {
             return;
         }
         let overloaded = f.buff("overload");
-        let cost = k.cost * if overloaded { 0.5 } else { 1.0 };
+        let cost = f.spell_cost(k.cost);
         if cost > f.res {
             let name = f.cls.res;
             if me {
@@ -518,12 +535,14 @@ impl Play {
         if !self.use_skill(id, sid) {
             return;
         }
+        if me && ammo > 0 && sid != "hunter.lmb" { self.s.shoot(ammo); }
         let f = self.mm(id);
+        if f.is("hunter") && sid != "hunter.lmb" { f.draw = None; }
         f.energy = (f.energy - energy).max(0.);
         f.recovery_delay = if key == "dodge" { 1.65 } else { 1.15 };
         f.res = (f.res - cost).max(0.0);
         if cost > 0.0 && f.is("mage") {
-            f.buffs.insert("mana_delay", 1.35);
+            f.buffs.insert("mana_delay", 3.0);
         }
         if k.cd > 0.0 {
             f.cd.insert(key, k.cd * if overloaded && !k.ult { 0.33 } else { 1.0 } * quick);
@@ -834,13 +853,14 @@ impl Play {
                 }
             }
         }
-        if f.buff("flow") {
+        if f.buff("flow") && !f.is("mage") {
             f.gain(f.pool * 0.08 * dt);
         }
         let calm = if f.calm > 5.0 { f.cls.rest } else { 1.0 };
         if f.is("mage") {
-            if !f.buff("mana_delay") {
-                f.gain((f.cls.regen * regen.min(1.75) + recovery) * dt * calm);
+            if !f.buff("mana_delay") && !f.busy() && !f.sprint && f.dash.is_none() {
+                let flow = if f.buff("flow") { f.pool*0.08 } else { 0. };
+                f.gain(((f.cls.regen * regen.min(1.75) + recovery) * calm + flow) * dt);
             }
         } else {
             f.gain(f.cls.regen * regen * dt * calm);
@@ -1280,7 +1300,12 @@ mod mana_tests {
         let mut f = Fighter::new(0, "Test", "mage", Look::default(), false, 1);
         f.measure(Some(&save));
         assert_eq!(f.pool, 120.0);
-        assert_eq!(f.cls.basic.cost, 10.0);
+        assert_eq!(f.spell_cost(f.cls.basic.cost),12.);
+        let cost = f.spell_cost(f.cls.basic.cost);
+        for _ in 0..10 { assert!(f.res >= cost); f.res -= cost; }
+        assert!(f.res < cost);
+        assert_eq!(Fighter::ammo("hunter.volley"),7);
+        assert_eq!(Fighter::ammo("hunter.knife"),0);
         assert!(tome("mage.rmb").unwrap().skill.cost > 0.0);
         assert!(f.cls.dodge.cost > 0.0);
         save.set("exp", Save::xp_for(5));

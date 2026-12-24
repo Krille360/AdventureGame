@@ -292,6 +292,10 @@ impl Play {
         hero.measure(Some(&s));
         hero.life = hero.max;
         if s.on("energy.tracked") { hero.energy = s.f("energy").clamp(0.,100.); }
+        if hero.is("mage") && s.on("mana.tracked") {
+            hero.res = s.f("mana.left").clamp(0.,hero.pool);
+            if s.f("mana.wait") > 0. { hero.buffs.insert("mana_delay",s.f("mana.wait").min(3.)); }
+        }
         let sky = needs::Weather::new(&s);
         let brains = brain::Brains::load(&s);
         let mut p = Play {
@@ -399,6 +403,11 @@ impl Play {
         };
         for (k, v) in [("x", p.x), ("z", p.z), ("yaw", self.view.yaw), ("life", self.men[0].life), ("zoom", self.view.far)] {
             self.s.set(k, v as f64);
+        }
+        if self.men[0].is("mage") {
+            self.s.set("mana.tracked",1.);
+            self.s.set("mana.left",self.men[0].res as f64);
+            self.s.set("mana.wait",self.men[0].buffs.get("mana_delay").copied().unwrap_or(0.) as f64);
         }
         self.s.set("energy.tracked", 1.);
         self.s.set("energy", self.men[0].energy as f64);

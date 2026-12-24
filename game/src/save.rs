@@ -36,6 +36,27 @@ impl Save {
         }
         s
     }
+    // Store missing arrows: older saves start full and zero remaining survives a save.
+    pub fn arrows(&self) -> u32 { 50u32.saturating_sub(self.u("quiver.spent")) }
+    pub fn shoot(&mut self, n: u32) -> bool {
+        if n > self.arrows() { return false; }
+        self.add("quiver.spent", n as f64);
+        true
+    }
+    pub fn restock_arrows(&mut self, craft: bool) -> u32 {
+        let n = (50-self.arrows()).min(10);
+        if n == 0 { return 0; }
+        if craft {
+            if n < 10 || self.have("stick") < 2 || self.have("iron") < 1 { return 0; }
+            self.add("bag.stick",-2.);
+            self.add("bag.iron",-1.);
+        } else {
+            if self.get("gold") < n as f64 { return 0; }
+            self.add("gold", -(n as f64));
+        }
+        self.set("quiver.spent",(50-self.arrows()-n) as f64);
+        n
+    }
     pub fn get(&self, k: &str) -> f64 {
         self.n.get(k).copied().unwrap_or(0.0)
     }
@@ -373,6 +394,22 @@ mod tests {
         assert_eq!(w.lingerie, [0; 2]);
     }
 
+    #[test]
+    fn quiver_is_bounded_and_stays_empty_on_reload() {
+        let mut s=Save::fresh("Ash","hunter","human");
+        assert_eq!(s.arrows(),50);
+        assert!(s.shoot(49));
+        assert!(!s.shoot(3));
+        assert!(s.shoot(1));
+        let mut s=Save::parse(&s.text());
+        assert_eq!(s.arrows(),0);
+        assert_eq!(s.restock_arrows(true),0);
+        s.set("bag.stick",2.); s.set("bag.iron",1.);
+        assert_eq!(s.restock_arrows(true),10);
+        assert_eq!(s.have("iron")+s.have("stick"),0);
+        for _ in 0..6 {s.restock_arrows(false);}
+        assert_eq!((s.arrows(),s.u("gold")),(50,20));
+    }
     #[test]
     fn a_save_comes_back_as_it_was() {
         let mut s = Save::fresh("Åsa of Öland", "mage", "elf");
