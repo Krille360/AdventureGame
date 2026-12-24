@@ -254,11 +254,18 @@ pub fn hold(l: &Look) -> (Hold, bool) {
         (true, 2) => Outfit::Own,
         _ => l.outfit,
     };
+    let support = match w.lingerie[0] {
+        1 | 2 => Hold::Lifted,
+        3 => Hold::Apart,
+        4 => Hold::Band,
+        5 => Hold::Pressed,
+        _ => Hold::Held,
+    };
     match o {
         Outfit::Own => match w.top {
             BASE if !w.base_layers().0 => (Hold::Free, false),
-            BASE => (Hold::Held, false),
-            0 | 4 | 10 if w.underwear => (Hold::Held, false),
+            BASE => (support, false),
+            0 | 4 | 10 if w.underwear => (support, false),
             0 | 4 | 10 => (Hold::Free, false),
             2 | 7 | 14 => (Hold::Lifted, true),
             3 => (Hold::Band, true),
@@ -297,7 +304,7 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
     };
     let mut w = Vec::new();
     let (top, bottom) = wear.base_layers();
-    foundation(b, top, bottom, &mut w);
+    foundation(b, top, bottom, wear.lingerie, &mut w);
     w.extend(whole(b, o, main, second, &wear, hang));
     if wear.chosen {
         let (metal, edge) = METALS[(wear.tier as usize).min(13)];
@@ -311,26 +318,81 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
     }
     w
 }
-/// A soft bralette or undershirt and briefs, independent of the two outer slots.
-fn foundation(b: &Body, top: bool, bottom: bool, w: &mut Vec<Garment>) {
-    let c = hex(0x443650);
-    let piping = hex(0xd7b0aa);
+/// Independent cuts with a shared palette for matching sets. All curves are
+/// in body space so the lace and straps move with the cloth.
+fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Garment>) {
+    let [bra, brief] = if b.b.female { styles } else { [0, 0] };
+    let palette = |id| match id {
+        1 => (hex(0x9d3459), hex(0xffb7bc)),
+        2 => (hex(0x202441), hex(0xbb9a59)),
+        3 => (hex(0xf8e4bc), hex(0xc16e67)),
+        4 => (hex(0x195257), hex(0xbde9cf)),
+        5 => (hex(0x601633), hex(0xe4aa74)),
+        _ => (hex(0x443650), hex(0xd7b0aa)),
+    };
+    let lace = |s: &Spot| 0.0035 * (s.round * 32.).cos();
     if top {
+        let (c, piping) = palette(bra);
         let (m, r) = b.chest();
-        let low = if b.b.female { b.low() - 0.014 } else { 0.095 };
+        let low = if b.b.female { b.low() - match bra { 5 => 0.079, 4 => 0.035, _ => 0.014 } } else { 0.095 };
         let neckline = move |s: &Spot| {
-            let scallop = 0.023 * bump(s.p.x, 0., 0.035) * ease(0.0, 0.055, s.p.z);
-            s.y - (m.y + r * 0.66).min(0.467) + scallop
+            let front = ease(0.0, 0.055, s.p.z);
+            let dip = bump(s.p.x, 0., 0.045) * front;
+            let peak = bump(s.p.x, m.x, 0.057) * front;
+            let edge = match bra {
+                1 => 0.024 * peak - 0.078 * dip + lace(s),
+                2 => -0.019 + 0.008 * peak - 0.024 * dip,
+                3 => 0.061 * peak - 0.050 * dip - 0.020,
+                4 => 0.029 - 0.022 * dip,
+                5 => 0.012 * peak - 0.046 * dip + lace(s),
+                _ => -0.023 * dip,
+            };
+            s.y - (m.y + r * 0.66 + edge).min(0.467)
         };
-        w.push(garment(c, 0.0028, move |s| (low - s.y).max(neckline(s)).max(s.hole)).snug(0.008));
-        w.push(garment(piping, 0.0034, move |s| band(s.y, low + 0.007, 0.004).max(s.hole)).snug(0.008).trim());
-        w.push(garment(c, 0.0030, move |s| band(s.p.x, 0.086, 0.009).max(-neckline(s) - 0.008).max(s.hole)).snug(0.008).trim());
+        let hem = move |s: &Spot| low - s.y + if bra == 5 { lace(s) + 0.027 * (s.round * 2.).sin().abs() } else { 0. };
+        let cup = move |s: &Spot| hem(s).max(neckline(s)).max(s.hole);
+        w.push(garment(c, 0.0028, cup).snug(0.008).detail(0.74));
+        w.push(garment(piping, 0.0038, move |s| {
+            let rim = if bra == 0 { 1. } else { band(neckline(s), -0.006, 0.0035) };
+            let seam = if bra == 5 { band(s.p.x, 0.056, 0.003).max(s.y - m.y + r * 0.55) } else { 1. };
+            band(hem(s), -0.007, 0.004).min(rim).min(seam).max(cup(s))
+        }).snug(0.008).trim());
+        let width = match bra { 4 => 0.022, 1 | 3 => 0.0055, _ => 0.009 };
+        let x = if bra == 3 { m.x } else if bra == 2 { 0.107 } else { 0.086 };
+        w.push(garment(c, 0.0030, move |s| band(s.p.x, x, width).max(-neckline(s) - 0.008).max(s.hole)).snug(0.008).trim());
     }
     if bottom {
-        let rise = if b.b.female { 0.038 } else { 0.060 };
-        let slope = if b.b.female { 0.46 } else { 0.08 };
-        w.push(garment(c, 0.0027, move |s| (s.y - rise).max(s.hole).max(-0.122 + slope * (s.p.x - 0.026).max(0.0) - s.y)).snug(0.009));
-        w.push(garment(piping, 0.0034, move |s| band(s.y, rise - 0.007, 0.004).max(s.hole)).snug(0.009).trim());
+        let (c, piping) = palette(brief);
+        let rise = match brief { 2 | 3 => 0.016, 5 => 0.115, _ if !b.b.female => 0.060, _ => 0.038 };
+        let waist = move |s: &Spot| s.y - rise + match brief {
+            1 | 3 => 0.039 * (s.round * 2.).cos(),
+            2 => 0.012 * (s.round * 2.).cos(),
+            5 => lace(s),
+            _ => 0.,
+        };
+        // Narrow back on the two string cuts, joined to a continuous waistband.
+        let leg = move |s: &Spot| {
+            let x = s.p.x;
+            let front = ease(-0.02, 0.035, s.p.z);
+            let y = match brief {
+                1 | 3 => {
+                    let strap = if brief == 3 { 0.007 } else { 0.017 };
+                    let panel = (x - 0.021).max(0.) * if brief == 3 { 1.52 } else { 1.15 };
+                    let back = (x - strap).max(0.) * 6.;
+                    (-0.127 + lerp(back, panel, front) - s.y).min(-waist(s) - strap * 1.55)
+                }
+                2 => -0.127 + (x - 0.022).max(0.) * (0.62 + 0.23 * front) - s.y,
+                4 => -0.153 + 0.02 * x - s.y,
+                5 => -0.124 + (x - 0.025).max(0.) * 0.63 - s.y + lace(s),
+                _ => -0.122 + (if b.b.female { 0.46 } else { 0.08 }) * (x - 0.026).max(0.) - s.y,
+            };
+            y.max(s.hole)
+        };
+        w.push(garment(c, 0.0027, move |s| waist(s).max(leg(s))).snug(0.009).detail(0.72));
+        w.push(garment(piping, 0.0038, move |s| {
+            let trim = if matches!(brief, 1 | 2 | 5) { band(leg(s), -0.006, 0.0035) } else { 1. };
+            band(waist(s), -0.006, 0.0035).min(trim).max(waist(s)).max(leg(s))
+        }).snug(0.009).trim());
     }
 }
 

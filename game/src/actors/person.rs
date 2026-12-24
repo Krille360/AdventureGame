@@ -80,6 +80,8 @@ pub struct Wear {
     pub hold: u8,
     /// Keep a separate foundation layer when an outer piece replaces it.
     pub underwear: bool,
+    /// Independently chosen foundation cuts, upper then lower.
+    pub lingerie: [u8; 2],
 }
 impl Extra {
     pub fn tail(&self) -> bool {
@@ -88,7 +90,7 @@ impl Extra {
 }
 impl Default for Wear {
     fn default() -> Self {
-        Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, underwear: false }
+        Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, underwear: false, lingerie: [0; 2] }
     }
 }
 impl Default for Extra {
