@@ -90,7 +90,16 @@ impl Studio {
         }
     }
 }
+/// Something in a hand on its way to a mouth.
+pub struct Meal {
+    pub mesh: gl::Mesh,
+    pub handle: f32,
+    pub top: f32,
+    pub rim: f32,
+}
 pub struct Assets {
+    #[allow(clippy::type_complexity)]
+    meals: RefCell<HashMap<(String, bool), Option<&'static Meal>>>,
     wares: [gl::Mesh; 3],
     #[allow(clippy::type_complexity)]
     kept: RefCell<HashMap<String, Vec<(usize, &'static gl::Mesh)>>>,
@@ -578,7 +587,7 @@ impl Assets {
         door.cube(v3(29.56,1.22,24.),v3(1.51,2.44,0.11),hex(0x955337),mat::WOOD);
         for y in [0.26,2.18] { door.next().cube(v3(29.56,y,24.),v3(1.5,0.1,0.14), timber,mat::WOOD); }
         door.next().ball(v3(30.08,1.1,23.90),Vec3::ONE*0.085,hex(0xe2af55),mat::METAL,12);
-        Assets { sword_lengths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), skins: Default::default() }
+        Assets { sword_lengths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), meals: Default::default(), skins: Default::default() }
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)
@@ -605,6 +614,16 @@ impl Assets {
         }
         let m: &'static Rc<gl::Mesh> = Box::leak(Box::new(self.models.get(name).still(colour)));
         self.kept.borrow_mut().entry(name.into()).or_default().push((colour, m));
+        m
+    }
+    /// Food and drink the way it is held, made with more care when the settings ask for it.
+    pub fn meal(&self, name: &str, fine: bool) -> Option<&'static Meal> {
+        let key = (name.to_string(), fine);
+        if let Some(m) = self.meals.borrow().get(&key) {
+            return *m;
+        }
+        let m = crate::world::wares::held(name, 1 + fine as usize).map(|h| &*Box::leak(Box::new(Meal { mesh: h.mesh.upload(), handle: h.handle, top: h.top, rim: h.rim })));
+        self.meals.borrow_mut().insert(key, m);
         m
     }
     pub fn skins(&self) -> &gl::Texture {

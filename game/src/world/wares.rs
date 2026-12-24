@@ -716,3 +716,170 @@ pub fn stall(trade: Trade, seed: u32, care: Care) -> Builder {
     }
     b
 }
+
+/// Something to eat or drink in a hand. It stands along y with the grip at nought, and the end that goes to the mouth is up.
+pub struct Held {
+    pub mesh: Builder,
+    /// How thick it is where the fingers close.
+    pub handle: f32,
+    /// How far up the mouth is, and how far from the middle the lips are: they go to the rim of a mug, not to its foam.
+    pub top: f32,
+    pub rim: f32,
+}
+pub fn held(name: &str, care: Care) -> Option<Held> {
+    let mut b = Builder::new();
+    let set = |b: &mut Builder, p: Vec3, q: Quat| { b.push(Mat4::trs(p, q, Vec3::ONE)); };
+    let lying = Quat::axis(v3(1., 0., 0.), -PI * 0.5);
+    let sides = pick(care, [8, 20, 44]);
+    let (handle, top, rim) = match name {
+        "apple" | "pear" | "orange" | "plum" | "grapes" => {
+            let k = ["apple", "pear", "orange", "plum", "grapes"].iter().position(|n| *n == name).unwrap_or(0);
+            let r = [0.040, 0.036, 0.040, 0.030, 0.028][k];
+            if k == 4 {
+                // held by its stalk, the grapes hanging up towards the mouth
+                set(&mut b, v3(0., 0.065, -r * 0.8), Quat::axis(v3(1., 0., 0.), PI * 0.5));
+            } else {
+                set(&mut b, v3(0., -r * 0.90, 0.), Quat::ID);
+            }
+            fruit(&mut b, [0, 2, 3, 4, 5][k], r, 1.3, care);
+            b.pop();
+            [(0.036, 0.034, 0.0), (0.034, 0.046, 0.0), (0.036, 0.034, 0.0), (0.028, 0.026, 0.0), (0.012, 0.105, 0.0)][k]
+        }
+        "carrot" => {
+            set(&mut b, v3(0., -0.030, 0.0), lying);
+            vegetable(&mut b, 0, 0.042, 1.0, care);
+            b.pop();
+            (0.017, 0.080, 0.0)
+        }
+        "cabbage" | "onion" => {
+            let r = if name == "onion" { 0.036 } else { 0.052 };
+            set(&mut b, v3(0., -r * 0.9, 0.), Quat::ID);
+            vegetable(&mut b, if name == "onion" { 3 } else { 2 }, r, 1.0, care);
+            b.pop();
+            (0.036, r * 0.9, 0.0)
+        }
+        "bread" => {
+            set(&mut b, v3(0., 0.030, -0.034), lying);
+            bread(&mut b, 0, 0.078, 1.0, care);
+            b.pop();
+            (0.034, 0.115, 0.0)
+        }
+        "cheese" => {
+            // the point of the wedge goes first
+            set(&mut b, v3(0., 0.10, -0.030), Quat::axis(v3(1., 0., 0.), PI * 0.5));
+            dairy(&mut b, 1, 0.125, 0.3, care);
+            b.pop();
+            (0.032, 0.095, 0.0)
+        }
+        "slice" => {
+            // a piece of pie: crust in the hand, the tip at the mouth
+            let (a, l, h) = (0.42f32, 0.15f32, 0.036f32);
+            let p = |t: f32, d: f32, y: f32| v3((t * a).sin() * d, 0.105 - (t * a).cos() * d, y);
+            let n = pick(care, [2, 5, 12]);
+            for i in 0..n {
+                let (u, v) = (i as f32 / n as f32 * 2.0 - 1.0, (i + 1) as f32 / n as f32 * 2.0 - 1.0);
+                b.next();
+                b.part = 11;
+                b.tri([p(0., 0., h), p(u, l, h), p(v, l, h)], hex(0xc98a48), mat::CRUST);
+                b.tri([p(v, l, 0.), p(u, l, 0.), p(0., 0., 0.)], hex(0xb87a3c), mat::CRUST);
+                b.part = 60;
+                b.next().tube(&[(p(u, l, h * 0.6), h * 0.42, hex(0xb87434)), (p(v, l, h * 0.6), h * 0.42, hex(0xb87434))], pick(care, [4, 7, 14]), mat::CRUST);
+            }
+            for t in [-1.0f32, 1.0] {
+                let q = [p(t, 0., 0.), p(t, l, 0.), p(t, l, h), p(t, 0., h)];
+                let q = if t > 0.0 { [q[3], q[2], q[1], q[0]] } else { q };
+                b.next().quad(q, hex(0x8a3f3a), mat::FRUIT);
+                b.quad([q[3], q[2], q[1], q[0]], hex(0x8a3f3a), mat::FRUIT);
+            }
+            (0.024, 0.100, 0.0)
+        }
+        "fish" => {
+            b.next().bar(v3(0., -0.10, 0.), v3(0., 0.20, 0.), 0.006, 0.004, pick(care, [4, 7, 14]), hex(0xa07a50), mat::WOOD);
+            set(&mut b, v3(0., 0.115, -0.016), lying);
+            fish(&mut b, 1, 0.21, 1.0, care);
+            b.pop();
+            (0.012, 0.195, 0.0)
+        }
+        "meat" => {
+            b.next().lathe(Vec3::ZERO, &[(0.0, -0.066), (0.015, -0.062), (0.017, -0.046), (0.010, -0.034), (0.011, 0.045)], pick(care, [5, 10, 22]), hex(0xeee2cc), mat::PEEL);
+            let n = pick(care, [5, 11, 22]);
+            let prof = arc(n, |a| (a.sin().max(0.0).powf(0.85) * 0.043 * (0.72 + 0.28 * ease(0.1, 0.65, a / PI)), 0.095 - a.cos() * 0.070));
+            turned(&mut b, &prof, sides, mat::CRUST, |t, a| hex(0xa0562c).mix(hex(0x5e2c18), (0.5 + 0.5 * (a * 3.0 + t * 9.0).sin()) * 0.6), None);
+            (0.013, 0.155, 0.0)
+        }
+        "skewer" => {
+            b.next().bar(v3(0., -0.10, 0.), v3(0., 0.225, 0.), 0.0045, 0.003, pick(care, [4, 6, 12]), hex(0xa07a50), mat::WOOD);
+            for i in 0..5 {
+                let c = [hex(0x8a4a2c), hex(0xd9a441), hex(0x9a5a34), hex(0xb8452f), hex(0x8a4a2c)][i];
+                b.next().ball(v3(0., 0.055 + i as f32 * 0.036, 0.), v3(0.024, 0.017, 0.022), c, mat::CRUST, pick(care, [4, 8, 16]));
+            }
+            (0.012, 0.205, 0.0)
+        }
+        "egg" | "dumpling" | "riceball" => {
+            let c = [("egg", 0xf3e6cf), ("dumpling", 0xf0e6d8), ("riceball", 0xf7f3ea)].iter().find(|n| n.0 == name).map_or(hex(0xffffff), |n| hex(n.1));
+            b.next().ball(Vec3::ZERO, v3(0.030, 0.036, 0.030), c, mat::PEEL, pick(care, [5, 10, 20]));
+            if name == "riceball" {
+                b.next().lathe(Vec3::ZERO, &[(0.0315, -0.018), (0.0325, 0.0), (0.0315, 0.012)], sides, hex(0x2f3a34), mat::CLOTH);
+            }
+            (0.028, 0.030, 0.0)
+        }
+        "leaf" => {
+            for i in 0..5 {
+                let a = i as f32 * 1.26;
+                leaf(&mut b, v3(0., 0.01, 0.), a, 0.085, 0.022, hex(0x5f9a4a).lit(0.85 + 0.08 * i as f32), care.max(1));
+            }
+            b.next().bar(v3(0., -0.06, 0.), v3(0., 0.015, 0.), 0.005, 0.004, 6, hex(0x5b8a48), mat::PLAIN);
+            (0.012, 0.045, 0.0)
+        }
+        "bowl" => {
+            // cupped from below; one drinks from the edge
+            let c = hex(0xa8643c);
+            turned(&mut b, &[(0.0, -0.036), (0.030, -0.036), (0.034, -0.026), (0.052, 0.004), (0.061, 0.034), (0.063, 0.038), (0.058, 0.037), (0.045, 0.010), (0.0, 0.0)], sides, mat::GLAZE, |t, _| if (0.80..0.90).contains(&t) { hex(0xe8d8b8) } else { c }, None);
+            b.next().lathe(v3(0., 0.021, 0.), &[(0.053, 0.0), (0.0, 0.001)], sides, Rgb(255, 255, 255), mat::GILL);
+            (0.040, 0.038, 0.060)
+        }
+        "mug" => {
+            // staves held together by two hoops
+            let staves = 10.0;
+            turned(&mut b, &[(0.0, -0.050), (0.036, -0.050), (0.0385, -0.045), (0.0375, 0.0), (0.0385, 0.046), (0.0365, 0.050), (0.0335, 0.048), (0.0325, 0.030)], pick(care, [10, 20, 60]), mat::WOOD, |_, a| hex(0x9a6a40).lit(0.88 + 0.16 * ((a / TAU * staves).floor() * 2.4).sin().abs()), Some((staves, 0.22)));
+            for y in [-0.034, 0.030] {
+                b.next().lathe(v3(0., y, 0.), &[(0.0385, -0.006), (0.0402, -0.005), (0.0402, 0.005), (0.0385, 0.006)], sides, hex(0x5a545e), mat::METAL);
+            }
+            // the ear points away from the palm
+            let n = pick(care, [4, 9, 18]);
+            let ear: Vec<(Vec3, f32, Rgb)> = (0..=n).map(|i| i as f32 / n as f32 * PI).map(|a| (v3(-0.037 - a.sin() * 0.030, a.cos() * 0.030, 0.), 0.0055, hex(0x7a5236))).collect();
+            b.next().tube(&ear, pick(care, [4, 7, 14]), mat::WOOD);
+            // drink, with foam on it
+            b.next().lathe(v3(0., 0.040, 0.), &[(0.0335, 0.0), (0.0, 0.002)], sides, hex(0xf2e8cf), mat::PEEL);
+            for i in 0..pick(care, [0, 7, 16]) {
+                let a = i as f32 * 2.39996;
+                let d = 0.026 * (i as f32 / 16.0).sqrt();
+                b.next().ball(v3(a.sin() * d, 0.041, a.cos() * d), v3(0.008, 0.005, 0.008), hex(0xfbf4e4), mat::PEEL, pick(care, [3, 5, 9]));
+            }
+            (0.0395, 0.050, 0.0365)
+        }
+        "jug" => {
+            turned(&mut b, &[(0.0, -0.072), (0.034, -0.072), (0.044, -0.050), (0.043, -0.020), (0.029, 0.018), (0.024, 0.042), (0.031, 0.062), (0.028, 0.060), (0.021, 0.040)], sides, mat::GLAZE, |t, _| if (0.55..0.60).contains(&t) { hex(0x5b8fc4) } else { hex(0xe0d6c4) }, None);
+            (0.027, 0.062, 0.030)
+        }
+        "mushroom" => {
+            set(&mut b, v3(0., -0.030, 0.), Quat::ID);
+            vegetable(&mut b, 5, 0.040, 1.0, care);
+            b.pop();
+            (0.016, 0.034, 0.0)
+        }
+        "waterskin" => {
+            turned(&mut b, &[(0.0, -0.170), (0.030, -0.166), (0.058, -0.135), (0.062, -0.095), (0.044, -0.050), (0.017, -0.022), (0.013, 0.014), (0.016, 0.018), (0.016, 0.030), (0.010, 0.030)], sides, mat::CLOTH, |t, _| if t > 0.88 { hex(0xe6dcc4) } else { hex(0x7a5236).lit(0.86 + 0.2 * t) }, Some((2.0, 0.18)));
+            for y in [-0.024, -0.016] {
+                b.next().lathe(v3(0., y, 0.), &[(0.017, -0.003), (0.0215, 0.0), (0.017, 0.003)], sides, hex(0x3a2d33), mat::CLOTH);
+            }
+            (0.016, 0.030, 0.011)
+        }
+        "bottle" => {
+            turned(&mut b, &[(0.0, -0.110), (0.030, -0.110), (0.046, -0.092), (0.048, -0.066), (0.034, -0.036), (0.016, -0.018), (0.014, 0.018), (0.018, 0.022), (0.017, 0.030), (0.011, 0.030), (0.010, 0.012)], sides, mat::GLAZE, |t, _| if t < 0.52 { Rgb(255, 255, 255) } else { hex(0xc9d8d4) }, None);
+            (0.016, 0.030, 0.012)
+        }
+        _ => return None,
+    };
+    Some(Held { mesh: b, handle, top, rim })
+}

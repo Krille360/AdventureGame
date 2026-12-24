@@ -402,15 +402,23 @@ impl Person {
                 let lip=b.skull-v3(0.,rig.at.head,0.)+
                     v3(0.,-0.062+(b.b.mouth_y-0.5)*0.013-if b.b.female {0.}else{0.005},if b.b.muzzle {0.137}else{0.084})*b.big;
                 let mouth=m[HEAD].point(lip);
-                let lift=if drink {ease(0.,0.53,t)*(1.-ease(1.09,1.49,t))} else {ease(0.,0.43,t)*(1.-ease(0.87,1.29,t))};
-                let tilt=if drink {ease(0.41,0.84,t)*(1.-ease(1.0,1.36,t))} else {0.};
+                // The hand takes hold in front of the belt, and what is in it stays upright all the way up to the lips.
+                // Only there is it tipped, around the lips and not around the hand, so that nothing is spilt.
+                let end=if drink {1.5}else{1.32};
+                let lift=ease(0.,0.17,t)*(1.-ease(end-0.20,end,t));
+                let up=if drink {ease(0.08,0.50,t)*(1.-ease(1.14,1.42,t))} else {ease(0.06,0.43,t)*(1.-ease(0.87,1.20,t))};
+                let tilt=if drink {ease(0.46,0.86,t)*(1.-ease(1.02,1.22,t))} else {0.};
                 let bite=if eat {ease(0.45,0.60,t)*(1.-ease(0.61,0.8,t))} else {0.};
-                let item=world*Quat::axis(x,if drink {-0.30-1.63*tilt}else{-0.83});
+                let back=if drink {-0.06*up-(if self.anim.rim>0.05 {0.95}else{1.45})*tilt} else {-0.83*up};
+                let item=world*Quat::axis(x,back);
                 let wrist=item*Quat::axis(x,-PI*0.5);
-                let centre=mouth-item.rot(Vec3::Y*self.anim.bite_offset)+world.rot(v3(-0.02*bite, -0.065*bite,0.012+0.07*bite));
+                let lips=mouth+world.rot(v3(-0.02*bite, -0.065*bite,0.012+0.07*bite));
+                let there=lips-item.rot(v3(0.,self.anim.bite_offset,-self.anim.rim));
+                let waist=m[CHEST].pos()+world.rot(v3(-0.13,-0.16,0.30))*(1.0+0.12*(b.big-1.0));
+                let centre=waist.lerp(there,up)+world.rot(v3(0.,0.,1.))*(0.05*(up*PI).sin());
                 let target=centre-wrist.rot(self.socket(false))-m[ARM_R].pos();
-                reach(&mut pose,ARM_R,chest,lengths,target,world.rot(v3(-0.68,-1.,0.35)),wrist,lift);
-                if eat && lift>0.8 { self.anim.talking=0.16; }
+                reach(&mut pose,ARM_R,chest,lengths,target,world.rot(v3(-0.62,-1.,0.10)),wrist,lift);
+                if eat && up>0.8 { self.anim.talking=0.16; }
             } else {
                 let (raise,draw,kick)=self.anim.archery();
                 let pitch=self.anim.pitch*raise;

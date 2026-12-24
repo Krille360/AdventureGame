@@ -140,6 +140,8 @@ pub struct Fighter {
     pub grip: f32,
     pub tool: &'static str,
     pub eats: &'static str,
+    /// The colour of what is in the bottle or the bowl.
+    pub sips: u32,
     pub umbrella: Option<&'static str>,
     /// What wore the hero down when nobody did.
     pub bane: &'static str,
@@ -207,7 +209,7 @@ impl Fighter {
             id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
             slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, rush: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
-            helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None,
+            helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None,
         };
         if ai {
             f.slots = ["rmb", "z", "x", "c", "q"].iter().filter_map(|k| LIBRARY.iter().find(|t| t.cls == c.id && t.k == *k).map(|t| (*k, t.id))).collect();
@@ -1177,9 +1179,8 @@ impl Play {
                 else if !f.eats.is_empty() { format!("held.{}", f.eats) }
                 else { super::scene::weapon_of(class.id, f.tiers[0]) };
             p.anim.handle = if a.models.has(&handle) { a.models.get(&handle).handle.max(0.012) } else { 0.016 };
-            if !f.eats.is_empty() && a.models.has(&handle) {
-                let (lo,hi)=a.models.get(&handle).span();
-                p.anim.bite_offset=if p.anim.playing(&clips::DRINK) || f.eats=="mug" {hi.y.clamp(0.025,0.19)} else {(hi.y-(hi.y-lo.y)*0.13).clamp(0.03,0.17)};
+            if let Some(m) = (!f.eats.is_empty()).then(|| a.meal(f.eats, false)).flatten() {
+                (p.anim.handle, p.anim.bite_offset, p.anim.rim) = (m.handle, m.top, m.rim);
             }
             if class.id=="hunter" && f.eats.is_empty() && f.tool.is_empty() {
                 p.anim.grip=knife;

@@ -235,7 +235,8 @@ impl Play {
         self.work = Some(Work::Eat(id.to_string()));
         let c = if matches!(it.kind, "drink" | "jar" | "bowl") { &DRINK } else { &EAT };
         let yaw = self.men[0].yaw;
-        self.men[0].eats = hand(it.kind);
+        self.men[0].eats = if it.id == "stew" { "bowl" } else { hand(it.kind) };
+        self.men[0].sips = it.colour;
         self.act(0, "do.eat", c, Do { face: Some(yaw), walk: 0.55, lock: 1.05, at: vec![(0.45, 0), (0.8, 1)], ..Default::default() });
         true
     }
@@ -255,6 +256,7 @@ impl Play {
         self.work = Some(Work::Drink(id.to_string()));
         let yaw = p.yaw;
         self.men[0].eats = "bottle";
+        self.men[0].sips = it.colour;
         self.act(0, "do.drink", &DRINK, Do { face: Some(yaw), walk: 0.7, lock: 0.7, speed: 1.35, at: vec![(0.85, 0)], ..Default::default() });
     }
     /// Flowers for everybody nearby.
@@ -580,14 +582,15 @@ impl Play {
     }
 }
 /// How different sorts of food are held.
-fn hand(kind: &str) -> &'static str {
+fn hand(kind: &'static str) -> &'static str {
     match kind {
         "meat" | "roast" | "feast" => "meat",
-        "skewer" | "carrot" => "skewer",
-        "bread" | "cheese" | "plate_f" | "pie" | "pancake" => "bread",
-        "fish" => "fish",
-        "drink" | "jar" | "bowl" | "noodles" | "ice" => "mug",
+        "plate_f" | "pie" | "pancake" => "slice",
+        "drink" => "mug",
+        "jar" => "jug",
+        "bowl" | "noodles" | "ice" | "jelly" => "bowl",
         "herb" | "leaf" => "leaf",
+        "skewer" | "carrot" | "bread" | "cheese" | "fish" | "mushroom" | "egg" | "dumpling" | "riceball" | "pear" | "orange" | "plum" | "grapes" | "cabbage" | "onion" => kind,
         _ => "apple",
     }
 }

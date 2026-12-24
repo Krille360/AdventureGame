@@ -377,11 +377,16 @@ impl Play {
             self.parasol(s, p, u, p.anim.carry);
         }
         if !f.tool.is_empty() || !f.eats.is_empty() {
-            let (name, bone) = if f.tool.is_empty() { (format!("held.{}", f.eats), HAND_R) } else { (format!("tool.{}", f.tool.trim_start_matches("tool.")), WEAPON) };
-            if self.a.models.has(&name) {
-                let grip = if bone == HAND_R {
-                    p.hold(HAND_R) * Mat4::trs(p.socket(false), Quat::axis(v3(1.,0.,0.),PI*0.5),Vec3::ONE)
-                } else { p.hold(WEAPON) };
+            let name = format!("tool.{}", f.tool.trim_start_matches("tool."));
+            if f.tool.is_empty() {
+                if let Some(m) = self.a.meal(f.eats, self.graphics.surfaces > 4) {
+                    let grip = p.hold(HAND_R) * Mat4::trs(p.socket(false), Quat::axis(v3(1.,0.,0.),PI*0.5),Vec3::ONE);
+                    contact(s, grip, false, p.anim.handle);
+                    let c = hex(f.sips);
+                    s.fixed.push(Fixed { two_sided: true, flash: [c.0 as f32 / 255.0, c.1 as f32 / 255.0, c.2 as f32 / 255.0, -1.0], ..still(&m.mesh, grip, p.pos, 2.5) });
+                }
+            } else if self.a.models.has(&name) {
+                let grip = p.hold(WEAPON);
                 contact(s, grip, false, p.anim.handle);
                 s.fixed.push(still(self.a.mesh(&name, 0), grip, p.pos, 2.5));
             }
