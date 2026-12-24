@@ -40,23 +40,21 @@ jobs:
         with:
           path: release-files
           merge-multiple: true
-      - name: Publish Fletching update
+      - name: Publish Extreme update
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
-          tag=v0.7.0-fletching
+          tag=v0.8.0-extreme
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Release already exists"
             exit 0
           fi
           gh release create "$tag" release-files/eldoria release-files/eldoria.exe \
-            --target "$RELEASE_SHA" --title "Eldoria v0.7.0 Fletching" \
-            --notes "Hunters start with 50 arrows. Craft replacements or buy them from the smith, and switch to a knife for close combat. Bow animations now follow the draw and release. Mages spend mana on spells and can recover it by resting or drinking a mana potion.
+            --target "$RELEASE_SHA" --title "Eldoria v0.8.0 Extreme" \
+            --notes "Low, Medium and High now use the former Medium, High and Ultra settings. Ultra and Extreme add denser terrain, finer hair detail and more facial depth. Adjust screen-space contact shadows and bloom independently. Anti-aliasing now accounts for the output pixel size when downsampling.
 
-          The character designer groups controls by feature and lets you choose underwear pieces independently. Single, twin, half-up and crown braids now weave continuous locks from the scalp. Front locks fall over the shoulders, with revised hair placement around ears.
-
-          Eating and drinking animations now bring food, water and potions to the mouth.
+          The character creator has larger, more expressive mouths and a tapered crop. Hair follows the shape of the ears more closely, and Beastfolk ear bases follow the curvature of the skull.
 
           Choose eldoria.exe for Windows or eldoria for Linux. On Linux, run chmod +x eldoria before launching."
