@@ -125,6 +125,14 @@ pub struct Cut {
     pub pleats: f32,
     pub part: u8,
 }
+/// Limit bending along a short skirt seam in hip space. A running thigh
+/// can lift the hem, but cannot turn successive rows back over one another.
+fn limit_fold(p: Vec3, above: Vec3, home: Vec3, up: Vec3, length: f32, row: f32) -> Vec3 {
+    let rise = (p - home).dot(up) - length * 0.105;
+    let fold = (p - above).dot(up) + row * 0.48;
+    p - up * rise.max(fold).max(0.)
+}
+
 impl Drape {
     /// `f` gives the resting shape in the bone: across from 0 to 1, down from 0 to 1.
     pub fn new(c: Cut, f: impl Fn(f32, f32) -> Vec3) -> Drape {
@@ -217,6 +225,16 @@ impl Drape {
             }
             self.old.copy_from_slice(&self.p);
         }
+        // Carry most of the short garment with the moving pelvis. Move both
+        // samples equally, so this translation does not become extra velocity.
+        let short = self.kind == Kind::Skirt && self.pins[0].y - self.rest[(h - 1) * w].y <= 0.33;
+        if short {
+            let carry = self.pins.iter().enumerate().fold(Vec3::ZERO, |d, (i, pin)| d + (m.point(*pin) - self.p[i])) * (0.82 / w as f32);
+            for i in w..self.p.len() {
+                self.p[i] += carry;
+                self.old[i] += carry;
+            }
+        }
         let steps = (dt / 0.0085).ceil().clamp(1.0, 5.0) as usize;
         let sd = (dt / steps as f32).min(0.012);
         let centre = m.point(Vec3::ZERO);
@@ -269,6 +287,11 @@ impl Drape {
                     if self.kind == Kind::Skirt {
                         // each column keeps its own direction from the hips and lies outside the leg that reaches farthest there
                         let home = m.point(self.rest[i]);
+                        if short {
+                            let length = self.pins[i % w].y - self.rest[i].y;
+                            let row = self.rest[i - w].y - self.rest[i].y;
+                            p = limit_fold(p, self.p[i - w], home, up, length, row);
+                        }
                         let axis = centre + up * (p - centre).dot(up);
                         let to = home - (centre + up * (home - centre).dot(up));
                         let to = to.norm();
@@ -449,6 +472,23 @@ impl Strands {
                 let turn = Mat4::trs(p[i], q, Vec3::ONE) * Mat4::at(-head.point(rest[i]));
                 out[k * (rest.len() - 1) + i] = turn * *head;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_hem_does_not_invert_when_the_hips_turn() {
+        for up in [Vec3::Y, v3(0.6, 0.8, 0.), -Vec3::Y] {
+            let home = v3(2., 3., 1.);
+            let above = home + up * 0.03;
+            let p = limit_fold(home + up * 0.12, above, home, up, 0.22, 0.03);
+            assert!((p - above).dot(up) < -0.014);
+            assert!((p - home).dot(up) <= 0.024);
+            assert_eq!(limit_fold(home, above, home, up, 0.22, 0.03), home);
         }
     }
 }
