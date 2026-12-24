@@ -15,6 +15,17 @@ pub enum Shot2 {
     Figure,
     /// Somebody of a class in the middle of what they do.
     Class,
+    /// Crops for the fitting room, always shown without weapons.
+    Ensemble,
+    Upper,
+    Waist,
+    Lower,
+    Feet,
+}
+impl Shot2 {
+    fn sample(self) -> bool {
+        matches!(self, Self::Ensemble | Self::Upper | Self::Waist | Self::Lower | Self::Feet)
+    }
 }
 struct Wish {
     name: String,
@@ -83,10 +94,10 @@ impl Stage {
     }
 }
 fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> gl::Texture {
-    let stance = if w.kind == Shot2::Bust || matches!(w.cls, "hunter" | "alchemist") { Stance::None } else { stance_of(crate::play::kinds::class(w.cls).stance) };
+    let stance = if w.kind.sample() || w.kind == Shot2::Bust || matches!(w.cls, "hunter" | "alchemist") { Stance::None } else { stance_of(crate::play::kinds::class(w.cls).stance) };
     let (skull, k) = (cast.body.skull.y, cast.look.scale());
     let mut p = Person::new(cast, stance, 0.31);
-    p.anim.grip = w.kind != Shot2::Bust;
+    p.anim.grip = !w.kind.sample() && w.kind != Shot2::Bust;
     p.anim.blink = 9.0;
     let ready = w.kind == Shot2::Class;
     let mut t = 1.0;
@@ -99,7 +110,11 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
         _ if w.cls == "hunter" => 0.8,
         _ => 0.38,
     };
-    step(&mut p, 40, 0.03);
+    if w.kind.sample() {
+        step(&mut p, 8, 0.03);
+    } else {
+        step(&mut p, 40, 0.03);
+    }
     if w.kind == Shot2::Class {
         let (c, at): (&'static Clip, f32) = match w.cls {
             "knight" => (&CHOP, 0.3),
@@ -116,11 +131,20 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
     }
     let mut s = Scene::default();
     p.draw(&mut s, 1.0, v3(0., 1.5, 3.));
-    if w.kind != Shot2::Bust && !w.cls.is_empty() {
+    if !w.kind.sample() && w.kind != Shot2::Bust && !w.cls.is_empty() {
         arms(a, &mut s, &p, w.cls, w.tier, Arms { out: if w.kind == Shot2::Figure { matches!(w.cls, "mage" | "alchemist") } else { w.cls != "hunter" }, ready: w.kind != Shot2::Figure || w.cls != "knight", held: true });
     }
     let head = skull * k;
+    let sample = |height: f32, fov| {
+        let y = height * k;
+        ((128, 128), Camera { eye: v3(0., y + 0.14, 3.6), to: v3(0., y, 0.), fov }, 0xa2a39b)
+    };
     let (size, cam, back) = match w.kind {
+        Shot2::Ensemble => sample(0.94, 0.62),
+        Shot2::Upper => sample(1.31, 0.26),
+        Shot2::Waist => sample(0.94, 0.225),
+        Shot2::Lower => sample(0.62, 0.36),
+        Shot2::Feet => sample(0.32, 0.25),
         Shot2::Bust => ((220, 220), Camera { eye: v3(0.2, head + 0.04, 3.1), to: v3(0.0, head - 0.045, 0.0), fov: 0.165 }, 0x6d8fb0),
         Shot2::Figure => ((420, 600), Camera { eye: v3(0.0, 1.22, 5.6), to: v3(0.0, 0.94 * k, 0.0), fov: 0.415 }, 0x0d2747),
         Shot2::Class => ((330, 330), Camera { eye: v3(0.0, 1.45, 4.4), to: v3(0.0, 1.14 * k, 0.0), fov: 0.40 }, match w.cls {

@@ -607,7 +607,7 @@ impl Maker {
         match self.page {
             0 => self.people(ui, x, &mut y, w),
             1 => self.face(ui, x, &mut y, w),
-            2 => self.clothes(ui, x, &mut y, w),
+            2 => self.clothes(ui, stage, x, &mut y, w),
             _ => self.classes(ui, stage, x, &mut y, w),
         }
         self.high = y - y0 + 10.0;
@@ -878,6 +878,7 @@ impl Maker {
             if ui.pressed(r) {
                 self.cls = i;
                 self.armed = false;
+                if self.look.wear.own == 0 { self.look.wear.hat = k.id == "mage"; }
                 if !self.dyed && self.look.wear.own == 0 {
                     let (coat, cape, scarf) = dyes(k.id);
                     self.look.main = hex(coat);

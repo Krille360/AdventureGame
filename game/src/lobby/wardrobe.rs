@@ -106,6 +106,37 @@ impl Item {
         }
         w.own == 2 && slots(w) == SETS[(self.id - 2) as usize].outfit(look.build.female)
     }
+    /// A fixed model per cut keeps dye changes and slider drags out of the
+    /// portrait queue. Only the large mirror uses the player's live measurements.
+    fn picture(self, ui: &mut Ui, stage: &mut Stage, r: Rect, cls: usize, female: bool) {
+        let class_key = if self.kind == SET { cls } else { 0 };
+        let key = format!("card.rack.{female}.{class_key}.{}.{}", self.kind, self.id);
+        if ui.has_picture(&key) {
+            ui.picture(r, &key, [0., 1., 1., 0.], [1.; 4]);
+            return;
+        }
+        ui.fill(r, tint(0xcbbd9f, 1.));
+        ui.icon(r.inset(10.), self.icon(), 1.8, tint(INK, 1.));
+        if stage.busy() { return; }
+        let mut sample = Look {
+            build: Build { female, ..Default::default() },
+            style: if female { hair::Style::Bob } else { hair::Style::Short },
+            wear: base_layer(false),
+            ..Default::default()
+        };
+        let crop = match (self.kind, self.id) {
+            (SET, _) => Shot2::Ensemble,
+            (TOP, _) => Shot2::Upper,
+            (SHOE, _) => Shot2::Feet,
+            (BOTTOM, 0..=4 | 6..=10 | 13) => Shot2::Waist,
+            _ => Shot2::Lower,
+        };
+        if self.kind == LEG || self.kind == SHOE {
+            sample.wear.bottom = 6;
+        }
+        try_on(&mut sample, cls, self);
+        stage.want(&key, &fighter::attire(&sample, CLASSES[cls].id, 0), "", 0, crop);
+    }
     fn icon(self) -> &'static str {
         match (self.kind, self.id) {
             (SET, _) => "M5 8L12 4L16 9L20 4L27 8L24 15L21 13L21 19L25 28H7L11 19V13L8 15ZM11 18H21M14 13H18",
@@ -151,7 +182,7 @@ fn try_on(look: &mut Look, cls: usize, item: Item) {
 }
 
 impl Maker {
-    pub(super) fn clothes(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
+    pub(super) fn clothes(&mut self, ui: &mut Ui, stage: &mut Stage, x: f32, y: &mut f32, w: f32) {
         let female = self.look.build.female;
         let b = &mut self.closet;
         if !female && b.kind == LEG {
@@ -222,7 +253,7 @@ impl Maker {
             let over = ui.over(r);
             let ink = if active { PAPER } else { INK };
             ui.panel(r, 5., tint(if active { INK } else if over { 0xf9eccd } else { PAPER2 }, 1.));
-            ui.icon(rect(r.x + 8., r.y + 8., 23., 23.), item.icon(), 1.8, tint(if active { 0xf2c989 } else { RED }, 1.));
+            item.picture(ui, stage, rect(r.x + 5., r.y + 5., 56., 56.), self.cls, female);
             let label = match (item.kind, item.id) {
                 (SET, n) if n >= 2 => class(SETS[(n - 2) as usize].id).name,
                 (SET, _) => "Full outfit",
@@ -231,12 +262,20 @@ impl Maker {
                 (LEG, _) => "Legwear",
                 _ => "Shoes",
             };
-            ui.text(r.x + 37., r.y + 24., BODY, 12.5, Align::Left, tint(ink, 0.86), label);
+            ui.text(r.x + 68., r.y + 21., BODY, 12., Align::Left, tint(ink, 0.86), label);
             if active {
                 ui.icon(rect(r.x + width - 27., r.y + 9., 18., 18.), "M6 17L13 24L26 8", 3., tint(0xf2c989, 1.));
             }
-            let size = 14.0 * ((width - 20.) / ui.width(BOLD, 14., item.name)).min(1.);
-            ui.text(r.x + 10., r.y + 51., BOLD, size, Align::Left, tint(ink, 1.), item.name);
+            let area = width - 74.;
+            let split = item.name.match_indices(' ').min_by_key(|(i, _)| i.abs_diff(item.name.len() / 2));
+            if let Some((at, _)) = split.filter(|_| ui.width(BOLD, 13., item.name) > area) {
+                for (line, dy) in [(&item.name[..at], 39.), (&item.name[at + 1..], 55.)] {
+                    let size = 13. * (area / ui.width(BOLD, 13., line)).min(1.);
+                    ui.text(r.x + 68., r.y + dy, BOLD, size, Align::Left, tint(ink, 1.), line);
+                }
+            } else {
+                ui.text(r.x + 68., r.y + 46., BOLD, 13., Align::Left, tint(ink, 1.), item.name);
+            }
             if ui.pressed(r) {
                 pick = Some(item);
             }

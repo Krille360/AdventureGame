@@ -61,8 +61,10 @@ pub struct L {
 }
 impl L {
     pub fn look(&self, seed: u32) -> Look {
+        // Keep the same proportions for a resident across visits and portraits.
+        let mut r = Rng::new(seed);
         Look {
-            build: Build { female: self.female, race: self.race, bust: self.bust, hips: self.hips, seat: self.seat, muscle: self.muscle, jaw: if self.female { 0.45 } else { 0.55 }, ..Default::default() },
+            build: Build { bust_width: r.range(0.22, 0.78), projection: r.range(0.24, 0.76), spacing: r.range(0.28, 0.72), drape: r.range(0.18, 0.82), female: self.female, race: self.race, bust: self.bust, hips: self.hips, seat: self.seat, muscle: self.muscle, jaw: if self.female { 0.45 } else { 0.55 }, ..Default::default() },
             skin: hex(self.skin),
             hair: hex(self.hair),
             iris: hex(self.iris),

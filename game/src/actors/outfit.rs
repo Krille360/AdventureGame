@@ -1244,6 +1244,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn layers_soften_relief_and_rigid_pieces_hide_it() {
+        let b = Body::new(Build::default());
+        let transfer = |top, bottom, underwear| {
+            let l = Look { wear: Wear { chosen: true, own: 2, top, bottom, underwear, ..Default::default() }, ..Default::default() };
+            dress_only(&b, &l).iter().map(|g| g.relief).fold(0.0, f32::max)
+        };
+        assert_eq!(transfer(7, 11, false), 0.);
+        for (top, bottom) in [(18, 11), (7, 7)] {
+            assert!(transfer(top, bottom, false) > transfer(top, bottom, true));
+        }
+    }
+
+    #[test]
     fn mini_seams_stay_inside_the_waistband() {
         for hips in [0., 0.5, 1.] {
             for wide in [0., 1.] {

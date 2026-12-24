@@ -381,6 +381,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn fitting_room_mesh_and_hair_share_the_bone_budget() {
+        for (top, bottom, size) in [(BASE, BASE, 0.1), (18, 7, 0.9), (24, 0, 0.55)] {
+            let look = Look {
+                build: Build { bust: size, drape: size, seat: size, ..Default::default() },
+                wear: Wear { chosen: true, own: 2, top, bottom, legs: 0, shoes: 5, ..Default::default() },
+                ..Default::default()
+            };
+            let draft = Draft::new(look, 1.7);
+            assert!(LOOSE + draft.strands.len() * hair::LINKS <= BONES);
+            for model in [&draft.model, &draft.low] {
+                assert!(!model.idx.is_empty());
+                assert!(model.idx.iter().all(|&i| (i as usize) < model.verts.len()));
+                for vertex in &model.verts {
+                    assert!(vertex.v.pos.len().is_finite());
+                    assert!(vertex.bones.iter().all(|&i| (i as usize) < BONES));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn springs_are_bounded_settle_and_ignore_teleports() {
         for fps in [30., 60., 144.] {
             let dt = 1. / fps;
