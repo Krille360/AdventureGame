@@ -284,7 +284,7 @@ impl Play {
         self.close();
         self.men[0].pos = seat.pos;
         self.men[0].vel = Vec3::ZERO;
-        self.men[0].eats = "mug";
+        self.men[0].eats = "";
         self.work = Some(Work::Meal);
         self.act(0, "do.meal", &SITCHAIR, Do { face: Some(seat.yaw), walk: 0.0, still: true,
             speed: 2.0, lock: 8.8, at: vec![(2.0, 0), (6.0, 1)], ..Default::default() });

@@ -220,7 +220,7 @@ impl Fighter {
     }
     pub fn spell_cost(&self, base: f32) -> f32 {
         let cost = base * if self.buff("overload") { 0.5 } else { 1. };
-        if self.is("mage") { cost.max(12.) } else { cost }
+        if self.is("mage") { cost.max(12.).max((self.pool/12.).ceil()) } else { cost }
     }
     pub fn ammo(skill: &str) -> u32 {
         match skill {
@@ -328,7 +328,12 @@ impl Fighter {
         self.pos + v3(self.yaw.sin() * d, y, self.yaw.cos() * d)
     }
     pub fn muzzle(&self) -> Vec3 {
-        self.front(0.7, 1.45)
+        if self.is("hunter") {
+            if let Some(p)=self.person().filter(|p|p.anim.bow && p.anim.archery().0>0.8) {
+                return p.at(HAND_L,p.socket(true)+v3(-0.021,-0.05,0.028));
+            }
+        }
+        self.front(0.7, 1.45*self.look.stature_ratio())
     }
     /// The brews an alchemist can throw.
     pub fn brews(&self, s: Option<&Save>) -> Vec<&'static str> {
@@ -463,6 +468,7 @@ impl Play {
     pub fn act(&mut self, id: u32, skill: &'static str, clip: &'static Clip, o: Do) {
         let haste = if id == 0 { self.s.haste() } else { 1.0 };
         let f = self.mm(id);
+        if skill!="hunter.lmb" { f.draw=None; }
         let speed = o.speed * if f.buff("haste") { 1.35 } else { 1.0 } * haste;
         f.play(clip, speed);
         f.yaw = o.face.unwrap_or(f.aim_yaw);
@@ -535,9 +541,9 @@ impl Play {
         if !self.use_skill(id, sid) {
             return;
         }
-        if me && ammo > 0 && sid != "hunter.lmb" { self.s.shoot(ammo); }
+
         let f = self.mm(id);
-        if f.is("hunter") && sid != "hunter.lmb" { f.draw = None; }
+
         f.energy = (f.energy - energy).max(0.);
         f.recovery_delay = if key == "dodge" { 1.65 } else { 1.15 };
         f.res = (f.res - cost).max(0.0);
@@ -715,6 +721,7 @@ impl Play {
             f.push += dir * kb;
             if part > 0.08 || stun > 0.0 {
                 f.action = None;
+                f.draw=None;
                 f.play(&clips::HURT, 1.0);
                 f.stun = f.stun.max(if stun > 0.0 { stun } else { 0.16 });
             }
@@ -928,6 +935,7 @@ impl Play {
                 walk = if a.still || a.skill.starts_with("do.") { a.walk } else { a.walk.max(0.62) };
             }
             if a.t >= a.dur {
+                if a.skill=="do.meal" { f.stop(); }
                 f.action = None;
             }
         }
@@ -1133,6 +1141,7 @@ impl Play {
             p.yaw = yaw;
             p.scale = p.cast.look.scale() * big;
             let knife = f.action.as_ref().is_some_and(|a| a.skill=="hunter.knife");
+            p.anim.dining=f.action.as_ref().is_some_and(|a|a.skill=="do.meal");
             p.anim.knife=knife;
             p.anim.quiver_empty=quiver_empty;
             p.anim.bow=class.id=="hunter" && !riding && !brolly && f.eats.is_empty() && f.tool.is_empty() && up;
@@ -1146,7 +1155,7 @@ impl Play {
             p.anim.handle = if a.models.has(&handle) { a.models.get(&handle).handle.max(0.012) } else { 0.016 };
             if !f.eats.is_empty() && a.models.has(&handle) {
                 let (lo,hi)=a.models.get(&handle).span();
-                p.anim.bite_offset=if p.anim.playing(&clips::DRINK) {hi.y.clamp(0.025,0.19)} else {(hi.y-(hi.y-lo.y)*0.13).clamp(0.03,0.17)};
+                p.anim.bite_offset=if p.anim.playing(&clips::DRINK) || f.eats=="mug" {hi.y.clamp(0.025,0.19)} else {(hi.y-(hi.y-lo.y)*0.13).clamp(0.03,0.17)};
             }
             if class.id=="hunter" && f.eats.is_empty() && f.tool.is_empty() {
                 p.anim.grip=knife;
@@ -1328,5 +1337,7 @@ mod mana_tests {
         assert_eq!(f.pool, 140.0);
         f.gain(500.);
         assert_eq!(f.res, f.pool);
+        f.pool=600.;
+        assert_eq!(f.spell_cost(f.cls.basic.cost),50.);
     }
 }

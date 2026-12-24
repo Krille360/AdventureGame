@@ -196,6 +196,10 @@ impl Play {
         }
     }
     fn release_all(&mut self) {
+        if self.men[0].draw.take().is_some() {
+            self.men[0].action=None;
+            self.men[0].stop();
+        }
         let held: Vec<&'static str> = self.men[0].held.keys().copied().collect();
         for b in held {
             self.release(0, b);

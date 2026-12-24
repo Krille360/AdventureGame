@@ -267,7 +267,7 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                     if let Some(v) = choices(ui, pick(2.), &["Third person", "First person"], p.first as u8) { p.first = v != 0; }
                 }
                 if !capturing {
-                    if let Some(v)=choices(ui,row(3.),&["Actions","Items & menus","Movement"],self.key_group) { self.key_group=v; }
+                    if let Some(v)=choices(ui,row(3.),&["Actions","Items & menus","Movement & knife"],self.key_group) { self.key_group=v; }
                 } else { label(ui,r.x,row(3.).y+23.,"Press a key or mouse button · Esc cancels",RED); }
                 let start=self.key_group as usize*18;
                 for (j,&(_,key,action)) in ACTIONS.iter().skip(start).take(18).enumerate() {

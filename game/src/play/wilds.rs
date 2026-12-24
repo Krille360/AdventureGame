@@ -299,7 +299,8 @@ impl Play {
     }
     pub fn drink_from(&mut self) {
         let Some((w, clean)) = self.water_near() else { return };
-        self.job(Work::Water(w, clean), "do.water", &GATHER, w, vec![(0.6, 0)], 1.0);
+        self.men[0].eats = "mug";
+        self.job(Work::Water(w, clean), "do.water", &DRINK, w, vec![(0.85, 0)], 1.0);
     }
     pub fn sip(&mut self) {
         if self.skin_max() == 0.0 || !self.slotted("waterskin") { return; }
@@ -662,7 +663,10 @@ impl Play {
             self.men[0].tool = "";
             self.work = None;
         }
-        if !self.men[0].playing(&EAT) && !self.men[0].playing(&DRINK) {
+        if self.men[0].action.as_ref().is_some_and(|a| a.skill=="do.meal") && self.men[0].playing(&SITCHAIR) {
+            let t=self.men[0].person().map_or(0.,|p|p.anim.t);
+            self.men[0].eats=if (1.1..4.1).contains(&t) {"bread"} else if (4.6..7.8).contains(&t) {"mug"} else {""};
+        } else if !self.men[0].playing(&EAT) && !self.men[0].playing(&DRINK) {
             self.men[0].eats = "";
         }
         let dark = self.night > 0.6 && p.x < DEPTH;

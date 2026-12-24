@@ -116,14 +116,17 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         "hunter" => {
             put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, back(-0.08, 0.14, -0.20, axis(z, -0.4)));
             let bow=if p.anim.bow {left} else {back(0.02,0.10,-0.27,axis(z,0.7))};
-            put(&a.bows[tier.min(13)],bow);
             let (raise,draw,_)=p.anim.archery();
+            // The limbs bend towards the nock, shortening the tip-to-tip span.
+            let load=raise*draw;
+            let bent=bow*Mat4::trs(Vec3::ZERO,Quat::ID,v3(1.,1.-0.082*load,1.+0.58*load));
+            put(&a.bows[tier.min(13)],bent);
             let rest=bow.point(v3(0.,0.028,-0.155));
             let fingers=p.hold(HAND_R).point(p.socket(false));
-            let tension=if p.anim.bow {raise*ease(0.,0.25,draw)} else {0.};
+            let tension=if p.anim.bow {raise*ease(0.,0.085,draw)} else {0.};
             let nock=rest.lerp(fingers,tension);
             for sign in [-1.,1.] {
-                let d=bow.point(v3(0.,sign*0.68,-0.155))-nock;
+                let d=bent.point(v3(0.,sign*0.68,-0.155))-nock;
                 put(&a.thread,Mat4::trs(nock,Quat::between(Vec3::Y,d.norm()),v3(0.46,d.len(),0.46)));
             }
             if p.anim.bow && p.anim.playing(&crate::actors::clips::DRAW) && raise>0.15 {

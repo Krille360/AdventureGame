@@ -96,7 +96,7 @@ impl Play {
         let f = self.m(id);
         let key = MOVES[m];
         let Some((_, k)) = self.skill_at(id, key) else { return false };
-        f.cd.get(key).is_none_or(|c| *c <= 0.0) && f.res >= k.cost && !(key == "rmb" && f.is("alchemist") && luck)
+        f.cd.get(key).is_none_or(|c| *c <= 0.0) && f.res >= f.spell_cost(k.cost) && !(key == "rmb" && f.is("alchemist") && luck)
     }
     fn digest(&mut self, id: u32, foe: Who, e: Step, end: f32) {
         let cls = self.m(id).cls.id;

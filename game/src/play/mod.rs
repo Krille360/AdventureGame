@@ -351,6 +351,7 @@ impl Play {
             let hero = &mut self.men[0];
             hero.life = hero.max;
             hero.res = hero.pool;
+            hero.buffs.remove("mana_delay");
             hero.energy = 100.;
             hero.buffs.insert("rested", 600.0);
             self.tell("Well rested · full health and resource, 25% faster recovery for ten minutes.");

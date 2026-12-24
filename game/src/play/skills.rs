@@ -243,22 +243,11 @@ impl Play {
                 self.mm(id).draw = Some(0.0);
                 self.s_(id, "draw", 0.6);
             }
-            "hunter.rmb" => {
-                self.act(id, k, &LOOSE, Do { lock: 0.3, walk: 0.6, ..d() });
-                self.s_(id, "arrow", 1.2);
-                let (o, v) = self.aim_from(id);
-                for a in [-0.11, 0.0, 0.11] {
-                    self.arrow(id, o, Quat::axis(Vec3::Y, a).rot(v), 31.0, 60.0, 0xe3c35a, &[]);
-                }
+            "hunter.rmb" | "hunter.x" | "hunter.bomb" | "hunter.volley" => {
+                self.act(id,k,&DRAW,Do {speed:1.75,lock:0.62,walk:0.62,at:vec![(0.55,0)],..d()});
+                self.s_(id,"draw",0.6);
             }
             "hunter.z" => self.act(id, k, &DROP, Do { lock: 0.4, walk: 0.1, at: vec![(0.25, 0)], ..d() }),
-            "hunter.x" => {
-                let p = self.ground_aim(id, 34.0);
-                self.act(id, k, &LOOSE, Do { lock: 0.4, at: vec![(0.1, 0)], ..d() });
-                let s = &self.w.solids;
-                let mark = self.fx.warn(&|x, z| s.height(x, z), p, 5.5, 3.6, 0x8fae62, 0.5);
-                self.zone(Zone { kind: "rain", owner: id, pos: p, life: 3.6, every: 0.27, mark, ..Default::default() });
-            }
             "hunter.c" => {
                 let Some(t) = self.mark(target) else { return self.deny(id, "Aim at a target") };
                 self.act(id, k, &BOLT2, Do { lock: 0.25, ..d() });
@@ -276,24 +265,6 @@ impl Play {
                 self.mm(id).draw = None;
                 self.step(id, 6.0, 0.3, 0.36, true, k);
                 self.mm(id).gain(8.0);
-            }
-            "hunter.volley" => {
-                self.act(id, k, &LOOSE, Do { lock: 0.4, walk: 0.5, ..d() });
-                self.s_(id, "arrow", 1.4);
-                self.s_(id, "cast", 0.8);
-                let l = self.round(id, pos, 34.0);
-                let (o, v) = self.aim_from(id);
-                for i in 0..7usize {
-                    let u = (Quat::axis(Vec3::Y, (i as f32 - 3.0) * 0.2).rot(v) + v3(0., 0.35 + (i % 2) as f32 * 0.15, 0.)).norm() * 30.0;
-                    let homing = if i < 3 && target != Who::None { target } else { l.get(i % l.len().max(1)).map_or(Who::None, |m| m.who) };
-                    self.shots.push(Shot { kind: ShotKind::Skill(k), src: Who::Man(id), pos: o, vel: u, homing, steer: 7.0, r: 0.4, life: 2.2, prop: Prop::Glow, colour: 0xdffaf4, trail: &[0xdffaf4, 0x8fe0d2], ..Default::default() });
-                }
-            }
-            "hunter.bomb" => {
-                self.act(id, k, &LOOSE, Do { lock: 0.3, walk: 0.6, ..d() });
-                self.s_(id, "arrow", 1.2);
-                let (o, v) = self.aim_from(id);
-                self.shots.push(Shot { kind: ShotKind::Skill(k), src: Who::Man(id), pos: o, vel: v * 48.0, g: 9.0, r: 0.35, life: 2.0, prop: Prop::Glow, colour: 0xf2a03d, trail: &[0xfff0b0, 0xf2a03d], ..Default::default() });
             }
             "hunter.wolf" => {
                 self.dismiss(id);
@@ -689,7 +660,49 @@ impl Play {
         let f = self.m(id);
         let (pos, yaw, target, max) = (f.pos, f.yaw, f.target, f.max);
         let h = Hit::default;
+        let k=skill;
+        let arrows=Fighter::ammo(skill);
+        if arrows>0 && skill!="hunter.lmb" {
+            if id==0 && !self.s.shoot(arrows) { self.mm(id).stop(); return; }
+            self.act(id,"",&LOOSE,Do {lock:0.22,walk:0.72,..Default::default()});
+        }
         match skill {
+            "hunter.release" => self.fire_bow(id,e as f32/255.),
+            "hunter.rmb" => {
+                self.s_(id, "arrow", 1.2);
+                let (o, v) = self.aim_from(id);
+                for a in [-0.11, 0.0, 0.11] {
+                    self.arrow(id, o, Quat::axis(Vec3::Y, a).rot(v), 31.0, 60.0, 0xe3c35a, &[]);
+                }
+            }
+            "hunter.volley" => {
+                self.s_(id, "arrow", 1.4);
+                self.s_(id, "cast", 0.8);
+                let l = self.round(id, pos, 34.0);
+                let (o, v) = self.aim_from(id);
+                for i in 0..7usize {
+                    let u = (Quat::axis(Vec3::Y, (i as f32 - 3.0) * 0.2).rot(v) + v3(0., 0.35 + (i % 2) as f32 * 0.15, 0.)).norm() * 30.0;
+                    let homing = if i < 3 && target != Who::None { target } else { l.get(i % l.len().max(1)).map_or(Who::None, |m| m.who) };
+                    self.shots.push(Shot { kind: ShotKind::Skill(k), src: Who::Man(id), pos: o, vel: u, homing, steer: 7.0, r: 0.4, life: 2.2, prop: Prop::Glow, colour: 0xdffaf4, trail: &[0xdffaf4, 0x8fe0d2], ..Default::default() });
+                }
+            }
+            "hunter.bomb" => {
+                self.s_(id, "arrow", 1.2);
+                let (o, v) = self.aim_from(id);
+                self.shots.push(Shot { kind: ShotKind::Skill(k), src: Who::Man(id), pos: o, vel: v * 48.0, g: 9.0, r: 0.35, life: 2.0, prop: Prop::Glow, colour: 0xf2a03d, trail: &[0xfff0b0, 0xf2a03d], ..Default::default() });
+            }
+            "hunter.x" => {
+                let p = self.ground_aim(id, 34.0);
+                let s = &self.w.solids;
+                let mark = self.fx.warn(&|x, z| s.height(x, z), p, 5.5, 3.6, 0x8fae62, 0.5);
+                self.zone(Zone { kind: "rain", owner: id, pos: p, life: 3.6, every: 0.27, mark, ..Default::default() });
+                self.s_(id, "arrow", 1.3);
+                let o = self.m(id).muzzle();
+                for _ in 0..4 {
+                    let x = self.rng.range(-2.0, 2.0);
+                    self.fx.thing(Prop::Arrow, o, Quat::axis(v3(1., 0., 0.), -PI / 2.0), 1.0, 0xc5533f, 0.4, Motion::Up(v3(x, 26.0, x)));
+                }
+            }
             "swordsman.lmb" => {
                 let last = e == 2;
                 self.s_(id, if last { "swingHeavy" } else { "swing" }, 1.0);
@@ -832,17 +845,9 @@ impl Play {
                 self.snd("clang", Some(p), 0.4);
                 self.zone(Zone { kind: "trap", owner: id, pos: p, life: 40.0, every: 0.05, ..Default::default() });
             }
-            "hunter.x" => {
-                self.s_(id, "arrow", 1.3);
-                let o = self.m(id).muzzle();
-                for _ in 0..4 {
-                    let x = self.rng.range(-2.0, 2.0);
-                    self.fx.thing(Prop::Arrow, o, Quat::axis(v3(1., 0., 0.), -PI / 2.0), 1.0, 0xc5533f, 0.4, Motion::Up(v3(x, 26.0, x)));
-                }
-            }
             "hunter.q" => {
                 let (o, v) = self.aim_from(id);
-                self.act(id, "", &LOOSE, Do { lock: 0.35, ..Default::default() });
+
                 self.s_(id, "arrow", 1.5);
                 self.s_(id, "fire", 1.6);
                 self.shake(0.4);
@@ -997,8 +1002,20 @@ impl Play {
         if !f.alive || f.stun > 0.0 {
             return;
         }
-        if id == 0 && !self.s.shoot(1) { self.mm(id).stop(); return; }
         let k = ((h - 0.08) / 0.47).clamp(0.0, 1.0);
+        if let Some(a)=f.action.as_mut().filter(|a| a.skill=="hunter.lmb") {
+            let when=0.28*a.dur/DRAW.dur;
+            if a.t < when {
+                a.skill="hunter.release";
+                a.lock=when+0.02;
+                a.events.push((when,(k*255.).round() as u8));
+                return;
+            }
+        }
+        self.fire_bow(id,k);
+    }
+    fn fire_bow(&mut self,id:u32,k:f32) {
+        if id == 0 && !self.s.shoot(1) { self.mm(id).stop(); return; }
         let (o, mut v) = self.aim_from(id);
         if let Some(t) = self.mark(self.m(id).target) {
             v.y += (t.pos - self.m(id).pos).flat() * 0.0011 / (0.5 + k);

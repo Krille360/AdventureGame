@@ -613,6 +613,9 @@ impl Maker {
         ui.icon(dice.inset(8.0), icons::line("dice"), 2.0, tint(PAPER, 1.0));
         if ui.pressed(dice) {
             self.surprise();
+            self.roll=0.;
+            self.mix=None;
+            self.closet=Default::default();
         }
         let nav = r.y + 77.0;
         ui.fill(rect(r.x + 3.0, nav, r.w - 6.0, 47.0), tint(INK, 1.0));

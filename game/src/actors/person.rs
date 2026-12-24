@@ -368,14 +368,16 @@ impl Person {
                 }
             }
         }
-        let eat=self.anim.playing(&super::clips::EAT);
-        let drink=self.anim.playing(&super::clips::DRINK);
+        let seated=self.anim.dining && self.anim.playing(&super::clips::SITCHAIR);
+        let eat=self.anim.playing(&super::clips::EAT) || seated && (1.1..4.1).contains(&self.anim.t);
+        let drink=self.anim.playing(&super::clips::DRINK) || seated && (4.6..7.8).contains(&self.anim.t);
         if self.anim.bow || eat || drink {
             let world=Quat::axis(Vec3::Y,self.yaw)*whole;
             let chest=world*pose[HIPS]*pose[CHEST];
             let lengths=[rig.at.upper,rig.at.fore];
             let x=v3(1.,0.,0.);
-            let t=self.anim.t;
+            let t=if seated && eat {(self.anim.t-1.1)*0.45}
+                else if seated && drink {(self.anim.t-4.6)*0.48} else {self.anim.t};
             if eat || drink {
                 let b=&self.cast.body;
                 let lip=b.skull-v3(0.,rig.at.head,0.)+
@@ -396,13 +398,14 @@ impl Person {
                 let aim=world*Quat::axis(x,-pitch);
                 let shoulder=m[ARM_L].pos();
                 let rest=shoulder+world.rot(v3(0.18,-0.38,0.21));
-                let high=shoulder+aim.rot(v3(-0.095,0.10+0.025*kick,(lengths[0]+lengths[1])*0.96+0.045));
+                let side=world.inv().rot(shoulder-m[HEAD].pos()).x;
+                let high=shoulder+aim.rot(v3(-side-0.058,0.10+0.025*kick,(lengths[0]+lengths[1])*0.90+0.045));
                 let grip=rest.lerp(high,raise);
                 let wrist=world*Quat::axis(x,-0.49-raise*(PI*0.5-0.49)-pitch);
                 reach(&mut pose,ARM_L,chest,lengths,grip-wrist.rot(self.socket(true))-shoulder,world.rot(v3(1.,-0.8,0.)),wrist,1.);
                 if raise>0. {
                     let wrist=world*Quat::axis(x,-1.34-pitch);
-                    let nock=high+aim.rot(v3(-0.025-0.105*draw-0.15*kick,0.026,-0.20-0.34*draw.max(kick)-0.07*kick));
+                    let nock=high+aim.rot(v3(-0.021-0.09*kick,0.028,-0.19-0.32*draw.max(kick)-0.07*kick));
                     reach(&mut pose,ARM_R,chest,lengths,nock-wrist.rot(self.socket(false))-m[ARM_R].pos(),world.rot(v3(-1.,-0.28+0.40*draw,-0.35)),wrist,raise);
                 }
             }
@@ -508,6 +511,39 @@ impl Person {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrist_reaches_target_in_rotated_chest_frame() {
+        let chest=Quat::axis(Vec3::Y,-0.65);
+        for (arm,sgn) in [(ARM_L,1.),(ARM_R,-1.)] {
+            let mut pose=[Quat::ID;LOOSE];
+            let wrist=Quat::axis(v3(1.,0.,0.),-PI*0.5);
+            let target=v3(0.07*sgn,0.12,0.38);
+            reach(&mut pose,arm,chest,[0.28,0.25],target,v3(sgn,-1.,0.),wrist,1.);
+            let upper=chest*pose[arm];
+            let fore=upper*pose[arm+1];
+            let hand=fore*pose[arm+2];
+            let got=upper.rot(v3(0.,-0.28,0.))+fore.rot(v3(0.,-0.25,0.));
+            assert!((got-target).len()<0.0001);
+            assert!((hand.rot(Vec3::Y)-wrist.rot(Vec3::Y)).len()<0.0001);
+        }
+    }
+
+    #[test]
+    fn short_release_preserves_partial_draw_and_finishes_at_rest() {
+        let mut a=Anim::new(true,Stance::None,0.);
+        a.bow=true;
+        a.play(&super::super::clips::DRAW,1.);
+        a.t=0.28;
+        let pull=a.archery().1;
+        assert!(pull>0. && pull<1.);
+        a.play(&super::super::clips::LOOSE,1.);
+        assert_eq!(a.archery().1,pull);
+        a.t=0.07;
+        assert_eq!(a.archery().1,0.);
+        a.t=0.40;
+        assert_eq!(a.archery().0,0.);
+    }
 
     #[test]
     fn dwarves_are_shorter_and_height_is_monotone() {

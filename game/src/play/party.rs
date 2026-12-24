@@ -362,7 +362,7 @@ impl Play {
                 self.mm(id).brain = 0.4;
                 let ready = |s: &Play, k: &str| {
                     let f = s.m(id);
-                    s.skill_at(id, k).is_some_and(|q| f.cd.get(k).is_none_or(|c| *c <= 0.0) && f.res >= q.1.cost)
+                    s.skill_at(id, k).is_some_and(|q| f.cd.get(k).is_none_or(|c| *c <= 0.0) && f.res >= f.spell_cost(q.1.cost))
                 };
                 let wind = match m.who {
                     Who::Foe(q) => self.foe(q).and_then(|e| e.atk.as_ref()).is_some_and(|a| a.t > a.hit - 0.3),
