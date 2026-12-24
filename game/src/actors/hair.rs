@@ -186,7 +186,7 @@ impl Hair<'_> {
             // hair does not pile up on the shoulders: it slides down in front of them or behind them
             if l.free && p.y < -0.055 {
                 let k = ease(0.075, 0.015, body(p));
-                want.z += if l.root.z > 0.004 { 0.8 } else { -1.5 } * k;
+                want.z += if l.root.z > 0.004 { 0.54 } else { -0.48 } * k;
                 want.x -= p.x.signum() * 0.12 * k;
             }
             d = d.lerp(want.norm(), 0.55).norm();
@@ -216,7 +216,7 @@ impl Hair<'_> {
                     p += out(p) * e;
                 }
                 if l.free && p.y < -0.05 {
-                    let e = 0.012 + l.thick * 0.5 - body(p);
+                    let e = 0.005 + l.thick * 0.5 - body(p);
                     if e > 0.0 {
                         p += gradient(&body, p, 0.003) * e.min(0.02);
                     }
@@ -227,6 +227,23 @@ impl Hair<'_> {
     }
     /// Turns a path into a lock with narrower ones on top of it.
     fn dress(&mut self, path: &[Vec3], width: f32, thick: f32) {
+        // Part each whole lock before generating its smaller ribbons.
+        let mut routed = path.to_vec();
+        if !self.b.b.muzzle {
+            let at = path.iter().min_by(|a,b| (a.y+0.02).abs().total_cmp(&(b.y+0.02).abs())).unwrap();
+            let front = at.z > -0.012;
+            let long = !matches!(self.b.b.race, Race::Human | Race::Beast);
+            for p in &mut routed {
+                let t = ease(0.043, 0.004, p.y) * ease(-0.109, -0.045, p.y)
+                    * ease(0.040, 0.072, p.x.abs());
+                let gap = width * 0.78 + 0.006;
+                let z = if front { p.z.max(0.008 + gap) } else {
+                    p.z.min(if long { -0.063 - gap } else { -0.037 - gap })
+                };
+                p.z = lerp(p.z, z, t);
+            }
+        }
+        let path = routed.as_slice();
         let n = path.len() - 1;
         let out = |q: Vec3| gradient(&|p| scalp(p), q, 0.002);
         // directions across the lock and out from the head, for every step along it
@@ -323,14 +340,16 @@ impl Hair<'_> {
         self.part = (self.part + 29) & 127;
         let f = |q: Vec3| {
             let a = q.x.abs().atan2(q.z + 0.014);
-            let ear = egg(v3(q.x.abs(), q.y, q.z), v3(0.082, -0.018, -0.013), v3(0.020, 0.026, 0.019));
+            let ear = if q.x.abs() > 0.048 && q.y.abs() < 0.085 {
+                self.b.ear(self.b.skull + v3(q.x.abs(), q.y, q.z) * self.b.big) / self.b.big - 0.005
+            } else { 1.0 };
             let strands = 0.0016 * (a * 34.0 + (q.y * 60.0).sin() * 0.4).sin() * ease(0.10, 0.04, q.y);
             let cap = cut(scalp(q) - thick - strands, line(a) - q.y, 0.006);
             let cap = if self.kin > 0 {
                 // Leave room where the animal ears emerge above the temples.
                 let base = egg(v3(q.x.abs(), q.y, q.z), v3(0.066, 0.086, -0.035), v3(0.032, 0.030, 0.036));
                 cut(cap, -base, 0.004)
-            } else if matches!(self.b.b.race, Race::Human | Race::Beast) { cut(cap, -ear, 0.004) } else { cap };
+            } else { cut(cap, -ear, 0.004) };
             if self.horn > 0.0 {
                 let root = self.roots[1];
                 let hole = (v3(q.x.abs(), q.y, q.z) - root).len() - 0.026 * (0.7 + 0.3 * self.horn);
@@ -406,7 +425,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
                     chains.points.push(string(v3(s * x, -0.030, z), v3(s * x1, -0.030 - l, z1)));
                 }
             }
-            chains.points.push(string(v3(0., -0.030, -0.105), v3(0., -0.03 - 0.41 * k, -0.130)));
+            chains.points.push(string(v3(0., -0.030, -0.105), v3(0., -0.03 - 0.41 * k, -0.095)));
         }
         Style::Ponytail => chains.points.push(string(v3(0., 0.055, -0.135), v3(0., -0.33, -0.175))),
         Style::Braid => chains.points.push(string(v3(0.073, -0.036, 0.017), v3(0.070, -0.34, 0.135))),

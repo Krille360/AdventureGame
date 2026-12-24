@@ -422,16 +422,13 @@ impl Play {
         f.level = now;
         f.measure(Some(&self.s));
         f.life = f.max;
-        let (p, mage) = (f.pos, f.is("mage"));
+        let p = f.pos;
         self.snd("level", None, 1.0);
         let name = self.s.name.clone();
         self.notice("Level up", &[format!("{name} has reached level {now}."), format!("+{} ability points. Open Stats with I.", (now - l) * 3)]);
         self.fx.pillar(p, 1.2, 7.0, 0xf0d27a, 0.9);
         self.rune(p, 2.4, 0xf0d27a, 1.4, Paint::Magic, 1.0);
-        if now >= 5 && l < 5 && mage {
-            self.refit();
-            self.tell("Your sidestep has become Blink.");
-        }
+
     }
     pub fn safe(&self, p: Vec3) -> bool {
         haven(p.x, p.z) < 0.0
@@ -1033,11 +1030,17 @@ impl Play {
         let c = &self.view.cam;
         let ray = (c.to - c.eye).norm();
         let mut at = c.eye + ray * 60.0;
-        let mut d = 4.0;
+        let mut d = 0.25;
         while d < 60.0 {
             let q = c.eye + ray * d;
             if q.y < self.w.solids.height(q.x, q.z) {
-                at = q;
+                let (mut lo, mut hi) = ((d - 1.2).max(0.0), d);
+                for _ in 0..6 {
+                    let mid = (lo + hi) * 0.5;
+                    let hit = c.eye + ray * mid;
+                    if hit.y < self.w.solids.height(hit.x, hit.z) { hi = mid; } else { lo = mid; }
+                }
+                at = c.eye + ray * hi;
                 break;
             }
             d += 1.2;

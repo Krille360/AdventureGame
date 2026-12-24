@@ -113,6 +113,7 @@ pub struct Drape {
 pub enum Kind {
     Skirt,
     Cape,
+    Scarf,
 }
 pub struct Cut {
     pub kind: Kind,
@@ -311,9 +312,16 @@ impl Drape {
                         }
                         p += to * (reach - r);
                         p = home.lerp(p, free);
+                    } else if self.kind == Kind::Scarf {
+                        let front = m.dir(v3(0.,0.,1.));
+                        let home = m.point(self.rest[i]);
+                        let t = (i/w) as f32 / (h-1) as f32;
+                        let free = ease(0.32, 0.84, t);
+                        p = home.lerp(p, 0.2 + 0.8*free);
+                        p += front * ((home-p).dot(front) - 0.006*free).max(0.0);
                     } else {
                         for s in solid {
-                            p = s.push(p, 0.036);
+                            p = s.push(p, 0.018);
                         }
                         if let Some(u) = under {
                             p = u.push(p, 0.035);
@@ -463,8 +471,17 @@ impl Strands {
                         let len = (rest[i] - rest[i - 1]).len();
                         let d = p[i] - p[i - 1];
                         p[i] = p[i - 1] + d * (len / d.len().max(1e-5));
-                        for s in &solid[6..] {
-                            p[i] = s.push(p[i], 0.030);
+                        for (j,s) in solid[6..].iter().enumerate() {
+                            // The torso capsule spans the width of the ribs. Its
+                            // depth along the spine is considerably smaller.
+                            if j == 1 {
+                                let mut ribs = *s;
+                                ribs.r0 = 0.079;
+                                ribs.r1 = 0.086;
+                                p[i] = ribs.push(p[i], 0.011);
+                            } else {
+                                p[i] = s.push(p[i], 0.013);
+                            }
                         }
                     }
                 }

@@ -191,6 +191,23 @@ impl Models {
             }
             let part: Vec<u8> = piece.iter().map(|k| ((k * 37) & 127) as u8).collect();
             let mut m = Model { name, height: e[0], top: e[0], names, parent, local: bones.iter().map(|b| b.2).collect(), world, pos, normal, glow, cloth, bones: ids, weights, palette, tint, tri, part, made: RefCell::default(), worn: RefCell::default(), rig: None, oven: None, stays, puffs, moved: None };
+            // Centre the neck between the fingers, with the wider body below the fist.
+            if matches!(m.name.as_str(), "held.bottle" | "flask") {
+                let (lo, hi) = m.span();
+                let centre = (lo + hi) * 0.5;
+                let h = (hi.y - lo.y).max(0.001);
+                let mut anchor = lo.y + h * 0.79;
+                let mut best = f32::INFINITY;
+                for i in 12..=17 {
+                    let y = lo.y + h * (i as f32 / 20.);
+                    let radius = m.pos.iter().filter(|v| (v.y-y).abs() < h*0.045)
+                        .map(|v| (*v-centre).flat()).fold(0.0_f32, f32::max);
+                    if radius > 0.001 && radius < best { best = radius; anchor = y; }
+                }
+                let scale = (0.215 / h).clamp(0.45, 1.4);
+                for v in &mut m.pos { *v = (*v - v3(centre.x,anchor,centre.z)) * scale; }
+                m.top = (hi.y-anchor)*scale;
+            }
             m.person();
             m
         });

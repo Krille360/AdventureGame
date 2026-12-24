@@ -344,6 +344,9 @@ impl Body {
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
             // rises gently from the collarbone, rounder below
             let q = p - c;
+            // Blend into the upper chest and carry more volume below the centre.
+            let drop = (q.y / r).clamp(-1.0, 1.0);
+            let q = v3(q.x * (1.0 + 0.055 * drop), q.y, q.z * (1.0 + 0.085 * drop));
             let g = &self.grip;
             let up = if q.y > 0.0 { 1.0 + g.tall * ease(0.0, r, q.y) } else { 1.0 };
             let e = egg(v3(q.x, q.y / up, q.z + if q.y > 0.0 { q.y * g.slope } else { 0.0 }), Vec3::ZERO, v3(r * (1.02 - (r - 0.07).max(0.0) * 3.0), r, r * (0.92 + self.b.bust * 0.12)).scale(g.size));
@@ -354,7 +357,7 @@ impl Body {
             } else {
                 e
             };
-            o = melt(o, e, g.soft + snug * 1.15);
+            o = melt(o, e, g.soft * lerp(0.78, 1.22, ease(-r * 0.65, r * 0.55, q.y)) + snug * 1.15);
         } else {
             let (c, r) = self.bust;
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
@@ -561,7 +564,7 @@ impl Body {
     pub fn girth(&self) -> f32 {
         1.0 + (self.b.width - 0.5) * 0.16
     }
-    fn ear(&self, p: Vec3) -> f32 {
+    pub(super) fn ear(&self, p: Vec3) -> f32 {
         let q = (p - self.skull) * (1.0 / self.big) - v3(0.0755 * self.girth(), -0.0200, -0.0130);
         let k = 0.85 + self.b.ears * 0.30;
         let q = q * (1.0 / k);
@@ -687,16 +690,17 @@ impl Body {
             let l = at.upper + at.fore;
             let hnd = ease(l - 0.030, l + 0.018, t);
             let f = t - l;
-            let thumb = ease(0.020, 0.034, a.z + (f - 0.03).max(0.0) * 0.35) * ease(0.014, 0.040, f) * ease(0.004, -0.004, a.x);
+            let thumb = ease(0.028, 0.042, a.z) * ease(0.014, 0.040, f)
+                * ease(0.006, -0.005, a.x) * ease(0.112, 0.092, f);
             let k = if self.b.female { 1.0 } else { 1.13 };
-            let fing = ease(0.080 * k, 0.098 * k, f) * (1.0 - thumb);
-            let tip = ease(0.122 * k, 0.136 * k, f);
+            let fing = ease(0.073 * k, 0.091 * k, f);
+            let tip = ease(0.110 * k, 0.130 * k, f);
             w[arm] += g * (1.0 - e);
             w[arm + 1] += g * e * (1.0 - hnd);
             let hand = g * e * hnd;
             w[arm + 5] += hand * thumb;
-            w[arm + 3] += hand * fing * (1.0 - tip);
-            w[arm + 4] += hand * fing * tip;
+            w[arm + 3] += hand * (1.0 - thumb) * fing * (1.0 - tip);
+            w[arm + 4] += hand * (1.0 - thumb) * fing * tip;
             w[arm + 2] += hand * (1.0 - thumb) * (1.0 - fing);
         }
         // leg: from the crease in front up over the hip at the side
@@ -757,6 +761,23 @@ impl FlatXy for Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn four_fingers_follow_the_tip_joints() {
+        for female in [true,false] {
+            let b = Body::new(Build { female, ..Default::default() });
+            let (sin,cos) = ARM_OUT.sin_cos();
+            let scale = if female { 1.0 } else { 1.13 };
+            for z in [0.0265,0.0088,-0.0088,-0.0255] {
+                let t = b.at.upper+b.at.fore+0.14*scale;
+                let p = b.at.shoulder+v3(sin*t,-cos*t,z*scale);
+                for (side,bone) in [(1.0,TIP_L),(-1.0,TIP_R)] {
+                    let (ids,w) = b.weights(v3(p.x*side,p.y,p.z));
+                    assert_eq!(ids[0],bone as u8);
+                    assert!(w[0]>200);
+                }
+            }
+        }
+    }
     #[test]
     fn soft_weights_and_support_follow_the_shape() {
         let shape = |bust, drape, hold| Body::new(Build { bust, drape, hold, ..Build::default() });

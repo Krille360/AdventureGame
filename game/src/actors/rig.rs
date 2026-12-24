@@ -73,7 +73,7 @@ impl Rig {
             rest[arm] = v3(s * at.shoulder.x, at.shoulder.y - at.chest, at.shoulder.z);
             rest[arm + 1] = v3(0.0, -at.upper, 0.0);
             rest[arm + 2] = v3(0.0, -at.fore, 0.0);
-            rest[arm + 3] = v3(0.0, -0.092, 0.0);
+            rest[arm + 3] = v3(0.0, -0.084 * (at.fore / 0.255), 0.0);
             rest[arm + 4] = v3(0.0, -0.040, 0.0);
             rest[arm + 5] = v3(-s * 0.004, -0.024, 0.024);
             rest[leg] = v3(s * at.hip.x, 0.0, 0.0);

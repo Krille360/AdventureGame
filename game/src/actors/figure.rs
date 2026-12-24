@@ -37,14 +37,17 @@ impl Model {
     }
     /// The same figure with far fewer corners, for seeing from afar: all corners in one little box become one.
     pub fn thin(&self, size: f32) -> Model {
-        let mut at: std::collections::HashMap<(i16, i16, i16, u8, u8, bool), u32> = Default::default();
+        let mut at: std::collections::HashMap<(i16, i16, i16, u8, u8, bool, bool), u32> = Default::default();
         let mut o = Model::default();
         let mut sum: Vec<(Vec3, Vec3, f32)> = Vec::new();
         let map: Vec<u32> = self.verts.iter().map(|v| {
-            let k = |a: f32| (a / size).floor() as i16;
+            // Keep fingers, ears and face from collapsing into a single cell.
+            let fine = v.v.colour[3] == mat::SKIN || v.v.colour[3] == 28;
+            let grid = if fine && (v.v.pos.x.abs() > 0.44 || v.v.pos.y > 1.47) { size*0.58 } else { size };
+            let k = |a: f32| (a / grid).floor() as i16;
             let p = v.v.pos;
             let n = v.v.normal;
-            let i = *at.entry((k(p.x), k(p.y), k(p.z), n[3] as u8, v.v.colour[3], v.uv[0] >= 0.0)).or_insert_with(|| {
+            let i = *at.entry((k(p.x), k(p.y), k(p.z), n[3] as u8, v.v.colour[3], v.uv[0] >= 0.0, grid < size)).or_insert_with(|| {
                 o.verts.push(*v);
                 sum.push((Vec3::ZERO, Vec3::ZERO, 0.0));
                 o.verts.len() as u32 - 1
@@ -160,8 +163,8 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         }
         // the line between, drawn a little darker and thinning out upwards
         let (m, r) = b.chest();
-        let k = bump(p.x, 0.0, 0.013) * ease(m.y - r, m.y - r * 0.6, s.y) * ease(m.y + r * 0.95, m.y + r * 0.25, s.y) * ease(0.062, 0.085, r);
-        c.mix(skin.warm.lit(0.62), (k * 0.62 * b.cleft()).min(0.85))
+        let k = bump(p.x, 0.0, 0.008) * ease(m.y - r, m.y - r * 0.6, s.y) * ease(m.y + r * 0.95, m.y + r * 0.25, s.y) * ease(0.062, 0.085, r);
+        c.mix(skin.warm.lit(0.62), (k * 0.34 * b.cleft()).min(0.85))
     };
     // three pieces of the same surface, finer where there is more to see
     let body = |p: Vec3| {
@@ -177,9 +180,9 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
     let hi = wrist.max(tip) + v3(0.05, 0.05, 0.085);
     let wide = 0.095 * b.big + if matches!(b.b.race, Race::Human | Race::Beast) { 0.02 } else { 0.14 * b.big };
     let (bs, hs, fs, ws) = std::thread::scope(|t| {
-        let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.26), v3(reach, cut_y + 0.03, 0.30), 0.0062 * fine));
-        let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.0031 * fine));
-        let fs = t.spawn(|| carve(hand, lo, hi, 0.0026 * fine));
+        let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.26), v3(reach, cut_y + 0.03, 0.30), 0.0053 * fine));
+        let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.0028 * fine));
+        let fs = t.spawn(|| carve(hand, lo, hi, 0.0022 * fine));
         let ws: Vec<_> = wear
             .iter()
             .map(|g| {
@@ -198,7 +201,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
                         }
                     };
                     carve(f, v3(-reach, -0.03, -0.30), v3(reach, at.neck + 0.12, 0.34), {
-                        let s = 0.0062 * fine * g.detail;
+                        let s = 0.0057 * fine * g.detail;
                         // narrow trims fall to pieces when they are carved too coarsely
                         if g.detail < 0.8 && fine < 2.0 { s.min(0.0044) } else if g.detail < 0.8 && fine < 3.0 { s.min(0.0060) } else { s }
                     })
@@ -222,7 +225,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         let front = n.z > 0.02 && q.z > 0.018 * b.big;
         // the face is lit as one calm shape, the way it is drawn
         let calm = v3(q.x * 1.10, q.y * 0.34 + 0.006, q.z + 0.03).norm();
-        let k2 = if q.y > -0.086 * b.big { 0.68 * ease(-0.01, 0.03, q.z) } else { 0.0 };
+        let k2 = if q.y > -0.086 * b.big { 0.36 * ease(-0.01, 0.03, q.z) } else { 0.0 };
         let n = n.lerp(calm, k2).norm();
         let c = if q.y > -0.080 * b.big && q.z > 0.0 { skin.colour } else { shade(skin.colour, skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026) };
         vert_(p, n, c, skin_mat, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })

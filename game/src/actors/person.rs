@@ -198,7 +198,7 @@ impl Draft {
         }
         // Preserve the full sculpt at portrait distances. Only the densest
         // casts justify an extra buffer for normal third-person distances.
-        let medium = (model.idx.len() > 3 * 170_000).then(|| model.thin(0.009));
+        let medium = (model.idx.len() > 3 * 170_000).then(|| model.thin(0.0075));
         let low = model.thin(0.027);
         if std::env::var("COUNT").is_ok() {
             eprintln!("all after {:?}, {} triangles from afar", time.elapsed(), low.idx.len() / 3);
@@ -399,7 +399,7 @@ impl Person {
         let lod = s.graphics.lod.min(3) as usize;
         let mesh = if distance > [8., 11., 14., 19.][lod] {
             &self.cast.low
-        } else if distance > [2.4, 3.1, 3.8, 4.7][lod] {
+        } else if distance > [3.1, 3.9, 4.8, 6.8][lod] {
             self.cast.medium.as_ref().unwrap_or(&self.cast.mesh)
         } else {
             &self.cast.mesh

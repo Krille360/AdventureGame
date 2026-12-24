@@ -98,10 +98,13 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         }
         "alchemist" => {
             if w.out && w.ready {
-                put(mesh, p.hold(WEAPON));
+                put(mesh, p.hold(HAND_R) * Mat4::trs(v3(0.035,-0.076,0.), axis(side,PI*0.5),Vec3::ONE));
             }
         }
         "smith" if !w.out => put(mesh, back(0.16, 0.36, -0.22, axis(z, PI - 0.5))),
+        "mage" if w.out || w.held => {
+            put(mesh, p.hold(WEAPON) * Mat4::at(v3(0.021,0.,-0.007)));
+        }
         _ if w.out || w.held => put(mesh, p.hold(WEAPON)),
         _ => put(mesh, back(0.10, 0.10, -0.20, axis(z, 0.4))),
     }
@@ -297,7 +300,9 @@ impl Play {
         if !f.tool.is_empty() || !f.eats.is_empty() {
             let (name, bone) = if f.tool.is_empty() { (format!("held.{}", f.eats), HAND_R) } else { (format!("tool.{}", f.tool), WEAPON) };
             if self.a.models.has(&name) {
-                let grip = if bone == HAND_R { p.hold(HAND_R) * Mat4::at(v3(0., -0.09, 0.03)) } else { p.hold(WEAPON) };
+                let grip = if f.eats == "bottle" {
+                    p.hold(HAND_R) * Mat4::trs(v3(0.035,-0.076,0.), Quat::axis(v3(1.,0.,0.),PI*0.5),Vec3::ONE)
+                } else if bone == HAND_R { p.hold(HAND_R) * Mat4::at(v3(0., -0.09, 0.03)) } else { p.hold(WEAPON) };
                 s.fixed.push(still(self.a.mesh(&name, 0), grip, p.pos, 2.5));
             }
         }

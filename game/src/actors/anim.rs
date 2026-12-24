@@ -167,19 +167,28 @@ impl Anim {
             Stance::Staff | Stance::Spear => {
                 add(ARM_R, -0.42, 0.0, -0.16);
                 add(FORE_R, -0.86, 0.0, 0.0);
-                add(WEAPON, 1.47, 0.0, 0.0);
+                add(WEAPON, 1.57, 0.0, 0.0);
             }
             Stance::None => {}
         }
         // walking and running: opposite arms and legs, knees that bend on the way forward
-        let l = (0.40 + run * 0.25) * m;
-        add(LEG_R, s * l - run * 0.12, 0.0, 0.0);
-        add(LEG_L, -s * l - run * 0.12, 0.0, 0.0);
-        let k = (0.46 + run * 0.57) * m;
-        add(SHIN_R, (-c + 0.26 * s).max(0.0).powi(2) * k + 0.05, 0.0, 0.0);
-        add(SHIN_L, (c - 0.26 * s).max(0.0).powi(2) * k + 0.05, 0.0, 0.0);
-        add(FOOT_R, -s * 0.28 * m - (-c).max(0.0) * 0.23 * m, 0.0, 0.0);
-        add(FOOT_L, s * 0.28 * m - c.max(0.0) * 0.23 * m, 0.0, 0.0);
+        // Solve each leg from the ankle path. Keep the sole level on
+        // contact, roll off the toes and flex the knee on the return.
+        for (leg, phase) in [(LEG_R,self.phase),(LEG_L,self.phase+PI)] {
+            let u = (phase / TAU + 0.25).rem_euclid(1.0);
+            let support = lerp(0.58,0.40,run);
+            let t = ((u-support)/(1.0-support)).max(0.0);
+            let sweep = if u < support { 1.0 - 2.0*u/support } else { -1.0 + 2.0*t*t*(3.0-2.0*t) };
+            let lift = (PI*t).sin().powi(2) * (1.25 - 0.5*t);
+            let reach = sweep * (0.36 + 0.105*run) * m;
+            let drop = 0.998 - m * (0.023 + 0.092*sweep*sweep + lift*(0.092+0.21*run));
+            let knee = 2.0 * reach.hypot(drop).min(0.9997).acos();
+            let thigh = -reach.atan2(drop) - knee*0.5 - run*0.05;
+            let roll = m * ((0.24+run*0.46)*bump(u,support,0.10) - 0.105*bump(u,0.94,0.06));
+            add(leg, thigh, 0., 0.);
+            add(leg+1, knee, 0., 0.);
+            add(leg+2, roll-thigh-knee-run*0.05, 0., 0.);
+        }
         let steady = if self.stance == Stance::Staff || self.stance == Stance::Spear { 0.35 } else { 1.0 };
         add(ARM_R, -s * (0.25 + run * 0.24) * m * steady, 0.0, 0.0);
         add(ARM_L, s * (0.26 + run * 0.26) * m, 0.0, 0.0);
@@ -242,7 +251,7 @@ impl Anim {
             let peak = 2.0 + 5.0 * (cycle * 37.17 + self.own + sgn).sin().abs();
             let close = (1.0 - ((clock - cycle * 9.0 - peak) / 0.94).powi(2)).max(0.0).powi(2);
             let curl = idle * (0.15 + 0.07 * (clock * 1.7).sin() + 0.74 * close);
-            let (a, b) = if grip { (1.25, 1.35) } else { (0.24 + run_hand + curl, 0.34 + run_hand + curl) };
+            let (a, b) = if grip { (1.34, 1.48) } else { (0.31 + run_hand + curl, 0.42 + run_hand + curl * 0.93) };
             // fingers bend towards the palm, which looks inwards
             t[h + 1] = [0.0, 0.0, -sgn * a];
             t[h + 2] = [0.0, 0.0, -sgn * b];

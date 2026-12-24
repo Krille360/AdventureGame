@@ -425,8 +425,23 @@ fn scarf(b: &Body, c: Rgb, w: &mut Vec<Garment>) {
 }
 fn scarf_end(b: &Body, c: Rgb) -> Drape {
     let at = b.at;
-    let z = b.ring(at.neck - 0.02, PI, 0.030).z;
-    Drape::new(Cut { kind: Kind::Cape, cols: 4, rows: 9, closed: false, bone: CHEST, stiff: 2.0, colour: c.lit(0.96), trim: Some(c.lit(1.35)), pleats: 0.003, part: 120 }, move |u, t| v3(lerp(0.052, -0.028, u) + 0.03 * t, at.neck - at.chest + 0.010 - 0.46 * t, z - 0.012 - 0.075 * ease(0.0, 0.3, t)))
+    // A vertical tangent below the fullest part keeps the tail off the abdomen.
+    let mut profile = [0.0_f32; 15];
+    let mut reach = b.ring(at.neck + 0.020, 0., 0.029).z;
+    for (i,z) in profile.iter_mut().enumerate() {
+        let y = at.neck - 0.012 - 0.49 * i as f32 / 14.0;
+        for x in [0.012, 0.045, 0.081] {
+            let mut d = 0.34;
+            for _ in 0..14 {
+                d -= (b.skin(v3(x,y,d), 0.012) - 0.016) * 0.72;
+            }
+            reach = reach.max(d);
+        }
+        *z = reach;
+    }
+    Drape::new(Cut { kind: Kind::Scarf, cols: 5, rows: 15, closed: false, bone: CHEST, stiff: 6.0, colour: c.lit(0.96), trim: Some(c.lit(1.35)), pleats: 0.002, part: 120 }, move |u, t| {
+        v3(lerp(0.009, 0.083, u), at.neck - at.chest - 0.012 - 0.49*t, profile[(t*14.).round() as usize] + 0.003*(u*PI).sin())
+    })
 }
 fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -> Vec<Garment> {
     // those who choose for themselves also choose whether to wear a cape

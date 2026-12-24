@@ -351,6 +351,14 @@ impl Play {
         self.snd("coin", Some(p), 1.0);
         self.fx.spark(p + v3(0., 0.8, 0.), 0xf0d27a, 26, 6.0, 0.06, 0.5, None);
         self.loot("gold".into(), g as u32, "");
+        // The first coffer found in each dungeon holds one permanent charm.
+        let key = format!("dew.{}", def.id);
+        if !self.s.on(&key) {
+            self.s.set(&key, 1.0);
+            self.s.add("relic.dew", 1.0);
+            self.loot("Dewstone (+0.5 mana/s)".into(), 1, "");
+            self.tell("Dewstone attuned. Permanent +0.5 mana per second as a Mage.");
+        }
         let o = def.floors[f].ore;
         let k = o[self.rng.below(o.len())];
         let n = 1 + self.rng.below(3) as i32;

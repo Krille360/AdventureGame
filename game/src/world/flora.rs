@@ -157,10 +157,10 @@ fn shape(k: Kind, near: bool) -> Builder {
     b
 }
 /// A tuft of grass, or a flower.
-fn tuft(flower: bool) -> Builder {
+fn tuft(flower: bool, ultra: bool) -> Builder {
     let mut b = Builder::new();
     let mut r = Rng::new(77);
-    let n = if flower { 3 } else { 9 };
+    let n = if flower { 3 } else if ultra { 13 } else { 9 };
     for i in 0..n {
         let a = i as f32 / n as f32 * TAU + r.f();
         let d = r.range(0.02, 0.20);
@@ -170,6 +170,25 @@ fn tuft(flower: bool) -> Builder {
         let side = v3(a.cos(), 0., -a.sin()) * if flower { 0.010 } else { 0.021 };
         let i0 = b.verts.len() as u32;
         let green = |k: f32| if flower { hex(0x6a9a4a).lit(k) } else { Rgb(128, 128, 128).lit(k) };
+        if ultra {
+            let width = side * r.range(0.42, 0.9);
+            let tint = r.range(0.86, 1.13);
+            let curl = side * r.range(-2., 2.);
+            for j in 0..=4 {
+                let t = j as f32 * 0.25;
+                let centre = o + Vec3::Y * (h*t) + lean*(1.4*t*t) + curl*(t*t*t);
+                let blade = width * (1.0 - t.powf(1.6)).max(0.012);
+                for sign in [-1.0,1.0] {
+                    let normal = (Vec3::Y - lean * (t*3.2) + side*(sign*9.)).norm();
+                    b.verts.push(vert(centre+blade*sign, normal, green(tint*(0.62+0.65*t)), mat::LEAVES, 0));
+                }
+                if j > 0 {
+                    let a = i0 + (j-1)*2;
+                    b.idx.extend([a,a+1,a+2,a+2,a+1,a+3]);
+                }
+            }
+            continue;
+        }
         let stem = if flower { mat::CLOTH } else { mat::LEAVES };
         for (p, k) in [(o - side, 0.80), (o + side, 0.80), (o + lean * 0.4 - side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean * 0.4 + side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean + v3(0., h, 0.), 1.16)] {
             let normal = (Vec3::Y - lean * (k * 2.7) + (p - o) * 0.45).norm();
@@ -248,6 +267,7 @@ pub struct Flora {
     near: Vec<gl::Mesh>,
     far: Vec<gl::Mesh>,
     grass: gl::Mesh,
+    meadow: gl::Mesh,
     flower: gl::Mesh,
     tiles: HashMap<(i32, i32), Vec<Plant>>,
     lawn: HashMap<(i32, i32), [Vec<Inst>; 2]>,
@@ -277,8 +297,9 @@ impl Flora {
         Flora {
             near: KINDS.iter().map(|k| up(shape(*k, true))).collect(),
             far: KINDS.iter().map(|k| up(shape(*k, false))).collect(),
-            grass: up(tuft(false)),
-            flower: up(tuft(true)),
+            grass: up(tuft(false,false)),
+            meadow: up(tuft(false,true)),
+            flower: up(tuft(true,false)),
             tiles: HashMap::new(),
             lawn: HashMap::new(),
             batches: (0..KINDS.len()).map(|_| Default::default()).collect(),
@@ -514,7 +535,8 @@ impl Flora {
             s.crowds.push(Crowd { mesh: &self.near[k], instances: &batch[0], height, radius, shadow: true });
             s.crowds.push(Crowd { mesh: &self.far[k], instances: &batch[1], height, radius, shadow: false });
         }
-        for (mesh, instances) in [(&self.grass, &self.blades[0]), (&self.flower, &self.blades[1])] {
+        let grass = if s.graphics.surfaces >= 3 { &self.meadow } else { &self.grass };
+        for (mesh, instances) in [(grass, &self.blades[0]), (&self.flower, &self.blades[1])] {
             s.crowds.push(Crowd { mesh, instances, height: 0.25, radius: 1.1, shadow: false });
         }
     }

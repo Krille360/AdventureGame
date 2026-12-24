@@ -112,6 +112,18 @@ void main(){
     float st=noise(vec2(p.x*.55+p.y*.35,p.y*1.9-p.x*.8)); c*=.965+.07*smoothstep(.54,.58,st)-.05*smoothstep(.76,.8,noise(p*.42+4.));
     float near=1.-smoothstep(9.,30.,l), pale=smoothstep(.62,.8,dot(c,vec3(.333)));
     if(at<.5){
+      if(uSurfaces>2.5 && l<32.){
+        float patchiness=noise(p*.94+bw)*.65+noise(p*4.3)*.35;
+        float soil=visible(p*21.)*(noise(p*21.+bw)-.5);
+        vec2 cell=p*5.4+bw*.48;
+        vec2 delta=fract(cell)-.5;
+        float seed=hash(floor(cell));
+        float rock=step(.82,seed)*(1.-smoothstep(.085,.18,length(delta*vec2(.8,1.45))));
+        float fade=1.-smoothstep(10.,32.,l);
+        c*=1.+fade*(.22*soil+.21*(patchiness-.5));
+        c=mix(c,vec3(.48,.43,.35)*(.85+.28*seed),rock*fade*.76*(1.-pale));
+        n=normalize(n+fade*vec3(delta.x,0.,delta.y)*rock*2.6);
+      }
       c*=1.+near*(1.-pale*.7)*(.10*smoothstep(.62,.68,noise(vec2(p.x*7.+p.y*2.,p.y*2.3)))-.10*smoothstep(.66,.72,noise(vec2(p.x*2.1-p.y*.7,p.y*8.))));
       vec2 pf=fract(p*3.3)-.5; c*=1.-near*.16*step(.955,hash(floor(p*3.3)))*smoothstep(.24,.18,length(pf*vec2(1.,1.5)));
       c=mix(c,mix(vec3(.40,.30,.23),vec3(.55,.60,.70),pale)*(.85+.3*st),smoothstep(.93,.80,up0)*.62);
@@ -226,6 +238,19 @@ void main(){
       c*=1.+.18*detail*visible(grain)*(noise(grain)-.5);
     }
   }
+  if(vMat==1. && range<12.){
+    vec2 uv=vec2(vLocal.x+.48*vLocal.z,vLocal.y-.27*vLocal.z);
+    float fade=(1.-smoothstep(4.,12.,range))*visible(uv*83.);
+    float grain=noise(uv*83.)-.5;
+    c*=1.+fade*grain*.045;
+    if(uSurfaces>2.5){
+      vec2 pores=uv*370.;
+      float amp=visible(pores)*fade;
+      vec2 micro=vec2(noise(pores),noise(pores+19.))-.5;
+      vec3 tangent=normalize(cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0)));
+      n=normalize(n+amp*.085*(micro.x*tangent+micro.y*cross(n,tangent)));
+    }
+  }
   float ndl=dot(n,uSun); if(vMat==6.) ndl=ndl*.5+.35;
   float shadow=ndl<-.3 && uLighting>=1.?0.:lit(n);
   float sh=smoothstep(-.02,.10,ndl)*shadow;
@@ -234,6 +259,7 @@ void main(){
     float soft=smoothstep(-.24,.42,ndl);
     sh=mix(soft,diffuse,skin?.76:.53)*shadow;
   } else if(uLighting<.5) sh=shadow*clamp(.54+.46*ndl,0.,1.);
+  if(skin) sh=mix(sh,shadow*clamp(.19+.81*ndl,0.,1.),.38);
   float up=n.y*.5+.5;
   // on snow and other pale things the shade is greyer, or it looks painted blue
   vec3 dusk=mix(uShade,vec3(dot(uShade,vec3(.3,.5,.2))),.55*smoothstep(.62,.88,min(c.r,min(c.g,c.b))));

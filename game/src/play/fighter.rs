@@ -238,7 +238,9 @@ impl Fighter {
             Some(s) => {
                 self.level = s.level();
                 self.tiers = [s.gear(c.id, 'w'), s.gear(c.id, 'a')];
-                self.pool = c.res_max + s.stat("int") * 1.5;
+                self.pool = c.res_max + s.stat("int") * 1.5
+                    + if c.id == "mage" { self.level.saturating_sub(1) as f32 * 5.0 } else { 0.0 };
+                self.res = self.res.min(self.pool);
                 s.f("vigor") + s.stat("vit") * 9.0 + HP[self.tiers[1]]
             }
             None => self.level as f32 * 4.0,
@@ -400,15 +402,7 @@ impl Play {
         let f = self.m(id);
         match key {
             "lmb" => Some((basic(f.cls.id), f.cls.basic)),
-            "dodge" => {
-                let mut s = f.cls.dodge;
-                let mut id = dodge(f.cls.id);
-                if f.is("mage") && !f.ai && f.level < 5 {
-                    s = Skill { name: "Sidestep", icon: "step", cost: 0.0, cd: 1.6, desc: "A quick hop to safety. Becomes Blink at level 5.", ..s };
-                    id = "mage.sidestep";
-                }
-                Some((id, s))
-            }
+            "dodge" => Some((dodge(f.cls.id), f.cls.dodge)),
             _ => {
                 let id = f.slots.iter().find(|s| s.0 == key)?.1;
                 if id == "alchemist.swap" {
@@ -463,8 +457,9 @@ impl Play {
             }
             return;
         }
-        let free = f.buff("overload");
-        if k.cost > f.res && !free {
+        let overloaded = f.buff("overload");
+        let cost = k.cost * if overloaded { 0.5 } else { 1.0 };
+        if cost > f.res {
             let name = f.cls.res;
             if me {
                 self.snd("deny", None, 1.0);
@@ -482,11 +477,12 @@ impl Play {
             return;
         }
         let f = self.mm(id);
-        if !free {
-            f.res = (f.res - k.cost).max(0.0);
+        f.res = (f.res - cost).max(0.0);
+        if cost > 0.0 && f.is("mage") {
+            f.buffs.insert("mana_delay", 1.35);
         }
         if k.cd > 0.0 {
-            f.cd.insert(key, k.cd * if free && !k.ult { 0.33 } else { 1.0 } * quick);
+            f.cd.insert(key, k.cd * if overloaded && !k.ult { 0.33 } else { 1.0 } * quick);
         }
         f.calm = 0.0;
     }
@@ -750,6 +746,7 @@ impl Play {
         let me = id == 0;
         let hungry = me && (self.s.get("food") < 20.0 || self.s.get("water") < 20.0);
         let (mend, regen, run) = if me { (self.s.mend(), self.s.regen(), self.s.run_speed() * if self.s.on("boots") { 1.12 } else { 1.0 }) } else { (1.0, 1.0, 1.0) };
+        let recovery = if me { self.s.f("relic.dew").min(3.0) * 0.5 } else { 0.0 };
         let first = me && self.first;
         let f = self.mm(id);
         for t in [&mut f.immune, &mut f.stun, &mut f.slow, &mut f.parry, &mut f.combo_t, &mut f.hidden] {
@@ -796,7 +793,13 @@ impl Play {
             f.gain(f.pool * 0.08 * dt);
         }
         let calm = if f.calm > 5.0 { f.cls.rest } else { 1.0 };
-        f.gain(f.cls.regen * regen * dt * calm);
+        if f.is("mage") {
+            if !f.buff("mana_delay") {
+                f.gain((f.cls.regen * regen.min(1.75) + recovery) * dt * calm);
+            }
+        } else {
+            f.gain(f.cls.regen * regen * dt * calm);
+        }
         if f.calm > 7.0 && !hungry {
             f.life += f.max * 0.048 * dt * mend;
         }
@@ -1064,7 +1067,7 @@ impl Play {
             p.yaw = yaw;
             p.scale = p.cast.look.scale() * big;
             p.anim.stance = if sheathed || class.id == "alchemist" || class.id == "hunter" { Stance::None } else { stance };
-            p.anim.grip = !(sheathed && f.tool.is_empty()) || p.anim.clip.is_some_and(|c| c.hit > 0.0);
+            p.anim.grip = !f.eats.is_empty() || !(sheathed && f.tool.is_empty()) || p.anim.clip.is_some_and(|c| c.hit > 0.0);
             p.anim.left_grip = class.id == "hunter" && (fighting || gait.ready);
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;
@@ -1194,4 +1197,24 @@ pub fn basic(cls: &str) -> &'static str {
 }
 pub fn dodge(cls: &str) -> &'static str {
     ["swordsman.dodge", "knight.dodge", "hunter.dodge", "mage.dodge", "alchemist.dodge", "smith.dodge"].into_iter().find(|b| b.starts_with(cls)).unwrap_or("swordsman.dodge")
+}
+
+#[cfg(test)]
+mod mana_tests {
+    use super::*;
+    #[test]
+    fn mage_pool_scales_and_attacks_cost_mana() {
+        let mut save = Save::fresh("Test", "mage", "human");
+        let mut f = Fighter::new(0, "Test", "mage", Look::default(), false, 1);
+        f.measure(Some(&save));
+        assert_eq!(f.pool, 120.0);
+        assert_eq!(f.cls.basic.cost, 10.0);
+        assert!(tome("mage.rmb").unwrap().skill.cost > 0.0);
+        assert!(f.cls.dodge.cost > 0.0);
+        save.set("exp", Save::xp_for(5));
+        f.measure(Some(&save));
+        assert_eq!(f.pool, 140.0);
+        f.gain(500.);
+        assert_eq!(f.res, f.pool);
+    }
 }

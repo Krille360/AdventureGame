@@ -163,7 +163,7 @@ impl Play {
                 self.mm(id).vy = 13.0;
                 self.act(id, k, &SKYFALL, Do { face: Some(y), lock: 1.05, walk: 0.3, immune: 1.1, at: vec![(0.05, 0), (0.62, 1), (0.74, 2)], ..d() });
             }
-            "swordsman.dodge" | "mage.sidestep" => self.step(id, 5.2, 0.15, 0.28, false, k),
+            "swordsman.dodge" => self.step(id, 5.2, 0.15, 0.28, false, k),
             "swordsman.wave" => self.act(id, k, &SLASH3, Do { lock: 0.42, walk: 0.2, speed: 1.2, at: vec![(0.22, 0)], ..d() }),
             "swordsman.fangs" => {
                 let y = self.engage(id, 5.0);
@@ -334,20 +334,34 @@ impl Play {
                 self.zone(Zone { kind: "starfall", owner: id, pos: c, life: 3.7, every: 0.16, ..Default::default() });
             }
             "mage.dodge" => {
-                let y = self.m(id).wish.filter(|w| w.flat() > 0.1).map_or(aim, |w| w.yaw());
-                self.fx.puff(pos + v3(0., 1., 0.), &ARCANE, Cloud { n: 16, size: 0.3, spread: 0.5, speed: 2.0, ..Default::default() });
+                let f = self.m(id);
+                let delta = f.aim_at - pos;
+                let range = delta.flat().min(8.0);
+                if range < 0.35 { return self.deny(id, "Aim farther away"); }
+                let dir = Vec3::heading(delta.yaw());
+                let mut end = pos;
+                let mut left = range;
+                while left > 0.001 {
+                    let step = left.min(0.16);
+                    let mut q = end;
+                    if self.w.solids.walk(&mut q, dir.x * step, dir.z * step, f.r * 0.9) { break; }
+                    let landing = self.ground(q) + Vec3::Y * f.air;
+                    if (landing.y - end.y).abs() > 0.60 { break; }
+                    end = landing;
+                    left -= step;
+                }
+                if (end-pos).flat() < 0.30 { return self.deny(id, "Blink blocked"); }
                 self.s_(id, "blink", 1.0);
-                let i = self.men.iter().position(|f| f.id == id).unwrap_or(0);
-                let air = self.men[i].air;
-                let v = Vec3::heading(y) * 8.0;
-                self.w.solids.walk(&mut self.men[i].pos, v.x, v.z, 0.37);
-                let p = self.ground(self.men[i].pos) + v3(0., air, 0.);
-                let f = &mut self.men[i];
+                let f = self.mm(id);
                 f.action = None;
-                f.pos = p;
-                f.yaw = y;
+                f.dash = None;
+                f.vel = Vec3::ZERO;
+                f.pos = end;
+                f.yaw = dir.yaw();
                 f.immune = 0.3;
-                self.fx.puff(p + v3(0., 1., 0.), &ARCANE, Cloud { n: 16, size: 0.3, spread: 0.5, speed: 2.0, ..Default::default() });
+                for at in [pos,end] {
+                    self.fx.puff(at + Vec3::Y, &ARCANE, Cloud { n: 16, size: 0.3, spread: 0.5, speed: 2.0, ..Default::default() });
+                }
             }
             "mage.lance" => self.act(id, k, &BOLT1, Do { lock: 0.3, walk: 0.4, at: vec![(0.12, 0)], ..d() }),
             "mage.wall" => {
