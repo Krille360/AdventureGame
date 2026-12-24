@@ -65,6 +65,8 @@ pub struct Fighter {
     pub max: f32,
     pub res: f32,
     pub pool: f32,
+    pub energy: f32,
+    recovery_delay: f32,
     pub pos: Vec3,
     pub yaw: f32,
     pub air: f32,
@@ -193,7 +195,7 @@ impl Fighter {
     pub fn new(id: u32, name: &str, cls: &str, look: Look, ai: bool, level: u32) -> Fighter {
         let c = class(cls);
         let mut f = Fighter {
-            id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
+            id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, energy: 100., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
             slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
             helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO,
@@ -215,6 +217,40 @@ impl Fighter {
     }
     pub fn buff(&self, k: &str) -> bool {
         self.buffs.contains_key(k)
+    }
+    pub fn exertion(&self, key: &str, ult: bool) -> f32 {
+        match key {
+            "dodge" => 24.,
+            "lmb" if self.is("swordsman") => 13.,
+            "lmb" if self.is("smith") || self.is("knight") => 15.,
+            "lmb" if self.is("mage") => 4.,
+            "lmb" => 9.,
+            "rmb" => 8.,
+            _ if ult => 22.,
+            _ if self.is("swordsman") => 17.,
+            _ => 9.,
+        }
+    }
+    fn recover_energy(&mut self, dt: f32) {
+        self.recovery_delay = (self.recovery_delay - dt).max(0.);
+        if self.sprint && self.mount.is_none() && self.wish.is_some() {
+            self.energy = (self.energy - dt * 6.).max(0.);
+            self.recovery_delay = 0.6;
+            if self.energy < 1. { self.sprint = false; }
+        } else if self.recovery_delay <= 0. && !self.busy() && self.dash.is_none() && self.draw.is_none() && self.guard <= 0.01 {
+            let rate = if self.calm > 5. { 21. } else if self.wish.is_none() { 13. } else { 6. };
+            self.energy = (self.energy + dt * rate).min(100.);
+        }
+    }
+    pub fn retreat(&mut self) {
+        if self.action.as_ref().is_some_and(|a| a.skill.starts_with("swordsman.") && a.skill != "swordsman.dodge") {
+            self.action = None;
+            self.buffer = None;
+            self.dash = None;
+            self.combo_t = 0.;
+            self.parry = 0.;
+            self.stop();
+        }
     }
     pub fn busy(&self) -> bool {
         self.action.as_ref().is_some_and(|a| a.t < a.lock)
@@ -457,6 +493,12 @@ impl Play {
             }
             return;
         }
+        let energy = f.exertion(key, k.ult);
+        if f.energy < energy {
+            f.held.remove(key);
+            if me { self.popup(pos, "Need energy", "dim"); }
+            return;
+        }
         let overloaded = f.buff("overload");
         let cost = k.cost * if overloaded { 0.5 } else { 1.0 };
         if cost > f.res {
@@ -477,6 +519,8 @@ impl Play {
             return;
         }
         let f = self.mm(id);
+        f.energy = (f.energy - energy).max(0.);
+        f.recovery_delay = if key == "dodge" { 1.65 } else { 1.15 };
         f.res = (f.res - cost).max(0.0);
         if cost > 0.0 && f.is("mage") {
             f.buffs.insert("mana_delay", 1.35);
@@ -647,7 +691,7 @@ impl Play {
         f.flash = 1.0;
         f.express(crate::actors::face::PAIN, 0.4);
         let part = n / f.max;
-        let sturdy = f.action.as_ref().is_some_and(|a| a.armor) || f.buff("oath") || f.buff("stone") || f.cls.sturdy && part < 0.22;
+        let sturdy = f.action.as_ref().is_some_and(|a| a.armor || !o.heavy && stun < 0.35 && part < 0.20 && !a.still) || f.buff("oath") || f.buff("stone") || f.cls.sturdy && part < 0.22;
         if !sturdy {
             f.push += dir * kb;
             if part > 0.08 || stun > 0.0 {
@@ -776,6 +820,7 @@ impl Play {
             }
             return self.stand(id, dt, false);
         }
+        f.recover_energy(dt);
         let mut dots = Vec::new();
         for (t, c, k) in [(&mut f.burn, 0xf0924a, 0.022), (&mut f.sick, 0x9fb24a, 0.012)] {
             if *t > 0.0 {
@@ -860,7 +905,7 @@ impl Play {
         let mut walk = 1.0;
         if let Some(a) = &f.action {
             if a.t < a.lock {
-                walk = a.walk;
+                walk = if a.still || a.skill.starts_with("do.") { a.walk } else { a.walk.max(0.62) };
             }
             if a.t >= a.dur {
                 f.action = None;
@@ -1206,6 +1251,19 @@ pub fn dodge(cls: &str) -> &'static str {
 #[cfg(test)]
 mod mana_tests {
     use super::*;
+    #[test]
+    fn sustained_swings_exhaust_and_rest_restores() {
+        let mut f = Fighter::new(0, "Test", "swordsman", Look::default(), false, 1);
+        for _ in 0..7 { f.energy -= f.exertion("lmb", false); }
+        assert!(f.energy < f.exertion("lmb", false));
+        f.recovery_delay = 1.15;
+        f.recover_energy(0.5);
+        assert_eq!(f.energy, 9.);
+        f.recover_energy(1.);
+        assert!(f.energy > 9.);
+        f.recover_energy(30.);
+        assert_eq!(f.energy, 100.);
+    }
     #[test]
     fn mage_pool_scales_and_attacks_cost_mana() {
         let mut save = Save::fresh("Test", "mage", "human");

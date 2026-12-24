@@ -1,5 +1,6 @@
 //! Machine preferences and the pause overlay. Both the title and game use this panel.
 use super::*;
+use crate::input::{Bindings, ACTIONS};
 use lobby::{INK, PAPER, PAPER2, RED};
 
 const LEVELS: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
@@ -20,13 +21,14 @@ pub(super) struct Settings {
     pub graphics: Graphics,
     pub sensitivity: Option<f32>,
     pub invert: bool,
+    pub bindings: Bindings,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.8, music: 0.6, effects: 1., interface: 1.,
             fine: 0.5, adaptive: 0, ink: 0.5, full: false, graphics: Graphics::default(),
-            sensitivity: None, invert: false,
+            sensitivity: None, invert: false, bindings: Bindings::default(),
         }
     }
 }
@@ -42,6 +44,10 @@ impl Settings {
             let Some(v) = raw.parse::<f32>().ok().filter(|x| x.is_finite()) else { continue };
             let unit = v.clamp(0., 1.);
             let quality = v.clamp(0., 3.) as u8;
+            if let Some(i) = key.strip_prefix("bind.").and_then(|n| n.parse::<usize>().ok()) {
+                s.bindings.assign(i, v as u16);
+                continue;
+            }
             match key {
                 "volume" => s.volume = unit,
                 "music" => s.music = unit,
@@ -73,6 +79,7 @@ impl Settings {
             "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\n"),
             self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.ink, self.full as u8, self.invert as u8,
             g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion);
+        for (i,k) in self.bindings.0.iter().enumerate() { out.push_str(&format!("bind.{i} {k}\n")); }
         if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
         out
     }
@@ -177,14 +184,25 @@ impl App {
     }
 pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>) -> bool {
         let ui = &mut self.ui;
+        let capturing = self.rebind.is_some();
+        if let Some(i) = self.rebind {
+            if input.hit.contains(&key::ESC) { self.rebind = None; }
+            else if let Some(code) = input.hit.iter().copied().find(|k| Bindings::valid(*k))
+                .or_else(|| input.pressed.iter().position(|v| *v).map(|j|201+j as u16)) {
+                self.set.bindings.assign(i,code);
+                self.set.write();
+                self.rebind = None;
+            }
+        }
         let width = (ui.w - 36.).clamp(636., 818.);
         let r = panel(ui, width, [814., 470., 680.][self.tab as usize], "Settings");
         let row = |i: f32| rect(r.x, r.y + 130. + i * 44., r.w, 36.);
         let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 36.);
         let tabs = rect(r.x, r.y + 66., r.w, 42.);
-        if let Some(tab) = choices(ui, tabs, &["Graphics", "Audio", "Controls"], self.tab) {
+        if !capturing { if let Some(tab) = choices(ui, tabs, &["Graphics", "Audio", "Controls"], self.tab) {
             self.tab = tab;
             return false;
+        }
         }
         let old = self.set;
         let s = &mut self.set;
@@ -248,24 +266,24 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                     label(ui, r.x, row(2.).y + 23., "Camera", INK);
                     if let Some(v) = choices(ui, pick(2.), &["Third person", "First person"], p.first as u8) { p.first = v != 0; }
                 }
-                let keys = [
-                    ("W A S D", "Move"), ("E / O", "Interact / alternate"),
-                    ("Space", "Jump or flip"), ("Y / 0", "Horse / umbrella"),
-                    ("Shift / F", "Sprint / dodge"), ("1–9", "Hotbar"),
-                    ("LMB / RMB", "Attack / skill"), ("H / F1–F7", "Camp / extra skills"),
-                    ("Z X C R G V T", "Skills"), ("I / K / B", "Stats / skills / bag"),
-                    ("Q", "Ultimate"), ("J / P / M", "Journal / party / map"),
-                    ("U / Wheel", "View / zoom"), ("F11", "Fullscreen"),
-                    ("Backspace", "Back"), ("Esc", "Close / pause"),
-                ];
-                for (i, (key, action)) in keys.iter().enumerate() {
-                    let x = r.x + (i % 2) as f32 * r.w * 0.5;
-                    let y = row(3.).y + 32. + (i / 2) as f32 * 31.;
-                    label(ui, x, y, key, RED);
-                    label(ui, x + 117., y, action, INK);
+                if !capturing {
+                    if let Some(v)=choices(ui,row(3.),&["Actions","Items & menus","Movement"],self.key_group) { self.key_group=v; }
+                } else { label(ui,r.x,row(3.).y+23.,"Press a key or mouse button · Esc cancels",RED); }
+                let start=self.key_group as usize*18;
+                for (j,&(_,key,action)) in ACTIONS.iter().skip(start).take(18).enumerate() {
+                    let i=start+j;
+                    let cw=r.w*0.5;
+                    let x=r.x+(j%2) as f32*cw;
+                    let y=row(4.).y+(j/2) as f32*32.;
+                    label(ui,x,y+20.,action,INK);
+                    let active=self.rebind==Some(i);
+                    let caption=if active { "...".into() } else { s.bindings.label(key) };
+                    if button(ui,rect(x+cw-103.,y,94.,29.),&caption,active,false) && !capturing { self.rebind=Some(i); }
                 }
+                if !capturing && button(ui,rect(r.x+r.w-305.,r.y+r.h-44.,150.,44.),"Reset keys",false,false) {s.bindings=Bindings::default();}
             }
         }
+        if capturing { return false; }
         let back = button(ui, rect(r.x + r.w - 142., r.y + r.h - 44., 142., 44.), "Back", false, true)
             || input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE);
         if self.tab == 0 {

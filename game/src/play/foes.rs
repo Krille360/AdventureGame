@@ -445,8 +445,8 @@ impl Play {
         if f.wit < 3 || k.keep > 0.0 || f.atk.is_some() || f.state != State::Fight || o.dot || o.heavy || f.c.st.stun > 0.0 || f.tired > now || turn(f.c.yaw, (q - f.c.pos).yaw()).abs() > 0.9 || r > 0.16 + f.wit as f32 * 0.05 {
             return 1.0;
         }
-        f.tired = now + 2.6;
-        f.wait = 0.12;
+        f.tired = now + 1.75;
+        f.wait = 0.32;
         f.play(&PARRY, 1.4);
         let (p, y, h) = (f.c.pos, f.c.yaw, f.c.height);
         self.snd("clang", Some(p), 0.8);
@@ -476,7 +476,7 @@ impl Play {
                 if o.src != Who::None && self.foes[i].state != State::Flee {
                     self.rouse(i, o.src, false);
                     let f = &mut self.foes[i];
-                    if f.atk.is_none() && !f.c.boss && f.c.hp > 0.0 {
+                    if f.atk.is_none() && !f.playing(&PARRY) && !f.c.boss && f.c.hp > 0.0 && (o.heavy || f.c.st.stun > 0.22) {
                         f.play(&HURT, 1.0);
                     }
                 }

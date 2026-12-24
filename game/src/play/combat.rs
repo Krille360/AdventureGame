@@ -506,7 +506,10 @@ impl Play {
         }
         let mut n = n;
         // the ones who can fence meet some blows from the front
-        n *= self.guarded(w, &o);
+        let guard = self.guarded(w, &o);
+        n *= guard;
+        let committed = matches!(w, Who::Foe(id) if self.foes.iter().any(|f| f.c.id == id && f.atk.is_some()));
+        let resist = guard < 1.0 || (committed && !o.heavy && o.stun < 0.4);
         let power = self.power_of(0);
         let time = self.time;
         let c = self.creature(w)?;
@@ -548,12 +551,12 @@ impl Play {
         if !o.dot {
             c.flash = 1.0;
             if let Some(d) = o.dir {
-                c.push += d * (o.kb / weight * 2.2);
+                c.push += d * (o.kb / weight * if resist { 0.16 } else { 2.2 });
             }
             if o.lift > 0.0 && !boss {
                 c.vy = c.vy.max(o.lift);
             }
-            let poise = if boss { 0.0 } else { o.stun / weight.powf(0.7) };
+            let poise = if boss || resist { 0.0 } else { o.stun / weight.powf(0.7) };
             if poise > 0.05 {
                 c.st.stun = c.st.stun.max(poise);
                 stop = poise > 0.22;

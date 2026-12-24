@@ -99,7 +99,8 @@ impl Play {
         let run = input.held.contains(&key::LSHIFT);
         let h = &mut self.men[0];
         h.wish = (alive && wish.flat() > 0.01).then_some(wish);
-        h.sprint = run && h.wish.is_some() && h.guard <= 0.0 && h.draw.is_none();
+        if k(key::S) || k(key::DOWN) { h.retreat(); }
+        h.sprint = run && h.energy >= 4. && h.wish.is_some() && h.guard <= 0.0 && h.draw.is_none();
         self.reeling = input.buttons[0] || input.held.contains(&key::E) || input.held.contains(&key::SPACE);
         if input.lost {
             self.release_all();

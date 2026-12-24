@@ -297,6 +297,7 @@ pub fn look_text(l: &Look) -> String {
     let w = &l.wear;
     let some = |c_: Option<Rgb>| c_.map_or("none".into(), c);
     o += &format!("dress {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", w.own, w.top, w.bottom, w.legs, w.shoes, w.show, w.hat as u8, w.chosen as u8, c(w.accent), c(w.leg), c(w.shoe), some(w.cape), some(w.scarf), w.hold, w.underwear as u8, w.lingerie[0], w.lingerie[1]);
+    o += &format!("tailoring {} {}\n", b.waist, w.jacket);
     o += &format!("wear {style} {outfit}\ncolours {} {} {} {} {}\n", c(l.skin), c(l.hair), c(l.iris), c(l.main), c(l.second));
     o
 }
@@ -315,6 +316,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             let b = &mut l.build;
             (b.bust_width, b.projection, b.spacing, b.drape) = (part(0), part(1), part(2), part(3));
         }
+        "tailoring" => { l.build.waist = part(0); l.wear.jacket = at(1,0.).clamp(0.,3.) as u8; }
         "shape" => {
             let b = &mut l.build;
             (b.chin, b.point, b.width, b.head, b.gap, b.eye_y, b.mouth_y, b.wide) = (part(0), part(1), part(2), part(3), part(4), part(5), part(6), part(7));
@@ -334,7 +336,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             let n = |i: usize| w.get(i).and_then(|t| t.parse::<u8>().ok()).unwrap_or(0);
             let c = |i: usize| w.get(i).and_then(|t| u32::from_str_radix(t, 16).ok()).map(hex);
             let d = Wear::default();
-            l.wear = Wear { own: n(0).min(2), top: n(1), bottom: n(2), legs: n(3), shoes: n(4), show: n(5).min(3), hat: n(6) > 0, chosen: n(7) > 0, accent: c(8).unwrap_or(d.accent), leg: c(9).unwrap_or(d.leg), shoe: c(10).unwrap_or(d.shoe), cape: c(11), scarf: c(12), tier: 0, hold: n(13).min(6), underwear: n(14) > 0, lingerie: [n(15).min(5), n(16).min(5)] };
+            l.wear = Wear { jacket: 0, own: n(0).min(2), top: n(1), bottom: n(2), legs: n(3), shoes: n(4), show: n(5).min(3), hat: n(6) > 0, chosen: n(7) > 0, accent: c(8).unwrap_or(d.accent), leg: c(9).unwrap_or(d.leg), shoe: c(10).unwrap_or(d.shoe), cape: c(11), scarf: c(12), tier: 0, hold: n(13).min(6), underwear: n(14) > 0, lingerie: [n(15).min(5), n(16).min(5)] };
         }
         "wear" => {
             l.style = hair::STYLES[(at(0, 0.0) as usize).min(hair::STYLES.len() - 1)];
@@ -375,6 +377,9 @@ mod tests {
     fn a_save_comes_back_as_it_was() {
         let mut s = Save::fresh("Åsa of Öland", "mage", "elf");
         s.add("bag.herb", 4.0);
+        s.look.build.waist = 0.27;
+        s.look.build.race = Race::Dwarf;
+        s.look.wear.jacket = 2;
         s.look.build.bust = 0.7;
         s.look.build.bust_width = 0.8;
         s.look.build.projection = 0.6;

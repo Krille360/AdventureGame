@@ -67,3 +67,108 @@ impl Input {
         [x / l, z / l]
     }
 }
+
+// Logical key, default label, action. Mouse buttons use codes outside the keyboard range.
+pub const ACTIONS: [(u16,&str,&str); 45] = [
+    (201,"LMB","Attack"),
+    (202,"RMB","Secondary"),
+    (33,"F","Dodge"),
+    (44,"Z","Skill Z"),
+    (45,"X","Skill X"),
+    (46,"C","Skill C"),
+    (19,"R","Skill R"),
+    (34,"G","Skill G"),
+    (47,"V","Skill V"),
+    (20,"T","Skill T"),
+    (16,"Q","Ultimate"),
+    (59,"F1","Extra 1"),
+    (60,"F2","Extra 2"),
+    (61,"F3","Extra 3"),
+    (62,"F4","Extra 4"),
+    (63,"F5","Extra 5"),
+    (64,"F6","Extra 6"),
+    (65,"F7","Extra 7"),
+    (2,"1","Item 1"),
+    (3,"2","Item 2"),
+    (4,"3","Item 3"),
+    (5,"4","Item 4"),
+    (6,"5","Item 5"),
+    (7,"6","Item 6"),
+    (8,"7","Item 7"),
+    (9,"8","Item 8"),
+    (10,"9","Item 9"),
+    (48,"B","Inventory"),
+    (23,"I","Stats"),
+    (37,"K","Skills"),
+    (36,"J","Journal"),
+    (50,"M","Map"),
+    (25,"P","Party"),
+    (35,"H","Camp"),
+    (11,"0","Umbrella"),
+    (21,"Y","Horse"),
+    (17,"W","Forward"),
+    (31,"S","Back / cancel"),
+    (30,"A","Left"),
+    (32,"D","Right"),
+    (42,"Shift","Sprint"),
+    (57,"Space","Jump"),
+    (18,"E","Interact"),
+    (24,"O","Alternate"),
+    (22,"U","View"),
+];
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Bindings(pub [u16; ACTIONS.len()]);
+impl Default for Bindings {
+    fn default() -> Self { Self(std::array::from_fn(|i| ACTIONS[i].0)) }
+}
+impl Bindings {
+    pub fn valid(k:u16) -> bool { matches!(k,2..=13|15..=27|29..=41|42..=68|201..=203) }
+    pub fn assign(&mut self, i:usize, code:u16) {
+        if i >= self.0.len() || !Self::valid(code) { return; }
+        if let Some(j) = self.0.iter().position(|k| *k == code) { self.0.swap(i,j); }
+        else { self.0[i] = code; }
+    }
+    pub fn label(&self, default:&str) -> String {
+        let Some(i) = ACTIONS.iter().position(|a| a.1 == default) else {return default.into()};
+        let k = self.0[i];
+        if let Some(a) = ACTIONS.iter().find(|a| a.0 == k) {return a.1.into();}
+        match k {
+            15=>"Tab".into(), 29=>"Ctrl".into(), 38=>"L".into(), 49=>"N".into(), 54=>"RShift".into(),
+            56=>"Alt".into(), 59..=68=>format!("F{}",k-58), 203=>"MMB".into(), _=>format!("#{k}"),
+        }
+    }
+    pub fn map(&self, input:&Input) -> Input {
+        let mut out=input.clone();
+        let physical = |k:u16, down:bool| if k>=201 {
+            let b=(k-201) as usize;
+            if down {input.buttons[b]} else {input.pressed[b]}
+        } else if down {input.held.contains(&k)} else {input.hit.contains(&k)};
+        for (i,&(dst,_,_)) in ACTIONS.iter().enumerate() {
+            let k=self.0[i];
+            if dst>=201 {
+                out.buttons[(dst-201) as usize]=physical(k,true);
+                out.pressed[(dst-201) as usize]=physical(k,false);
+            } else {
+                if physical(k,true) {out.held.insert(dst);} else {out.held.remove(&dst);}
+                if physical(k,false) {out.hit.insert(dst);} else {out.hit.remove(&dst);}
+            }
+        }
+        if self.0.contains(&203) {out.buttons[2]=false; out.pressed[2]=false;}
+        out
+    }
+}
+#[cfg(test)]
+mod binding_tests {
+    use super::*;
+    #[test]
+    fn swapping_attack_with_inventory_keeps_both_available() {
+        let mut b=Bindings::default();
+        b.assign(0,key::B);
+        let mut input=Input::default();
+        input.hit.insert(key::B);
+        let m=b.map(&input);
+        assert!(m.pressed[0] && !m.hit.contains(&key::B));
+        assert_eq!(b.label("B"),"LMB");
+        assert_eq!(b.label("LMB"),"B");
+    }
+}

@@ -40,6 +40,8 @@ struct App {
     resolution: settings::Resolution,
     setting: bool,
     tab: u8,
+    rebind: Option<usize>,
+    key_group: u8,
     save_note: &'static str,
     stage: Stage,
     lobby: Lobby,
@@ -83,7 +85,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
+        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -269,6 +271,7 @@ impl App {
         if input.lost && p.open == Page::None && self.decor.is_none() && p.fallen == 0.0 {
             p.open = Page::Menu;
         }
+        p.bindings = self.set.bindings;
         p.graphics = self.set.graphics;
         p.w.flora.lod = p.graphics.lod;
         p.w.ground.ultra = p.graphics.surfaces >= 3;
@@ -281,7 +284,7 @@ impl App {
             input
         };
         if self.decor.is_none() {
-            p.control(input, dt);
+            p.control(&p.bindings.map(input), dt);
         }
         let halt = matches!(p.open, Page::Menu | Page::Settings | Page::Exit | Page::Retire | Page::Crystal(_) | Page::Legend(_));
         if !halt {
@@ -382,7 +385,8 @@ impl App {
         if self.was != p.open {
             self.was = p.open.clone();
         }
-        let hit = |k: u16| input.hit.contains(&k);
+        let mapped = p.bindings.map(input);
+        let hit = |k: u16| mapped.hit.contains(&k);
         if let Some((name, text)) = self.desk.write(input, 24) {
             self.wrote(p, &name, text);
         } else if self.desk.typing.is_none() && !fresh {

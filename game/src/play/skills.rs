@@ -45,7 +45,7 @@ impl Play {
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let (yaw, d) = best.map_or((yaw, 9.0), |(_, m)| ((m.pos - p).yaw(), (m.pos - p).flat() - m.r));
-        if d > 1.1 {
+        if d > 1.1 && d <= reach + 1.0 && self.m(id).wish.is_none() {
             self.mm(id).dash_to(yaw, (d - 1.0).clamp(0.5, 1.7), 0.13);
         }
         yaw
@@ -61,7 +61,9 @@ impl Play {
     }
     fn step(&mut self, id: u32, d: f32, t: f32, immune: f32, roll: bool, skill: &'static str) {
         let f = self.mm(id);
-        let yaw = f.wish.filter(|w| w.flat() > 0.1).map_or(f.yaw, |w| w.yaw());
+        let yaw = if skill == "swordsman.dodge" { f.yaw } else { f.wish.filter(|w| w.flat() > 0.1).map_or(f.yaw, |w| w.yaw()) };
+        f.buffer = None;
+        f.stop();
         f.action = None;
         f.guard = 0.0;
         f.dash_to(yaw, d, t);

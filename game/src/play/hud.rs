@@ -147,12 +147,13 @@ impl Hud {
             ui.fill(rect(x, 56.0, w * (h.shield / h.max).min(1.0), 12.0), tint(0x9cc4df, 0.8));
         }
         bar(ui, rect(x, 72.0, w, 7.0), h.res / h.pool, h.cls.res_colour, None, 0x4a3f55);
+        bar(ui, rect(x, 82., w, 6.), h.energy/100., if h.energy < 24. { 0xf06744 } else { 0xffb543 }, None, 0x4a3f55);
         let l = s.level();
         let (a, b) = (Save::xp_for(l), Save::xp_for(l + 1));
-        bar(ui, rect(x, 83.0, w, 3.0), ((s.get("exp") - a) / (b - a)) as f32, GOLD, None, 0x4a3f55);
+        bar(ui, rect(x, 91.0, w, 2.0), ((s.get("exp") - a) / (b - a)) as f32, GOLD, None, 0x4a3f55);
         let dim = tint(0xd9cdb8, 1.0);
-        ui.label(x, 102.5, BODY, 12.0, Align::Left, dim, &format!("Lv {l} · {} / {}", h.life.ceil(), h.max.round()));
-        ui.label(x + w, 102.5, BODY, 12.0, Align::Right, dim, &format!("{} gold", thousands(s.get("gold"))));
+        ui.label(x, 106.5, BODY, 12.0, Align::Left, dim, &format!("Lv {l} · {} / {} · Energy {}", h.life.ceil(), h.max.round(), h.energy.floor()));
+        ui.label(x + w, 106.5, BODY, 12.0, Align::Right, dim, &format!("{} gold", thousands(s.get("gold"))));
         let each = (w - 12.0) / 3.0;
         for (i, (k, c)) in [("food", 0xd99a4a), ("water", 0x5fa8d9), ("warmth", 0xe0683c)].into_iter().enumerate() {
             let q = rect(x + i as f32 * (each + 6.0), 112.0, each, 6.0);
@@ -271,7 +272,7 @@ impl Hud {
                 if id == "waterskin" { ui.icon(r.inset(11.0), icons::line("drop"), 2.0, paper); } else { goods(ui, r.inset(8.0), id, if n > 0 { 1.0 } else { 0.3 }); }
                 ui.label(r.x + 43.0, r.y + 46.0, BOLD, 14.0, Align::Right, paper, &n.to_string());
             }
-            cap(ui, r.x + 5.0, r.y + 2.0, 10.0, &(i + 1).to_string(), false);
+            cap(ui, r.x + 5.0, r.y + 2.0, 10.0, &p.bindings.label(&(i + 1).to_string()), false);
             if free && ui.pressed(r) {
                 *push = Push::Quick(i);
             }
@@ -288,7 +289,7 @@ impl Hud {
             if let Some(n) = n {
                 ui.label(r.x + 43.0, r.y + 46.0, BOLD, 14.0, Align::Right, paper, &n.to_string());
             }
-            cap(ui, r.x + 5.0, r.y + 2.0, 10.0, key, false);
+            cap(ui, r.x + 5.0, r.y + 2.0, 10.0, &p.bindings.label(key), false);
             if free && ui.pressed(r) {
                 *push = what;
             }
@@ -296,21 +297,26 @@ impl Hud {
         }
         let mut x = 24.0;
         for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Sprint")] {
-            x += cap(ui, x, ui.h - 36.0, 11.0, k, false) + 4.0;
+            x += cap(ui, x, ui.h - 36.0, 11.0, &p.bindings.label(k), false) + 4.0;
             x += ui.label(x, ui.h - 23.5, BODY, 12.5, Align::Left, paper, t) + 12.0;
         }
         // skills, from the right
         let h = &p.men[0];
-        let rows: [&[(&'static str, &str, f32)]; 3] = [&[("r", "R", 48.0), ("g", "G", 48.0), ("v", "V", 48.0), ("t", "T", 48.0)], &[("dodge", "F", 56.0), ("z", "Z", 56.0), ("x", "X", 56.0), ("c", "C", 56.0), ("q", "Q", 56.0), ("rmb", "RMB", 68.0), ("lmb", "LMB", 68.0)], &[("f1", "F1", 42.0), ("f2", "F2", 42.0), ("f3", "F3", 42.0), ("f4", "F4", 42.0), ("f5", "F5", 42.0), ("f6", "F6", 42.0), ("f7", "F7", 42.0)]];
-        for (n, row) in rows.into_iter().enumerate() {
-            let foot = ui.h - 20.0 - [99.0, 0.0, 177.0][n];
-            let mut x = ui.w - 24.0 - if n == 0 { 3.0 } else { 0.0 };
-            for &(k, key, size) in row.iter().rev() {
+        let rows: [&[(&'static str,&str)];2] = [
+            &[("f1","F1"),("f2","F2"),("f3","F3"),("f4","F4"),("f5","F5"),("f6","F6"),("f7","F7"),("v","V"),("t","T")],
+            &[("r","R"),("g","G"),("dodge","F"),("z","Z"),("x","X"),("c","C"),("q","Q"),("rmb","RMB"),("lmb","LMB")]
+        ];
+        let size = ((ui.w - 638.) / 9. - 4.).clamp(34.,50.);
+        let lift = if ui.w < 980. { 96. } else { 0. };
+        for (n,row) in rows.into_iter().enumerate() {
+            let foot=ui.h-14.-lift-(1-n) as f32*(size+23.);
+            let mut x=ui.w-22.;
+            for &(k,key) in row.iter().rev() {
                 x -= size;
                 let r = rect(x, foot - 23.0 - size, size, size);
                 let sk = p.skill_at(0, k);
                 let cd = h.cd.get(k).copied().unwrap_or(0.0);
-                let short = sk.as_ref().is_some_and(|s| s.1.cost > 0.0 && h.res < s.1.cost);
+                let short = sk.as_ref().is_some_and(|s| h.energy < h.exertion(k,s.1.ult) || s.1.cost > 0.0 && h.res < s.1.cost);
                 let held = h.held.contains_key(k);
                 let full = k == "q" && sk.is_some() && !short && cd <= 0.0;
                 let back = if sk.is_none() { tint(INKED, 0.66) } else if held { tint(RED, 1.0) } else if full { tint(GOLD, 1.0) } else { tint(if size > 60.0 { 0x362c42 } else { INKED }, 1.0) };
@@ -336,9 +342,11 @@ impl Hud {
                     let t = if cd > 1.0 { format!("{}", cd.ceil()) } else { format!("{cd:.1}") };
                     ui.label(r.x + size * 0.5, r.y + size * 0.5 + 7.0, HEAD_F, 19.0, Align::Mid, paper, &t);
                 }
+                let caption = p.bindings.label(key);
+                let key = caption.as_str();
                 let w = ui.width(BOLD, 11.0, key) + 12.1;
                 cap(ui, r.x + (size - w) * 0.5, foot - 19.0, 11.0, key, false);
-                x -= 8.0;
+                x -= 4.0;
             }
         }
     }

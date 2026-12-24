@@ -183,6 +183,8 @@ pub fn tome(id: &str) -> Option<&'static Tome> {
 /// Goods by name. Potions may carry a grade: `potion~2` is a fine one.
 pub fn item(id: &str) -> Option<&'static Item> {
     let base = id.split('~').next().unwrap_or(id);
+    static ENERGY: Item = Item { id:"energy", name:"Energy Potion", kind:"potion", colour:0xe79131, desc:"Restores 55 energy immediately.", price:26, sell:13, heal:0., food:0., drink:5., buff:("",0.), also:("",0.), raw:false, cook:"", fish:false, uses:true, heals:false, big:false, lv:0 };
+    if base == "energy" { return Some(&ENERGY); }
     ITEMS.iter().find(|i| i.id == base)
 }
 pub const GRADES: [(&str, f32, f32); 4] = [("Watery ", 0.65, 0.55), ("", 1.0, 1.0), ("Fine ", 1.35, 1.8), ("Masterwork ", 1.8, 3.4)];

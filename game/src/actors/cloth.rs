@@ -149,6 +149,15 @@ impl Drape {
         d.verts = v;
         d
     }
+    pub fn tail_opening(&mut self, radius: f32) {
+        // Cut both faces in the rest pose. Keep the same opening while the cloth moves.
+        let mut idx = Vec::new();
+        for tri in self.indices().chunks_exact(3) {
+            let p = (self.verts[tri[0] as usize].pos + self.verts[tri[1] as usize].pos + self.verts[tri[2] as usize].pos) * (1./3.);
+            if p.z >= -0.04 || p.x.hypot(p.y - 0.045) > radius + 0.004 { idx.extend_from_slice(tri); }
+        }
+        self.mesh.refill(&self.verts,Some(&idx));
+    }
     pub fn check(mut self, c: Rgb) -> Drape {
         self.check = Some(c);
         self

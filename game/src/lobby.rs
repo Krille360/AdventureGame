@@ -45,28 +45,30 @@ type List = &'static [(u8, &'static str)];
 const TOPS: [List; 2] = [&[
     (25, "Velvet heart crop"), (26, "Laced crop vest"), (27, "Dancer bolero"),
     (28, "Sun halter"), (29, "One-shoulder top"), (30, "Starlight cutout"),
-    (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
-const BOTTOMS: [List; 2] = [&[(0, "Pleated miniskirt"), (1, "Tartan miniskirt"), (2, "Swinging miniskirt"), (3, "Leather miniskirt"), (4, "Layered miniskirt"), (5, "Long skirt with slit"), (6, "Shorts"), (7, "High-cut shorts"), (8, "Sarong"), (9, "Ribbon briefs"), (10, "Battle skirt"), (12, "Bodysuit and train"), (13, "Wrap miniskirt"), (11, "Trousers")], &[(11, "Trousers"), (6, "Shorts")]];
+    (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(31, "Miner’s henley"), (32, "Guard tunic"), (33, "Sleeveless gambeson"), (10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
+const BOTTOMS: [List; 2] = [&[(0, "Pleated miniskirt"), (1, "Tartan miniskirt"), (2, "Swinging miniskirt"), (3, "Leather miniskirt"), (4, "Layered miniskirt"), (5, "Long skirt with slit"), (6, "Shorts"), (7, "High-cut shorts"), (8, "Sarong"), (9, "Ribbon briefs"), (10, "Battle skirt"), (12, "Bodysuit and train"), (13, "Wrap miniskirt"), (11, "Trousers")], &[(11, "Trousers"), (6, "Shorts"), (14, "Riding breeches"), (15, "Scout trousers")]];
 const LEGS: List = &[(0, "Bare"), (1, "Thigh-highs"), (2, "Garter straps"), (3, "Sheer tights"), (4, "Fishnet tights"), (7, "Fishnet thigh-highs"), (5, "Leather straps"), (6, "One stocking")];
 const SHOES: [List; 2] = [&[(0, "Ankle boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Pumps"), (6, "Strapped heels"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (0, "Short boots"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")]];
 const SHOW: [List; 2] = [&[(0, "Covered"), (1, "Fitted"), (2, "Daring"), (3, "Bold")], &[(0, "Buttoned"), (1, "Open collar"), (2, "Open shirt"), (3, "Bare chest")]];
 const KIN: List = &[(1, "Cat"), (2, "Wolf"), (3, "Fox"), (4, "Hare"), (5, "Bear"), (6, "Lion")];
-const NAMES: [[&[&str]; 2]; 5] = [
+const NAMES: [[&[&str]; 2]; 6] = [
     [&["Mira", "Runa", "Sable", "Tamsin", "Elin"], &["Kai", "Alden", "Ivo", "Leif", "Soren"]],
     [&["Aerin", "Nimue", "Thessaly", "Lirien"], &["Lorien", "Sylas", "Caelum", "Ilphas"]],
     [&["Tikka", "Saffi", "Nyx", "Zuri"], &["Ruk", "Brann", "Grove", "Hask"]],
     [&["Ushka", "Shara", "Zelga", "Varka"], &["Gorrak", "Drogh", "Thokk", "Rendar"]],
     [&["Lilura", "Vesna", "Mirax", "Oriel", "Sethra"], &["Azrik", "Malvo", "Corvin", "Zarel", "Dezmor"]],
+    [&["Brynja", "Edda", "Hilda", "Runa"], &["Borin", "Sten", "Orvar", "Torvald"]],
 ];
-const PEOPLES: [(&str, Race, &str, &str); 5] = [
+const PEOPLES: [(&str, Race, &str, &str); 6] = [
     ("human", Race::Human, "Human", "Everywhere, and always late for something."),
     ("elf", Race::Elf, "Elf", "Long ears, longer opinions. At home in Elowyn."),
     ("beast", Race::Beast, "Beastfolk", "Ears, tail and claws. At home in Rukhara."),
     ("orc", Race::Orc, "Orc", "Tusks, shoulders and a short temper. You begin among the outcasts in the wilds: folk fear you, and city guards draw steel on sight."),
     ("demon", Race::Demon, "Demon", "Horns, wings and a very bad reputation. You begin among the outcasts in the wilds: folk fear you, and city guards draw steel on sight."),
+    ("dwarf", Race::Dwarf, "Dwarf", "Short, broad-shouldered folk of the mountain halls."),
 ];
 fn skins(p: usize) -> &'static [u32; 8] {
-    [&SKIN, &SKIN, &SKIN, &GREEN, &HELL][p]
+    [&SKIN, &SKIN, &SKIN, &GREEN, &HELL, &SKIN][p]
 }
 /// Coat, cape and scarf as each class wears them.
 fn dyes(cls: &str) -> (u32, Option<u32>, Option<u32>) {
@@ -283,6 +285,8 @@ pub struct Maker {
     /// Which palette stands open: hue, colour and light.
     mix: Option<(&'static str, [f32; 3])>,
     orbiting: bool,
+    axis: Option<usize>,
+    drag_sum: [f32;2],
     yaw: f32,
     pitch: f32,
     tilt: f32,
@@ -345,7 +349,7 @@ impl Maker {
         let (coat, cape, _) = dyes("swordsman");
         let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
         look.wear = wardrobe::base_layer(false);
-        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
+        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
     /// How the figure looks with what is chosen now.
     fn worn(&self) -> Look {
@@ -381,11 +385,19 @@ impl Maker {
         }
         if input.pressed[0] {
             self.orbiting = !panel;
+            self.axis = None;
+            self.drag_sum = [0.;2];
         }
         if !input.buttons[0] { self.orbiting = false; }
         if self.orbiting && input.buttons[0] && !input.pressed[0] {
-            self.yaw += input.drag[0] * 0.012;
-            self.pitch = (self.pitch + input.drag[1] * 0.009).clamp(-1.15, 1.35);
+            for i in 0..2 { self.drag_sum[i] += input.drag[i]; }
+            let [x,y] = self.drag_sum.map(f32::abs);
+            if self.axis.is_none() && x.max(y) >= 3. { self.axis = Some((y > x) as usize); }
+            match self.axis {
+                Some(0) => self.yaw += input.drag[0] * 0.012,
+                Some(_) => self.pitch = (self.pitch + input.drag[1] * 0.009).clamp(-1.15,1.35),
+                None => {}
+            }
         }
         if !panel {
             self.zoom = (self.zoom + input.wheel * 0.16).clamp(0.0, 1.0);
@@ -458,26 +470,27 @@ impl Maker {
     }
     fn surprise(&mut self) {
         let r = &mut self.rng;
-        let p = r.below(5);
+        let p = r.below(PEOPLES.len());
         let f = r.f() < 0.5;
         let s = !f as usize;
         self.people = p;
         self.name = r.pick(NAMES[p][s]).to_string();
         let mut three = |k: f32| ((r.f() + r.f() + r.f() - 1.5) * 0.35 * k + 0.5).clamp(0.0, 1.0);
         let l = &mut self.look;
-        l.build = Build { female: f, race: PEOPLES[p].1, jaw: three(1.0), cheeks: three(1.0), nose: three(0.8) - 0.1, ears: three(1.0), chin: three(1.0), point: three(1.0), width: three(1.0), gap: three(1.0), eye_y: three(1.0), mouth_y: three(1.0), wide: three(1.4), bust_width: three(1.4), projection: three(1.4), spacing: three(1.2), drape: three(1.4), ..Default::default() };
+        l.build = Build { female: f, race: PEOPLES[p].1, jaw: three(1.0), cheeks: three(1.0), nose: three(0.8) - 0.1, ears: three(1.0), chin: three(1.0), point: three(1.0), width: three(1.0), gap: three(1.0), eye_y: three(1.0), mouth_y: three(1.0), wide: three(1.4), waist: three(1.35), bust_width: three(1.4), projection: three(1.4), spacing: three(1.2), drape: three(1.4), ..Default::default() };
         (l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (three(1.0), three(1.0), three(1.0), three(1.0), three(1.6));
         let b = &mut l.build;
         (b.bust, b.seat, b.hips, b.muscle) = (r.f() * 0.9, 0.1 + r.f() * 0.8, 0.2 + r.f() * 0.7, if f { r.f() * 0.6 } else { 0.2 + r.f() * 0.8 });
         l.skin = hex(skins(p)[r.below(6)]);
-        l.style = styles(f)[r.below(styles(f).len() - 1)].0;
+        l.style = if f { styles(true)[r.below(styles(true).len() - 1)].0 }
+            else { *r.pick(&[hair::Style::Short,hair::Style::Swept,hair::Style::Wild,hair::Style::Spiky,hair::Style::Wolf,hair::Style::Bald]) };
         l.hair = hex(*r.pick(&HAIR));
         l.iris = hex(*r.pick(&EYES));
         l.seed = r.u32() % 900;
         l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: !f && r.f() < 0.2, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
         let mut one = |l: List| l[r.below(l.len())].0;
         let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
-        l.wear = Wear { own: *r.pick(&[0, 1, 2, 2]), top, bottom, legs, shoes, show: r.below(4) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, underwear: l.wear.underwear, lingerie: l.wear.lingerie };
+        l.wear = Wear { own: 2, jacket: if !matches!(top,8|9) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, underwear: l.wear.underwear, lingerie: if f { [r.below(6) as u8, r.below(6) as u8] } else { [0;2] } };
         l.main = hex(*r.pick(&CLOTH));
         l.second = l.wear.cape.unwrap_or(hex(*r.pick(&CLOTH)));
         self.dyed = true;
@@ -745,6 +758,8 @@ impl Maker {
             title(ui, x, y, t);
             slide(ui, 920 + i as u64, x, y, w, v);
         }
+        title(ui, x, y, "Waist width");
+        slide(ui, 934, x, y, w, &mut b.waist);
         if f {
             title(ui, x, y, "Bust shape");
             note(ui, x, y, w, "Size affects natural drop. Support changes the shape and how much it moves.");

@@ -62,6 +62,7 @@ pub struct Wear {
     /// 0 the clothes of the class, 1 an adventurer's regalia, 2 one's own wardrobe.
     pub own: u8,
     pub top: u8,
+    pub jacket: u8,
     pub bottom: u8,
     pub legs: u8,
     pub shoes: u8,
@@ -91,7 +92,7 @@ impl Extra {
 }
 impl Default for Wear {
     fn default() -> Self {
-        Wear { own: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, underwear: false, lingerie: [0; 2] }
+        Wear { own: 0, jacket: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, underwear: false, lingerie: [0; 2] }
     }
 }
 impl Default for Extra {
@@ -146,10 +147,11 @@ impl Look {
         self.whole().build.hold
     }
     pub fn scale(&self) -> f32 {
-        let k = 1.085 + self.tall * 0.07;
+        let k = 1.085 + self.tall * 0.07 - (0.5-self.tall).max(0.)*0.39;
         k * match self.build.race {
             Race::Orc => 1.10,
             Race::Goblin => 0.64,
+            Race::Dwarf => 0.78,
             _ => 1.0,
         }
     }
@@ -421,7 +423,7 @@ impl Person {
         s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
         for (b, mesh) in &self.cast.worn {
             let mut m = self.m[*b];
-            if *b == HIPS && self.cast.look.extra.tail() {
+            if *b == HIPS && (self.cast.look.extra.tail() || self.cast.look.build.race == Race::Demon) {
                 // tails swing
                 let pivot = self.cast.tail_root;
                 m = m * Mat4::trs(pivot, Quat::axis(Vec3::Y, (time * 1.7 + self.cast.look.seed as f32).sin() * 0.105), Vec3::ONE) * Mat4::at(-pivot);

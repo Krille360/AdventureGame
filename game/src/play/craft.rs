@@ -245,6 +245,7 @@ impl Play {
             return self.tell(format!("You have no {}. Juniper sells it at The Bubbling Cauldron.", it.name));
         }
         let p = &self.men[0];
+        if it.id == "energy" && p.energy >= 100. { return self.tell("Energy is full."); }
         if it.heals && p.life >= p.max {
             return self.tell("You are already at full health.");
         }
@@ -402,6 +403,7 @@ impl Play {
         match id {
             "potion" => self.heal(0, max * 0.35 * k, false),
             "potion2" => self.heal(0, max * 0.7 * k, false),
+            "energy" => self.men[0].energy = (self.men[0].energy + 55. * k).min(100.),
             "mana" => self.men[0].gain(pool * 0.5 * k),
             "mana2" => {
                 self.men[0].gain(pool);

@@ -15,8 +15,9 @@ pub enum Race {
     Goblin,
     Demon,
     Beast,
+    Dwarf,
 }
-pub const RACES: [Race; 6] = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast];
+pub const RACES: [Race; 7] = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast, Race::Dwarf];
 /// What the clothes do to a bust. All but the first are what a garment does; which one depends on how it is sewn.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Hold {
@@ -107,6 +108,7 @@ pub struct Build {
     pub mouth_y: f32,
     /// Slender or broad, on the whole.
     pub wide: f32,
+    pub waist: f32,
     pub stature: f32,
     /// The face of an animal.
     pub muzzle: bool,
@@ -116,7 +118,7 @@ pub struct Build {
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
+        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, waist: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
     }
 }
 
@@ -202,7 +204,9 @@ impl Body {
         } else {
             Frame { hip: v3(0.088, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.184 + m * 0.028, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
         };
-        let leg = b.stature * 0.15;
+        let dwarf = b.race == Race::Dwarf;
+        if dwarf { at.shoulder.x *= 1.10; at.upper *= 0.94; at.fore *= 0.95; }
+        let leg = b.stature * 0.15 - if dwarf { 0.095 } else { 0. };
         at.thigh += leg * 0.52;
         at.shin += leg * 0.48;
         at.hip.y += leg;
@@ -285,10 +289,17 @@ impl Body {
             _ => 1.10,
         };
         // slender or broad: everything but the bones
-        let stout = 1.0 + (b.wide - 0.5) * if f { 0.20 } else { 0.24 };
+        let stout = (if dwarf { 1.12 } else { 1.0 }) + (b.wide - 0.5) * if f { 0.20 } else { 0.24 };
         let big = big * (1.0 + (b.head - 0.5) * 0.10);
         let mut trunk = trunk;
         trunk.v.iter_mut().for_each(|v| *v = [v[0] * (1.0 + (stout - 1.0) * 0.8), v[1] * stout, v[2] * stout]);
+        let (lo, step) = (trunk.lo, 1. / trunk.k);
+        for (i,v) in trunk.v.iter_mut().enumerate() {
+            let taper = (b.waist - 0.5) * bump(lo + i as f32 * step, 0.206, 0.104);
+            v[0] *= 1. + 0.42*taper;
+            v[1] *= 1. + 0.22*taper;
+            v[2] *= 1. + 0.18*taper;
+        }
         let (mut arm, mut leg) = (arm, leg);
         arm.v.iter_mut().for_each(|v| v[0] *= stout);
         leg.v.iter_mut().for_each(|v| v[0] *= 1.0 + (stout - 1.0) * 0.7);
@@ -630,8 +641,13 @@ impl Body {
         }
         if self.b.female && x < 0.055 && (-0.14..0.02).contains(&y) {
             let t = ease(0.012, 0.045, p.z) * bump(y, -0.074, 0.025);
-            let width = 0.005 + 0.007 * bump(y, -0.068, 0.027);
-            return t * (0.0026 * bump(x, width, 0.008) - 0.003 * bump(x, 0., 0.004));
+            let arc = bump(y, -0.074, 0.032);
+            let outer = (0.005 + 0.011 * arc) * (1. + 0.09 * self.b.hips);
+            let inner = 0.003 + 0.003 * bump(y, -0.064, 0.016);
+            let mound = 0.0035 * bump(x,0.,0.030) * bump(y,-0.043,0.023);
+            let contour = 0.0046*bump(x,outer,0.009) + 0.0021*bump(x,inner,0.0036)
+                - 0.0024*bump(x,0.,0.003) - 0.0014*bump(x,(outer+inner)*0.5,0.003);
+            return mound*ease(0.018,0.052,p.z) + t*contour;
         }
         0.0
     }

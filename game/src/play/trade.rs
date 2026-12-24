@@ -59,7 +59,7 @@ fn specials(city: &str) -> &'static [&'static str] {
 }
 const PANTRY: [&str; 10] = ["potato", "carrot", "egg", "flour", "milk", "cheese", "button", "honey", "spice", "rice"];
 const COOKED: [&str; 5] = ["small_c", "game_c", "small_c", "wolf_c", "fish_c"];
-const BREWED: [&str; 24] = ["potion", "potion", "mana", "mana", "antidote", "might", "swift", "ember", "iron_p", "potion2", "mana2", "mystery", "mystery", "giggle", "fizz", "charm", "cloud", "tiny_p", "float", "mischief", "thunder", "giant_p", "honey_p", "hiccup"];
+const BREWED: [&str; 24] = ["potion", "energy", "mana", "mana", "antidote", "might", "swift", "ember", "iron_p", "potion2", "mana2", "mystery", "mystery", "giggle", "fizz", "charm", "cloud", "tiny_p", "float", "mischief", "thunder", "giant_p", "honey_p", "hiccup"];
 
 impl Play {
     pub fn town(&self) -> &'static str {
@@ -70,6 +70,10 @@ impl Play {
     fn books(&mut self, kind: &str, city: &str) -> String {
         let city = if kind == "guild" { "empire" } else { city };
         let k = format!("{city}.{kind}");
+        if kind == "apothecary" && !self.s.on(&format!("energy.stock.{k}")) {
+            self.s.set(&format!("stock.{k}.energy"), 6.);
+            self.s.set(&format!("energy.stock.{k}"), 1.);
+        }
         if self.s.on(&format!("open.{k}")) {
             return k;
         }

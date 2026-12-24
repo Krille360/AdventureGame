@@ -396,11 +396,11 @@ impl Play {
         let c = self.men[0].cls;
         let s = &self.s;
         let basic = fighter::basic(c.id);
-        let one = |id: &str, k: &Skill, key: &str| Art { icon: k.icon, title: k.name.into(), grade: self.letter(id), pips: Some(s.mastery(id)), text: format!("{}{}", k.desc, self.cost_text(k)), key: key.into(), small: true, ..Default::default() };
+        let one = |id: &str, k: &Skill, key: &str| Art { icon: k.icon, title: k.name.into(), grade: self.letter(id), pips: Some(s.mastery(id)), text: format!("{}{}", k.desc, self.cost_text(k)), key: self.bindings.label(key), small: true, ..Default::default() };
         let mut known = vec![one(basic, &c.basic, "LMB")];
         for t in LIBRARY.iter().filter(|t| t.cls == c.id && s.knows(t.id)) {
             let mut a = one(t.id, &t.skill, "");
-            a.acts = t.bindings().map(|k| button(key_name(k), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
+            a.acts = t.bindings().map(|k| button(self.bindings.label(key_name(k)), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
             known.push(a);
         }
         known.push(one(fighter::dodge(c.id), &c.dodge, "F"));
@@ -435,7 +435,7 @@ impl Play {
                 if id == "waterskin" || it.is_some_and(|i| !i.raw && (i.uses || self.portions(id) > 0)) {
                     for k in 0..9 {
                         let q = id.clone();
-                        c.quick.push(button((k + 1).to_string(), move |p| {
+                        c.quick.push(button(self.bindings.label(&(k + 1).to_string()), move |p| {
                             for j in 0..9 {
                                 if p.s.word(&format!("quick.{j}")) == q {
                                     p.s.say(&format!("quick.{j}"), "");

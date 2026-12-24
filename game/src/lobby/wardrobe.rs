@@ -11,13 +11,14 @@ const DYE: u8 = 6;
 const UNDER: u8 = 7;
 const BRA: u8 = 8;
 const BRIEF: u8 = 9;
+const JACKET: u8 = 10;
 const BASE_STYLES: [[&str; 6]; 3] = [
     ["Plum cotton", "Rose lace", "Midnight satin", "Ivory ribbon", "Athletic", "Garnet lingerie"],
     ["Bralette", "Lace plunge", "Balconette", "Triangle bra", "Sports bra", "Longline lace"],
     ["Classic briefs", "Lace thong", "Satin bikini", "G-string", "Boyshorts", "High-waist lace"],
 ];
 const PAGE: usize = 6;
-const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (BOTTOM, "Bottoms"), (LEG, "Legwear"), (SHOE, "Shoes"), (UNDER, "Underwear"), (DYE, "Fit & dyes")];
+const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (JACKET, "Jackets"), (BOTTOM, "Bottoms"), (LEG, "Legwear"), (SHOE, "Shoes"), (UNDER, "Underwear"), (DYE, "Fit & dyes")];
 const EMPTY: [u8; 4] = [BASE, BASE, 0, 5];
 
 pub(super) fn base_layer(underwear: bool) -> Wear {
@@ -102,6 +103,11 @@ fn catalogue(female: bool, kind: u8, filter: u8, profession: &str) -> Vec<Item> 
             }
         }
     }
+    if matches!(kind, ALL | JACKET) {
+        for (id,name) in [(1,"Cropped bolero"),(2,"Ranger jacket"),(3,"Open riding coat")] {
+            items.push(Item {kind:JACKET, id, name});
+        }
+    }
     if female && matches!(kind, ALL | UNDER | BRA | BRIEF) {
         let rack = kind.max(UNDER);
         for (id, name) in BASE_STYLES[(rack - UNDER) as usize].iter().enumerate() {
@@ -114,6 +120,7 @@ impl Item {
     fn worn(self, look: &Look) -> bool {
         let w = look.wear;
         match self.kind {
+            JACKET => return w.jacket == self.id,
             UNDER => return w.lingerie == [self.id; 2],
             BRA | BRIEF => return w.lingerie[(self.kind - BRA) as usize] == self.id,
             _ => {}
@@ -148,7 +155,7 @@ impl Item {
             (SET | UNDER, _) => Shot2::Ensemble,
             (BRA, _) => Shot2::Upper,
             (BRIEF, _) => Shot2::Waist,
-            (TOP, _) => Shot2::Upper,
+            (TOP | JACKET, _) => Shot2::Upper,
             (SHOE, _) => Shot2::Feet,
             (BOTTOM, 0..=4 | 6..=10 | 13) => Shot2::Waist,
             _ => Shot2::Lower,
@@ -156,6 +163,7 @@ impl Item {
         if self.kind == LEG || self.kind == SHOE {
             sample.wear.bottom = 6;
         }
+        if self.kind == JACKET { sample.wear.top=10; }
         try_on(&mut sample, cls, self);
         stage.want(&key, &fighter::attire(&sample, CLASSES[cls].id, 0), "", 0, crop);
     }
@@ -178,7 +186,11 @@ fn try_on(look: &mut Look, cls: usize, item: Item) {
     let selected = item.worn(look);
     let female = look.build.female;
     let w = &mut look.wear;
-    if item.kind == UNDER {
+    if item.kind == JACKET {
+        w.jacket = if selected { 0 } else { item.id };
+        if w.jacket > 0 && w.own != 2 { w.own = 2; w.top = 10; w.bottom = 11; }
+        if w.jacket > 0 && matches!(w.top,8|9) { w.top = 10; }
+    } else if item.kind == UNDER {
         w.lingerie = [item.id; 2];
     } else if matches!(item.kind, BRA | BRIEF) {
         w.lingerie[(item.kind - BRA) as usize] = item.id;
@@ -201,6 +213,7 @@ fn try_on(look: &mut Look, cls: usize, item: Item) {
         }
     } else {
         w.own = 2;
+        if item.kind == TOP && matches!(item.id,8|9) { w.jacket = 0; }
         let i = (item.kind - TOP) as usize;
         let mut pieces = slots(*w);
         pieces[i] = if selected { EMPTY[i] } else { item.id };
