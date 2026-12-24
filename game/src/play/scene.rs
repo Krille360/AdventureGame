@@ -83,7 +83,7 @@ pub struct Arms {
 }
 /// The weapon of a class, in the hand or where it rests, and what belongs to it.
 pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str, tier: usize, w: Arms) {
-    let mesh = a.mesh(&weapon_of(cls, tier), 0);
+    let mesh = if cls=="hunter" { &a.bows[tier.min(13)] } else { a.mesh(&weapon_of(cls,tier),0) };
     let back = |x: f32, y: f32, z: f32, turn: Quat| p.hold(CHEST) * Mat4::trs(v3(x, y, z), turn, Vec3::ONE);
     let axis = |a: Vec3, t: f32| Quat::axis(a, t);
     let (side, z) = (v3(1., 0., 0.), v3(0., 0., 1.));
@@ -120,7 +120,7 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
             // The limbs bend towards the nock, shortening the tip-to-tip span.
             let load=raise*draw;
             let bent=bow*Mat4::trs(Vec3::ZERO,Quat::ID,v3(1.,1.-0.082*load,1.+0.58*load));
-            put(&a.bows[tier.min(13)],bent);
+            put(mesh,bent);
             let rest=bow.point(v3(0.,0.028,-0.155));
             let fingers=p.hold(HAND_R).point(p.socket(false));
             let tension=if p.anim.bow {raise*ease(0.,0.085,draw)} else {0.};

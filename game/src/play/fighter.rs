@@ -222,6 +222,11 @@ impl Fighter {
         let cost = base * if self.buff("overload") { 0.5 } else { 1. };
         if self.is("mage") { cost.max(12.).max((self.pool/12.).ceil()) } else { cost }
     }
+    fn recover_mana(&mut self, dt:f32, regen:f32, recovery:f32, calm:f32) {
+        if self.buff("mana_delay") || self.busy() || self.sprint || self.dash.is_some() {return;}
+        let flow = if self.buff("flow") {self.pool*0.08} else {0.};
+        self.gain(((self.cls.regen * regen.min(1.75) + recovery) * calm + flow) * dt);
+    }
     pub fn ammo(skill: &str) -> u32 {
         match skill {
             "hunter.lmb" | "hunter.q" | "hunter.bomb" => 1,
@@ -865,10 +870,7 @@ impl Play {
         }
         let calm = if f.calm > 5.0 { f.cls.rest } else { 1.0 };
         if f.is("mage") {
-            if !f.buff("mana_delay") && !f.busy() && !f.sprint && f.dash.is_none() {
-                let flow = if f.buff("flow") { f.pool*0.08 } else { 0. };
-                f.gain(((f.cls.regen * regen.min(1.75) + recovery) * calm + flow) * dt);
-            }
+            f.recover_mana(dt,regen,recovery,calm);
         } else {
             f.gain(f.cls.regen * regen * dt * calm);
         }
@@ -1317,6 +1319,22 @@ mod mana_tests {
         assert!(f.energy > 9.);
         f.recover_energy(30.);
         assert_eq!(f.energy, 100.);
+    }
+    #[test]
+    fn recovery_waits_for_rest_even_with_flow_and_relics() {
+        let mut f=Fighter::new(0,"Test","mage",Look::default(),false,1);
+        f.res=0.;
+        f.buffs.insert("mana_delay",3.);
+        f.buffs.insert("flow",10.);
+        f.recover_mana(1.,1.5,1.5,1.);
+        assert_eq!(f.res,0.);
+        f.buffs.remove("mana_delay");
+        f.sprint=true;
+        f.recover_mana(1.,1.5,1.5,1.);
+        assert_eq!(f.res,0.);
+        f.sprint=false;
+        f.recover_mana(1.,1.5,1.5,1.);
+        assert!(f.res>0. && f.res<f.pool);
     }
     #[test]
     fn mage_pool_scales_and_attacks_cost_mana() {

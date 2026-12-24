@@ -276,6 +276,7 @@ pub struct Maker {
     pub name: String,
     page: usize,
     closet: wardrobe::Browser,
+    sections: [u8;2],
     typing: bool,
     dyed: bool,
     furred: bool,
@@ -349,7 +350,7 @@ impl Maker {
         let (coat, cape, _) = dyes("swordsman");
         let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
         look.wear = wardrobe::base_layer(true);
-        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
+        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, sections:[0;2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
     /// How the figure looks with what is chosen now.
     fn worn(&self) -> Look {
@@ -616,6 +617,7 @@ impl Maker {
             self.roll=0.;
             self.mix=None;
             self.closet=Default::default();
+            self.sections=[0;2];
         }
         let nav = r.y + 77.0;
         ui.fill(rect(r.x + 3.0, nav, r.w - 6.0, 47.0), tint(INK, 1.0));
@@ -640,7 +642,24 @@ impl Maker {
         if self.page<3 && text_button(ui,rect(r.x+199.,foot+18.,102.,36.),["Face ›","Wardrobe ›","Class ›"][self.page],false,1.) {
             self.page+=1; self.roll=0.; self.mix=None; self.zoom=if self.page==1 {1.} else {0.};
         }
-        let view = rect(r.x + 3.0, nav + 47.0, r.w - 6.0, foot - nav - 47.0 - if self.err.is_empty() { 0.0 } else { 46.0 });
+        // Keep section navigation accessible while measurements scroll.
+        let mut start = nav + 47.;
+        if self.page < 2 {
+            let headings: &[(u8,&str)] = match self.page {
+                0 if self.look.build.female => &[(0,"People"),(1,"Proportions"),(2,"Bust shape")],
+                0 => &[(0,"People"),(1,"Proportions")],
+                _ => &[(0,"Hair"),(1,"Colours & details"),(2,"Face shape")],
+            };
+            start+=10.;
+            if let Some(i)=seg(ui,r.x+21.,&mut start,r.w-48.,headings,self.sections[self.page]) {
+                self.sections[self.page]=i;
+                self.roll=0.;
+                self.mix=None;
+            }
+            start+=6.;
+            ui.fill(rect(r.x+18.,start,r.w-36.,1.),tint(INK,0.2));
+        }
+        let view = rect(r.x + 3.0, start, r.w - 6.0, foot - start - if self.err.is_empty() { 0.0 } else { 46.0 });
         let most = (self.high - view.h + 20.0).max(0.0);
         if view.has(ui.mouse.pos) && ui.mouse.wheel != 0.0 {
             self.roll -= ui.mouse.wheel * 60.0;
@@ -692,93 +711,104 @@ impl Maker {
     }
     fn people(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
         let f = self.look.build.female;
-        if let Some(v) = seg(ui, x, y, w, &[(0, "Woman"), (1, "Man")], !f as u8) {
-            let f = v == 0;
-            let l = &mut self.look;
-            l.build.female = f;
-            if !styles(f).iter().any(|s| s.0 == l.style) {
-                l.style = styles(f)[0].0;
-            }
-            l.build.muscle = if f { 0.2 } else { 0.55 };
-            let s = v as usize;
-            for (k, t) in [(&mut l.wear.top, TOPS[s]), (&mut l.wear.bottom, BOTTOMS[s]), (&mut l.wear.shoes, SHOES[s])] {
-                if *k != BASE && !t.iter().any(|q| q.0 == *k) {
-                    *k = t[0].0;
+        if self.sections[0]==0 {
+            if let Some(v) = seg(ui, x, y, w, &[(0, "Woman"), (1, "Man")], !f as u8) {
+                let f = v == 0;
+                let l = &mut self.look;
+                l.build.female = f;
+                if !styles(f).iter().any(|s| s.0 == l.style) {
+                    l.style = styles(f)[0].0;
+                }
+                l.build.muscle = if f { 0.2 } else { 0.55 };
+                let s = v as usize;
+                for (k, t) in [(&mut l.wear.top, TOPS[s]), (&mut l.wear.bottom, BOTTOMS[s]), (&mut l.wear.shoes, SHOES[s])] {
+                    if *k != BASE && !t.iter().any(|q| q.0 == *k) {
+                        *k = t[0].0;
+                    }
+                }
+                if !f {
+                    l.wear.legs = 0;
                 }
             }
-            if !f {
-                l.wear.legs = 0;
+            title(ui, x, y, "People");
+            let l: Vec<(u8, &str)> = PEOPLES.iter().enumerate().map(|(i, p)| (i as u8, p.2)).collect();
+            if let Some(v) = seg(ui, x, y, w, &l, self.people as u8) {
+                let v = v as usize;
+                self.people = v;
+                let l = &mut self.look;
+                l.build.race = PEOPLES[v].1;
+                if !skins(v).iter().any(|c| hex(*c) == l.skin) {
+                    l.skin = hex(skins(v)[if v > 2 { 0 } else { 1 }]);
+                }
+                l.extra.kin = if v == 2 { 1 } else { 0 };
+                l.extra.full = false;
+                (l.extra.horns, l.extra.wings, l.extra.mark) = if v == 4 { (1.0, 0.8, hex(EMBER[0])) } else { (0.0, 0.0, hex(0)) };
+                if v == 2 && !self.furred {
+                    self.furred = true;
+                    l.extra.fur = hex(*self.rng.pick(&FUR));
+                }
             }
-        }
-        title(ui, x, y, "People");
-        let l: Vec<(u8, &str)> = PEOPLES.iter().enumerate().map(|(i, p)| (i as u8, p.2)).collect();
-        if let Some(v) = seg(ui, x, y, w, &l, self.people as u8) {
-            let v = v as usize;
-            self.people = v;
-            let l = &mut self.look;
-            l.build.race = PEOPLES[v].1;
-            if !skins(v).iter().any(|c| hex(*c) == l.skin) {
-                l.skin = hex(skins(v)[if v > 2 { 0 } else { 1 }]);
+            note(ui, x, y, w, PEOPLES[self.people].3);
+            if self.people == 2 {
+                title(ui, x, y, "Kin");
+                if let Some(v) = seg(ui, x, y, w, KIN, self.look.extra.kin) {
+                    self.look.extra.kin = v;
+                }
+                title(ui, x, y, "Face");
+                if let Some(v) = seg(ui, x, y, w, &[(0, "Mostly human"), (1, "Full beast")], self.look.extra.full as u8) {
+                    self.look.extra.full = v == 1;
+                }
+                title(ui, x, y, "Coat");
+                if let Some(v) = seg(ui, x, y, w, &[(0, "Furred"), (1, "Shaved")], self.look.extra.shaved as u8) {
+                    self.look.extra.shaved = v == 1;
+                }
+                title(ui, x, y, "Fur");
+                if let Some(Some(c)) = self.colours(ui, "fur", x, y, w, &FUR, Some(self.look.extra.fur), false) {
+                    self.look.extra.fur = c;
+                }
             }
-            l.extra.kin = if v == 2 { 1 } else { 0 };
-            l.extra.full = false;
-            (l.extra.horns, l.extra.wings, l.extra.mark) = if v == 4 { (1.0, 0.8, hex(EMBER[0])) } else { (0.0, 0.0, hex(0)) };
-            if v == 2 && !self.furred {
-                self.furred = true;
-                l.extra.fur = hex(*self.rng.pick(&FUR));
+            if self.people == 4 {
+                title(ui, x, y, "Horns");
+                let mut v = (self.look.extra.horns - 0.4) / 1.4;
+                slide(ui, 910, x, y, w, &mut v);
+                self.look.extra.horns = 0.4 + v * 1.4;
+                *y += 6.0;
+                if let Some(Some(c)) = self.colours(ui, "horn", x, y, w, &HORN, Some(self.look.extra.horn), false) {
+                    self.look.extra.horn = c;
+                }
+                title(ui, x, y, "Wings");
+                let on = if self.look.extra.wings == 0.0 { 0 } else if self.look.extra.wings < 1.0 { 1 } else { 2 };
+                if let Some(v) = seg(ui, x, y, w, &[(0, "Hidden"), (1, "Small"), (2, "Large")], on) {
+                    self.look.extra.wings = [0.0, 0.8, 1.15][v as usize];
+                }
+                title(ui, x, y, "Ember in the skin");
+                if let Some(Some(c)) = self.colours(ui, "mark", x, y, w, &EMBER, Some(self.look.extra.mark), false) {
+                    self.look.extra.mark = c;
+                }
             }
-        }
-        note(ui, x, y, w, PEOPLES[self.people].3);
-        if self.people == 2 {
-            title(ui, x, y, "Kin");
-            if let Some(v) = seg(ui, x, y, w, KIN, self.look.extra.kin) {
-                self.look.extra.kin = v;
-            }
-            title(ui, x, y, "Face");
-            if let Some(v) = seg(ui, x, y, w, &[(0, "Mostly human"), (1, "Full beast")], self.look.extra.full as u8) {
-                self.look.extra.full = v == 1;
-            }
-            title(ui, x, y, "Coat");
-            if let Some(v) = seg(ui, x, y, w, &[(0, "Furred"), (1, "Shaved")], self.look.extra.shaved as u8) {
-                self.look.extra.shaved = v == 1;
-            }
-            title(ui, x, y, "Fur");
-            if let Some(Some(c)) = self.colours(ui, "fur", x, y, w, &FUR, Some(self.look.extra.fur), false) {
-                self.look.extra.fur = c;
-            }
-        }
-        if self.people == 4 {
-            title(ui, x, y, "Horns");
-            let mut v = (self.look.extra.horns - 0.4) / 1.4;
-            slide(ui, 910, x, y, w, &mut v);
-            self.look.extra.horns = 0.4 + v * 1.4;
-            *y += 6.0;
-            if let Some(Some(c)) = self.colours(ui, "horn", x, y, w, &HORN, Some(self.look.extra.horn), false) {
-                self.look.extra.horn = c;
-            }
-            title(ui, x, y, "Wings");
-            let on = if self.look.extra.wings == 0.0 { 0 } else if self.look.extra.wings < 1.0 { 1 } else { 2 };
-            if let Some(v) = seg(ui, x, y, w, &[(0, "Hidden"), (1, "Small"), (2, "Large")], on) {
-                self.look.extra.wings = [0.0, 0.8, 1.15][v as usize];
-            }
-            title(ui, x, y, "Ember in the skin");
-            if let Some(Some(c)) = self.colours(ui, "mark", x, y, w, &EMBER, Some(self.look.extra.mark), false) {
-                self.look.extra.mark = c;
-            }
+            return;
         }
         let l = &mut self.look;
         let f = l.build.female;
         let b = &mut l.build;
-        for (i, (t, v)) in [("Height", &mut l.tall), ("Build", &mut b.wide), ("Muscles", &mut b.muscle), ("Bust", &mut b.bust), ("Hips", &mut b.hips), ("Bottom", &mut b.seat)].into_iter().enumerate() {
-            if !f && (i == 3 || i == 4) {
-                continue;
+        if self.sections[0]==1 {
+            for (i, (t, v)) in [("Height", &mut l.tall), ("Build", &mut b.wide), ("Muscles", &mut b.muscle), ("Bust", &mut b.bust), ("Hips", &mut b.hips), ("Bottom", &mut b.seat)].into_iter().enumerate() {
+                if !f && (i == 3 || i == 4) {
+                    continue;
+                }
+                title(ui, x, y, t);
+                slide(ui, 920 + i as u64, x, y, w, v);
             }
-            title(ui, x, y, t);
-            slide(ui, 920 + i as u64, x, y, w, v);
-        }
-        title(ui, x, y, "Waist width");
-        slide(ui, 934, x, y, w, &mut b.waist);
-        if f {
+            title(ui, x, y, "Waist width");
+            slide(ui, 934, x, y, w, &mut b.waist);
+            if text_button(ui,rect(x,*y+6.,180.,34.),"Reset proportions",false,1.) {
+                let d=Look::default();
+                l.tall=d.tall;
+                b.wide=d.build.wide; b.muscle=if f {0.2}else{0.55};
+                b.hips=d.build.hips; b.seat=d.build.seat; b.waist=d.build.waist; b.bust=d.build.bust;
+            }
+            *y+=46.;
+        } else if f {
             title(ui, x, y, "Bust shape");
             note(ui, x, y, w, "Size affects natural drop. Support changes the shape and how much it moves.");
             for (i, (name, value)) in [("Width", &mut b.bust_width), ("Projection", &mut b.projection), ("Spacing", &mut b.spacing), ("Natural drop", &mut b.drape)].into_iter().enumerate() {
@@ -788,42 +818,48 @@ impl Maker {
         }
     }
     fn face(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
-        title(ui, x, y, "Hair");
         let f = self.look.build.female;
-        let l: Vec<(u8, &str)> = styles(f).iter().enumerate().map(|(i, s)| (i as u8, s.1)).collect();
-        let on = styles(f).iter().position(|s| s.0 == self.look.style).unwrap_or(0);
-        if let Some(v) = seg(ui, x, y, w, &l, on as u8) {
-            self.look.style = styles(f)[v as usize].0;
-        }
-        title(ui, x, y, "Hair colour");
-        if let Some(Some(c)) = self.colours(ui, "hair", x, y, w, &HAIR, Some(self.look.hair), false) {
-            self.look.hair = c;
-        }
-        title(ui, x, y, "Skin");
-        if let Some(Some(c)) = self.colours(ui, "skin", x, y, w, skins(self.people), Some(self.look.skin), false) {
-            self.look.skin = c;
-        }
-        title(ui, x, y, "Eyes");
-        if let Some(Some(c)) = self.colours(ui, "iris", x, y, w, &EYES, Some(self.look.iris), false) {
-            self.look.iris = c;
-        }
-        title(ui, x, y, "Features");
-        let e = &mut self.look.extra;
-        let mut at = x;
-        for (t, v) in [("Beard", &mut e.beard), ("Make-up", &mut e.makeup), ("Scar", &mut e.scar), ("Glasses", &mut e.glasses)] {
-            if f && t == "Beard" {
-                continue;
+        if self.sections[1]==0 {
+            title(ui, x, y, "Hairstyle");
+            let l: Vec<(u8, &str)> = styles(f).iter().enumerate().map(|(i, s)| (i as u8, s.1)).collect();
+            let on = styles(f).iter().position(|s| s.0 == self.look.style).unwrap_or(0);
+            if let Some(v) = seg(ui, x, y, w, &l, on as u8) {
+                self.look.style = styles(f)[v as usize].0;
             }
-            let b = ui.width(BOLD, 14.0, t) + 26.0;
-            let q = rect(at, *y, b, 36.0);
-            ui.fill(q, tint(if *v { INK } else { PAPER2 }, 1.0));
-            ui.text(q.x + 13.0, q.y + 23.0, BOLD, 14.0, Align::Left, tint(if *v { PAPER } else { INK }, 1.0), t);
-            if ui.pressed(q) {
-                *v = !*v;
+            title(ui, x, y, "Hair colour");
+            if let Some(Some(c)) = self.colours(ui, "hair", x, y, w, &HAIR, Some(self.look.hair), false) {
+                self.look.hair = c;
             }
-            at += b + 5.0;
+            return;
         }
-        *y += 36.0;
+        if self.sections[1]==1 {
+            title(ui, x, y, "Skin");
+            if let Some(Some(c)) = self.colours(ui, "skin", x, y, w, skins(self.people), Some(self.look.skin), false) {
+                self.look.skin = c;
+            }
+            title(ui, x, y, "Eyes");
+            if let Some(Some(c)) = self.colours(ui, "iris", x, y, w, &EYES, Some(self.look.iris), false) {
+                self.look.iris = c;
+            }
+            title(ui, x, y, "Features");
+            let e = &mut self.look.extra;
+            let mut at = x;
+            for (t, v) in [("Beard", &mut e.beard), ("Make-up", &mut e.makeup), ("Scar", &mut e.scar), ("Glasses", &mut e.glasses)] {
+                if f && t == "Beard" {
+                    continue;
+                }
+                let b = ui.width(BOLD, 14.0, t) + 26.0;
+                let q = rect(at, *y, b, 36.0);
+                ui.fill(q, tint(if *v { INK } else { PAPER2 }, 1.0));
+                ui.text(q.x + 13.0, q.y + 23.0, BOLD, 14.0, Align::Left, tint(if *v { PAPER } else { INK }, 1.0), t);
+                if ui.pressed(q) {
+                    *v = !*v;
+                }
+                at += b + 5.0;
+            }
+            *y += 36.0;
+            return;
+        }
         let l = &mut self.look;
         let b = &mut l.build;
         let half = (w - 14.0) * 0.5;
@@ -845,9 +881,9 @@ impl Maker {
             }
             *y += k.div_ceil(2) as f32 * 46.0;
         }
-        if text_button(ui, rect(x, *y + 2.0, 120.0, 32.0), "Reset the shape", false, 1.0) {
+        if text_button(ui, rect(x, *y + 2.0, 120.0, 32.0), "Reset face", false, 1.0) {
             let (l, d) = (&mut self.look, Look::default());
-            let b = Build { female: f, race: l.build.race, bust: l.build.bust, bust_width: l.build.bust_width, projection: l.build.projection, spacing: l.build.spacing, drape: l.build.drape, muscle: l.build.muscle, hips: l.build.hips, seat: l.build.seat, wide: l.build.wide, ..Default::default() };
+            let b = Build { female: f, race: l.build.race, bust: l.build.bust, bust_width: l.build.bust_width, projection: l.build.projection, spacing: l.build.spacing, drape: l.build.drape, muscle: l.build.muscle, hips: l.build.hips, seat: l.build.seat, waist:l.build.waist, wide: l.build.wide, ..Default::default() };
             l.build = b;
             (l.eyes, l.tilt, l.brows, l.mouth, l.lips) = (d.eyes, d.tilt, d.brows, d.mouth, d.lips);
         }
