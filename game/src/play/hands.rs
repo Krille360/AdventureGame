@@ -4,6 +4,7 @@
 use super::furniture::LOTS;
 use super::wild::Breed;
 use super::wilds::{Deed, Offer};
+use crate::world::flora::BOULDER;
 use super::*;
 use crate::input::Input;
 use ink::platform::key;
@@ -294,8 +295,10 @@ impl Play {
                             offer(g.pos, 9.0, match g.kind {
                                 Plant::Bush => "Search the bush for herbs",
                                 Plant::Glowcap => "Pick the glowcap",
-                                _ => "Pick up stones",
-                            }, Deed::Forage, false);
+                                Plant::Rock if g.size > BOULDER => if self.s.on("tools.pickaxe") { "Break the boulder" } else { "Boulder · needs a pickaxe" },
+                                Plant::Rock => "Pick up the stone",
+                                _ => "Pick up small stones",
+                            }, if g.kind == Plant::Rock && g.size > BOULDER { Deed::Quarry } else { Deed::Forage }, false);
                         }
                     }
                 }
@@ -466,6 +469,7 @@ impl Play {
             Deed::Board => self.open = Page::Board,
             Deed::Forage => self.forage(),
             Deed::Chop => self.chop(),
+            Deed::Quarry => self.break_rock(),
             Deed::Drink => self.drink_from(),
             Deed::Cast => self.cast_line(),
             Deed::SleepTent => self.open = Page::Rest(false),

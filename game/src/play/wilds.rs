@@ -6,7 +6,7 @@ use super::fx::*;
 use super::kinds::*;
 use super::*;
 use crate::actors::clips::*;
-use crate::world::flora::{Grown, Kind as Plant};
+use crate::world::flora::{Grown, Kind as Plant, BOULDER};
 
 pub const TOOLS: [(&str, &str, u32, &str); 5] = [("knife", "Hunting Knife", 45, "Cuts leaves cleanly and strips bark."), ("axe", "Woodcutter’s Axe", 120, "Fells trees and splits bark."), ("saw", "Two-hand Saw", 260, "Fells trees twice as fast, with no wasted wood."), ("pickaxe", "Pickaxe", 180, "For ore, crystals and stubborn doors."), ("waterskin", "Waterskin", 60, "Three more sips on the road.")];
 pub const RODS: [(&str, u32, &str); 5] = [("Crooked Stick Rod", 350, "It is a stick. It has opinions about fish."), ("Willow Rod", 9500, "Light, quick, honest. Reaches salmon and eel."), ("Masterwork Ash Rod", 240000, "Golden carp have been known to swim towards it."), ("Moonsilver Rod", 3500000, "The line is spun from a dragon’s sigh. Allegedly."), ("Leviathan’s Spine", 38000000, "It is not for fishing. It is for negotiating with the sea.")];
@@ -22,6 +22,8 @@ pub enum Work {
     Drink(String),
     Pick(Grown),
     Chop(Grown),
+    /// Breaking a boulder.
+    Quarry(Grown),
     Dig(usize),
     Coffer(usize),
     Fire(Vec3),
@@ -84,6 +86,7 @@ pub enum Deed {
     Board,
     Forage,
     Chop,
+    Quarry,
     Drink,
     Cast,
     SleepTent,
@@ -142,7 +145,17 @@ impl Play {
         if let Some(b) = self.w.flora.growing(p, 1.7, &[Plant::Bush, Plant::Glowcap]).filter(|b| b.day != day) {
             return Some((b, false));
         }
-        self.w.flora.growing(p, 1.5, &[Plant::Rock]).filter(|r| r.picks < 4).map(|r| (r, false))
+        // small stones first: a boulder is only of interest when none lies at one's feet
+        self.w.flora.growing(p, 1.5, &[Plant::Pebble]).or_else(|| self.w.flora.growing(p, 1.5, &[Plant::Rock])).map(|r| (r, false))
+    }
+    /// Boulders take a pickaxe. Nobody carries one of those off in their arms.
+    pub fn break_rock(&mut self) {
+        let Some((g, _)) = self.grown_here().filter(|g| g.0.kind == Plant::Rock && g.0.size > BOULDER) else { return };
+        if !self.s.on("tools.pickaxe") {
+            return self.tell("That boulder needs a pickaxe. Hakon at Ironheart Arms sells them. Small stones lie loose along the roads.");
+        }
+        let n = 3 + (g.size * 0.9) as usize;
+        self.toil(Work::Quarry(g), "do.quarry", "tool.pickaxe", &MINE, g.pos, n.min(7));
     }
     pub fn forage(&mut self) {
         let Some((g, tree)) = self.grown_here() else { return };
@@ -318,7 +331,7 @@ impl Play {
     pub fn wild_deed(&mut self, skill: &'static str, e: u8) {
         let Some(w) = self.work.clone() else { return };
         let (p, yaw, day) = (self.men[0].pos, self.men[0].yaw, self.s.get("day"));
-        if !matches!(skill, "do.chop" | "do.dig") {
+        if !matches!(skill, "do.chop" | "do.dig" | "do.quarry") {
             self.work = None;
         }
         match (skill, w) {
@@ -350,8 +363,8 @@ impl Play {
                             self.give("button", b);
                         }
                     }
-                    Plant::Rock => {
-                        let n = self.lucky(2.0);
+                    Plant::Pebble | Plant::Rock => {
+                        let n = self.lucky(if g.kind == Plant::Rock { 1.3 } else { 2.0 }).max(1);
                         self.give("stone", n);
                         self.snd("stone", Some(p), 0.5);
                     }
@@ -392,6 +405,37 @@ impl Play {
                 self.give("stick", a);
                 self.give("bark", b);
                 self.give("leaf", 3);
+                self.store();
+            }
+            ("do.quarry", Work::Quarry(g)) => {
+                let c = hex(0x8d8a96);
+                let q = p + Vec3::heading(yaw) * 0.8 + v3(0., 0.6, 0.);
+                self.snd("stone", Some(p), 0.9);
+                self.fx.chunk(q, c, 6, 3.5, 0.08, 0.7);
+                self.fx.spark(q, 0xffe6a8, 5, 4.0, 0.03, 0.25, None);
+                if e == 0 {
+                    return;
+                }
+                self.lay_down();
+                if self.w.flora.fell(&g, true, &mut self.w.solids).is_none() {
+                    return;
+                }
+                self.w.ways.forget();
+                self.grow_t = 0.0;
+                self.broken.push((g, day + 3.0));
+                self.snd("boom", Some(g.pos), 0.4);
+                self.fx.chunk(g.pos + v3(0., g.size * 0.4, 0.), c, 26, 5.0, 0.16, 1.1);
+                self.fx.puff(g.pos + v3(0., 0.3, 0.), &[0xb8b2ac, 0x9a949c], Cloud { n: 16, size: 0.5, speed: 2.4, ..Default::default() });
+                let n = self.lucky(2.0 + g.size * 1.7);
+                self.give("stone", n);
+                // the high mountains have more in them
+                let (r, high) = (self.rng.f(), g.pos.y > 20.0);
+                if r < if high { 0.35 } else { 0.14 } * self.s.luck() {
+                    let kind = if high && r < 0.10 { "iron" } else if r < 0.06 { "copper" } else { "coal" };
+                    self.give(kind, 1);
+                    self.tell("Something glints among the pieces.");
+                }
+                self.earn(4 + (g.size * 3.0) as u32);
                 self.store();
             }
             ("do.dig", Work::Dig(i)) => {
@@ -727,6 +771,16 @@ impl Play {
             true
         });
         self.fallen_trees = l;
+        self.w.flora.today = day;
+        let mut l = std::mem::take(&mut self.broken);
+        l.retain(|(g, back)| {
+            let over = day >= *back && (g.pos - p).flat() > 40.0;
+            if over {
+                self.w.flora.fell(g, false, &mut self.w.solids);
+            }
+            !over
+        });
+        self.broken = l;
     }
 }
 

@@ -377,7 +377,7 @@ impl Play {
             self.parasol(s, p, u, p.anim.carry);
         }
         if !f.tool.is_empty() || !f.eats.is_empty() {
-            let (name, bone) = if f.tool.is_empty() { (format!("held.{}", f.eats), HAND_R) } else { (format!("tool.{}", f.tool), WEAPON) };
+            let (name, bone) = if f.tool.is_empty() { (format!("held.{}", f.eats), HAND_R) } else { (format!("tool.{}", f.tool.trim_start_matches("tool.")), WEAPON) };
             if self.a.models.has(&name) {
                 let grip = if bone == HAND_R {
                     p.hold(HAND_R) * Mat4::trs(p.socket(false), Quat::axis(v3(1.,0.,0.),PI*0.5),Vec3::ONE)

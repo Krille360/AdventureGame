@@ -17,8 +17,12 @@ pub enum Kind {
     Bush,
     Rock,
     Glowcap,
+    /// A handful of small stones that can be picked up.
+    Pebble,
 }
-const KINDS: [Kind; 7] = [Kind::Broad, Kind::Pine, Kind::Silver, Kind::Acacia, Kind::Bush, Kind::Rock, Kind::Glowcap];
+const KINDS: [Kind; 8] = [Kind::Broad, Kind::Pine, Kind::Silver, Kind::Acacia, Kind::Bush, Kind::Rock, Kind::Glowcap, Kind::Pebble];
+/// A stone larger than this is a boulder: it stands in the way, and it takes a pickaxe.
+pub const BOULDER: f32 = 0.6;
 
 /// Leaves scattered over a few balls. Each leaf is lit as if it were the ball, which gives soft, whole crowns.
 fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f32, r: &mut Rng) {
@@ -141,6 +145,20 @@ fn shape(k: Kind, near: bool) -> Builder {
             crown(&mut b, &[[0., 4.9, 0., 1.9], [1.7, 4.7, 0.4, 1.4], [-1.6, 4.75, -0.5, 1.5], [0.3, 4.7, -1.6, 1.3], [-0.4, 4.75, 1.6, 1.3]], q(2000), s(0.150), 0.42, &mut r);
         }
         Kind::Bush => crown(&mut b, &[[0., 0.5, 0., 0.75], [0.6, 0.38, 0.2, 0.52], [-0.5, 0.42, -0.3, 0.58]], q(620), s(0.105), 0.9, &mut r),
+        Kind::Pebble => {
+            // a few round ones that the rain has washed together
+            for i in 0..7 {
+                let a = i as f32 * 2.4;
+                let d = 0.05 + 0.085 * (i as f32).sqrt();
+                let k = [0.115, 0.095, 0.075, 0.085, 0.06, 0.05, 0.045][i];
+                let c = v3(a.sin() * d, k * 0.42, a.cos() * d);
+                let tone = Rgb(128, 128, 128).lit(r.range(0.82, 1.16));
+                let (n, turn) = (if near { 9 } else { 4 }, r.range(0.0, TAU));
+                b.next().push(Mat4::trs(c, Quat::euler(v3(r.range(-0.25, 0.25), turn, r.range(-0.25, 0.25))), Vec3::ONE));
+                b.ball(Vec3::ZERO, v3(k * r.range(0.95, 1.25), k * r.range(0.55, 0.72), k * r.range(0.8, 1.0)), tone, mat::PLAIN, n);
+                b.pop();
+            }
+        }
         Kind::Rock => {
             let f = |p: Vec3| {
                 let n = |k: f32, a: f32| ((p.x * k + a).sin() + (p.y * k * 1.3 + a * 2.0).sin() + (p.z * k * 0.9 + a * 3.0).sin()) * 0.05;
@@ -278,6 +296,8 @@ pub struct Flora {
     city: Vec<[f32; 2]>,
     pub reach: f32,
     pub lod: u8,
+    /// The day it is, for what grows back.
+    pub today: f64,
 }
 fn free(x: f64, z: f64, gap: f64, s: &Solids) -> bool {
     if road(x, z) <= gap || in_city(x as f32, z as f32, 7.0) || s.blocked(x as f32, z as f32, 2.0) {
@@ -310,6 +330,7 @@ impl Flora {
             city,
             reach: 300.0,
             lod: 2,
+            today: 0.0,
         }
     }
     fn sow(&self, i: i32, j: i32, solids: &mut Solids) -> Vec<Plant> {
@@ -320,8 +341,8 @@ impl Flora {
             let y = soil(x, z);
             let y = if kind == Kind::Rock { y - size * 0.12 } else { y };
             let hit = match kind {
-                Kind::Rock if size > 0.6 => size * 0.92,
-                Kind::Rock | Kind::Bush | Kind::Glowcap => 0.0,
+                Kind::Rock if size > BOULDER => size * 0.92,
+                Kind::Rock | Kind::Bush | Kind::Glowcap | Kind::Pebble => 0.0,
                 Kind::Silver => 0.5,
                 _ => 0.36,
             };
@@ -384,6 +405,30 @@ impl Flora {
                 let s = r.range(0.3, 1.2);
                 put(solids, &mut r, Kind::Rock, x as f32, z as f32, hex(wood(biome(x, z)).3), s);
             }
+        }
+        // small stones lie here and there: along the roads, in the open, and most of all around the boulders.
+        // They are laid out with dice of their own, so that everything else stands where it always stood
+        let mut r = Rng::new(((i + 91) as u32).wrapping_mul(15485863) ^ ((j + 47) as u32).wrapping_mul(32452843) ^ 5);
+        let near: Vec<(Vec3, f32)> = o.iter().filter(|q| q.kind == Kind::Rock && q.at.scale > BOULDER).map(|q| (q.at.pos, q.at.scale)).collect();
+        let mut small = Vec::new();
+        for (p, s) in near {
+            for _ in 0..1 + (r.f() < 0.5) as usize {
+                let a = r.f() * TAU;
+                small.push((p.x + a.sin() * (s + r.range(0.3, 1.3)), p.z + a.cos() * (s + r.range(0.3, 1.3))));
+            }
+        }
+        small.extend((0..26).map(|_| (x0 as f32 + r.f() * TILE as f32, z0 as f32 + r.f() * TILE as f32)));
+        for (x, z) in small {
+            let (dx, dz) = (x as f64, z as f64);
+            let h = soil64(dx, dz);
+            if h < WATER as f64 + 0.35 || shore(dx, dz) < 5.0 || in_city(x, z, 4.0) || solids.blocked(x, z, 0.25) || solids.paved(x, z, 0.3) || !(2.6..60.0).contains(&road(dx, dz)) {
+                continue;
+            }
+            if flats(dx, dz).iter().any(|f| (dx - f.x).hypot(dz - f.z) < if matches!(f.kind, FlatKind::Stop(_)) { 7.0 } else { f.r }) {
+                continue;
+            }
+            let c = hex(wood(biome(dx, dz)).3).mix(hex(0xb8b2ac), r.f() * 0.35);
+            o.push(Plant { kind: Kind::Pebble, at: Inst { pos: v3(x, h as f32 - 0.01, z), scale: r.range(0.85, 1.35), yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
         }
         o
     }
@@ -450,9 +495,9 @@ impl Flora {
             if (k.0 - t(p.x)).abs() > n || (k.1 - t(p.z)).abs() > n {
                 continue;
             }
-            for q in l.iter().filter(|q| !q.gone) {
+            for q in l.iter().filter(|q| !q.gone || q.kind == Kind::Pebble && self.today >= q.day + 2.0) {
                 let d = (q.at.pos - p).flat();
-                if d < self.reach && (q.kind != Kind::Bush || d < 170.0) && (q.kind != Kind::Glowcap || d < 95.0) {
+                if d < self.reach && (q.kind != Kind::Bush || d < 170.0) && (!matches!(q.kind, Kind::Glowcap | Kind::Pebble) || d < 95.0) {
                     lists[q.kind as usize][(d > [32., 48., 70., 96.][lod]) as usize].push(q.at);
                 }
             }
@@ -508,7 +553,7 @@ impl Flora {
             for j in -1..=1 {
                 let key = (t(p.x) + i, t(p.z) + j);
                 for (n, q) in self.tiles.get(&key).into_iter().flatten().enumerate() {
-                    if q.gone || !kinds.contains(&q.kind) {
+                    if q.gone && !(q.kind == Kind::Pebble && self.today >= q.day + 2.0) || !kinds.contains(&q.kind) {
                         continue;
                     }
                     let d = (q.at.pos - p).flat() - if q.kind == Kind::Rock { q.at.scale * 0.8 } else { 0.0 };
@@ -524,6 +569,11 @@ impl Flora {
         if let Some(q) = self.tiles.get_mut(&g.key).and_then(|l| l.get_mut(g.n)) {
             q.picks += 1;
             q.day = day;
+            // what is picked up whole is gone from the ground
+            if q.kind == Kind::Pebble || q.kind == Kind::Rock && q.at.scale <= BOULDER {
+                q.gone = true;
+                self.prepared = None;
+            }
         }
     }
     /// Cuts something down, or lets it stand again. Gives how it looked.
@@ -533,10 +583,11 @@ impl Flora {
         q.gone = gone;
         q.picks = 0;
         let at = q.at;
+        let (r, h) = if q.kind == Kind::Rock { (at.scale * 0.92, at.scale * 0.60) } else { (0.36, 4.0) };
         if gone {
             solids.unblock(at.pos.x, at.pos.z);
         } else {
-            solids.block(Block { x: at.pos.x, z: at.pos.z, a: 0.36, b: 0.36, h: 4.0, round: true });
+            solids.block(Block { x: at.pos.x, z: at.pos.z, a: r, b: r, h, round: true });
         }
         Some(at)
     }
@@ -548,6 +599,7 @@ impl Flora {
             // Centre height and conservative radius in local metres, including wind.
             let (height, radius) = match KINDS[k] {
                 Kind::Silver => (5.0, 7.8),
+                Kind::Pebble => (0.05, 0.5),
                 Kind::Bush | Kind::Rock | Kind::Glowcap => (0.7, 2.8),
                 _ => (3.0, 5.2),
             };

@@ -1173,7 +1173,7 @@ impl Play {
             p.anim.pitch=damp(p.anim.pitch,target.y.atan2(target.flat()).clamp(-0.85,0.85),18.,dt);
             p.anim.stance = if knife {Stance::Sword} else if !f.eats.is_empty() || sheathed || class.id == "alchemist" || class.id == "hunter" { Stance::None } else { stance };
             p.anim.grip = !f.eats.is_empty() || !(sheathed && f.tool.is_empty()) || p.anim.clip.is_some_and(|c| c.hit > 0.0);
-            let handle = if !f.tool.is_empty() { format!("tool.{}", f.tool) }
+            let handle = if !f.tool.is_empty() { format!("tool.{}", f.tool.trim_start_matches("tool.")) }
                 else if !f.eats.is_empty() { format!("held.{}", f.eats) }
                 else { super::scene::weapon_of(class.id, f.tiers[0]) };
             p.anim.handle = if a.models.has(&handle) { a.models.get(&handle).handle.max(0.012) } else { 0.016 };

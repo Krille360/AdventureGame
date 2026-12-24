@@ -815,6 +815,29 @@ pub fn demo(script: &str) {
                 p.night = needs::night(p.s.f("clock"));
                 continue;
             }
+            "tool" => {
+                a.play.as_mut().unwrap().s.set(&format!("tools.{}", w[1]), 1.0);
+                continue;
+            }
+            "grown" => {
+                // to the nearest pebble or boulder there is
+                let p = a.play.as_mut().unwrap();
+                let at = p.men[0].pos;
+                let k = match w[1] { "Pebble" => crate::world::flora::Kind::Pebble, "Rock" => crate::world::flora::Kind::Rock, "Pine" => crate::world::flora::Kind::Pine, _ => crate::world::flora::Kind::Broad };
+                let Some(g) = p.w.flora.growing(at, 90.0, &[k]) else { println!("none"); continue };
+                let d = (at - g.pos).scale(v3(1., 0., 1.)).norm();
+                let q = g.pos + d * n(2);
+                p.place(0, q.x, q.z);
+                (p.men[0].yaw, p.view.yaw, p.view.pitch) = ((d * -1.0).yaw(), (d * -1.0).yaw(), -0.3);
+                p.arrive();
+                println!("{:?} size {:.2} at {:.1} {:.1}", g.kind, g.size, g.pos.x, g.pos.z);
+                continue;
+            }
+            "offer" => {
+                let p = a.play.as_ref().unwrap();
+                println!("offers {:?} stones {}", p.offers.iter().flatten().map(|o| o.text.clone()).collect::<Vec<_>>(), p.s.have("stone"));
+                continue;
+            }
             "beside" => {
                 // where the companions are, seen from the way the hero goes: ahead and to the right
                 let p = a.play.as_ref().unwrap();
