@@ -111,7 +111,7 @@ impl Anim {
     pub fn archery(&self) -> (f32,f32,f32) {
         use super::clips;
         if self.playing(&clips::DRAW) {
-            (ease(0.,0.22,self.t),ease(0.10,0.55,self.t),0.)
+            (ease(0.08,0.34,self.t),ease(0.34,0.64,self.t),0.)
         } else if self.playing(&clips::LOOSE) {
             (1.-ease(0.12,0.40,self.t),self.release_pull*(1.-ease(0.,0.065,self.t)),self.release_pull*ease(0.,0.08,self.t))
         } else { (0.,0.,0.) }
@@ -358,7 +358,7 @@ impl Anim {
                 t[CHEST][1] = -0.62*raise;
                 t[HEAD][1] = 0.59*raise;
                 t[HEAD][0] = -self.pitch*raise*0.68;
-                let curl = raise*draw*(1.-release);
+                let curl = if self.playing(&super::clips::DRAW) { ease(0.095,0.14,self.t) } else { raise*draw*(1.-release) };
                 t[FING_R][2] = 0.34+curl*0.72;
                 t[TIP_R][2] = 0.42+curl*0.93;
             }

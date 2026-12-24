@@ -32,7 +32,7 @@ impl World {
         let b = &self.built;
         b.still.iter().for_each(|q| q.draw(s, eye, 900.0));
         let mut sheet = |mesh, p: Vec3, q: Quat, far: f32| {
-            if (p - eye).flat() < far {
+            if s.sees(p, 7.) && (p - eye).flat() < far {
                 s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
             }
         };
@@ -46,6 +46,7 @@ impl World {
             s.fixed.push(still(&b.door_mesh[d.mesh], Mat4::trs(d.pos, Quat::axis(Vec3::Y, d.base - d.side * d.open * 1.7), Vec3::ONE), d.pos, 6.0));
         }
         for p in b.pools.iter().filter(|p| (p.centre - eye).len() - p.radius < p.reach) {
+            if !s.sees(p.centre, p.radius) { continue; }
             s.glass.push(still(&p.mesh, Mat4::ID, p.centre, p.radius));
         }
         if deep {
@@ -106,16 +107,20 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
             let belt = p.cast.belt;
             let hips = p.hold(HIPS);
             put(&a.suspension, hips * Mat4::trs(Vec3::ZERO, Quat::ID, v3(belt.x / 0.23, 1., belt.z / 0.145)));
-            let long = a.models.get(&weapon_of(cls, tier)).span().1.y.max(0.3);
-            let scale = long / 1.03;
+            let long = a.sword_length(tier);
+            let length = 0.76 * p.gear_ratio();
+            let scale = length / 1.03;
+            let sword = Mat4::trs(Vec3::ZERO, Quat::ID, v3(0.79, length/long, 0.79));
             let mount = hips * Mat4::trs(v3(belt.x + 0.033, 0.038, 0.028), axis(side, PI + 1.03), Vec3::ONE);
             let rest = mount * Mat4::at(v3(0., -0.15 * scale, 0.));
-            put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(1.13, scale, 1.5)));
-            put(mesh, if w.out { p.hold(WEAPON) } else { rest });
+            put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(0.93, scale, 1.17)));
+            put(mesh, (if w.out { p.hold(WEAPON) } else { rest }) * sword);
         }
         "hunter" => {
-            put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, back(-0.08, 0.14, -0.20, axis(z, -0.4)));
-            let bow=if p.anim.bow {left} else {back(0.02,0.10,-0.27,axis(z,0.7))};
+            let quiver = p.hold(CHEST)*p.quiver_mount();
+            put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, quiver);
+            let bow = (if p.anim.bow {left} else {back(0.02,0.10,-0.245,axis(z,0.7))})
+                * Mat4::trs(Vec3::ZERO,Quat::ID,Vec3::ONE*p.bow_ratio());
             let (raise,draw,_)=p.anim.archery();
             // The limbs bend towards the nock, shortening the tip-to-tip span.
             let load=raise*draw;
@@ -127,12 +132,16 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
             let nock=rest.lerp(fingers,tension);
             for sign in [-1.,1.] {
                 let d=bent.point(v3(0.,sign*0.68,-0.155))-nock;
-                put(&a.thread,Mat4::trs(nock,Quat::between(Vec3::Y,d.norm()),v3(0.46,d.len(),0.46)));
+                put(&a.thread,Mat4::trs(nock,Quat::between(Vec3::Y,d.norm()),v3(0.4*p.scale,d.len(),0.4*p.scale)));
             }
-            if p.anim.bow && p.anim.playing(&crate::actors::clips::DRAW) && raise>0.15 {
-                let dir=(bow.point(v3(-0.021,0.028,0.))-nock).norm();
-                let k=p.scale;
-                put(a.prop(super::fx::Prop::Arrow),Mat4::trs(nock+dir*(0.36*k),Quat::between(z,dir),v3(0.26*k,0.26*k,0.80*k)));
+            if p.anim.bow && p.anim.playing(&crate::actors::clips::DRAW) && p.anim.t >= 0.135 {
+                let align = ease(0.22,0.34,p.anim.t);
+                let tail = fingers.lerp(nock,align);
+                let forward = (bow.point(v3(-0.021,0.028,0.))-nock).norm();
+                let dir = (-quiver.dir(Vec3::Y).norm()).lerp(forward,align).norm();
+                let k = p.scale*p.gear_ratio();
+                put(a.prop(super::fx::Prop::Arrow),Mat4::trs(tail+dir*(0.32*k),
+                    Quat::between(z,dir),v3(0.24*k,0.24*k,0.71*k)));
             }
             let hip=p.hold(HIPS)*Mat4::trs(v3(-p.cast.belt.x-0.04,0.005,0.),axis(side,PI+0.28),Vec3::ONE);
             put(&a.knife,if p.anim.knife {p.hold(WEAPON)}else{hip});
@@ -241,9 +250,17 @@ impl Play {
         e
     }
     pub fn scene<'a>(&'a self, eye: Vec3) -> Scene<'a> {
+        let camera = if self.split && (self.view2.cam.eye-eye).len() < (self.view.cam.eye-eye).len() {
+            &self.view2.cam
+        } else { &self.view.cam };
+        self.scene_for(camera)
+    }
+    pub fn scene_for<'a>(&'a self, camera: &Camera) -> Scene<'a> {
+        let eye = camera.eye;
+        let view = ink::render::Frustum::camera(camera, self.aspect);
         let me = &self.men[0];
         let deep = me.pos.x > DEPTH;
-        let mut s = Scene { graphics: self.graphics, focus: if self.showing.is_some() { self.view.cam.to } else { me.pos }, ..Default::default() };
+        let mut s = Scene { frustum: Some(view), graphics: self.graphics, focus: if self.showing.is_some() { self.view.cam.to } else { me.pos }, ..Default::default() };
         self.w.draw(&mut s, eye, self.time, self.night, deep);
         if let Some(d) = &self.deep {
             self.dungeon(&mut s, d, eye);
@@ -267,7 +284,7 @@ impl Play {
         // whoever stands in the way of the camera is not drawn
         let veiled = |p: Vec3| (p - eye).flat() < 1.1 && (p.y + 1.4 - eye.y).abs() < 1.8;
         for f in &self.men {
-            if f.gone || f.hidden > 0.0 && f.id > 0 || (f.pos - eye).flat() > 120.0 || f.id > 0 && veiled(f.pos) {
+            if !view.sees(f.pos + Vec3::Y, 4.) || f.gone || f.hidden > 0.0 && f.id > 0 || (f.pos - eye).flat() > 120.0 || f.id > 0 && veiled(f.pos) {
                 continue;
             }
             if f.id == 0 && (!self.first && self.view.now < 1.0 || self.showing.is_some()) {
@@ -276,7 +293,7 @@ impl Play {
             self.man(&mut s, f, eye);
         }
         for f in &self.folk {
-            if (f.c.pos - eye).flat() > 90.0 || veiled(f.c.pos) {
+            if !view.sees(f.c.pos + Vec3::Y, 2.5) || (f.c.pos - eye).flat() > 90.0 || veiled(f.c.pos) {
                 continue;
             }
             if let Form::Person(p) = &f.form {
@@ -293,6 +310,9 @@ impl Play {
             if !f.c.active || (f.c.pos - eye).flat() > 240.0 {
                 continue;
             }
+            let radius = if matches!(f.sort, super::foes::Sort::Dragon(_)) { 24. }
+                else { f.c.height + f.c.r + 1. };
+            if !view.sees(f.c.pos + Vec3::Y, radius) { continue; }
             let t = f.c.tint();
             match &f.form {
                 Form::Person(p) => {
@@ -306,12 +326,14 @@ impl Play {
             }
         }
         for q in &self.shots {
+            if !view.sees(q.pos, 1.5 * q.size.max(1.)) { continue; }
             let c = hex(q.colour);
             let d = q.vel.norm();
             let m = Mat4::trs(q.pos, Quat::axis(Vec3::Y, d.yaw()) * Quat::axis(v3(1., 0., 0.), -d.y.clamp(-1.0, 1.0).asin()) * Quat::axis(v3(0., 0., 1.), q.spin * q.t), Vec3::ONE * q.size);
             self.a.put(&mut s, q.prop, m, q.pos, 1.5, c, 1.0);
         }
         for t in &self.fx.things {
+            if !view.sees(t.p, 6.) { continue; }
             self.a.put(&mut s, t.prop, t.model(), t.p, 6.0, t.c, t.see());
         }
         self.camping(&mut s);
@@ -326,6 +348,13 @@ impl Play {
             });
         }
         self.falling(&mut s, eye);
+        // Keep off-camera architecture only as potential shadow casters.
+        let casters = &mut s.casters;
+        s.fixed.retain(|f| {
+            if view.sees(f.centre, f.radius) { return true; }
+            if self.graphics.shadows > 0 && f.shadow { casters.push(Fixed { ..*f }); }
+            false
+        });
         // Draw opaque surfaces front to back so depth can reject hidden fragments.
         s.fixed.sort_unstable_by_key(|f| {
             let d = f.centre - eye;

@@ -397,7 +397,12 @@ impl Play {
         let f = self.m(id);
         if id == 0 && !f.using.is_empty() && !o.dot && f.practised != f.casts {
             let casts = f.casts;
+            let class = f.cls.id;
             self.mm(0).practised = casts;
+            if class != "mage" {
+                self.s.add(&format!("handling.{class}"), 1.);
+                self.men[0].handling = self.s.handling(class);
+            }
             let place = match w {
                 Who::Man(_) => "spar",
                 Who::Foe(i) => self.foe(i).map_or("wild", |f| f.school()),
@@ -694,7 +699,12 @@ impl Play {
                 Vec::new()
             } else if p.mine {
                 let Who::Man(i) = p.src else { return false };
-                self.prey(i).into_iter().filter_map(|w| self.mark(w)).collect()
+                // A projectile cannot hit targets outside this frame's swept bounds.
+                let reach = p.r + p.vel.len()*dt;
+                self.prey(i).into_iter().filter_map(|w| self.mark(w)).filter(|m| {
+                    let delta = m.pos - p.pos;
+                    delta.x.abs() <= reach+m.r && delta.z.abs() <= reach+m.r
+                }).collect()
             } else {
                 self.men.iter().filter(|f| f.alive).filter_map(|f| self.mark(f.who())).collect()
             };

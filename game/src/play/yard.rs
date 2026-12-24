@@ -82,6 +82,10 @@ impl Play {
             });
             pts = if off < 0.17 { 10 } else if off < 0.36 { 7 } else if off < 0.56 { 4 } else if off < 0.9 { 2 } else { 1 };
             bull = pts == 10;
+            if o.arrow && self.men[0].is("hunter") && (self.men[0].pos-p).flat() >= 5. {
+                let progress = (self.s.f("archery.range") + if bull { 2. } else { 1. }).min(120.);
+                self.s.set("archery.range", progress as f64);
+            }
         } else if id == "crystal" {
             pts = if o.elem != Elem::None { 5 } else { 2 };
         }

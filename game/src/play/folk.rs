@@ -481,13 +481,15 @@ impl Play {
     }
     /// The figure follows.
     fn stand_up(&mut self, i: usize, dt: f32, speed: f32) {
+        let actor = &self.folk[i];
+        if !self.needs_pose(actor.c.pos, 2.5) && actor.foe == Who::None { return; }
         let (time, wind, eye) = (self.time, self.wind, self.fx.eye);
         let a = self.a.clone();
         let f = &mut self.folk[i];
         if !f.c.active {
             return;
         }
-        if let Form::None = f.form {
+        if let Form::None = f.form { // Defer model creation until visible.
             let care = (f.d.named || f.d.keeper) as u8;
             let Some(c) = a.cast(&f.look, care) else { return };
             let mut p = Person::new(c, stance_of(f.d.stance), f.mind.warm);

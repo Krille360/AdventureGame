@@ -149,9 +149,26 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
     }
     p
 }
+// Workers prepare CPU data. Delay GL allocation until a camera needs this mesh.
+struct Pending {
+    data: std::cell::RefCell<Option<(Vec<Vert>, Vec<u32>)>>,
+    mesh: std::cell::OnceCell<gl::Mesh>,
+}
+impl Pending {
+    fn new(data: (Vec<Vert>, Vec<u32>)) -> Self {
+        Self { data: std::cell::RefCell::new(Some(data)), mesh: Default::default() }
+    }
+    fn get(&self) -> &gl::Mesh {
+        self.mesh.get_or_init(|| {
+            let (vertices, indices) = self.data.borrow_mut().take().unwrap();
+            gl::Mesh::new(&vertices, &indices, &STATIC)
+        })
+    }
+}
 struct Tile {
-    mesh: gl::Mesh,
-    water: Option<gl::Mesh>,
+    mesh: Pending,
+    water: Option<Pending>,
+    radius: f32,
     centre: Vec3,
 }
 type Job = (i32, i32, usize);
@@ -227,8 +244,13 @@ impl Ground {
         for ((i, j, n), p) in first.into_iter().chain(self.done.try_iter()) {
             if self.asked.get(&(i, j)) == Some(&n) {
                 let mid = SIZE * 0.5;
-                let h = p.verts[p.verts.len() / 2].pos.y;
-                let tile = Tile { mesh: gl::Mesh::new(&p.verts, &p.idx, &STATIC), water: p.water.map(|w| gl::Mesh::new(&w.0, &w.1, &STATIC)), centre: v3(i as f32 * SIZE + mid, h, j as f32 * SIZE + mid) };
+                let (low, high) = p.verts.iter().fold((f32::MAX, f32::MIN),
+                    |(lo, hi), v| (lo.min(v.pos.y), hi.max(v.pos.y)));
+                let tile = Tile {
+                    centre: v3(i as f32 * SIZE + mid, (low+high)*0.5, j as f32 * SIZE + mid),
+                    radius: (SIZE*0.71).hypot((high-low)*0.5),
+                    mesh: Pending::new((p.verts, p.idx)), water: p.water.map(Pending::new),
+                };
                 self.tiles.insert((i, j), tile);
             }
             if !wait && t.elapsed().as_millis() > 3 {
@@ -239,9 +261,12 @@ impl Ground {
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>) {
         for t in self.tiles.values() {
-            s.fixed.push(Fixed { mesh: &t.mesh, model: Mat4::ID, centre: t.centre, radius: 80.0, shadow: false, two_sided: false, flash: [0.0; 4] });
-            if let Some(mesh) = &t.water {
-                s.water.push((mesh, v3(t.centre.x, WATER, t.centre.z), SIZE * 0.71));
+            if s.sees(t.centre, t.radius) {
+                s.fixed.push(Fixed { mesh: t.mesh.get(), model: Mat4::ID, centre: t.centre, radius: t.radius, shadow: false, two_sided: false, flash: [0.;4] });
+            }
+            let water = v3(t.centre.x, WATER, t.centre.z);
+            if let Some(mesh) = t.water.as_ref().filter(|_| s.sees(water, SIZE*0.71 + 1.)) {
+                s.water.push((mesh.get(), water, SIZE*0.71 + 1.));
             }
         }
     }

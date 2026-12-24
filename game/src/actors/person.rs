@@ -321,6 +321,16 @@ impl Person {
         }
         Person { anim, springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, cast }
     }
+    // hold() already applies the global race/height scale. Account only for
+    // extra leg length here so small characters are not scaled twice.
+    pub fn gear_ratio(&self) -> f32 {
+        self.cast.look.stature_ratio() * 1.12 / self.cast.look.scale()
+    }
+    pub fn bow_ratio(&self) -> f32 { 0.79 * self.gear_ratio() }
+    pub fn quiver_mount(&self) -> Mat4 {
+        Mat4::trs(v3(-0.066,0.075,-0.165), Quat::axis(v3(0.,0.,1.),0.39),
+            Vec3::ONE * (0.82*self.gear_ratio()))
+    }
     /// `near` people have cloth and hair that move for real, the others keep theirs still.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait, wind: Vec3, near: bool) {
         let wind = wind * (0.72 / (1.0 + wind.len() * 0.092));
@@ -403,10 +413,23 @@ impl Person {
                 let grip=rest.lerp(high,raise);
                 let wrist=world*Quat::axis(x,-0.49-raise*(PI*0.5-0.49)-pitch);
                 reach(&mut pose,ARM_L,chest,lengths,grip-wrist.rot(self.socket(true))-shoulder,world.rot(v3(1.,-0.8,0.)),wrist,1.);
-                if raise>0. {
+                let drawing = self.anim.playing(&super::clips::DRAW);
+                if drawing || raise>0. {
                     let wrist=world*Quat::axis(x,-1.34-pitch);
-                    let nock=high+aim.rot(v3(-0.021-0.09*kick,0.028,-0.19-0.32*draw.max(kick)-0.07*kick));
-                    reach(&mut pose,ARM_R,chest,lengths,nock-wrist.rot(self.socket(false))-m[ARM_R].pos(),world.rot(v3(-1.,-0.28+0.40*draw,-0.35)),wrist,raise);
+                    let size=self.bow_ratio();
+                    let nock=high+aim.rot(v3(-0.021*size-0.09*kick,0.028*size,
+                        -0.155*size-0.35*draw.max(kick)-0.07*kick));
+                    let (target, weight) = if drawing {
+                        let socket = m[CHEST]*self.quiver_mount();
+                        let pickup = socket.point(v3(0.,0.40,0.));
+                        let lift = ease(0.14,0.23,t);
+                        let forward = ease(0.22,0.34,t);
+                        let high_hand = pickup + world.rot(v3(-0.12,0.15,0.09))*lift;
+                        let arc = world.rot(v3(-0.19,0.11,0.08))*(4.*forward*(1.-forward));
+                        (high_hand.lerp(nock,forward)+arc, ease(0.,0.135,t))
+                    } else { (nock,raise) };
+                    reach(&mut pose,ARM_R,chest,lengths,target-wrist.rot(self.socket(false))-m[ARM_R].pos(),
+                        world.rot(v3(-1.,-0.28+0.40*draw,-0.35)),wrist,weight);
                 }
             }
             m=rig.solve(&pose,shift,root);
@@ -534,7 +557,9 @@ mod tests {
         let mut a=Anim::new(true,Stance::None,0.);
         a.bow=true;
         a.play(&super::super::clips::DRAW,1.);
-        a.t=0.28;
+        a.t=0.14;
+        assert_eq!(a.archery().1,0.);
+        a.t=0.48;
         let pull=a.archery().1;
         assert!(pull>0. && pull<1.);
         a.play(&super::super::clips::LOOSE,1.);

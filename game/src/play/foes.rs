@@ -1465,6 +1465,9 @@ impl Play {
     }
     /// Moves the figure.
     pub fn pose(&mut self, i: usize, dt: f32, speed: f32) {
+        let actor = &self.foes[i];
+        if !self.needs_pose(actor.c.pos, actor.c.height + actor.c.r + 1.)
+            && actor.atk.is_none() && !actor.c.dead { return; }
         let time = self.time;
         let eye = self.fx.eye;
         let wind = self.wind;

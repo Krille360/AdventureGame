@@ -120,6 +120,7 @@ pub struct Mark {
 const MARK: [Attr; 4] = [Attr::F32(0, 3), Attr::F32(1, 2), Attr::U8n(2, 4), Attr::F32(3, 4)];
 #[derive(Default)]
 pub struct Scene<'a> {
+    pub frustum: Option<Frustum>,
     pub fixed: Vec<Fixed<'a>>,
     pub doorway: Option<(Vec3, Vec3)>,
     pub beyond: Vec<Fixed<'a>>,
@@ -206,6 +207,21 @@ fn runes() -> Texture {
     }
     let px: Vec<u8> = c.px.chunks_exact(4).map(|p| p[3]).collect();
     Texture::new(1024, 512, Kind::R8, Some(&px), true, true)
+}
+#[derive(Clone, Copy)]
+pub struct Frustum([[f32; 4]; 6]);
+impl Frustum {
+    pub fn camera(cam: &Camera, aspect: f32) -> Self {
+        Self(planes(&(Mat4::perspective(cam.fov, aspect, NEAR, FAR) * Mat4::look(cam.eye, cam.to))))
+    }
+    pub fn sees(&self, centre: Vec3, radius: f32) -> bool {
+        seen(&self.0, centre, radius)
+    }
+}
+impl Scene<'_> {
+    pub fn sees(&self, centre: Vec3, radius: f32) -> bool {
+        self.frustum.is_none_or(|f| f.sees(centre, radius))
+    }
 }
 /// The six planes that bound what the camera sees.
 fn planes(m: &Mat4) -> [[f32; 4]; 6] {
@@ -309,7 +325,13 @@ impl Renderer {
     /// Everything that casts a shadow or has a colour, drawn with one of two sets of programs.
     fn solid(&self, s: &Scene, prog: [&Program; 3], view: &Mat4, e: &Env, shadow: bool) {
         let pl = planes(view);
-        let sided = |two: bool| if two { gl::disable(gl::CULL) } else { gl::enable(gl::CULL) };
+        let mut previous = None;
+        let mut sided = |two: bool| {
+            if previous != Some(two) {
+                if two { gl::disable(gl::CULL) } else { gl::enable(gl::CULL) }
+                previous = Some(two);
+            }
+        };
         let [fixed, figure, crowd] = prog;
         fixed.bind().mat("uView", view);
         if !shadow {

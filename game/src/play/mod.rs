@@ -175,6 +175,8 @@ pub type Heard = (&'static str, Option<Vec3>, f32, f32);
 
 pub struct Play {
     pub graphics: ink::render::Graphics,
+    pub aspect: f32,
+    views: [Option<ink::render::Frustum>; 2],
     pub s: Save,
     pub w: World,
     pub a: Rc<assets::Assets>,
@@ -299,7 +301,7 @@ impl Play {
         let sky = needs::Weather::new(&s);
         let brains = brain::Brains::load(&s);
         let mut p = Play {
-            graphics: Default::default(),
+            graphics: Default::default(), aspect: 16./9., views: [None; 2],
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,
@@ -616,7 +618,16 @@ impl Play {
     }
 
     // ---------- one moment of the world ----------
+    // Pose preparation uses the previous camera plus a small movement margin.
+    // The final scene uses the current camera separately for each viewport.
+    fn needs_pose(&self, pos: Vec3, radius: f32) -> bool {
+        self.views[0].is_none() || self.views.iter().flatten()
+            .any(|v| v.sees(pos + Vec3::Y, radius + 0.6))
+    }
     pub fn update(&mut self, raw: f32) {
+        let volume = |v: &View| ((v.cam.to-v.cam.eye).len() > 0.01)
+            .then(|| ink::render::Frustum::camera(&v.cam, self.aspect));
+        self.views = [volume(&self.view), if self.split { volume(&self.view2) } else { None }];
         self.slowmo = (self.slowmo - raw).max(0.0);
         let dt = raw * if self.slowmo > 0.0 { 0.18 } else { 1.0 };
         self.time += dt;
@@ -809,9 +820,23 @@ impl Play {
                 _ => add(c.pos, c.r * 0.85, (0.55 / c.weight.max(0.1)).min(0.6)),
             }
         }
+        // Sweep the horizontal axis instead of comparing every pair in town.
+        // Keep a fixed order for resolving the candidate pairs.
         let n = l.len();
-        for i in 0..n {
-            for j in i + 1..n {
+        let mut order: Vec<_> = (0..n).collect();
+        order.sort_unstable_by(|&a,&b| l[a].p.x.total_cmp(&l[b].p.x).then(a.cmp(&b)));
+        let max_r = l.iter().map(|b| b.r).fold(0.0, f32::max);
+        let mut pairs = Vec::new();
+        for (k, &i) in order.iter().enumerate() {
+            for &j in &order[k+1..] {
+                if l[j].p.x - l[i].p.x > l[i].r + max_r + 0.5 { break; }
+                if (l[i].p.z-l[j].p.z).abs() <= l[i].r + l[j].r + 0.5 {
+                    pairs.push((i.min(j), i.max(j)));
+                }
+            }
+        }
+        pairs.sort_unstable();
+        for (i,j) in pairs {
                 let (a, b) = (&l[i], &l[j]);
                 if a.w == b.w || a.air > 2.2 || b.air > 2.2 || (a.dash || b.dash) && matches!((a.w, b.w), (Who::Man(_), Who::Foe(_)) | (Who::Foe(_), Who::Man(_))) {
                     continue;
@@ -831,7 +856,6 @@ impl Play {
                 let (ka, kb) = (a.give / sum, b.give / sum);
                 l[i].p += push * ka;
                 l[j].p -= push * kb;
-            }
         }
         // a dragon has two bodies but gives way to nobody, so the first entry of everyone is enough
         for b in &l {
@@ -1032,7 +1056,7 @@ impl Play {
     }
     /// Whom the hero points at, and where.
     pub fn aim(&mut self) {
-        let cam = Mat4::perspective(self.view.cam.fov, 1.7, 0.1, 200.0) * Mat4::look(self.view.cam.eye, self.view.cam.to);
+        let cam = Mat4::perspective(self.view.cam.fov, self.aspect, 0.1, 200.0) * Mat4::look(self.view.cam.eye, self.view.cam.to);
         let (yaw, p) = (self.view.yaw, self.men[0].pos);
         let (mut best, mut score, mut near, mut nd) = (Who::None, 0.11, Who::None, 1e9);
         let friends: Vec<Who> = self.foes_of(0);
@@ -1049,11 +1073,11 @@ impl Play {
                 near = w;
             }
             let (x, y, z) = cam.project(m.mid());
-            if !(-1.0..=1.0).contains(&z) {
+            if z <= 0.1 || x.abs() > 1. || y.abs() > 1. {
                 continue;
             }
-            let e = if hostile { 0.0 } else { 0.035 } + ((x * 1.7).hypot(y) - (m.r + 0.5) / d.max(4.0) * 1.4).max(0.0);
-            if e < score {
+            let e = if hostile { 0.0 } else { 0.035 } + ((x * self.aspect).hypot(y) - (m.r + 0.5) / d.max(4.0) * 1.4).max(0.0);
+            if e < score && self.w.solids.sight(self.view.cam.eye, m.mid()) {
                 (score, best) = (e, w);
             }
         }

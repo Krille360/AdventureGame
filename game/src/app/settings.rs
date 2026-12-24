@@ -17,6 +17,7 @@ pub(super) struct Settings {
     pub interface: f32,
     pub fine: f32,
     pub adaptive: u8,
+    pub fps: u8,
     pub ink: f32,
     pub full: bool,
     pub graphics: Graphics,
@@ -28,7 +29,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.8, music: 0.6, effects: 1., interface: 1.,
-            fine: 0.5, adaptive: 0, ink: 0.5, full: false, graphics: Graphics::default(),
+            fine: 0.5, adaptive: 0, fps: 0, ink: 0.5, full: false, graphics: Graphics::default(),
             sensitivity: None, invert: false, bindings: Bindings::default(),
         }
     }
@@ -56,6 +57,7 @@ impl Settings {
                 "interface" => s.interface = unit,
                 "ink" => s.ink = unit,
                 "fine" => s.fine = unit,
+                "fps" => s.fps = v.clamp(0., 4.) as u8,
                 "adaptive" => s.adaptive = quality,
                 "full" => s.full = unit > 0.5,
                 "invert" => s.invert = unit > 0.5,
@@ -78,9 +80,9 @@ impl Settings {
     fn text(&self) -> String {
         let g = self.graphics;
         let mut out = format!(concat!(
-            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nink {}\nfull {}\ninvert {}\n",
+            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nink {}\nfull {}\ninvert {}\n",
             "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\ncontact {}\nbloom {}\n"),
-            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.ink, self.full as u8, self.invert as u8,
+            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.ink, self.full as u8, self.invert as u8,
             g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion, g.contact, g.bloom);
         for (i,k) in self.bindings.0.iter().enumerate() { out.push_str(&format!("bind.{i} {k}\n")); }
         if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
@@ -199,9 +201,9 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
         }
         let width = (ui.w - 36.).clamp(636., 818.);
         let r = panel(ui, width, [814., 470., 680.][self.tab as usize], "Settings");
-        let spacing = if self.tab == 0 { 37.5 } else { 44. };
-        let row = |i: f32| rect(r.x, r.y + 130. + i * spacing, r.w, 36.);
-        let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 36.);
+        let spacing = if self.tab == 0 { 35.5 } else { 44. };
+        let row = |i: f32| rect(r.x, r.y + 130. + i * spacing, r.w, 33.);
+        let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 33.);
         let tabs = rect(r.x, r.y + 66., r.w, 42.);
         if !capturing { if let Some(tab) = choices(ui, tabs, &["Graphics", "Audio", "Controls"], self.tab) {
             self.tab = tab;
@@ -250,6 +252,10 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                 label(ui, r.x, row(14.).y + 23., "Dynamic resolution", INK);
                 if let Some(target) = choices(ui, pick(14.), &["Off", "30 FPS", "60 FPS", "90 FPS"], s.adaptive) {
                     s.adaptive = target;
+                }
+                label(ui, r.x, row(15.).y + 23., "FPS counter", INK);
+                if let Some(corner) = choices(ui, pick(15.), &["Off", "Top L", "Top R", "Bottom L", "Bottom R"], s.fps) {
+                    s.fps = corner;
                 }
             }
             1 => {
@@ -366,7 +372,7 @@ mod tests {
         assert_eq!(old.preset(), Some(0));
         assert_eq!(old.adaptive, 0);
         for q in 0..5 {
-            let mut s = Settings { adaptive: q.min(3), graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
+            let mut s = Settings { fps: q, adaptive: q.min(3), graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
             assert_eq!(s.preset(), Some(q));
             assert_eq!(Settings::parse(&s.text()).preset(), Some(q));
             s.bindings.assign(0, key::B);

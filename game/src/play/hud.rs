@@ -303,7 +303,7 @@ impl Hud {
         // skills, from the right
         let h = &p.men[0];
         if h.is("hunter") || h.is("mage") {
-            let msg = if h.is("hunter") {format!("Arrows {}/50   ·   [{}] Knife",p.s.arrows(),p.bindings.label("N"))}
+            let msg = if h.is("hunter") {format!("Arrows {}/50   ·   Range {:.0}%   ·   [{}] Knife",p.s.arrows(),100.*p.s.range_skill(),p.bindings.label("N"))}
                 else {format!("Mana {:.0} / {:.0}{}",h.res.floor(),h.pool,if h.buff("mana_delay") {"  ·  Recovering soon"} else {""})};
             ui.label(ui.w-24.,ui.h-if ui.w<980.{263.}else{167.},BOLD,14.,Align::Right,paper,&msg);
         }
@@ -540,7 +540,7 @@ impl Hud {
                 let d = [a.cos(), a.sin()];
                 ui.line(&[[x + d[0] * 7.0 * k, y + d[1] * 7.0 * k], [x + d[0] * 12.0 * k, y + d[1] * 12.0 * k]], w, c, false);
             }
-            let r = h.draw.map_or(1.0, |d| 11.0 - (d / 0.55).clamp(0.0, 1.0) * 9.0);
+            let r = h.draw.map_or(1.0, |d| 11.0 - ease(0.32, 0.64, d) * 9.0);
             ui.circle(x, y, r * k, w, c);
         }
     }
@@ -564,7 +564,13 @@ impl Hud {
             }
         }).collect();
         l.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (d, i) in l.into_iter().take(14).rev() {
+        // Hidden enemies must not use up the fourteen label slots.
+        let visible: Vec<_> = l.into_iter().filter(|&(_, i)| {
+            let c = &p.foes[i].c;
+            let head = c.pos + Vec3::Y * (c.height*0.84);
+            lens.at(head).is_some() && p.w.solids.sight(p.view.cam.eye, head)
+        }).take(14).collect();
+        for (d, i) in visible.into_iter().rev() {
             let f = &p.foes[i];
             let beast = matches!(f.sort, Sort::Animal(_));
             let Some([x, y]) = lens.at(f.c.pos + v3(0., f.c.height * f.c.size.max(0.2) + if beast { 0.1 } else { 0.25 }, 0.)) else { continue };

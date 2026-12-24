@@ -66,6 +66,7 @@ pub struct Fighter {
     pub res: f32,
     pub pool: f32,
     pub energy: f32,
+    pub handling: f32,
     recovery_delay: f32,
     pub pos: Vec3,
     pub yaw: f32,
@@ -195,7 +196,7 @@ impl Fighter {
     pub fn new(id: u32, name: &str, cls: &str, look: Look, ai: bool, level: u32) -> Fighter {
         let c = class(cls);
         let mut f = Fighter {
-            id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, energy: 100., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
+            id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
             slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
             helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO,
@@ -235,17 +236,18 @@ impl Fighter {
         }
     }
     pub fn exertion(&self, key: &str, ult: bool) -> f32 {
-        match key {
-            "dodge" => 24.,
+        if self.is("mage") { return 0.; }
+        if key == "dodge" { return 24.; }
+        let base = match key {
             "lmb" if self.is("swordsman") => 13.,
             "lmb" if self.is("smith") || self.is("knight") => 15.,
-            "lmb" if self.is("mage") => 4.,
             "lmb" => 9.,
             "rmb" => 8.,
             _ if ult => 22.,
             _ if self.is("swordsman") => 17.,
             _ => 9.,
-        }
+        };
+        base * (1. - 0.38*self.handling)
     }
     fn recover_energy(&mut self, dt: f32) {
         self.recovery_delay = (self.recovery_delay - dt).max(0.);
@@ -288,6 +290,7 @@ impl Fighter {
         let c = self.cls;
         let extra = match s {
             Some(s) => {
+                self.handling = s.handling(c.id);
                 self.level = s.level();
                 self.tiers = [s.gear(c.id, 'w'), s.gear(c.id, 'a')];
                 self.pool = c.res_max + s.stat("int") * 1.5
@@ -335,7 +338,7 @@ impl Fighter {
     pub fn muzzle(&self) -> Vec3 {
         if self.is("hunter") {
             if let Some(p)=self.person().filter(|p|p.anim.bow && p.anim.archery().0>0.8) {
-                return p.at(HAND_L,p.socket(true)+v3(-0.021,-0.05,0.028));
+                return p.at(HAND_L,p.socket(true)+v3(-0.021,-0.05,0.028)*p.bow_ratio());
             }
         }
         self.front(0.7, 1.45*self.look.stature_ratio())
@@ -475,6 +478,7 @@ impl Play {
         let f = self.mm(id);
         if skill!="hunter.lmb" { f.draw=None; }
         let speed = o.speed * if f.buff("haste") { 1.35 } else { 1.0 } * haste;
+        let speed = if std::ptr::eq(clip, &clips::DRAW) { speed.min(1.15) } else { speed };
         f.play(clip, speed);
         f.yaw = o.face.unwrap_or(f.aim_yaw);
         let mut events: Vec<(f32, u8)> = o.at.iter().map(|e| (e.0 / speed, e.1)).collect();
@@ -550,7 +554,7 @@ impl Play {
         let f = self.mm(id);
 
         f.energy = (f.energy - energy).max(0.);
-        f.recovery_delay = if key == "dodge" { 1.65 } else { 1.15 };
+        if energy > 0. { f.recovery_delay = if key == "dodge" { 1.65 } else { 1.15 }; }
         f.res = (f.res - cost).max(0.0);
         if cost > 0.0 && f.is("mage") {
             f.buffs.insert("mana_delay", 3.0);
@@ -833,7 +837,7 @@ impl Play {
         f.buffs.retain(|_, b| *b > 0.0);
         f.held.values_mut().for_each(|h| *h += dt);
         if let Some(d) = &mut f.draw {
-            *d += dt;
+            *d += dt * f.action.as_ref().map_or(1., |a| clips::DRAW.dur/a.dur);
         }
         f.flash = (f.flash - dt * 7.0).max(0.0);
         if !f.alive {
@@ -1170,7 +1174,9 @@ impl Play {
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);
             p.update(dt, time, gait, wind - vel * 0.18, near);
             if p.anim.trailing() && class.blade[1] > 0.0 && near {
-                blade = Some((p.at(WEAPON, v3(0., class.blade[0], 0.)), p.at(WEAPON, v3(0., class.blade[1], 0.))));
+                let end = if class.id=="swordsman" { 0.76*p.gear_ratio() } else { class.blade[1] };
+                let begin = class.blade[0]*end/class.blade[1];
+                blade = Some((p.at(WEAPON, v3(0., begin, 0.)), p.at(WEAPON, v3(0., end, 0.))));
             }
         }
         if let Some((a, b)) = blade {
@@ -1308,6 +1314,16 @@ mod mana_tests {
         assert_eq!(f.energy,87.);
     }
     #[test]
+    fn trained_attacks_cost_less_but_dodge_cost_is_fixed() {
+        for class in ["swordsman", "hunter", "knight", "smith"] {
+            let mut f = Fighter::new(0, "Test", class, Look::default(), false, 1);
+            let fresh = f.exertion("lmb",false);
+            f.handling = 1.;
+            assert!(f.exertion("lmb",false) < fresh);
+            assert_eq!(f.exertion("dodge",false),24.);
+        }
+    }
+    #[test]
     fn sustained_swings_exhaust_and_rest_restores() {
         let mut f = Fighter::new(0, "Test", "swordsman", Look::default(), false, 1);
         for _ in 0..7 { f.energy -= f.exertion("lmb", false); }
@@ -1342,6 +1358,7 @@ mod mana_tests {
         let mut f = Fighter::new(0, "Test", "mage", Look::default(), false, 1);
         f.measure(Some(&save));
         assert_eq!(f.pool, 120.0);
+        for key in ["lmb","rmb","q","dodge"] { assert_eq!(f.exertion(key, true), 0.); }
         assert_eq!(f.spell_cost(f.cls.basic.cost),12.);
         let cost = f.spell_cost(f.cls.basic.cost);
         for _ in 0..10 { assert!(f.res >= cost); f.res -= cost; }

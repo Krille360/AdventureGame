@@ -415,6 +415,56 @@ impl Solids {
     pub fn blocked(&self, x: f32, z: f32, r: f32) -> bool {
         self.near(x, z).iter().any(|b| b.contact(x, z, r).is_some())
     }
+    /// Segment test for UI and aim. Check thin walls analytically, without
+    /// reading pixels from the GPU or sampling the terrain every few cm.
+    pub fn sight(&self, from: Vec3, to: Vec3) -> bool {
+        let d = to - from;
+        let cell = |v: f32| (v/12.).floor() as i32;
+        for i in cell(from.x.min(to.x))..=cell(from.x.max(to.x)) {
+            for j in cell(from.z.min(to.z))..=cell(from.z.max(to.z)) {
+                let Some(blocks) = self.blocks.get(&(i,j)) else { continue };
+                for b in blocks {
+                    let mut lo = 0.0001_f32;
+                    let mut hi = 0.9999_f32;
+                    if b.round {
+                        let (x,z) = (from.x-b.x, from.z-b.z);
+                        let a = d.x*d.x+d.z*d.z;
+                        let k = x*d.x+z*d.z;
+                        let c = x*x+z*z-b.a*b.a;
+                        if a < 1e-10 {
+                            if c > 0. { continue; }
+                        } else {
+                            let disc = k*k-a*c;
+                            if disc < 0. { continue; }
+                            let root = disc.sqrt();
+                            lo = lo.max((-k-root)/a);
+                            hi = hi.min((-k+root)/a);
+                        }
+                    } else {
+                        for (x, dx, r) in [(from.x-b.x,d.x,b.a),(from.z-b.z,d.z,b.b)] {
+                            if dx.abs() < 1e-6 {
+                                if x.abs() > r { hi = -1.; break; }
+                            } else {
+                                let (a,b) = ((-r-x)/dx,(r-x)/dx);
+                                lo = lo.max(a.min(b));
+                                hi = hi.min(a.max(b));
+                            }
+                        }
+                    }
+                    if lo > hi { continue; }
+                    let foot = self.foot(b);
+                    let (a,z) = (from.y+d.y*lo, from.y+d.y*hi);
+                    if a.min(z) <= foot+b.h && a.max(z) >= foot { return false; }
+                }
+            }
+        }
+        let steps = (d.flat()/1.5).ceil() as usize;
+        for i in 1..steps {
+            let p = from + d*(i as f32/steps as f32);
+            if p.y < self.height(p.x,p.z) { return false; }
+        }
+        true
+    }
     pub fn hits_solid(&self, p: Vec3, r: f32) -> bool {
         self.near(p.x, p.z).iter().any(|b| {
             if b.contact(p.x, p.z, r).is_none() { return false; }
@@ -618,6 +668,14 @@ mod tests {
         assert!(s.hits_solid(v3(12.09, floor + 3.06, 12.), 0.1));
         assert!(!s.hits_solid(v3(12., floor + 3.2, 12.), 0.1));
         assert!(!s.hits_solid(v3(12., floor - 0.2, 12.), 0.1));
+        let a = v3(11., floor+1., 12.);
+        let b = v3(13., floor+1., 12.);
+        assert!(!s.sight(a,b) && !s.sight(b,a));
+        assert!(s.sight(a+Vec3::Y*4., b+Vec3::Y*4.));
+        assert!(s.sight(a,v3(11.9,floor+1.,12.)));
+        s.block(Block { x: 16., z: 12., a: 0.3, b: 0.3, h: 4., round: true });
+        let y = s.height(16.,12.) + 1.;
+        assert!(!s.sight(v3(15.,y,12.),v3(17.,y,12.)));
     }
     #[test]
     fn wading_reaches_water_but_stops_before_deep_sea() {

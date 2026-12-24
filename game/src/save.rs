@@ -37,6 +37,23 @@ impl Save {
         s
     }
     // Store missing arrows: older saves start full and zero remaining survives a save.
+    // Each successful attack teaches economy. Existing mastery counts too.
+    pub fn handling(&self, class: &str) -> f32 {
+        let hits = self.f(&format!("handling.{class}"));
+        let known = self.craft(class).0 as f32 / 20.;
+        (hits/240.).clamp(0.,1.).sqrt().max(known)
+    }
+    pub fn range_skill(&self) -> f32 {
+        (self.f("archery.range") / 120.).clamp(0.,1.)
+    }
+    pub fn bow_speed(&self) -> f32 {
+        0.43 + 0.32*self.handling("hunter") + 0.15*self.range_skill()
+    }
+    pub fn spread(&self, power: f32) -> f32 {
+        // Even a seasoned adventurer needs deliberate practice at the range.
+        let base = 0.085 - 0.032*self.handling("hunter");
+        lerp(base, 0.003, self.range_skill()) + 0.052*(1.-power.clamp(0.,1.))
+    }
     pub fn arrows(&self) -> u32 { 50u32.saturating_sub(self.u("quiver.spent")) }
     pub fn shoot(&mut self, n: u32) -> bool {
         if n > self.arrows() { return false; }
@@ -377,6 +394,18 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn archery_needs_range_practice() {
+        let mut s = Save::fresh("Test", "hunter", "human");
+        let speed = s.bow_speed();
+        let initial = s.spread(1.);
+        s.add("handling.hunter", 240.);
+        assert!(s.bow_speed() > speed && s.spread(1.) < initial);
+        assert!(s.spread(1.) > 0.05);
+        s.add("archery.range", 120.);
+        assert!(s.spread(1.) < 0.004 && s.spread(0.2) > 0.04);
+        assert_eq!(s.handling("swordsman"), 0.);
+    }
     #[test]
     fn training_does_not_spend_level_points() {
         let mut s = Save::default();

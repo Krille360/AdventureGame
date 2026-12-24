@@ -522,7 +522,9 @@ impl Fx {
             };
             let c = b.c[((t * 3.0) as usize).min(2)];
             let size = b.size * if b.shape == Shape::Puff { k * 1.25 } else { k };
-            far.push(((b.p - eye).len(), Inst { pos: b.p, scale: size, yaw: b.shape as u8 as f32 * 10.0 + b.turn.rem_euclid(TAU), tint: [c.0, c.1, c.2, (a * 254.0) as u8] }));
+            if !s.sees(b.p, size.abs()*3.) { continue; }
+            let offset = b.p - eye;
+            far.push((offset.dot(offset), Inst { pos: b.p, scale: size, yaw: b.shape as u8 as f32 * 10.0 + b.turn.rem_euclid(TAU), tint: [c.0, c.1, c.2, (a * 254.0) as u8] }));
         }
         far.sort_by(|a, b| b.0.total_cmp(&a.0));
         s.sprites.extend(far.into_iter().map(|b| b.1));

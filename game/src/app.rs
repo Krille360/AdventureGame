@@ -28,7 +28,34 @@ use settings::Settings;
 pub fn scale(fine: f32) -> f32 {
     if fine < 0.5 { lerp(0.5, 1.0, fine * 2.0) } else { lerp(1.0, 1.6, (fine - 0.5) * 2.0) }
 }
+#[derive(Default)]
+struct FrameMeter {
+    since: Option<std::time::Instant>,
+    count: u32,
+    fps: u32,
+}
+impl FrameMeter {
+    fn draw(&mut self, ui: &mut Ui, corner: u8) {
+        if corner == 0 { *self = Self::default(); return; }
+        // Wall clock includes buffer swaps and stalls beyond the simulation dt cap.
+        let now = std::time::Instant::now();
+        let elapsed = now.duration_since(*self.since.get_or_insert(now)).as_secs_f32();
+        if elapsed >= 0.5 {
+            self.fps = (self.count as f32 / elapsed).round() as u32;
+            self.count = 0;
+            self.since = Some(now);
+        }
+        self.count += 1;
+        let x = if corner % 2 == 0 { ui.w - 94. } else { 6. };
+        let y = if corner >= 3 { ui.h - 31. } else { 6. };
+        ui.fill(rect(x, y, 88., 25.), tint(0x101524, 0.85));
+        let label = if self.fps == 0 { "… FPS".into() } else { format!("{} FPS", self.fps) };
+        ui.text(x+44., y+18., BOLD, 15., Align::Mid, tint(0xffffff,1.), &label);
+    }
+}
+
 struct App {
+    meter: FrameMeter,
     win: Window,
     size: (u32, u32),
     r: Renderer,
@@ -85,7 +112,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
+        let mut a = App { meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -147,6 +174,7 @@ impl App {
             self.stage.work(&mut self.r, &mut self.ui, &self.assets);
             self.r.canvas(w, h);
         }
+        self.meter.draw(&mut self.ui, self.set.fps);
         self.ui.end();
         if self.ui.sound {
             self.bank.play(&self.audio, "ui", self.set.interface, 0.0, 1.0);
@@ -273,6 +301,7 @@ impl App {
         }
         p.bindings = self.set.bindings;
         p.graphics = self.set.graphics;
+        p.aspect = self.size.0.max(1) as f32 / self.size.1.max(1) as f32 * if p.split { 0.5 } else { 1. };
         p.w.flora.lod = p.graphics.lod;
         p.w.ground.quality = p.graphics.surfaces;
         let mut adjusted;
@@ -320,16 +349,16 @@ impl App {
         env.ink = self.set.ink * 2.0;
         let cam = Camera { eye: p.view.cam.eye, to: p.view.cam.to, fov: p.view.cam.fov };
         if p.split && self.decor.is_none() {
-            self.r.frame_half(false, &cam, &env, &p.scene(cam.eye));
+            self.r.frame_half(false, &cam, &env, &p.scene_for(&cam));
             let v = &p.view2.cam;
             let cam = Camera { eye: v.eye, to: v.to, fov: v.fov };
-            let mut s = p.scene(cam.eye);
+            let mut s = p.scene_for(&cam);
             if let Some(b) = p.buddy.and_then(|id| p.men.iter().find(|m| m.id == id)) {
                 s.focus = b.pos;
             }
             self.r.frame_half(true, &cam, &p.env2(&env), &s);
         } else {
-            self.r.frame(&cam, &env, &p.scene(cam.eye));
+            self.r.frame(&cam, &env, &p.scene_for(&cam));
         }
         if self.decor.is_some() {
             return;
