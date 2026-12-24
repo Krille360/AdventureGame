@@ -159,7 +159,7 @@ pub fn zoo(args: &[String]) {
     for (i, n) in names.iter().enumerate() {
         let (n, c) = n.split_once(':').unwrap_or((n, "0"));
         let mut p = Puppet::new(models.get(n), c.parse().unwrap(), 1.0, i as f32 * 0.17);
-        let at = v3((i as f32 - (names.len() as f32 - 1.0) * 0.5) * if n == "dragon" { 9.0 } else { 2.3 }, 0., 0.);
+        let at = v3((i as f32 - (names.len() as f32 - 1.0) * 0.5) * std::env::var("GAP").ok().and_then(|v| v.parse().ok()).unwrap_or(if n == "dragon" { 9.0 } else { 2.3 }), 0., 0.);
         for k in 0..60 {
             let t = k as f32 / 60.0;
             let a = Act { speed: if i % 2 == 1 { 3.0 } else { 0.0 }, ..Default::default() };
@@ -174,11 +174,12 @@ pub fn zoo(args: &[String]) {
         }
         l.push((p, at));
     }
-    let far = if names.iter().any(|n| n.starts_with("dragon")) { 24.0 } else { 9.0 };
+    let env = |k: &str, d: f32| std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d);
+    let far = env("FAR", if names.iter().any(|n| n.starts_with("dragon")) { 24.0 } else { 9.0 });
     let mut s = Scene::default();
     l.iter().for_each(|(p, at)| p.draw(&mut s, *at, [0.0; 4]));
     let e = crate::world::sky::env(11.0, 3.0);
-    r.frame(&Camera { eye: v3(0., far * 0.22, far), to: v3(0., 1.2, 0.), fov: 0.75 }, &e, &s);
+    r.frame(&Camera { eye: v3(0., far * 0.22, far), to: v3(0., env("UP", 1.2), 0.), fov: 0.75 }, &e, &s);
     shot(&args[1], sw, sh);
     w.swap();
 }

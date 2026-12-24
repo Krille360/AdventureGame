@@ -1,6 +1,9 @@
 //! Animals, monsters, weapons and things that came over from the first game as finished shapes with bones.
 
 use super::anim::*;
+use super::body::pack_weights;
+use super::clay::{self, Oven};
+use super::fauna;
 use super::rig::*;
 use ink::bin::Bin;
 use ink::mesh::*;
@@ -9,6 +12,7 @@ use ink::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub struct Model {
     pub name: String,
@@ -30,13 +34,20 @@ pub struct Model {
     tri: Vec<u32>,
     part: Vec<u8>,
     made: RefCell<HashMap<usize, Rc<gl::Mesh>>>,
+    worn: RefCell<HashMap<usize, [Rc<gl::Mesh>; 2]>>,
     /// Set for those that move like people.
     pub rig: Option<Rig>,
+    /// Creatures get a new skin, and only some of their old pieces stay.
+    oven: Option<Arc<Oven>>,
+    stays: Vec<bool>,
+    puffs: Vec<bool>,
+    /// For each of its own bones: which one of a person's it becomes, and how far that lies from it.
+    moved: Option<Vec<(u8, Vec3)>>,
 }
 pub struct Models(HashMap<String, Rc<Model>>);
 
 /// Corners that hang together get the same number, so that a line is drawn around each piece.
-fn pieces(n: usize, tri: &[u32], pos: &[Vec3]) -> Vec<u8> {
+fn pieces(n: usize, tri: &[u32], pos: &[Vec3]) -> Vec<u32> {
     let mut up: Vec<u32> = (0..n as u32).collect();
     fn root(up: &mut [u32], mut i: u32) -> u32 {
         while up[i as usize] != i {
@@ -65,15 +76,69 @@ fn pieces(n: usize, tri: &[u32], pos: &[Vec3]) -> Vec<u8> {
     (0..n as u32)
         .map(|i| {
             let r = root(&mut up, i);
-            let k = ids.len();
-            *ids.entry(r).or_insert(((k * 37) & 127) as u8)
+            let k = ids.len() as u32;
+            *ids.entry(r).or_insert(k)
         })
         .collect()
+}
+fn fauna_pieces(piece: &[u32], pos: &[Vec3], ids: &[[u8; 4]], tint: &[u16], palette: &[Vec<Rgb>], glow: &[f32], cloth: &[u8]) -> Vec<fauna::Piece> {
+    let count = piece.iter().copied().max().map_or(0, |k| k + 1);
+    let mut by: Vec<Vec<usize>> = vec![Vec::new(); count as usize];
+    piece.iter().enumerate().for_each(|(i, k)| by[*k as usize].push(i));
+    by.iter().map(|v| {
+        let i = v[v.len() / 2];
+        let (lo, hi) = v.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), i| (l.min(pos[*i]), h.max(pos[*i])));
+        fauna::Piece { n: v.len(), bone: ids[i][0] as usize, tint: tint[i], colour: palette[tint[i] as usize][0], glow: glow[i], cloth: cloth[i], lo, hi }
+    }).collect()
+}
+/// Divides triangles finely and lets each bulge a little between its edges.
+fn puff(v: &mut Vec<SkinVert>, tri: &mut Vec<u32>, t: &[u32], deep: f32) {
+    const N: usize = 12;
+    let c = [v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]];
+    let p = c.map(|c| c.v.pos);
+    let size = (p[1] - p[0]).cross(p[2] - p[0]).len().sqrt();
+    let n = (p[1] - p[0]).cross(p[2] - p[0]).norm();
+    let sag = if n.y > 0.0 { n } else { n * -1.0 } * (-deep * size);
+    let at = |a: f32, b: f32, g: f32| p[0] * a + p[1] * b + p[2] * g + sag * ((a * b * g * 27.0).max(0.0).sqrt() + 0.10 * (a * b + b * g + g * a));
+    let mut row = Vec::new();
+    for i in 0..=N {
+        row.push(v.len() as u32);
+        for j in 0..=N - i {
+            let (b, g) = (i as f32 / N as f32, j as f32 / N as f32);
+            let a = 1.0 - b - g;
+            let e = 0.02;
+            let (q, q1, q2) = (at(a, b, g), at(a - e, b + e, g), at(a - e, b, g + e));
+            let mut w = [0f32; 128];
+            for (k, s) in [(0, a), (1, b), (2, g)] {
+                for m in 0..4 {
+                    w[c[k].bones[m] as usize] += s * c[k].weights[m] as f32;
+                }
+            }
+            let (bones, weights) = pack_weights(&w);
+            let mut o = c[0];
+            o.v.pos = q;
+            o.bones = bones;
+            o.weights = weights;
+            let nn = (q1 - q).cross(q2 - q).norm();
+            o.v = vert(q, nn, Rgb(o.v.colour[0], o.v.colour[1], o.v.colour[2]), o.v.colour[3], o.v.normal[3] as u8);
+            v.push(o);
+        }
+    }
+    for i in 0..N {
+        for j in 0..N - i {
+            let (a, b) = (row[i] + j as u32, row[i + 1] + j as u32);
+            tri.extend([a, b, a + 1]);
+            if j + 1 < N - i {
+                tri.extend([b, b + 1, a + 1]);
+            }
+        }
+    }
 }
 impl Models {
     pub fn load() -> Models {
         let mut f = Bin::new(include_bytes!("../../assets/models.bin"));
-        let l = f.list(|f| {
+        let mut clays = Vec::new();
+        let mut l = f.list(|f| {
             let name = f.text();
             let e = f.floats::<3>();
             let bones = f.list(|f| (f.text(), f.i16(), v3(f.f32(), f.f32(), f.f32())));
@@ -87,7 +152,7 @@ impl Models {
             normal.iter_mut().for_each(|p| p.y = f.u8() as i8 as f32);
             normal.iter_mut().for_each(|p| p.z = f.u8() as i8 as f32);
             normal.iter_mut().for_each(|p| *p = p.norm());
-            let glow = (0..n).map(|_| f.u8() as f32 / 100.0).collect();
+            let glow: Vec<f32> = (0..n).map(|_| f.u8() as f32 / 100.0).collect();
             let cloth: Vec<u8> = (0..n).map(|_| f.u8()).collect();
             let (mut ids, mut weights) = (vec![[0u8; 4]; n], vec![[255u8, 0, 0, 0]; n]);
             if bones.len() > 1 {
@@ -95,21 +160,46 @@ impl Models {
                 (0..4).for_each(|k| weights.iter_mut().for_each(|b| b[k] = f.u8()));
             }
             let (rows, cols) = (f.i32(), f.i32());
-            let palette = (0..rows).map(|_| (0..cols).map(|_| f.rgb()).collect()).collect();
-            let tint = (0..n).map(|_| f.i16() as u16).collect();
+            let palette: Vec<Vec<Rgb>> = (0..rows).map(|_| (0..cols).map(|_| f.rgb()).collect()).collect();
+            let tint: Vec<u16> = (0..n).map(|_| f.i16() as u16).collect();
             let tri: Vec<u32> = f.list(|f| f.i16() as u16 as u32);
             let parent: Vec<usize> = bones.iter().map(|b| if b.1 < 0 { usize::MAX } else { b.1 as usize }).collect();
             let mut world: Vec<Vec3> = Vec::new();
             for (i, b) in bones.iter().enumerate() {
                 world.push(b.2 + if parent[i] == usize::MAX { Vec3::ZERO } else { world[parent[i]] });
             }
-            let part = pieces(n, &tri, &pos);
-            let mut m = Model { name, height: e[0], top: e[0], names: bones.iter().map(|b| b.0.clone()).collect(), parent, local: bones.iter().map(|b| b.2).collect(), world, pos, normal, glow, cloth, bones: ids, weights, palette, tint, tri, part, made: RefCell::default(), rig: None };
+            let piece = pieces(n, &tri, &pos);
+            if std::env::var("PIECES").is_ok_and(|k| k == name) {
+                for (i, b) in bones.iter().enumerate() {
+                    eprintln!("bone {i} {} of {} at {:.3} {:.3} {:.3}", b.0, b.1, world[i].x, world[i].y, world[i].z);
+                }
+                for q in 0..=piece.iter().copied().max().unwrap_or(0) {
+                    let v: Vec<usize> = (0..n).filter(|i| piece[*i] == q).collect();
+                    let (lo, hi) = v.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), i| (l.min(pos[*i]), h.max(pos[*i])));
+                    let i = v[v.len() / 2];
+                    let row: &Vec<Rgb> = &palette[tint[i] as usize];
+                    eprintln!("{q}: {} {} tint {} {:02x}{:02x}{:02x} glow {} cloth {} x {:.3}..{:.3} y {:.3}..{:.3} z {:.3}..{:.3}", v.len(), bones[ids[i][0] as usize].0, tint[i], row[0].0, row[0].1, row[0].2, glow[i], cloth[i], lo.x, hi.x, lo.y, hi.y, lo.z, hi.z);
+                }
+            }
+            let names: Vec<String> = bones.iter().map(|b| b.0.clone()).collect();
+            let (mut stays, mut puffs) = (Vec::new(), Vec::new());
+            let all = if names.len() > 2 || name == "slime" { fauna_pieces(&piece, &pos, &ids, &tint, &palette, &glow, &cloth) } else { Vec::new() };
+            if let Some(c) = fauna::shape(&name, &fauna::Frame { names: &names, world: &world, pieces: &all }) {
+                stays = piece.iter().map(|k| (c.keep)(*k)).collect();
+                puffs = piece.iter().map(|k| (c.puff)(*k)).collect();
+                clays.push((name.clone(), c.clay));
+            }
+            let part: Vec<u8> = piece.iter().map(|k| ((k * 37) & 127) as u8).collect();
+            let mut m = Model { name, height: e[0], top: e[0], names, parent, local: bones.iter().map(|b| b.2).collect(), world, pos, normal, glow, cloth, bones: ids, weights, palette, tint, tri, part, made: RefCell::default(), worn: RefCell::default(), rig: None, oven: None, stays, puffs, moved: None };
             m.person();
-            Rc::new(m)
+            m
         });
+        let (who, clays): (Vec<String>, Vec<_>) = clays.into_iter().unzip();
+        for (n, o) in who.iter().zip(clay::bake(clays)) {
+            l.iter_mut().find(|m| m.name == *n).unwrap().oven = Some(o);
+        }
         assert!(f.done(), "the models do not add up");
-        Models(l.into_iter().map(|m| (m.name.clone(), m)).collect())
+        Models(l.into_iter().map(|m| (m.name.clone(), Rc::new(m))).collect())
     }
     pub fn get(&self, n: &str) -> Rc<Model> {
         self.0.get(n).unwrap_or_else(|| panic!("no model called {n}")).clone()
@@ -173,6 +263,8 @@ impl Model {
         let map: Vec<usize> = self.names.iter().map(|n| to(n)).collect();
         // a small difference between where the joints were and where they are now
         let joint: Vec<Vec3> = rig.inv.iter().map(|m| m.inv_rigid().pos()).collect();
+        let exact = |b: usize| matches!(self.names[b].as_str(), "head" | "wpn" | "gripR");
+        self.moved = Some((0..self.names.len()).map(|b| (map[b] as u8, if exact(b) { joint[map[b]] - self.world[b] } else { Vec3::ZERO })).collect());
         for i in 0..self.pos.len() {
             let mut d = Vec3::ZERO;
             for k in 0..4 {
@@ -230,13 +322,48 @@ impl Model {
             })
             .clone()
     }
-    pub fn skinned(&self, colour: usize) -> Rc<gl::Mesh> {
-        self.made
+    /// The shape with bones: up close, and a simpler one for far away.
+    pub fn skinned(&self, colour: usize) -> [Rc<gl::Mesh>; 2] {
+        self.worn
             .borrow_mut()
             .entry(colour)
             .or_insert_with(|| {
-                let v: Vec<SkinVert> = (0..self.pos.len()).map(|i| SkinVert { v: self.vert(i, colour), bones: self.bones[i], weights: self.weights[i], uv: [-9.0; 2] }).collect();
-                Rc::new(gl::Mesh::new(&v, &self.tri, &SKINNED))
+                let old: Vec<SkinVert> = (0..self.pos.len()).map(|i| SkinVert { v: self.vert(i, colour), bones: self.bones[i], weights: self.weights[i], uv: [-9.0; 2] }).collect();
+                let Some(oven) = &self.oven else {
+                    let m = Rc::new(gl::Mesh::new(&old, &self.tri, &SKINNED));
+                    return [m.clone(), m];
+                };
+                let baked = oven.take();
+                [0, 1].map(|k| {
+                    let mut v = old.clone();
+                    let mut tri: Vec<u32> = self.tri.chunks_exact(3).filter(|t| self.stays[t[0] as usize] && !self.puffs[t[0] as usize]).flatten().copied().collect();
+                    for t in self.tri.chunks_exact(3).filter(|t| self.puffs[t[0] as usize]) {
+                        puff(&mut v, &mut tri, t, 0.10);
+                    }
+                    for s in &baked[k] {
+                        let base = v.len() as u32;
+                        v.extend((0..s.pos.len()).map(|i| {
+                            let c = s.dye[i].rgb(|r| {
+                                let row = &self.palette[r as usize];
+                                row[colour.min(row.len() - 1)]
+                            });
+                            let (mut p, mut bones) = (s.pos[i], s.bones[i]);
+                            if let Some(m) = &self.moved {
+                                for (b, w) in bones.iter_mut().zip(s.weights[i]) {
+                                    let (to, d) = m[*b as usize];
+                                    p += d * (w as f32 / 255.0);
+                                    *b = to;
+                                }
+                            }
+                            SkinVert { v: vert(p, s.normal[i], c, s.mat, s.part), bones, weights: s.weights[i], uv: s.uv[i] }
+                        }));
+                        tri.extend(s.idx.iter().map(|i| i + base));
+                    }
+                    if std::env::var("COUNT").is_ok() {
+                        eprintln!("{} has {} triangles", self.name, tri.len() / 3);
+                    }
+                    Rc::new(gl::Mesh::new(&v, &tri, &SKINNED))
+                })
             })
             .clone()
     }
@@ -299,7 +426,7 @@ impl Default for Drake {
 /// A creature of its own shape, with bones that turn.
 pub struct Puppet {
     pub model: Rc<Model>,
-    pub mesh: Rc<gl::Mesh>,
+    pub mesh: [Rc<gl::Mesh>; 2],
     pub scale: f32,
     pub m: Vec<Mat4>,
     turn: Vec<Vec3>,
@@ -524,6 +651,7 @@ impl Puppet {
             Some(r) => self.m.iter().zip(&r.inv).map(|(m, i)| *m * *i).collect(),
             None => self.m.iter().zip(&self.model.world).map(|(m, w)| *m * Mat4::at(-*w)).collect(),
         };
-        s.figures.push(Figure { mesh: &self.mesh, bones, face: None, mood: [1.0, 1.0, 0.0, 0.0], flash, centre, radius: (self.height() * 1.6).max(3.0) });
+        let far = (s.focus - centre).len() > 22.0 * self.scale.max(1.0) + self.height() * 4.0;
+        s.figures.push(Figure { mesh: &self.mesh[far as usize], bones, face: None, mood: [1.0, 1.0, 0.0, 0.0], flash, centre, radius: (self.height() * 1.6).max(3.0) });
     }
 }

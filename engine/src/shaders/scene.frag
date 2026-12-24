@@ -66,6 +66,19 @@ void main(){
     float ka=1.-smoothstep(.35,1.1,fw.x), kb=1.-smoothstep(.14,.45,fw.x);
     c*=1.+(a-.5)*.24*ka+(b-.5)*.16*kb; c*=1.-.26*kb*smoothstep(.76,.88,noise(vec2(x*1.1+41.,y*.16)));
   }
+  else if(vMat==21.){
+    // short hairs that lie one way, and tufts of them
+    vec2 u=vUv; float w=fwidth(u.x)*340., k=1.-smoothstep(.5,1.6,w), k2=1.-smoothstep(.5,1.6,w*.28);
+    float a=noise(vec2(u.x*340.,u.y*26.)), b=noise(vec2(u.x*95.+9.,u.y*11.));
+    c*=1.+(a-.5)*.26*k+(b-.5)*.22*k2; c*=1.-.20*k*smoothstep(.72,.90,noise(vec2(u.x*210.+31.,u.y*15.)));
+  }
+  else if(vMat==22.){
+    // rows of rounded scales, every other row shifted by half
+    vec2 q=vec2(vUv.x*5.2,vUv.y*4.2); float w=max(fwidth(q.x),fwidth(q.y)), k=1.-smoothstep(.12,.45,w);
+    float r=floor(q.y); q.x+=mod(r,2.)*.5; vec2 f=vec2(fract(q.x)-.5,fract(q.y)); float e=length(vec2(f.x*1.05,f.y-.10));
+    c*=1.+k*(.10*(f.y-.4)-.34*smoothstep(.70-.08,.70,e)+.10*(noise(vec2(floor(q.x),r)*1.7)-.5));
+  }
+  else if(vMat==24.){ c*=1.+(noise(vPos.xy*3.)-.5)*.05; }
   else if(vMat==20.){ float w=fwidth(vUv.x), r=abs(fract(vUv.x)-.5)*2.; c*=1.+(smoothstep(.15,.55,r)-.72)*.42*(1.-smoothstep(.20,.60,w)); }
   else if(vMat==5.){ glow=.62+.38*uNight; c=mix(c*.98,c*1.15,uNight); }
   else if(vMat==10.) glow=1.;
@@ -92,6 +105,12 @@ void main(){
     float ring=smoothstep(.15,.03,abs(r-.46)); o+=(c*.95+.10)*ring*(.30+.70*sh)*(.55+.45*smoothstep(.35,.65,q));
     o+=(c*.30+.03)*smoothstep(.10,.02,abs(r-.22))*sh;
     o+=c*uSkyTop*.30*pow(1.-max(dot(n,v),0.),3.); }
+  if(vMat==23.){
+    // light goes in at the top, wanders about and comes out along the edges
+    float e=1.-max(dot(n,v),0.); o=mix(o,c*1.25*light+.05,.55); o=mix(o,(c*.55+.45)*mix(uShade,uSunCol,.75),.62*pow(e,2.4)); o*=1.-.16*smoothstep(.5,1.,dot(n,v))*(1.-up);
+    o+=smoothstep(.988,.993,dot(n,h))*.85+smoothstep(.86,.98,dot(n,normalize(vec3(-.35,.75,.55)+v)))*.16; }
+  if(vMat==24.) o+=uSunCol*.14*smoothstep(.72,.98,dot(n,h))*sh;
+  if(vMat==22.) o+=uSunCol*.16*smoothstep(.62,.98,dot(n,h))*sh;
   if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-max(dot(n,v),0.),3.));
   float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:vMat==1.?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);

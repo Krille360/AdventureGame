@@ -23,6 +23,14 @@ pub mod mat {
     pub const NET: u8 = 19;
     /// Ribbed knitwear, by the same coordinates.
     pub const KNIT: u8 = 20;
+    /// Fur, combed along the coordinates.
+    pub const FUR: u8 = 21;
+    /// Scales, laid along the coordinates.
+    pub const SCALE: u8 = 22;
+    /// Jelly that light shines into.
+    pub const JELLY: u8 = 23;
+    /// Hide with sweat on it.
+    pub const SKIN2: u8 = 24;
     pub const WOOD: u8 = 9;
     pub const GLOW: u8 = 10;
     pub const ROOF: u8 = 11;

@@ -1,14 +1,17 @@
 pub mod anim;
 pub mod beasts;
 pub mod body;
+pub mod clay;
 pub mod clips;
 pub mod cloth;
 pub mod extras;
 pub mod face;
+pub mod fauna;
 pub mod figure;
 pub mod gear;
 pub mod hair;
 pub mod models;
+pub mod monsters;
 pub mod outfit;
 pub mod person;
 pub mod rig;
