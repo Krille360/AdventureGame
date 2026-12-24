@@ -234,12 +234,13 @@ impl Builder {
 
 // Workers prepare CPU data. Delay GL allocation until a camera needs this mesh.
 pub struct Pending {
+    pub count: usize,
     data: std::cell::RefCell<Option<(Vec<Vert>, Vec<u32>)>>,
     mesh: std::cell::OnceCell<gl::Mesh>,
 }
 impl Pending {
     pub fn new(data: (Vec<Vert>, Vec<u32>)) -> Self {
-        Self { data: std::cell::RefCell::new(Some(data)), mesh: Default::default() }
+        Self { count: data.1.len(), data: std::cell::RefCell::new(Some(data)), mesh: Default::default() }
     }
     pub fn get(&self) -> &gl::Mesh {
         self.mesh.get_or_init(|| {
