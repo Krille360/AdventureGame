@@ -153,7 +153,7 @@ impl Play {
             self.s.add("gold", -c);
             self.s.add(&format!("store.{k}"), c);
             self.s.add(&format!("stock.{k}.{id}"), -1.0);
-            self.give(id, 1);
+            self.supply(id, 1);
             got += 1;
         }
         if got > 0 {

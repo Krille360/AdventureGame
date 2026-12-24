@@ -71,6 +71,10 @@ impl Play {
         let k = format!("bag.{id}");
         let v = (self.s.get(&k) + n as f64).max(0.0);
         self.s.set(&k, v);
+        if n < 0 {
+            let ready = format!("ready.{id}");
+            if self.s.get(&ready) > v { self.s.set(&ready, v); }
+        }
         if n > 0 {
             self.loot(item_name(id), n as u32, id);
         }
@@ -109,7 +113,7 @@ impl Play {
             return false;
         }
         self.spend(d.need);
-        self.give(d.id, d.n as i32);
+        self.supply(d.id, d.n as i32);
         if self.men[0].is("hunter") {
             self.hone("hunter", 0.8);
         }
@@ -130,7 +134,7 @@ impl Play {
         let n = self.s.have(id);
         if let (Some(i), true) = (item(id), n > 0) {
             self.give(id, -(n as i32));
-            self.give(i.cook, n as i32);
+            self.supply(i.cook, n as i32);
             self.snd("sizzle", None, 1.0);
             self.store();
         }
@@ -210,10 +214,22 @@ impl Play {
         self.work = Some(Work::Butcher(c.id));
         self.act(0, "do.butcher", &BUTCHER, Do { face: Some(y), walk: 0.0, still: true, speed: if big { 0.55 } else { 1.0 }, lock: 1.45, at: vec![(0.4, 0), (0.76, 0), (1.12, 0), (1.3, 1)], ..Default::default() });
     }
+    pub fn supply(&mut self, id: &str, count: i32) {
+        self.give(id, count);
+        if item(id).is_some_and(|i| !i.raw && i.heal > 0.0 && !i.uses) {
+            self.s.add(&format!("ready.{id}"), count as f64);
+        }
+    }
+    pub fn slotted(&self, id: &str) -> bool {
+        (0..9).any(|i| self.s.word(&format!("quick.{i}")) == id)
+    }
+    pub fn portions(&self, id: &str) -> u32 {
+        self.s.u(&format!("ready.{id}")).min(self.s.have(id))
+    }
     pub fn eat(&mut self, id: &str) -> bool {
         let Some(it) = item(id) else { return false };
         let p = &self.men[0];
-        if it.heal <= 0.0 || self.s.have(id) == 0 || !p.alive || p.busy() {
+        if it.raw || it.heal <= 0.0 || self.portions(id) == 0 || !self.slotted(id) || !p.alive || p.busy() {
             return false;
         }
         self.work = Some(Work::Eat(id.to_string()));
@@ -222,16 +238,6 @@ impl Play {
         self.men[0].eats = hand(it.kind);
         self.act(0, "do.eat", c, Do { face: Some(yaw), walk: 0.55, lock: 1.05, at: vec![(0.45, 0), (0.8, 1)], ..Default::default() });
         true
-    }
-    /// The cooked food that suits best just now.
-    pub fn eat_best(&mut self) {
-        let mut l: Vec<(&str, f32, f32)> = self.s.all("bag.").filter_map(|(k, _)| item(k).filter(|i| i.heal > 0.0 && !i.raw && i.kind != "potion" && k != "dragon_c").map(|i| (k, i.heal, i.food))).collect();
-        if self.s.get("food") > 80.0 { l.sort_by(|a, b| b.1.total_cmp(&a.1)) } else { l.sort_by(|a, b| b.2.total_cmp(&a.2)) };
-        let Some(id) = l.first().map(|q| q.0.to_string()) else {
-            let raw = self.s.all("bag.").any(|(k, _)| item(k).is_some_and(|i| i.raw));
-            return self.tell(if raw { "Only raw meat. Cook it at a fire, or make camp with 6." } else { "Nothing to eat. Hunt something and carve it." });
-        };
-        self.eat(&id);
     }
     pub fn quaff(&mut self, id: &str) {
         let Some(it) = item(id) else { return };
@@ -253,13 +259,34 @@ impl Play {
     pub fn use_item(&mut self, id: &str) {
         if is_potion(id) { self.quaff(id) } else { let _ = self.eat(id); }
     }
-    /// The keys 1 to 4.
+    /// The keys 1 to 9.
     pub fn quick(&mut self, i: usize) {
         let id = self.s.word(&format!("quick.{i}")).to_string();
         if id.is_empty() {
-            return self.tell("Nothing on that key. Put a potion there from your bag.");
+            return self.tell("Nothing on that key. Assign an item there from your bag.");
+        }
+        if id == "waterskin" { return self.sip(); }
+        if !is_potion(&id) && self.portions(&id) == 0 {
+            return self.tell("Buy or cook this food first.");
         }
         self.use_item(&id);
+    }
+    pub fn dine(&mut self) {
+        let hero = &self.men[0];
+        if hero.busy() || !hero.alive || hero.mount.is_some() { return; }
+        let seat = self.w.built.row("inn.seats").into_iter()
+            .filter(|s| (s.pos - hero.pos).flat() < 15.0 &&
+                !self.folk.iter().any(|f| (f.c.pos - s.pos).flat() < 0.57))
+            .min_by(|a,b| (a.pos - hero.pos).flat().total_cmp(&(b.pos - hero.pos).flat()));
+        let Some(seat) = seat else { return self.tell("No free table nearby."); };
+        if !self.pay(12) { return; }
+        self.close();
+        self.men[0].pos = seat.pos;
+        self.men[0].vel = Vec3::ZERO;
+        self.men[0].eats = "mug";
+        self.work = Some(Work::Meal);
+        self.act(0, "do.meal", &SITCHAIR, Do { face: Some(seat.yaw), walk: 0.0, still: true,
+            speed: 2.0, lock: 8.8, at: vec![(2.0, 0), (6.0, 1)], ..Default::default() });
     }
     pub fn nourish(&mut self, food: f32, drink: f32) {
         for (k, v) in [("food", food), ("water", drink)] {
@@ -315,10 +342,21 @@ impl Play {
                     }
                 }
             }
+            ("do.meal", Work::Meal, 0) => {
+                self.tell("Your stew and water are served.");
+                self.snd("munch", Some(p), 1.0);
+            }
+            ("do.meal", Work::Meal, _) => {
+                self.work = None;
+                self.nourish(75.0, 60.0);
+                self.buff("fed", 120.0);
+                self.store();
+            }
             ("do.eat", _, 0) => self.snd("munch", Some(p), 1.0),
             ("do.eat", Work::Eat(k), _) => {
                 self.work = None;
-                let Some(it) = item(&k).filter(|_| self.s.have(&k) > 0) else { return };
+                let Some(it) = item(&k).filter(|i| !i.raw && self.portions(&k) > 0 && self.slotted(&k)) else { return };
+                self.s.add(&format!("ready.{k}"), -1.0);
                 self.give(&k, -1);
                 self.snd("munch", Some(p), 1.0);
                 let n = max * it.heal * if self.men[0].is("alchemist") { 1.25 } else { 1.0 };
@@ -327,10 +365,6 @@ impl Play {
                 self.nourish(it.food, it.drink);
                 self.fx.icon(p + v3(0., 2.2, 0.), Shape::Heart, 0xd9737c, Icon { size: 0.6, life: 0.8, ..Default::default() });
                 let r = self.rng.f();
-                if it.raw && r < if k == "goblin" { 0.7 } else { 0.4 } {
-                    self.men[0].sick = 7.0;
-                    self.tell(if k == "dragon" { "It is still warm. Your stomach disagrees with a legend." } else { "Raw meat. Your stomach files a complaint." });
-                }
                 if k == "goblin_c" {
                     if r < 0.55 {
                         self.buff("crit", 75.0);

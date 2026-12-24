@@ -20,7 +20,7 @@ pub fn suspension() -> gl::Mesh {
     b.pop();
     b.next().cube(v3(0., 0.076, 0.151), v3(0.064, 0.047, 0.015), hex(0xdba544), mat::METAL);
     for z in [-0.035, 0.035] {
-        b.next().cube(v3(0.224, 0.035, z), v3(0.026, 0.13, 0.026), hex(0x694331), mat::WOOD);
+        b.next().cube(v3(0.238, 0.047, z), v3(0.044, 0.098, 0.022), hex(0x694331), mat::WOOD);
     }
     b.upload()
 }

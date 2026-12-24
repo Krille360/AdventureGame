@@ -175,27 +175,23 @@ impl Play {
                             let wet = p.sky.rain > 0.2;
                             p.s.set("brolly", wet as u32 as f64);
                             p.snd("equip", None, 1.0);
-                            p.tell(format!("{name} is yours. Press 9 to open it."));
+                            p.tell(format!("{name} is yours. Press 0 to open it."));
                         }
                         p.store();
                     }).now(on).off(on);
                     r.umbrella = Some(id);
                     r
                 }).collect();
-                Sheet::new("The Dry Side", vec![Block::P("“Oiled paper, split bamboo and a great deal of patience. The rain hates me.”".into()), self.wallet(), Block::Soft("An umbrella keeps the rain off, so you stay warm for longer. Press 9 to open it or fold it. It folds by itself when a fight starts.".into()), Block::List(l)], vec![]).wide()
+                Sheet::new("The Dry Side", vec![Block::P("“Oiled paper, split bamboo and a great deal of patience. The rain hates me.”".into()), self.wallet(), Block::Soft("An umbrella keeps the rain off, so you stay warm for longer. Press 0 to open it or fold it. It folds by itself when a fight starts.".into()), Block::List(l)], vec![]).wide()
             }
             Page::Inn => Sheet::new("The Sleeping Griffin", vec![Block::P("“Bed, stew or gossip? The stew is the risky one.”".into()), self.wallet()], vec![
                 button("Sleep till morning · 40 gold", |p| {
                     if p.pay(40) {
                         p.close();
                         p.sleep(false);
-                        p.men[0].buffs.insert("fed", 120.0);
-                        for k in ["food", "water"] {
-                            let v = p.s.get(k).max(60.0);
-                            p.s.set(k, v);
-                        }
                     }
                 }),
+                button("Sit down · stew and water · 12 gold", Play::dine),
                 button("Food and drink", |p| p.go(Page::Trade("kitchen", "The kitchen at the Griffin".into(), "“Hunters bring it in, I cook it, you eat it. If the hunters are slow, so is the kitchen. Bring me meat and I will pay for it.”".into(), false))),
                 button("Use the kitchen · 5 gold", |p| {
                     if p.pay(5) {
@@ -310,9 +306,9 @@ impl Play {
                             return;
                         }
                         let got = p.buy_from(kind, &id, n);
-                        let on_key = (0..4).any(|i| p.s.word(&format!("quick.{i}")) == id);
+                        let on_key = (0..9).any(|i| p.s.word(&format!("quick.{i}")) == id);
                         if got > 0 && item(&id).is_some_and(|i| i.uses) && !on_key {
-                            if let Some(i) = (0..4).find(|i| p.s.word(&format!("quick.{i}")).is_empty()) {
+                            if let Some(i) = (0..9).find(|i| p.s.word(&format!("quick.{i}")).is_empty()) {
                                 p.s.say(&format!("quick.{i}"), &id);
                             }
                         }

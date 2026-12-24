@@ -626,11 +626,12 @@ impl Body {
             let a = c.x + 0.10 * r;
             let h = c.y - 0.12 * r * self.b.drape * self.b.hold.give();
             let d = (x - a).hypot(y - h);
-            return ease(0.055, 0.083, p.z) * (0.0028 * bump(d, 0., 0.006) + 0.0007 * bump(d, 0., 0.014));
+            return ease(0.055, 0.083, p.z) * (0.0034 * ease(0.0065, 0.002, d) + 0.0012 * bump(d, 0., 0.015) + 0.00035 * bump(d, 0.014, 0.003));
         }
         if self.b.female && x < 0.055 && (-0.14..0.02).contains(&y) {
             let t = ease(0.012, 0.045, p.z) * bump(y, -0.074, 0.025);
-            return t * (0.0016 * bump(x, 0.011, 0.009) - 0.0022 * bump(x, 0., 0.0055));
+            let width = 0.005 + 0.007 * bump(y, -0.068, 0.027);
+            return t * (0.0026 * bump(x, width, 0.008) - 0.003 * bump(x, 0., 0.004));
         }
         0.0
     }

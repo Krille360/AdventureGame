@@ -23,9 +23,7 @@ pub enum Push {
     Nothing,
     Go(Page),
     Quick(usize),
-    Eat,
     Camp,
-    Sip,
     Brolly,
     Lock,
 }
@@ -264,25 +262,24 @@ impl Hud {
         let paper = tint(PAPER, 1.0);
         let mut x = 24.0;
         let y = ui.h - 50.0 - 50.0;
-        for i in 0..4 {
+        for i in 0..9 {
             let id = p.s.word(&format!("quick.{i}"));
-            let n = if id.is_empty() { 0 } else { p.s.have(id) };
+            let n = if id == "waterskin" { p.s.u("skin") } else if super::craft::is_potion(id) { p.s.have(id) } else { p.portions(id) };
             let r = rect(x, y, 50.0, 50.0);
             slot(ui, r, tint(INKED, 1.0), PAPER);
             if !id.is_empty() {
-                goods(ui, r.inset(8.0), id, if n > 0 { 1.0 } else { 0.3 });
+                if id == "waterskin" { ui.icon(r.inset(11.0), icons::line("drop"), 2.0, paper); } else { goods(ui, r.inset(8.0), id, if n > 0 { 1.0 } else { 0.3 }); }
                 ui.label(r.x + 43.0, r.y + 46.0, BOLD, 14.0, Align::Right, paper, &n.to_string());
             }
             cap(ui, r.x + 5.0, r.y + 2.0, 10.0, &(i + 1).to_string(), false);
             if free && ui.pressed(r) {
                 *push = Push::Quick(i);
             }
-            x += 58.0;
+            x += 52.0;
         }
-        let skin = p.s.u("skin");
-        let mut more = vec![("meat", "5", true, None, Push::Eat), ("tent", "6", true, None, Push::Camp), ("drop", "7", skin > 0, Some(skin), Push::Sip)];
+        let mut more = vec![("tent", "H", true, None::<u32>, Push::Camp)];
         if !p.s.word("umbrella").is_empty() {
-            more.push(("umbrella", "9", p.s.on("brolly"), None, Push::Brolly));
+            more.push(("umbrella", "0", p.s.on("brolly"), None, Push::Brolly));
         }
         for (icon, key, on, n, what) in more {
             let r = rect(x, y, 50.0, 50.0);
@@ -295,7 +292,7 @@ impl Hud {
             if free && ui.pressed(r) {
                 *push = what;
             }
-            x += 58.0;
+            x += 52.0;
         }
         let mut x = 24.0;
         for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Sprint")] {
@@ -304,9 +301,9 @@ impl Hud {
         }
         // skills, from the right
         let h = &p.men[0];
-        let rows: [&[(&'static str, &str, f32)]; 2] = [&[("r", "R", 48.0), ("g", "G", 48.0), ("v", "V", 48.0), ("t", "T", 48.0)], &[("dodge", "F", 56.0), ("z", "Z", 56.0), ("x", "X", 56.0), ("c", "C", 56.0), ("q", "Q", 56.0), ("rmb", "RMB", 68.0), ("lmb", "LMB", 68.0)]];
+        let rows: [&[(&'static str, &str, f32)]; 3] = [&[("r", "R", 48.0), ("g", "G", 48.0), ("v", "V", 48.0), ("t", "T", 48.0)], &[("dodge", "F", 56.0), ("z", "Z", 56.0), ("x", "X", 56.0), ("c", "C", 56.0), ("q", "Q", 56.0), ("rmb", "RMB", 68.0), ("lmb", "LMB", 68.0)], &[("f1", "F1", 42.0), ("f2", "F2", 42.0), ("f3", "F3", 42.0), ("f4", "F4", 42.0), ("f5", "F5", 42.0), ("f6", "F6", 42.0), ("f7", "F7", 42.0)]];
         for (n, row) in rows.into_iter().enumerate() {
-            let foot = ui.h - 20.0 - if n == 0 { 99.0 } else { 0.0 };
+            let foot = ui.h - 20.0 - [99.0, 0.0, 177.0][n];
             let mut x = ui.w - 24.0 - if n == 0 { 3.0 } else { 0.0 };
             for &(k, key, size) in row.iter().rev() {
                 x -= size;

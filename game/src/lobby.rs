@@ -427,14 +427,15 @@ impl Maker {
         (e.fog, e.cloud, e.push) = (0.0, -0.2, [0.0; 4]);
         e
     }
-    pub fn scene<'a>(&'a self, a: &'a assets::Assets, eye: Vec3) -> Scene<'a> {
+    pub fn scene<'a>(&'a self, a: &'a assets::Assets, _eye: Vec3) -> Scene<'a> {
         let mut s = Scene::default();
         let turn = Mat4::trs(Vec3::ZERO, Quat::axis(Vec3::Y, self.yaw * 0.3), Vec3::ONE);
         for (i, m) in self.show.meshes.iter().enumerate() {
             s.fixed.push(Fixed { mesh: m, model: if i == 0 { turn } else { Mat4::ID }, centre: Vec3::ZERO, radius: 200.0, shadow: i == 0, two_sided: i > 0, flash: [0.0; 4] });
         }
         if let Some((m, _)) = &self.model {
-            m.draw(&mut s, self.time, eye);
+            s.graphics.lod = 3;
+            m.draw(&mut s, self.time, m.pos);
             if self.armed {
                 let c = CLASSES[self.cls].id;
                 arms(a, &mut s, m, c, 0, Arms { out: c != "hunter", ready: true, held: true });

@@ -7,8 +7,11 @@ use super::rig::*;
 use ink::mesh::*;
 use ink::*;
 
+pub(super) fn tail_root(b: &Body) -> Vec3 {
+    v3(0., 0.045, b.ring(b.at.hip.y + 0.045, PI, -0.012).z)
+}
 /// The point on the head in a direction from its middle, a little way out.
-fn on(b: &Body, yaw: f32, up: f32, out: f32) -> (Vec3, Vec3) {
+pub(super) fn on(b: &Body, yaw: f32, up: f32, out: f32) -> (Vec3, Vec3) {
     let c = b.skull;
     let d = v3(yaw.sin() * up.cos(), up.sin(), yaw.cos() * up.cos());
     let mut r = 0.22 * b.big;
@@ -63,7 +66,10 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
         // up from the head: how far to the side, how tall, how wide, how round
         let (side, tall, wide, round) = [(0.62, 0.105, 0.052, 0.0), (0.60, 0.120, 0.055, 0.0), (0.66, 0.135, 0.060, 0.0), (0.34, 0.240, 0.038, 0.6), (0.80, 0.070, 0.050, 1.0), (0.82, 0.072, 0.050, 1.0)][e.kin as usize - 1];
         for s in [-1.0f32, 1.0] {
-            let (p, d) = on(b, s * 1.25, 1.35 - side * 0.8, 0.006);
+            let (root, d) = on(b, s * 1.25, 1.35 - side * 0.8, 0.0);
+            let p = root + d * if l.style == super::hair::Style::Bald { 0.004 } else { 0.020 * b.big };
+            h.next().bar(root - d * 0.014, p + d * 0.008, wide * 0.52, wide * 0.61, 18, fur, mat::HAIR);
+            h.next().ball(p, v3(wide * 0.90, 0.018, wide * 0.58), fur, mat::HAIR, 12);
             let up = (v3(d.x * 0.8, 1.2, -0.05)).norm();
             let x = v3(up.y, -up.x, 0.).norm();
             // Small tufts soften the rim and hide the seam at the scalp.
@@ -232,7 +238,7 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
     // tails, from the small of the back
     if matches!(e.kin, 1..=6) || l.build.race == Race::Demon {
         let mut t = Builder::new();
-        let start = v3(0., 0.035, -0.095);
+        let start = tail_root(b);
         let (len, r, tip, bend) = match e.kin {
             1 => (0.72, 0.020, fur.lit(0.8), 0.9),
             2 => (0.52, 0.055, fur.lit(1.25), 0.25),
@@ -243,29 +249,26 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
             _ => (0.86, 0.016, hide, 1.0),
         };
         let n = 12;
-        // under a cape it hangs closer to the legs
-        let caped = if l.wear.chosen { l.wear.cape.is_some() || l.outfit == Outfit::Coat && l.wear.own == 0 } else { !matches!(l.outfit, Outfit::Villager | Outfit::Miss | Outfit::Smith | Outfit::Raider) };
-        // down inside skirt and cape first, then out behind the legs
-        let long = len > 0.4;
-        let behind = if caped { 0.02 } else { 0.46 };
         let p = |k: f32| {
-            let late = (k - 0.42).max(0.0) / 0.58;
-            start + v3(0.05 * (k * 4.0).sin() * bend, if long { -len * (k * 0.86 - 0.30 * late * late * bend) } else { -len * k * 0.8 }, if long { -0.035 * k - len * behind * late.powf(1.4) } else { -len * 0.6 * k })
+            if len < 0.1 { return start + v3(0., len * k * 0.24, -len * k * 1.45); }
+            let curl = k.powi(4) * bend;
+            start + v3(0.055 * bend * k * k, len * (-0.84 * k * k + 0.44 * curl),
+                -len * (0.90 * k - 0.31 * k * k + 0.09 * curl))
         };
         let w = |k: f32| match e.kin {
-            2 | 3 => r * (0.35 + 1.1 * (k * 2.9 + 0.2).sin().max(0.0)) ,
-            4 | 5 => r,
-            _ => r * (1.0 - 0.45 * k),
+            2 | 3 => r * (0.48 + 0.62 * (PI * k).sin()),
+            4 | 5 => r * (1.0 - (k * 1.65 - 0.65).powi(2)).max(0.0).sqrt(),
+            _ => r * (1.12 - 0.57 * k),
         };
         let skin = if e.kin == 0 { l.skin.mix(hide, 0.55) } else { fur };
         let line: Vec<(Vec3, f32, Rgb)> = (0..=n * 3).map(|i| {
             let k = i as f32 / (n * 3) as f32;
             // bushy ones have locks along them, and all end in a tip
-            let lock = if (2..=5).contains(&e.kin) { 1.0 + 0.10 * (k * 34.0).sin().abs() } else { 1.0 };
+            let lock = if (2..=5).contains(&e.kin) { 1.0 + 0.018 * (k * 34.0).sin().abs() } else { 1.0 };
             let end = ((1.0 - k) * 12.0).min(1.0).sqrt();
             (p(k), (w(k) * lock * end).max(0.0015), if (2..=3).contains(&e.kin) && k > 0.68 { tip } else { skin })
         }).collect();
-        t.tube(&line, 14, mat::CLOTH);
+        t.tube(&line, 20, if e.kin == 0 { mat::CLOTH } else { mat::HAIR });
         if e.kin == 6 {
             t.next().ball(p(1.0), v3(0.035, 0.05, 0.035), tip, mat::CLOTH, 8);
         }

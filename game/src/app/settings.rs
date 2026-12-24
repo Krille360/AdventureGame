@@ -250,9 +250,9 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                 }
                 let keys = [
                     ("W A S D", "Move"), ("E / O", "Interact / alternate"),
-                    ("Space", "Jump or flip"), ("Y / 9", "Horse / umbrella"),
-                    ("Shift / F", "Sprint / dodge"), ("1–4", "Potions"),
-                    ("LMB / RMB", "Attack / skill"), ("5 / 6 / 7", "Eat / camp / drink"),
+                    ("Space", "Jump or flip"), ("Y / 0", "Horse / umbrella"),
+                    ("Shift / F", "Sprint / dodge"), ("1–9", "Hotbar"),
+                    ("LMB / RMB", "Attack / skill"), ("H / F1–F7", "Camp / extra skills"),
                     ("Z X C R G V T", "Skills"), ("I / K / B", "Stats / skills / bag"),
                     ("Q", "Ultimate"), ("J / P / M", "Journal / party / map"),
                     ("U / Wheel", "View / zoom"), ("F11", "Fullscreen"),

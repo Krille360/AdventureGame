@@ -271,10 +271,10 @@ impl Play {
             self.s.set(k, v as f64);
         }
         if food < 25.0 {
-            self.remind(0, 90.0, if food < 1.0 { "You are starving. Eat something, now." } else { "You are getting hungry. Press 5 to eat." });
+            self.remind(0, 90.0, if food < 1.0 { "You are starving. Eat something, now." } else { "You are getting hungry. Use food on 1–9 or order a meal." });
         }
         if water < 25.0 {
-            self.remind(1, 90.0, if water < 1.0 { "You are dying of thirst. Find water." } else { "You are thirsty. Press 7 to drink from your waterskin." });
+            self.remind(1, 90.0, if water < 1.0 { "You are dying of thirst. Find water." } else { "You are thirsty. Use a waterskin on 1–9." });
         }
         if warmth < 45.0 && bite > 0.18 {
             self.remind(2, 80.0, if warmth < 1.0 { "You are freezing to death. Find a fire." } else { "You are getting cold. Build a fire with 6, or find a roof." });

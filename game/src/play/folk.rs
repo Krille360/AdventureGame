@@ -396,6 +396,14 @@ impl Play {
         } else {
             y = self.post(i, dt, d, hero);
         }
+        if v > 0.0 && d < 2.1 {
+            let toward = (hero - self.folk[i].c.pos).yaw();
+            let delta = turn(toward, y);
+            let clearance = (0.87 / d.max(0.87)).asin();
+            if delta.abs() < clearance {
+                y = toward + clearance.copysign(delta);
+            }
+        }
         self.folk[i].heed = false;
         let f = &mut self.folk[i];
         f.c.yaw += turn(f.c.yaw, y) * (1.0 - (-6.0 * dt).exp());
@@ -636,9 +644,6 @@ impl Play {
             }
             return (0.0, if near < 4.0 { to } else { f.c.yaw });
         }
-        if near < 1.3 {
-            return (0.0, to);
-        }
         if near < 7.0 && r[0] < dt * 0.4 && self.regard(&self.folk[i]) < -50.0 {
             let t = self.remark(i);
             let f = &mut self.folk[i];
@@ -646,7 +651,7 @@ impl Play {
             f.next = f.at;
         }
         // two who meet sometimes stop and talk
-        if r[1] < dt * 0.25 {
+        if near > 3.0 && r[1] < dt * 0.25 {
             let id = self.folk[i].c.id;
             if let Some(j) = self.folk.iter().position(|q| q.c.id != id && !q.d.walk.is_empty() && !q.c.dead && q.role != Role::Guard && q.pause <= 0.0 && q.c.active && (q.c.pos - p).flat() < 2.6) {
                 let t = if near < 26.0 { self.banter(i, j).max(r[2]) } else { r[2] };

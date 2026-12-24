@@ -28,7 +28,7 @@ pub fn school(place: &str) -> (f32, u32, f32, u32) {
 impl Save {
     pub fn fresh(name: &str, cls: &str, people: &str) -> Save {
         let mut s = Save { name: name.into(), ..Default::default() };
-        for (k, v) in [("gold", 60.), ("bag.potion", 3.), ("bag.bread", 2.), ("food", 100.), ("water", 100.), ("warmth", 100.), ("skin", 3.), ("skins", 1.), ("clock", 0.08), ("found.0", 1.), ("pact", 1.), ("pvp", 1.)] {
+        for (k, v) in [("gold", 60.), ("bag.potion", 3.), ("food", 100.), ("water", 100.), ("warmth", 100.), ("clock", 0.08), ("found.0", 1.), ("pact", 1.), ("pvp", 1.)] {
             s.n.insert(k.into(), v);
         }
         for (k, v) in [("cls", cls), ("people", people), ("rank", "F"), ("quick.0", "potion"), ("quick.1", "mana")] {
@@ -242,7 +242,7 @@ impl Save {
         t.lines().filter_map(|l| l.split('\t').map(String::from).collect::<Vec<_>>().try_into().ok()).collect()
     }
     pub fn text(&self) -> String {
-        let mut o = format!("eldoria 10\nname {}\n{}", self.name.replace('\n', " "), look_text(&self.look));
+        let mut o = format!("eldoria 11\nname {}\n{}", self.name.replace('\n', " "), look_text(&self.look));
         for (k, v) in &self.n {
             o += &format!("# {k} {v}\n");
         }
@@ -271,6 +271,12 @@ impl Save {
                 }
                 _ => look_line(&mut s.look, k, v),
             }
+        }
+        // Old inventories lack source records. Preserve prepared meals once.
+        if t.lines().next().and_then(|h| h.strip_prefix("eldoria ")).and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v <= 10) {
+            let meals: Vec<_> = s.all("bag.").filter(|(id, _)| item(id).is_some_and(|i| !i.raw && !i.uses && i.heal > 0.0))
+                .map(|(id, n)| (format!("ready.{id}"), n)).collect();
+            for (key, n) in meals { s.set(&key, n); }
         }
         s
     }
@@ -381,9 +387,25 @@ mod tests {
         s.say("slot.mage.z", "mage.lance");
         let t = Save::parse(&s.text());
         assert_eq!(t.text(), s.text());
-        assert_eq!(t.all("bag.").count(), 3);
+        assert_eq!(t.all("bag.").count(), 2);
         // and rubbish does no harm
         assert_eq!(Save::parse("name\n# level x\n#\n= a\nbody NaN 99 7\nwear 900 -4").look.build.bust, 1.0);
+    }
+    #[test]
+    fn provisions_and_extended_keys_survive_reload() {
+        let mut s = Save::fresh("Liv", "mage", "elf");
+        assert_eq!((s.have("bread"), s.u("skin"), s.u("skins")), (0, 0, 0));
+        s.say("quick.8", "waterskin");
+        s.say("slot.mage.f7", "mage.lance");
+        s.add("bag.bread", 2.);
+        s.add("ready.bread", 1.);
+        let t = Save::parse(&s.text());
+        assert_eq!(t.word("quick.8"), "waterskin");
+        assert_eq!(t.word("slot.mage.f7"), "mage.lance");
+        assert_eq!(t.u("ready.bread"), 1);
+        let old = Save::parse("eldoria 10\n# bag.bread 2\n# bag.game 1");
+        assert_eq!(old.u("ready.bread"), 2);
+        assert_eq!(old.u("ready.game"), 0);
     }
     #[test]
     fn levels_follow_experience() {

@@ -66,7 +66,7 @@ void main(){
     float q=length(vPos-uEye); if(q<1.9+.5*noise(vPos.xz*5.+vPos.y*3.)) discard;
     if(uShow.w>0.){ vec3 a=uShow.xyz-uEye; float l=length(a), t=dot(vPos-uEye,a)/(l*l); if(t<.93){ float r=length(vPos-uEye-a*t); if(r<uShow.w*(.35+.65*max(t,0.))*(.80+.45*noise(vPos.xz*4.+vPos.y*5.))) discard; } }
   }
-  vec3 n=normalize(vNorm); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
+  vec3 n=dot(vNorm,vNorm)>1e-8?normalize(vNorm):vec3(0.,1.,0.); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
   float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart;
   float range=length(vPos-uEye);
   float quality=uSurfaces/3.;
@@ -99,7 +99,7 @@ void main(){
     }
     if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw); c=mix(c,f.rgb,f.a); }
   } else if(vMat==13.) c=texture(uFace,vUv).rgb;
-  else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*smoothstep(.10,.02,abs(t-.55)); gloss=.35; }
+  else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*(1.-smoothstep(.02,.10,abs(t-.55))); gloss=.35; }
   else if(vMat==7.||vMat==8.||vMat>15.5&&vMat<18.5){
     // painted ground: broad matt strokes, short ones close by, bare earth where it slopes, and roads whose edges fray
     vec2 p=vPos.xz, bw=vec2(noise(p*1.7),noise(p.yx*1.7+31.))-.5; part=0.; float up0=n.y; float n2=noise(p*.6+vec2(9.,0.)), n1=noise(p*.11), l=length(vPos-uEye);
@@ -290,7 +290,7 @@ void main(){
   // many lamps in one room add up, but not without end
   light+=lamp/(1.+.36*max(lamp.r,0.));
   vec3 o=c*light;
-  if(skin){ float nv=max(dot(n,v),0.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
+  if(skin){ float nv=clamp(dot(n,v),0.,1.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
   if(uSurfaces>2.5 && uWet>.02 && gloss>.08 && n.y>.78 && range<48.
      && (vMat==7. || vMat==8. || (vMat>=16. && vMat<=18.))){
     float pool=smoothstep(.27,.73,gloss)*smoothstep(.78,.97,n.y)*(1.-smoothstep(24.,48.,range));
@@ -323,15 +323,15 @@ void main(){
     float far=smoothstep(.35,1.1,fwidth(vUv.x)), q=mix(noise(vec2(vUv.x*.9,vUv.y*.2)),.5,far), r=n.y+(q-.5)*.26;
     float ring=smoothstep(.15,.03,abs(r-.46)); o+=(c*.95+.10)*ring*(.30+.70*sh)*(.55+.45*smoothstep(.35,.65,q));
     o+=(c*.30+.03)*smoothstep(.10,.02,abs(r-.22))*sh;
-    o+=c*uSkyTop*.30*pow(1.-max(dot(n,v),0.),3.); }
+    o+=c*uSkyTop*.30*pow(1.-clamp(dot(n,v),0.,1.),3.); }
   if(vMat==23.){
     // light goes in at the top, wanders about and comes out along the edges
-    float e=1.-max(dot(n,v),0.); o=mix(o,c*1.25*light+.05,.55); o=mix(o,(c*.55+.45)*mix(uShade,uSunCol,.75),.62*pow(e,2.4)); o*=1.-.16*smoothstep(.5,1.,dot(n,v))*(1.-up);
+    float e=1.-clamp(dot(n,v),0.,1.); o=mix(o,c*1.25*light+.05,.55); o=mix(o,(c*.55+.45)*mix(uShade,uSunCol,.75),.62*pow(e,2.4)); o*=1.-.16*smoothstep(.5,1.,dot(n,v))*(1.-up);
     o+=smoothstep(.988,.993,dot(n,h))*.85+smoothstep(.86,.98,dot(n,normalize(vec3(-.35,.75,.55)+v)))*.16; }
   if(vMat==24.) o+=uSunCol*.14*smoothstep(.72,.98,dot(n,h))*sh;
   if(vMat==22.) o+=uSunCol*.16*smoothstep(.62,.98,dot(n,h))*sh;
-  if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-max(dot(n,v),0.),3.));
-  float rim=smoothstep(.70,.84,1.-max(dot(n,v),0.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:skin?.25:1.);
+  if(gloss>0.) o+=uSunCol*gloss*(smoothstep(.88,.985,dot(n,h))*sh+.25*pow(1.-clamp(dot(n,v),0.,1.),3.));
+  float rim=smoothstep(.70,.84,1.-clamp(dot(n,v),0.,1.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:skin?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);
   // the brightest parts bend over instead of burning out
   o=mix(o,.80+.22*(1.-exp(-(o-.80)/.22)),step(.80,o));
@@ -339,7 +339,7 @@ void main(){
     vec3 glass=reflect(-v,n);
     float stripe=1.-smoothstep(.0,.11,abs(fract(wall.x*.86+wall.y*.39)-.55));
     c=mix(c,vec3(.47,.68,.82)+.17*glass.y,.38*(1.-uNight)*detail);
-    c+=detail*(.1*stripe+.12*pow(1.-abs(dot(n,v)),3.));
+    c+=detail*(.1*stripe+.12*pow(1.-min(abs(dot(n,v)),1.),3.));
     c+=vec3(.19,.072,.012)*uNight;
   }
   o=mix(o,c*1.12,glow);

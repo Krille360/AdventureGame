@@ -161,6 +161,12 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         if !b.b.female || p.z < 0.0 {
             return c;
         }
+        let (centre, radius) = b.chest();
+        let dx = p.x.abs() - centre.x - 0.10 * radius;
+        let dy = p.y - at.hip.y - centre.y + 0.12 * radius * b.b.drape * b.b.hold.give();
+        let dist = dx.hypot(dy);
+        let tone = ease(0.055, 0.083, p.z) * (0.47 * ease(0.018, 0.012, dist) + 0.26 * ease(0.007, 0.003, dist));
+        let c = c.mix(skin.warm.lit(0.61), tone);
         // the line between, drawn a little darker and thinning out upwards
         let (m, r) = b.chest();
         let k = bump(p.x, 0.0, 0.008) * ease(m.y - r, m.y - r * 0.6, s.y) * ease(m.y + r * 0.95, m.y + r * 0.25, s.y) * ease(0.062, 0.085, r);
@@ -180,9 +186,9 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
     let hi = wrist.max(tip) + v3(0.05, 0.05, 0.085);
     let wide = 0.095 * b.big + if matches!(b.b.race, Race::Human | Race::Beast) { 0.02 } else { 0.14 * b.big };
     let (bs, hs, fs, ws) = std::thread::scope(|t| {
-        let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.26), v3(reach, cut_y + 0.03, 0.30), 0.0053 * fine));
-        let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.0028 * fine));
-        let fs = t.spawn(|| carve(hand, lo, hi, 0.0022 * fine));
+        let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.26), v3(reach, cut_y + 0.03, 0.30), 0.00485 * fine));
+        let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.00255 * fine));
+        let fs = t.spawn(|| carve(hand, lo, hi, 0.0020 * fine));
         let ws: Vec<_> = wear
             .iter()
             .map(|g| {
@@ -201,7 +207,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
                         }
                     };
                     carve(f, v3(-reach, -0.03, -0.30), v3(reach, at.neck + 0.12, 0.34), {
-                        let s = 0.0057 * fine * g.detail;
+                        let s = 0.00535 * fine * g.detail;
                         // narrow trims fall to pieces when they are carved too coarsely
                         if g.detail < 0.8 && fine < 2.0 { s.min(0.0044) } else if g.detail < 0.8 && fine < 3.0 { s.min(0.0060) } else { s }
                     })

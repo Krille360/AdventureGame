@@ -74,18 +74,20 @@ pub struct Arms {
 /// The weapon of a class, in the hand or where it rests, and what belongs to it.
 pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str, tier: usize, w: Arms) {
     let mesh = a.mesh(&weapon_of(cls, tier), 0);
-    let hip = p.cast.rig.at.hip.x;
     let back = |x: f32, y: f32, z: f32, turn: Quat| p.hold(CHEST) * Mat4::trs(v3(x, y, z), turn, Vec3::ONE);
     let axis = |a: Vec3, t: f32| Quat::axis(a, t);
     let (side, z) = (v3(1., 0., 0.), v3(0., 0., 1.));
     let mut put = |mesh: &'a gl::Mesh, m: Mat4| s.fixed.push(still(mesh, m, p.pos, 2.5));
-    put(&a.suspension, p.hold(HIPS) * Mat4::trs(Vec3::ZERO, Quat::ID, v3((hip + 0.025) / 0.23, 1., 1.)));
     match cls {
         "swordsman" => {
-            // hangs at the left side, a little back, and swings with the hips
-            let rest = p.hold(HIPS) * Mat4::trs(v3(0.150 + hip * 0.45, 0.115, 0.03), axis(side, PI + 0.62) * axis(z, 0.10), Vec3::ONE);
-            let long = a.models.get(&weapon_of(cls, tier)).span().1.y;
-            put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(1.45, long / 0.99, 1.6)));
+            let belt = p.cast.belt;
+            let hips = p.hold(HIPS);
+            put(&a.suspension, hips * Mat4::trs(Vec3::ZERO, Quat::ID, v3(belt.x / 0.23, 1., belt.z / 0.145)));
+            let long = a.models.get(&weapon_of(cls, tier)).span().1.y.max(0.3);
+            let scale = long / 1.03;
+            let mount = hips * Mat4::trs(v3(belt.x + 0.033, 0.038, 0.028), axis(side, PI + 1.03), Vec3::ONE);
+            let rest = mount * Mat4::at(v3(0., -0.15 * scale, 0.));
+            put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(1.13, scale, 1.5)));
             put(mesh, if w.out { p.hold(WEAPON) } else { rest });
         }
         "hunter" => {

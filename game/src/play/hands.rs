@@ -8,7 +8,7 @@ use super::*;
 use crate::input::Input;
 use ink::platform::key;
 
-const SKILLS: [(u16, &str); 9] = [(key::F, "dodge"), (key::Z, "z"), (key::X, "x"), (key::C, "c"), (key::R, "r"), (key::G, "g"), (key::V, "v"), (key::T, "t"), (key::Q, "q")];
+const SKILLS: [(u16, &str); 16] = [(key::F, "dodge"), (key::Z, "z"), (key::X, "x"), (key::C, "c"), (key::R, "r"), (key::G, "g"), (key::V, "v"), (key::T, "t"), (key::Q, "q"), (59, "f1"), (60, "f2"), (61, "f3"), (62, "f4"), (63, "f5"), (64, "f6"), (65, "f7")];
 const PAGES: [(u16, Page); 6] = [(key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills)];
 
 /// What the second player holds: arrows to walk, and these five.
@@ -159,21 +159,15 @@ impl Play {
                 self.release(0, s);
             }
         }
-        for i in 0..4 {
+        for i in 0..9 {
             if k(key::N1 + i) {
                 self.quick(i as usize);
             }
         }
-        if k(key::N5) {
-            self.eat_best();
-        }
-        if k(key::N6) {
+        if k(35) { // H
             self.open = Page::Camp;
         }
-        if k(key::N7) {
-            self.sip();
-        }
-        if k(key::N9) {
+        if k(11) { // 0
             self.umbrella();
         }
         if k(key::U) {
@@ -190,7 +184,7 @@ impl Play {
                 self.take_hold(o.what);
             }
         }
-        if k(key::O) || k(key::N8) {
+        if k(key::O) {
             if let Some(o) = self.offers[1].take() {
                 self.take_hold(o.what);
             }

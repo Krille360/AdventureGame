@@ -159,6 +159,8 @@ pub struct Cast {
     pub look: Look,
     /// The look somebody asked for, before it was made whole: the one to find this figure by.
     pub asked: Look,
+    pub belt: Vec3,
+    pub tail_root: Vec3,
     pub body: Body,
     pub rig: Rig,
     pub mesh: gl::Mesh,
@@ -210,7 +212,9 @@ impl Draft {
         let rig = Rig::new(body.at);
         let l = &self.look;
         let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 8.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
-        Cast { worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
+        let y = body.at.hip.y + 0.075;
+        let belt = v3(body.ring(y, PI * 0.5, 0.012).x, 1.0, body.ring(y, 0.0, 0.014).z.max(-body.ring(y, PI, 0.014).z));
+        Cast { belt, tail_root: super::extras::tail_root(&body), worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -409,7 +413,8 @@ impl Person {
             let mut m = self.m[*b];
             if *b == HIPS && self.cast.look.extra.tail() {
                 // tails swing
-                m = m * Mat4::trs(Vec3::ZERO, Quat::axis(Vec3::Y, (time * 2.1 + self.cast.look.seed as f32).sin() * 0.16), Vec3::ONE);
+                let pivot = self.cast.tail_root;
+                m = m * Mat4::trs(pivot, Quat::axis(Vec3::Y, (time * 1.7 + self.cast.look.seed as f32).sin() * 0.105), Vec3::ONE) * Mat4::at(-pivot);
             }
             s.fixed.push(Fixed { mesh, model: k * m, centre, radius: 2.5, shadow: true, two_sided: false, flash: self.flash });
         }

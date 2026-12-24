@@ -8,7 +8,7 @@ use super::*;
 use crate::actors::clips::*;
 use crate::world::flora::{Grown, Kind as Plant};
 
-pub const TOOLS: [(&str, &str, u32, &str); 5] = [("knife", "Hunting Knife", 45, "Cuts leaves cleanly and strips bark."), ("axe", "Woodcutter’s Axe", 120, "Fells trees and splits bark."), ("saw", "Two-hand Saw", 260, "Fells trees twice as fast, with no wasted wood."), ("pickaxe", "Pickaxe", 180, "For ore, crystals and stubborn doors."), ("waterskin", "Extra Waterskin", 60, "Three more sips on the road.")];
+pub const TOOLS: [(&str, &str, u32, &str); 5] = [("knife", "Hunting Knife", 45, "Cuts leaves cleanly and strips bark."), ("axe", "Woodcutter’s Axe", 120, "Fells trees and splits bark."), ("saw", "Two-hand Saw", 260, "Fells trees twice as fast, with no wasted wood."), ("pickaxe", "Pickaxe", 180, "For ore, crystals and stubborn doors."), ("waterskin", "Waterskin", 60, "Three more sips on the road.")];
 pub const RODS: [(&str, u32, &str); 5] = [("Crooked Stick Rod", 350, "It is a stick. It has opinions about fish."), ("Willow Rod", 9500, "Light, quick, honest. Reaches salmon and eel."), ("Masterwork Ash Rod", 240000, "Golden carp have been known to swim towards it."), ("Moonsilver Rod", 3500000, "The line is spun from a dragon’s sigh. Allegedly."), ("Leviathan’s Spine", 38000000, "It is not for fishing. It is for negotiating with the sea.")];
 const TREES: [Plant; 4] = [Plant::Broad, Plant::Pine, Plant::Silver, Plant::Acacia];
 
@@ -17,6 +17,7 @@ const TREES: [Plant; 4] = [Plant::Broad, Plant::Pine, Plant::Silver, Plant::Acac
 pub enum Work {
     Forge(&'static str, usize, char),
     Butcher(u32),
+    Meal,
     Eat(String),
     Drink(String),
     Pick(Grown),
@@ -274,13 +275,14 @@ impl Play {
         (0..4).map(|i| p.front(0.8 + i as f32 * 0.6, 0.0)).find(|q| q.x < DEPTH && self.height(q.x, q.z) < WATER - 0.15).map(|q| (v3(q.x, WATER, q.z), false))
     }
     pub fn skin_max(&self) -> f64 {
-        3.0 * self.s.get("skins").max(1.0)
+        3.0 * self.s.get("skins").max(0.0)
     }
     pub fn drink_from(&mut self) {
         let Some((w, clean)) = self.water_near() else { return };
         self.job(Work::Water(w, clean), "do.water", &GATHER, w, vec![(0.6, 0)], 1.0);
     }
     pub fn sip(&mut self) {
+        if self.skin_max() == 0.0 || !self.slotted("waterskin") { return; }
         if !self.hands_free() {
             return;
         }
@@ -433,9 +435,10 @@ impl Play {
                 }
                 self.store();
             }
-            ("do.sip", _) => {
+            ("do.sip", Work::Sip) if self.skin_max() > 0.0 && self.slotted("waterskin") && self.s.get("skin") >= 1.0 => {
                 self.s.add("skin", -1.0);
                 self.nourish(0.0, 34.0);
+                self.store();
                 self.snd("bubble", Some(p), 0.5);
             }
             ("do.cast", _) => self.snd("swing", Some(p), 0.6),

@@ -338,6 +338,9 @@ impl Hair<'_> {
     /// A layer close to the scalp, so that skin never shows between the locks.
     fn cap(&mut self, thick: f32, line: impl Fn(f32) -> f32) {
         self.part = (self.part + 29) & 127;
+        let side = [0.0, 0.62, 0.60, 0.66, 0.34, 0.80, 0.82][self.kin.min(6) as usize];
+        let (root, dir) = super::extras::on(self.b, 1.25, 1.35 - side * 0.8, 0.0);
+        let socket = (root + v3(0., self.b.at.head, 0.) - self.b.skull) / self.b.big + dir * 0.012;
         let f = |q: Vec3| {
             let a = q.x.abs().atan2(q.z + 0.014);
             let ear = if q.x.abs() > 0.048 && q.y.abs() < 0.085 {
@@ -347,7 +350,7 @@ impl Hair<'_> {
             let cap = cut(scalp(q) - thick - strands, line(a) - q.y, 0.006);
             let cap = if self.kin > 0 {
                 // Leave room where the animal ears emerge above the temples.
-                let base = egg(v3(q.x.abs(), q.y, q.z), v3(0.066, 0.086, -0.035), v3(0.032, 0.030, 0.036));
+                let base = egg(v3(q.x.abs(), q.y, q.z), socket, v3(0.021, 0.024, 0.019));
                 cut(cap, -base, 0.004)
             } else { cut(cap, -ear, 0.004) };
             if self.horn > 0.0 {

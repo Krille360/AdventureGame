@@ -354,9 +354,7 @@ impl App {
                 if p.open == Page::Menu { self.save_note = ""; }
             }
             Push::Quick(i) => p.quick(i),
-            Push::Eat => p.eat_best(),
             Push::Camp => p.open = Page::Camp,
-            Push::Sip => p.sip(),
             Push::Brolly => {
                 let on = !p.s.on("brolly");
                 p.s.set("brolly", on as u32 as f64);

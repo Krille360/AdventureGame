@@ -14,7 +14,8 @@ use super::*;
 
 pub const PARDON: f32 = 30.0;
 const TRIBUTE: u32 = 750_000;
-const KEYS: [(&str, &str); 11] = [("lmb", "LMB"), ("rmb", "RMB"), ("z", "Z"), ("x", "X"), ("c", "C"), ("r", "R"), ("g", "G"), ("v", "V"), ("t", "T"), ("q", "Q"), ("dodge", "F")];
+const EXTRA: [&str; 7] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7"];
+const KEYS: [(&str, &str); 18] = [("lmb", "LMB"), ("rmb", "RMB"), ("z", "Z"), ("x", "X"), ("c", "C"), ("r", "R"), ("g", "G"), ("v", "V"), ("t", "T"), ("q", "Q"), ("dodge", "F"), ("f1", "F1"), ("f2", "F2"), ("f3", "F3"), ("f4", "F4"), ("f5", "F5"), ("f6", "F6"), ("f7", "F7")];
 fn key_name(k: &str) -> &'static str {
     KEYS.iter().find(|q| q.0 == k).map_or("", |q| q.1)
 }
@@ -375,7 +376,7 @@ impl Play {
     /// Puts a skill on a key. What lay there trades places if it may. The same key again takes it off.
     fn assign(&mut self, t: &'static Tome, key: &'static str) {
         let slot = |k: &str| format!("slot.{}.{k}", t.cls);
-        let keys = ["rmb", "z", "x", "c", "r", "g", "v", "t", "q"];
+        let keys = ["rmb", "z", "x", "c", "r", "g", "v", "t", "q", "f1", "f2", "f3", "f4", "f5", "f6", "f7"];
         let was = keys.iter().copied().find(|k| self.s.word(&slot(k)) == t.id);
         let other = self.s.word(&slot(key)).to_string();
         if let Some(w) = was {
@@ -384,7 +385,7 @@ impl Play {
         if was != Some(key) {
             self.s.say(&slot(key), t.id);
             if let Some(w) = was {
-                if tome(&other).is_some_and(|o| o.slots.contains(&w)) {
+                if tome(&other).is_some_and(|o| o.slots.contains(&w) || EXTRA.contains(&w)) {
                     self.s.say(&slot(w), &other);
                 }
             }
@@ -400,12 +401,12 @@ impl Play {
         let mut known = vec![one(basic, &c.basic, "LMB")];
         for t in LIBRARY.iter().filter(|t| t.cls == c.id && s.knows(t.id)) {
             let mut a = one(t.id, &t.skill, "");
-            a.acts = t.slots.iter().map(|k| button(key_name(k), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
+            a.acts = t.slots.iter().chain(EXTRA.iter().filter(|_| !t.slots.is_empty() && !t.skill.passive)).map(|k| button(key_name(k), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
             known.push(a);
         }
         known.push(one(fighter::dodge(c.id), &c.dodge, "F"));
         let later: Vec<Art> = LIBRARY.iter().filter(|t| t.cls == c.id && !s.knows(t.id)).map(|t| Art { icon: t.skill.icon, title: t.skill.name.into(), text: format!("{} {}", t.skill.desc, faint(self.where_from(t))), faded: true, ..Default::default() }).collect();
-        let mut body = vec![Block::Head("Skills you know".into()), Block::Soft("Every hit is practice. Each level makes the skill 7 % stronger. Choose which key a skill sits on. Click the lit key again to clear it. T also holds a second ultimate. A letter marks a skill you were born with: F is weakest, S is one in ten million. What teachers give you counts as rank D.".into()), Block::Arts(known, false), Block::Head("Still to learn".into())];
+        let mut body = vec![Block::Head("Skills you know".into()), Block::Soft("Every hit is practice. Each level makes the skill 7 % stronger. Choose which key a skill sits on. Click the lit key again to clear it. F1–F7 hold extra active skills. A letter marks a skill you were born with: F is weakest, S is one in ten million. What teachers give you counts as rank D.".into()), Block::Arts(known, false), Block::Head("Still to learn".into())];
         body.push(if later.is_empty() { Block::P("You know everything your class can teach. Now practise.".into()) } else { Block::Arts(later, true) });
         Sheet::new(format!("{} skills", c.name), body, vec![]).tab(1)
     }
@@ -414,26 +415,29 @@ impl Play {
     fn bag_page(&mut self) -> Sheet {
         let s = &self.s;
         let mut l: Vec<(String, u32)> = s.all("bag.").filter(|i| i.1 > 0.0).map(|i| (i.0.to_string(), i.1 as u32)).collect();
+        if s.u("skins") > 0 { l.push(("waterskin".into(), s.u("skins"))); }
         let uses = |id: &str| item(id).is_some_and(|i| i.uses);
         l.sort_by_key(|i| !uses(&i.0));
         let cls = self.men[0].cls;
         let cards: Vec<Card> = l.iter().map(|(id, n)| {
             let it = item(id);
             let mut c = Card { id: id.clone(), title: format!("{} × {n}", item_name(id)), note: String::new(), text: item_desc(id), acts: vec![], quick: vec![] };
-            if let Some(i) = it {
-                if c.text.is_empty() {
-                    c.text = if i.raw { format!("Heals {} %. Raw.", (i.heal * 100.0).round()) } else { "Sell it or make something of it.".into() };
-                }
-                if i.uses || i.heals || i.heal > 0.0 {
+            if id == "waterskin" {
+                c.title = format!("Waterskin × {n}");
+                c.text = format!("{} / {} sips. Refill at a lake or well.", s.u("skin"), self.skin_max());
+            } else if let Some(i) = it {
+                if i.raw { c.text = "Raw. Cook before eating.".into(); }
+                else if i.uses {
                     let q = id.clone();
-                    c.acts.push(button(if i.uses { "Drink" } else { "Eat" }, move |p| {
-                        p.close();
-                        p.use_item(&q);
-                    }));
-                    for k in 0..4 {
+                    c.acts.push(button("Drink", move |p| { p.close(); p.use_item(&q); }));
+                } else if i.heal > 0.0 { c.note = format!("{} ready", self.portions(id)); }
+            }
+            {
+                if id == "waterskin" || it.is_some_and(|i| !i.raw && (i.uses || self.portions(id) > 0)) {
+                    for k in 0..9 {
                         let q = id.clone();
                         c.quick.push(button((k + 1).to_string(), move |p| {
-                            for j in 0..4 {
+                            for j in 0..9 {
                                 if p.s.word(&format!("quick.{j}")) == q {
                                     p.s.say(&format!("quick.{j}"), "");
                                 }
@@ -457,9 +461,17 @@ impl Play {
             }
             c
         }).collect();
-        let mut body = vec![Block::Soft(format!("{} gold. Raw meat can make you ill. Cook it at any fire, or make camp with 6. Drink from your waterskin with 7.", money(s.get("gold"))))];
+        let mut body = vec![Block::Soft(format!("{} gold. Buy or cook food. Assign meals and waterskins to 1–9. H makes camp.", money(s.get("gold"))))];
         body.push(if cards.is_empty() { Block::P("Empty. Kill something, then press E beside it to carve it.".into()) } else { Block::Cards(cards) });
-        let mut opts = vec![button("Make camp", |p| p.go(Page::Camp))];
+        let mut opts = vec![button("Make camp", |p| p.go(Page::Camp)),
+            button("Sew waterskin · 2 hides", |p| {
+                if p.s.have("hide") >= 2 && p.s.u("skins") < 4 {
+                    p.give("hide", -2);
+                    p.s.add("skins", 1.0);
+                    p.store();
+                    p.tell("Fill your waterskin at a well or lake.");
+                }
+            }).off(s.have("hide") < 2 || s.u("skins") >= 4)];
         if cls.id == "alchemist" {
             opts.push(button("Brew potions", |p| p.go(Page::Brew(false))));
         }
@@ -631,10 +643,8 @@ impl Play {
             3 => "“An SSS dragon? Bring food. Bring friends. Bring a will.”",
             _ => "“Leon guards the gate by the castle. His armour is brighter than his future.”",
         };
-        page(title, &[t], if hollow { vec![] } else { vec![button("Eat soup", |p| {
-            p.heal(0, 1e9, true);
-            p.close();
-            p.tell("Warm, brown, mostly turnip. Full health.");
+        page(title, &[t], if hollow { vec![] } else { vec![button("Buy stew · 6 gold", |p| {
+            if p.pay(6) { p.supply("stew", 1); p.store(); p.close(); }
         })] })
     }
     fn knight(&mut self) -> Sheet {

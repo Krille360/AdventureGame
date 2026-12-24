@@ -510,7 +510,7 @@ impl Pen<'_, '_> {
                 let title = format!("{}{}", b(&c.title), if c.note.is_empty() { String::new() } else { faint(format!(" {}", c.note)) });
                 let th = o.rich(0., 0., tw, 14.0, 1.2, [0.0; 4], &title);
                 let sh = if c.text.is_empty() { 0.0 } else { o.rich(0., 0., tw, 12.0, 1.25, [0.0; 4], &c.text) };
-                let ah = c.acts.len() as f32 * 34.9 - 4.0 + if c.quick.is_empty() { 0.0 } else { 24.0 };
+                let ah = c.acts.len() as f32 * 34.9 - 4.0 + if c.quick.is_empty() { 0.0 } else { 72.0 };
                 high = high.max(th + sh + 16.0).max(ah + 16.0);
                 wide.push((bw, tw, th, sh, ah, title));
             }
@@ -533,10 +533,10 @@ impl Pen<'_, '_> {
                         self.press(rect(bx, by, m.0, 30.9), a, 13.0, false);
                         by += 34.9;
                     }
-                    let n = c.quick.len() as f32;
+                    let n = 3.0;
                     for (i, q) in c.quick.into_iter().enumerate() {
                         let qw = (m.0 - 2.0 * (n - 1.0)) / n;
-                        self.chip(rect(bx + i as f32 * (qw + 2.0), by, qw, 20.0), q, 11.0);
+                        self.chip(rect(bx + (i % 3) as f32 * (qw + 2.0), by + (i / 3) as f32 * 23.0, qw, 20.0), q, 11.0);
                     }
                 }
             }
@@ -550,13 +550,25 @@ impl Pen<'_, '_> {
         let size = if a.small { 12.0 } else { 13.0 };
         let bp = if a.small { [8.0, 4.0] } else { [10.0, 7.0] };
         let bw: f32 = a.acts.iter().map(|b| self.size_of(&b.t, size, bp[0]) + 4.0).sum::<f32>() + if a.key.is_empty() { 0.0 } else { self.ui.width(self.look.faces[1], 11.0, &a.key) + 18.0 };
+        let stacked = a.small && bw > w * 0.38;
+        let bw = if stacked { 0.0 } else { bw };
         let tw = w - 56.0 - pad * 2.0 - if bw > 0.0 { bw + 12.0 } else { 0.0 };
         let mut th = 15.0 * 1.45;
         let mut o = Pen { ui: self.ui, look: self.skin.look(), skin: self.skin, done: self.done, draw: false };
         let ph = o.rich(0., 0., tw, 13.5, 1.35, [0.0; 4], &a.text);
         let sh = if a.soft.is_empty() { 0.0 } else { o.rich(0., 0., tw, 13.5, 1.35, [0.0; 4], &a.soft) };
         th += ph + sh;
-        let h = th.max(44.0) + pad * 2.0;
+        let mut extra = 0.0;
+        if stacked {
+            let mut used = 0.0;
+            for b in &a.acts {
+                let width = self.size_of(&b.t, size, bp[0]);
+                if used + width > tw { used = 0.0; }
+                if used == 0.0 { extra += size * 1.45 + bp[1] * 2.0 + 5.0; }
+                used += width + 4.0;
+            }
+        }
+        let h = th.max(44.0) + pad * 2.0 + extra;
         if !self.draw {
             return h;
         }
@@ -576,7 +588,7 @@ impl Pen<'_, '_> {
             self.ui.frame(i, 0.0, 1.0, tint(0x4fc3ff, 0.4));
         }
         self.ui.icon(i.inset(7.0), icons::line(a.icon), 2.2, if sys { tint(0xbff0ff, 1.0) } else { tint(0xefe6d2, 1.0) });
-        let (tx, mut ty) = (x + pad + 56.0, y + pad + if a.boxed { 0.0 } else { (h - th) * 0.5 });
+        let (tx, mut ty) = (x + pad + 56.0, y + pad + if a.boxed || stacked { 0.0 } else { (h - th) * 0.5 });
         let strong = if sys { tint(0xffffff, 1.0) } else { self.look.ink };
         let mut nx = tx + self.ui.text(tx, ty + 16.0, self.look.faces[1], 15.0, Align::Left, strong, &a.title);
         if let Some((g, c)) = a.grade {
@@ -607,8 +619,11 @@ impl Pen<'_, '_> {
             let kw = self.ui.width(self.look.faces[1], 11.0, &a.key) + 14.0;
             self.cap(rect(x + w - pad - kw, y + h * 0.5 - 9.0, kw, 18.0), 11.0, &a.key);
         }
+        let mut by = by;
+        if stacked { bx = tx; by = y + h - extra - pad + 4.0; }
         for b in a.acts {
             let w = self.size_of(&b.t, size, bp[0]);
+            if stacked && bx > tx && bx + w > tx + tw { bx = tx; by += bh + 5.0; }
             if a.small {
                 self.chip(rect(bx, by, w, bh), b, size);
             } else {
