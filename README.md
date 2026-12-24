@@ -50,7 +50,9 @@ If the game runs slowly, lower **Sharpness** in the menu: it draws the picture i
 
 ![The creator](docs/rust-creator.jpg)
 
-![A conversation with Mira](docs/rust-mira.jpg)
+![Figures, sculpted as one formula each](docs/rust-figures.jpg)
+
+![Creatures of clay, melted together from lumps on bones](docs/rust-monsters.jpg)
 
 ![A dragon who did not want visitors](docs/rust-dragon.jpg)
 

@@ -43,7 +43,7 @@ pub fn shape(name: &str, f: &Frame) -> Option<Creature> {
         }
         "dragon" => {
             let wing = |p: &Piece| p.n == 13;
-            let stays: Vec<bool> = f.pieces.iter().map(|p| wing(p) || p.bone == f.id("gl") || p.bone == f.id("gl2")).collect();
+            let stays: Vec<bool> = f.pieces.iter().map(|p| wing(p)).collect();
             let puff: Vec<bool> = f.pieces.iter().map(wing).collect();
             Some(Creature { clay: dragon(f), keep: Box::new(move |k| stays[k as usize]), puff: Box::new(move |k| puff[k as usize]) })
         }
@@ -1024,5 +1024,9 @@ fn dragon(f: &Frame) -> Vec<Clay> {
     for s in [-1.0f32, 1.0] {
         lid.limb(head, &[(hp + v3(s * 0.300, 0.215, 0.475), 0.026), (hp + v3(s * 0.352, 0.250, 0.385), 0.034), (hp + v3(s * 0.352, 0.245, 0.285), 0.036), (hp + v3(s * 0.340, 0.262, 0.170), 0.020)], 0.02);
     }
-    vec![c, h, j, t, n, r, e, lid]
+    // where the fire shows through the skin of throat and chest before it comes out
+    let mut fire = clay(0.026, mat::GLOW, |s| row(199).lit(lerp(0.80, 1.10, ease(0.3, 1.0, s.n.z))));
+    fire.egg(id("gl"), at("gl") - v3(0., 0., 0.03), v3(0.170, 0.300, 0.090), 0.01);
+    fire.egg(id("gl2"), at("gl2") + v3(0., 0.05, 0.12), v3(0.260, 0.300, 0.180), 0.01);
+    vec![c, h, j, t, n, r, e, lid, fire]
 }

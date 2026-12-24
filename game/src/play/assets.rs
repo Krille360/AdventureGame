@@ -45,7 +45,7 @@ impl Studio {
     }
     /// `care`: 0 for the crowd, 1 for those one speaks with, 2 for the hero.
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
-        if let Some(c) = self.done.borrow_mut().iter_mut().find(|c| c.0.look == *l) {
+        if let Some(c) = self.done.borrow_mut().iter_mut().find(|c| c.0.asked == *l) {
             c.1 = self.time.get();
             return Some(c.0.clone());
         }
@@ -60,7 +60,7 @@ impl Studio {
     /// The figure somebody is trying things on with. While one is being made no other is begun, so that a pulled
     /// slider does not leave a hundred wishes behind.
     pub fn latest(&self, l: &Look) -> Option<Rc<Cast>> {
-        if self.done.borrow().iter().any(|c| c.0.look == *l) || !self.asked.borrow().iter().any(|q| q.0 == 2) {
+        if self.done.borrow().iter().any(|c| c.0.asked == *l) || !self.asked.borrow().iter().any(|q| q.0 == 2) {
             return self.cast(l, 2);
         }
         None
@@ -72,7 +72,7 @@ impl Studio {
     pub fn update(&self, dt: f32) {
         self.time.set(self.time.get() + dt);
         if let Ok((k, d)) = self.made.try_recv() {
-            self.asked.borrow_mut().retain(|l| l.1 != d.look);
+            self.asked.borrow_mut().retain(|l| l.1 != d.asked);
             let c = Rc::new(d.finish([224, 384, 640][k as usize]));
             self.done.borrow_mut().push((c, self.time.get()));
         }

@@ -35,6 +35,41 @@ impl Model {
         }
         self.verts = out;
     }
+    /// The same figure with far fewer corners, for seeing from afar: all corners in one little box become one.
+    pub fn thin(&self, size: f32) -> Model {
+        let mut at: std::collections::HashMap<(i16, i16, i16, u8, u8, bool), u32> = Default::default();
+        let mut o = Model::default();
+        let mut sum: Vec<(Vec3, Vec3, f32)> = Vec::new();
+        let map: Vec<u32> = self.verts.iter().map(|v| {
+            let k = |a: f32| (a / size).floor() as i16;
+            let p = v.v.pos;
+            let n = v.v.normal;
+            let i = *at.entry((k(p.x), k(p.y), k(p.z), n[3] as u8, v.v.colour[3], v.uv[0] >= 0.0)).or_insert_with(|| {
+                o.verts.push(*v);
+                sum.push((Vec3::ZERO, Vec3::ZERO, 0.0));
+                o.verts.len() as u32 - 1
+            });
+            let s = &mut sum[i as usize];
+            s.0 += p;
+            s.1 += v3(n[0] as f32, n[1] as f32, n[2] as f32);
+            s.2 += 1.0;
+            i
+        }).collect();
+        for (v, (p, n, c)) in o.verts.iter_mut().zip(&sum) {
+            // a place in the face picture belongs to a point, so that one stays where it was
+            if v.uv[0] < 0.0 {
+                v.v.pos = *p * (1.0 / c);
+            }
+            v.v.normal = pack(n.norm(), v.v.normal[3] as u8);
+        }
+        for t in self.idx.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| map[i as usize]);
+            if a != b && b != c && a != c {
+                o.idx.extend([a, b, c]);
+            }
+        }
+        o
+    }
     pub fn upload(&self) -> gl::Mesh {
         gl::Mesh::new(&self.verts, &self.idx, &SKINNED)
     }
@@ -161,13 +196,16 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
                     carve(f, v3(-reach, -0.03, -0.30), v3(reach, at.neck + 0.12, 0.34), {
                         let s = 0.0062 * fine * g.detail;
                         // narrow trims fall to pieces when they are carved too coarsely
-                        if g.detail < 0.8 && fine < 3.0 { s.min(0.0044) } else { s }
+                        if g.detail < 0.8 && fine < 2.0 { s.min(0.0044) } else if g.detail < 0.8 && fine < 3.0 { s.min(0.0060) } else { s }
                     })
                 })
             })
             .collect();
         (bs.join().unwrap(), hs.join().unwrap(), fs.join().unwrap(), ws.into_iter().map(|w| w.join().unwrap()).collect::<Vec<_>>())
     });
+    if std::env::var("COUNT").is_ok() {
+        eprintln!("body {} head {} hand {} clothes {:?}", bs.idx.len() / 3, hs.idx.len() / 3, fs.idx.len() / 3, ws.iter().map(|w| w.idx.len() / 3).collect::<Vec<_>>());
+    }
     let mut m = Model::default();
     m.add(&bs, |p, n| vert_(p, n, tint(p, n), mat::SKIN, 1, NO_FACE));
     m.prune(0, |p| {

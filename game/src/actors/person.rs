@@ -136,6 +136,8 @@ impl Look {
 /// The parts that take time to make and that several people can share.
 pub struct Cast {
     pub look: Look,
+    /// The look somebody asked for, before it was made whole: the one to find this figure by.
+    pub asked: Look,
     pub body: Body,
     pub rig: Rig,
     pub mesh: gl::Mesh,
@@ -149,34 +151,40 @@ pub struct Cast {
 /// Made away from the graphics card, so that it can be done in the background.
 pub struct Draft {
     pub look: Look,
+    /// The look somebody asked for, before it was made whole: the one to find this figure by.
+    pub asked: Look,
     model: Model,
     low: Model,
     strands: Vec<Vec<Vec3>>,
 }
 impl Draft {
     pub fn new(look: Look, fine: f32) -> Draft {
+        let asked = look;
         let look = look.whole();
+        let time = std::time::Instant::now();
         let body = Body::new(look.build);
         let skin = Skin { colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
         let d = garments(&body, &look);
         let mut model = sculpt(&body, &skin, &d, fine);
         if std::env::var("COUNT").is_ok() {
-            eprintln!("without hair {}", model.idx.len() / 3);
+            eprintln!("without hair {} after {:?}", model.idx.len() / 3, time.elapsed());
         }
         let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine);
         if std::env::var("COUNT").is_ok() {
-            eprintln!("fine {fine}: {} triangles", model.idx.len() / 3);
+            eprintln!("fine {fine}: {} triangles after {:?}", model.idx.len() / 3, time.elapsed());
         }
-        let mut low = sculpt(&body, &skin, &d, 3.4);
-        hair::grow(&mut low, &body, look.style, look.hair, look.seed, 3.0);
-        Draft { look, model, low, strands: chains.points }
+        let low = model.thin(0.027);
+        if std::env::var("COUNT").is_ok() {
+            eprintln!("all after {:?}, {} triangles from afar", time.elapsed(), low.idx.len() / 3);
+        }
+        Draft { look, asked, model, low, strands: chains.points }
     }
     pub fn finish(self, face_px: usize) -> Cast {
         let body = Body::new(self.look.build);
         let rig = Rig::new(body.at);
         let l = &self.look;
         let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 8.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
-        Cast { worn: super::extras::worn(&body, l), mesh: self.model.upload(), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look }
+        Cast { worn: super::extras::worn(&body, l), mesh: self.model.upload(), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -274,7 +282,7 @@ impl Person {
         bones.extend(self.loose.iter().map(|m| k * *m * rig.inv[HEAD]));
         bones.resize(BONES, Mat4::ID);
         let centre = self.pos + v3(0., 1.0, 0.);
-        let far = (centre - eye).len() > 15.0;
+        let far = (centre - eye).len() > 13.0;
         s.figures.push(Figure { mesh: if far { &self.cast.low } else { &self.cast.mesh }, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
         for (b, mesh) in &self.cast.worn {
             let mut m = self.m[*b];
