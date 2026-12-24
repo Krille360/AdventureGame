@@ -47,7 +47,7 @@ impl World {
         }
         for p in b.pools.iter().filter(|p| (p.centre - eye).len() - p.radius < p.reach) {
             if !s.sees(p.centre, p.radius) { continue; }
-            s.glass.push(still(&p.mesh, Mat4::ID, p.centre, p.radius));
+            s.glass.push(still(p.mesh.get(), Mat4::ID, p.centre, p.radius));
         }
         if deep {
             return;
@@ -249,12 +249,14 @@ impl Play {
         }
         e
     }
-    pub fn scene_for<'a>(&'a self, camera: &Camera) -> Scene<'a> {
+    pub fn scene_for<'a>(&'a self, camera: &Camera, sun: Vec3, focus: Option<Vec3>) -> Scene<'a> {
         let eye = camera.eye;
         let view = ink::render::Frustum::camera(camera, self.aspect);
         let me = &self.men[0];
         let deep = me.pos.x > DEPTH;
-        let mut s = Scene { frustum: Some(view), graphics: self.graphics, focus: if self.showing.is_some() { self.view.cam.to } else { me.pos }, ..Default::default() };
+        let focus = focus.unwrap_or(if self.showing.is_some() { camera.to } else { me.pos });
+        let light = ink::render::Frustum::light(sun,focus,self.graphics);
+        let mut s = Scene { frustum: Some(view), light: Some(light), graphics: self.graphics, focus, ..Default::default() };
         self.w.draw(&mut s, eye, self.time, self.night, deep);
         if let Some(d) = &self.deep {
             self.dungeon(&mut s, d, eye);
@@ -346,7 +348,7 @@ impl Play {
         let casters = &mut s.casters;
         s.fixed.retain(|f| {
             if view.sees(f.centre, f.radius) { return true; }
-            if self.graphics.shadows > 0 && f.shadow { casters.push(Fixed { ..*f }); }
+            if self.graphics.shadows > 0 && f.shadow && light.sees(f.centre,f.radius) { casters.push(Fixed { ..*f }); }
             false
         });
         // Draw opaque surfaces front to back so depth can reject hidden fragments.
@@ -463,8 +465,8 @@ impl Play {
         s.beyond.push(still(&self.a.stairs,stairs,foot,7.0));
         for part in &raw.still {
             let centre = map.point(part.centre);
-            if (centre-eye).len() < 42.0 + part.radius {
-                s.beyond.push(still(&part.mesh,map,centre,part.radius));
+            if (centre-eye).len() < 42.0 + part.radius && s.sees(centre,part.radius) {
+                s.beyond.push(still(part.mesh.get(),map,centre,part.radius));
             }
         }
     }

@@ -301,7 +301,7 @@ impl App {
         }
         p.bindings = self.set.bindings;
         p.graphics = self.set.graphics;
-        p.aspect = self.size.0.max(1) as f32 / self.size.1.max(1) as f32 * if p.split { 0.5 } else { 1. };
+        p.aspect = self.size.0.max(1) as f32 / self.size.1.max(1) as f32 * if p.split && self.decor.is_none() { 0.5 } else { 1. };
         p.w.flora.lod = p.graphics.lod;
         p.w.ground.quality = p.graphics.surfaces;
         let mut adjusted;
@@ -349,16 +349,14 @@ impl App {
         env.ink = self.set.ink * 2.0;
         let cam = Camera { eye: p.view.cam.eye, to: p.view.cam.to, fov: p.view.cam.fov };
         if p.split && self.decor.is_none() {
-            self.r.frame_half(false, &cam, &env, &p.scene_for(&cam));
+            self.r.frame_half(false, &cam, &env, &p.scene_for(&cam, env.sun, None));
             let v = &p.view2.cam;
             let cam = Camera { eye: v.eye, to: v.to, fov: v.fov };
-            let mut s = p.scene_for(&cam);
-            if let Some(b) = p.buddy.and_then(|id| p.men.iter().find(|m| m.id == id)) {
-                s.focus = b.pos;
-            }
+            let focus = p.buddy.and_then(|id| p.men.iter().find(|m| m.id == id)).map(|b| b.pos);
+            let s = p.scene_for(&cam, env.sun, focus);
             self.r.frame_half(true, &cam, &p.env2(&env), &s);
         } else {
-            self.r.frame(&cam, &env, &p.scene_for(&cam));
+            self.r.frame(&cam, &env, &p.scene_for(&cam, env.sun, None));
         }
         if self.decor.is_some() {
             return;
@@ -798,6 +796,12 @@ pub fn demo(script: &str) {
             "weather" => {
                 let p = a.play.as_mut().unwrap();
                 (p.sky.rain, p.sky.cloud) = (n(1), n(1));
+            }
+            "check_arrows" => {
+                let p = a.play.as_ref().unwrap();
+                assert_eq!(p.s.arrows(), n(1) as u32, "unexpected ammunition in {l}");
+                println!("Arrows: {} Energy: {:.1}", p.s.arrows(), p.men[0].energy);
+                continue;
             }
             "say" => {
                 let p = a.play.as_ref().unwrap();

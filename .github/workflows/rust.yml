@@ -24,6 +24,41 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo test --release
       - run: cargo build --release
+      - name: Smoke test archery and both camera directions in software OpenGL
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          if ! command -v xvfb-run >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
+          fi
+          export XDG_DATA_HOME="$RUNNER_TEMP/eldoria-test"
+          mkdir -p "$XDG_DATA_HOME/eldoria"
+          printf 'fine 0\nshadows 0\nocclusion 0\nfps 2\n' > "$XDG_DATA_HOME/eldoria/settings.txt"
+          cat > smoke.txt <<'END'
+          new hunter human Scout
+          go 31 69 1.57 12
+          blind 0.3
+          say Yard
+          check_arrows 50
+          button 0 1
+          blind 0.35
+          check_arrows 50
+          button 0 0
+          check_arrows 50
+          blind 1.5
+          check_arrows 49
+          go 31 69 -1.57 12
+          say Reverse
+          button 0 1
+          blind 2.5
+          check_arrows 49
+          button 0 0
+          check_arrows 48
+          say Release
+          END
+          timeout 240 xvfb-run -a -s '-screen 0 1024x768x24' target/release/eldoria --demo smoke.txt
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}

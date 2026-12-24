@@ -13,8 +13,8 @@ use std::sync::OnceLock;
 
 /// A piece of the world that does not move.
 pub struct Still {
-    pub mesh: gl::Mesh,
-    coarse: Option<gl::Mesh>,
+    pub mesh: Pending,
+    coarse: Option<Pending>,
     pub centre: Vec3,
     pub radius: f32,
     /// How far away it is still worth drawing.
@@ -22,21 +22,30 @@ pub struct Still {
     pub two_sided: bool,
 }
 impl Still {
-    fn new(b: &Builder, reach: f32, two_sided: bool) -> Still {
+    fn new(b: Builder, reach: f32, two_sided: bool) -> Still {
         let (lo, hi) = b.verts.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), v| (l.min(v.pos), h.max(v.pos)));
-        Still { mesh: b.upload(), coarse: None, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
+        Still { mesh: Pending::new((b.verts,b.idx)), coarse: None, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, far: f32) {
         let distance = (self.centre - eye).len() - self.radius;
         if distance < far.min(self.reach) {
             let item = |mesh, shadow| Fixed { mesh, model: Mat4::ID, centre: self.centre, radius: self.radius, shadow, two_sided: self.two_sided, flash: [0.0; 4] };
+            let visible = s.sees(self.centre, self.radius);
+            let shadow = s.casts(self.centre, self.radius);
+            if !visible && !shadow { return; }
             if let Some(coarse) = &self.coarse {
                 let reach = [14., 22., 31., 46.][s.graphics.lod.min(3) as usize];
-                s.fixed.push(item(if distance > reach { coarse } else { &self.mesh }, false));
-                // Match close architectural silhouettes to the geometry casting the shadow.
-                s.casters.push(item(if s.graphics.shadows >= 2 && distance < reach { &self.mesh } else { coarse }, true));
+                if visible {
+                    s.fixed.push(item(if distance > reach { coarse.get() } else { self.mesh.get() }, false));
+                }
+                if shadow {
+                    let close = s.graphics.shadows >= 2 && distance < reach;
+                    s.casters.push(item(if close { self.mesh.get() } else { coarse.get() }, true));
+                }
+            } else if visible {
+                s.fixed.push(item(self.mesh.get(), shadow));
             } else {
-                s.fixed.push(item(&self.mesh, true));
+                s.casters.push(item(self.mesh.get(), true));
             }
         }
     }
@@ -203,7 +212,7 @@ pub const WOODEN: Rgb = hex(0x6b4538);
 pub const GOLD: Rgb = hex(0xd9a441);
 
 fn stills(cells: Cells) -> Vec<Still> {
-    cells.into_iter().map(|((.., small), b)| Still::new(&b, if small { 95.0 } else { 1e9 }, false)).collect()
+    cells.into_iter().map(|((.., small), b)| Still::new(b, if small { 95.0 } else { 1e9 }, false)).collect()
 }
 /// Offshore peaks in the original layout are single cones. Break their
 /// silhouettes into asymmetric ridges, with snow on the higher shoulders.
@@ -341,8 +350,9 @@ fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) -> Vec<Still> {
         }
     }
     curves.into_iter().map(|(key, b)| {
-        let mut group = Still::new(&b, if key.2 { 95. } else { 1e9 }, false);
-        group.coarse = Some(simple.remove(&key).unwrap().upload());
+        let mut group = Still::new(b, if key.2 { 95. } else { 1e9 }, false);
+        let proxy = simple.remove(&key).unwrap();
+        group.coarse = Some(Pending::new((proxy.verts,proxy.idx)));
         group
     }).collect()
 }
@@ -464,9 +474,9 @@ impl Built {
         let up = v3(e.x as f32, soil(e.x as f32, e.z as f32), e.z as f32);
         b.verts.iter_mut().for_each(|v| v.pos += up);
         still.extend(stills(cells));
-        still.extend(cloth.into_values().map(|b| Still::new(&b, 330.0, true)));
-        still.push(Still::new(&b, 1100.0, true));
-        let pools = wet.into_values().map(|b| Still::new(&b, 260.0, true)).collect();
+        still.extend(cloth.into_values().map(|b| Still::new(b, 330.0, true)));
+        still.push(Still::new(b, 1100.0, true));
+        let pools = wet.into_values().map(|b| Still::new(b, 260.0, true)).collect();
         // the sails of the mills, turned as one
         let mut b = Builder::new();
         let cream = hex(0xefdfc0);

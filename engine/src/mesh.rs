@@ -231,3 +231,20 @@ impl Builder {
         gl::Mesh::new(&self.verts, &self.idx, &STATIC)
     }
 }
+
+// Workers prepare CPU data. Delay GL allocation until a camera needs this mesh.
+pub struct Pending {
+    data: std::cell::RefCell<Option<(Vec<Vert>, Vec<u32>)>>,
+    mesh: std::cell::OnceCell<gl::Mesh>,
+}
+impl Pending {
+    pub fn new(data: (Vec<Vert>, Vec<u32>)) -> Self {
+        Self { data: std::cell::RefCell::new(Some(data)), mesh: Default::default() }
+    }
+    pub fn get(&self) -> &gl::Mesh {
+        self.mesh.get_or_init(|| {
+            let (vertices, indices) = self.data.borrow_mut().take().unwrap();
+            gl::Mesh::new(&vertices, &indices, &STATIC)
+        })
+    }
+}

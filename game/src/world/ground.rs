@@ -149,22 +149,6 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
     }
     p
 }
-// Workers prepare CPU data. Delay GL allocation until a camera needs this mesh.
-struct Pending {
-    data: std::cell::RefCell<Option<(Vec<Vert>, Vec<u32>)>>,
-    mesh: std::cell::OnceCell<gl::Mesh>,
-}
-impl Pending {
-    fn new(data: (Vec<Vert>, Vec<u32>)) -> Self {
-        Self { data: std::cell::RefCell::new(Some(data)), mesh: Default::default() }
-    }
-    fn get(&self) -> &gl::Mesh {
-        self.mesh.get_or_init(|| {
-            let (vertices, indices) = self.data.borrow_mut().take().unwrap();
-            gl::Mesh::new(&vertices, &indices, &STATIC)
-        })
-    }
-}
 struct Tile {
     mesh: Pending,
     water: Option<Pending>,

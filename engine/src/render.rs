@@ -128,6 +128,7 @@ const MARK: [Attr; 4] = [Attr::F32(0, 3), Attr::F32(1, 2), Attr::U8n(2, 4), Attr
 #[derive(Default)]
 pub struct Scene<'a> {
     pub frustum: Option<Frustum>,
+    pub light: Option<Frustum>,
     pub fixed: Vec<Fixed<'a>>,
     pub doorway: Option<(Vec3, Vec3)>,
     pub beyond: Vec<Fixed<'a>>,
@@ -217,7 +218,20 @@ fn runes() -> Texture {
 }
 #[derive(Clone, Copy)]
 pub struct Frustum([[f32; 4]; 6]);
+fn shadow_view(sun: Vec3, focus: Vec3, size: u32) -> Mat4 {
+    // shadows follow in whole steps so that their edges do not crawl
+    let r = 58.0;
+    let mut turn = Mat4::look(sun, Vec3::ZERO);
+    (turn.0[12], turn.0[13], turn.0[14]) = (0.0, 0.0, 0.0);
+    let mut c = turn.dir(focus);
+    let step = 2.0 * r / size as f32;
+    c = v3((c.x / step).floor() * step, (c.y / step).floor() * step, c.z);
+    Mat4::ortho(r, r, -160.0, 160.0) * Mat4::at(-c) * turn
+}
 impl Frustum {
+    pub fn light(sun: Vec3, focus: Vec3, graphics: Graphics) -> Self {
+        Self(planes(&shadow_view(sun,focus,graphics.shadow_size())))
+    }
     pub fn camera(cam: &Camera, aspect: f32) -> Self {
         Self(planes(&(Mat4::perspective(cam.fov, aspect, NEAR, FAR) * Mat4::look(cam.eye, cam.to))))
     }
@@ -243,6 +257,9 @@ mod visibility_tests {
     }
 }
 impl Scene<'_> {
+    pub fn casts(&self, centre: Vec3, radius: f32) -> bool {
+        self.graphics.shadows > 0 && self.light.is_none_or(|f| f.sees(centre,radius))
+    }
     pub fn sees(&self, centre: Vec3, radius: f32) -> bool {
         self.frustum.is_none_or(|f| f.sees(centre, radius))
     }
@@ -435,14 +452,7 @@ impl Renderer {
         let (w, h) = (self.scene.w, self.scene.h);
         let view = Mat4::perspective(cam.fov, w as f32 / h as f32, NEAR, FAR) * Mat4::look(cam.eye, cam.to);
         self.view = view;
-        // shadows follow in whole steps so that their edges do not crawl
-        let r = 58.0;
-        let mut turn = Mat4::look(e.sun, Vec3::ZERO);
-        (turn.0[12], turn.0[13], turn.0[14]) = (0.0, 0.0, 0.0);
-        let mut c = turn.dir(s.focus);
-        let step = 2.0 * r / self.shadow.w as f32;
-        c = v3((c.x / step).floor() * step, (c.y / step).floor() * step, c.z);
-        let sv = Mat4::ortho(r, r, -160.0, 160.0) * Mat4::at(-c) * turn;
+        let sv = shadow_view(e.sun, s.focus, self.shadow.w);
         gl::enable(gl::DEPTH_TEST);
         gl::depth_func(0x0203);
         gl::depth_mask(1);
