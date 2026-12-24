@@ -200,7 +200,10 @@ impl Play {
             }
             let r = &ROSTER[i];
             let id = self.recruit(r.name, r.cls, level, 0.0, 0.0);
-            let p = self.men[0].pos + v3(1.5 - i as f32, 0., 1.5);
+            // they come up from behind, not out of thin air in front
+            let h = &self.men[0];
+            let p = h.pos + Vec3::heading(h.yaw + PI + (i as f32 - 1.0) * 0.7) * 2.2;
+            let p = self.free_place(p, 0.4);
             self.place(id, p.x, p.z);
             let f = self.mm(id);
             f.mate = Some(i);

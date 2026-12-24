@@ -33,6 +33,7 @@ pub mod sheet;
 pub mod shop;
 pub mod stage;
 pub mod skills;
+pub mod town;
 pub mod trade;
 pub mod wild;
 pub mod wilds;
@@ -796,6 +797,33 @@ impl Play {
     pub fn lid(&self, i: usize) -> f32 {
         self.lids[i]
     }
+    /// The nearest place to this where somebody can stand: not in a wall, not in a gap one cannot get out of,
+    /// and not where somebody else is standing.
+    pub fn free_place(&self, p: Vec3, r: f32) -> Vec3 {
+        let room = indoors(p.x, p.z).is_some();
+        let taken = |q: Vec3| self.folk.iter().any(|f| !f.c.dead && !f.gone && !f.hidden() && (f.c.pos - q).flat() < 0.85) || self.men.iter().any(|m| m.alive && !m.gone && (m.pos - q).flat() < 0.75);
+        let open = |q: Vec3| {
+            let ways = (0..8).filter(|i| {
+                let d = Vec3::heading(*i as f32 * PI / 4.0);
+                [0.6, 1.2].iter().all(|k| !self.w.solids.blocked(q.x + d.x * k, q.z + d.z * k, 0.25))
+            }).count();
+            ways >= 3
+        };
+        let good = |q: Vec3| !self.w.solids.blocked(q.x, q.z, r) && indoors(q.x, q.z).is_some() == room && open(q) && (q.x > DEPTH || self.height(q.x, q.z) > WATER - 0.4);
+        let mut spare = None;
+        for k in 0..220 {
+            // a spiral outwards, a step at a time
+            let t = k as f32;
+            let q = p + Vec3::heading(t * 2.39996) * (0.42 * t.sqrt());
+            if good(q) {
+                if !taken(q) {
+                    return v3(q.x, self.height(q.x, q.z), q.z);
+                }
+                spare = spare.or(Some(q));
+            }
+        }
+        spare.map_or(p, |q| v3(q.x, self.height(q.x, q.z), q.z))
+    }
     /// Bodies take up room: nobody walks through anybody.
     fn press_apart(&mut self) {
         struct Body {
@@ -812,7 +840,7 @@ impl Play {
         for f in self.men.iter().filter(|f| f.alive) {
             l.push(Body { w: f.who(), p: f.pos, r: if f.mount.is_some() { 0.75 } else { 0.4 } * if f.buff("giant") { 1.5 } else { 1.0 }, give: if f.id == 0 { 0.5 } else { 0.7 }, h: f.height, air: f.air, dash: f.dash.is_some() });
         }
-        for f in self.folk.iter().filter(|f| f.c.active && !f.c.dead && (f.c.pos - me).flat() < 50.0) {
+        for f in self.folk.iter().filter(|f| f.c.active && !f.c.dead && !f.hidden() && (f.c.pos - me).flat() < 75.0) {
             let firm = f.d.keeper || f.d.sit || f.d.named || f.d.always || f.role == folk::Role::Guard && f.foe == Who::None && f.d.walk.is_empty();
             l.push(Body { w: f.who(), p: f.c.pos, r: 0.4, give: if firm { 0.0 } else { 0.06 }, h: 2.0, air: 0.0, dash: false });
         }
@@ -911,7 +939,7 @@ impl Play {
         h.umbrella = if ok { mine } else { None };
         for f in &mut self.folk {
             let own = 1 + ((f.d.x * 12.9 + f.d.z * 78.2).sin().abs() * 1000.0) as usize;
-            let has = own % 5 < 3 && f.role != folk::Role::Guard && !f.d.walk.is_empty();
+            let has = (own % 5 < 3 && !f.d.walk.is_empty() || f.d.named && !f.d.sit && f.d.job.is_empty()) && f.role != folk::Role::Guard && indoors(f.c.pos.x, f.c.pos.z).is_none();
             f.umbrella = (wet && has && f.state == folk::Calm::Calm && !f.c.dead).then(|| data::UMBRELLAS[own % 5].0);
         }
     }

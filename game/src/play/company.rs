@@ -110,9 +110,10 @@ impl Play {
         } else {
             tag.rest = wait || !walking && (gap < 0.5 || d < 3.1 + place as f32 * 0.6 && d > 1.25 && along < 1.0);
         }
-        let hurry = gap > 13.0;
         let want = if tag.rest { 0.0 } else if walking { (hs + (gap - 0.35) * 1.25).clamp(0.0, 14.0) } else { (1.25 + (gap - 0.5) * 0.75).clamp(1.2, 9.5) };
         tag.speed = damp(tag.speed, want, if tag.rest { 9.0 } else { 5.0 }, dt);
+        // whoever is slow on their feet runs harder to keep up with a running leader
+        let hurry = gap > 13.0 || tag.speed > base(false) * 0.97;
         if tag.speed < 0.25 {
             // at ease: looks where the leader looks, and now and then somewhere else
             let look = self.men[0].yaw;

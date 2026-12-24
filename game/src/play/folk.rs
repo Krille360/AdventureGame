@@ -98,7 +98,7 @@ pub enum Calm {
 }
 /// Something someone has set their mind on.
 #[derive(Clone)]
-struct Plan {
+pub(super) struct Plan {
     shop: Option<u32>,
     at: Vec3,
     face: Vec3,
@@ -120,12 +120,12 @@ pub struct Folk {
     pub state: Calm,
     pub t: f32,
     pub foe: Who,
-    threat: Who,
-    net: usize,
-    at: usize,
-    next: usize,
+    pub(super) threat: Who,
+    pub(super) net: usize,
+    pub(super) at: usize,
+    pub(super) next: usize,
     side: f32,
-    pause: f32,
+    pub(super) pause: f32,
     talk_t: f32,
     eye_t: f32,
     fright: f32,
@@ -133,11 +133,15 @@ pub struct Folk {
     /// What to answer in a moment, and whether angrily.
     pub reply: Option<(f32, &'static str, bool)>,
     met: bool,
-    told: bool,
-    owl: bool,
-    indoors: bool,
-    porch: Option<Vec3>,
-    plan: Option<Plan>,
+    pub(super) told: bool,
+    pub(super) owl: bool,
+    pub(super) indoors: bool,
+    pub(super) porch: Option<Vec3>,
+    pub(super) plan: Option<Plan>,
+    pub(super) shelter: super::town::Shelter,
+    pub(super) stuck: super::town::Stuck,
+    /// Until the next look around.
+    pub(super) sense: f32,
     saw: u32,
     wait: f32,
     scan: f32,
@@ -150,6 +154,8 @@ pub struct Folk {
     pub umbrella: Option<&'static str>,
     /// Turned towards the hero in a conversation.
     pub heed: bool,
+    /// Has left the place where they usually stand.
+    away: bool,
 }
 impl Folk {
     pub fn who(&self) -> Who {
@@ -158,6 +164,10 @@ impl Folk {
     /// Only guards fight, and only those they are after.
     pub fn angry_at(&self, w: Who) -> bool {
         self.role == Role::Guard && self.foe == w && w != Who::None
+    }
+    /// Behind a door, where nobody sees them.
+    pub fn hidden(&self) -> bool {
+        self.indoors
     }
     pub fn person(&mut self) -> Option<&mut Person> {
         if let Form::Person(p) = &mut self.form { Some(p) } else { None }
@@ -173,7 +183,7 @@ impl Folk {
     fn still(&self) -> bool {
         matches!(&self.form, Form::Person(p) if p.anim.clip.is_none())
     }
-    fn stop(&mut self) {
+    pub(super) fn stop(&mut self) {
         if let Some(p) = self.person() {
             p.anim.clip = None;
         }
@@ -248,6 +258,10 @@ impl Play {
         }
         let guard = d.role == "guard";
         let p = v3(d.x, self.height(d.x, d.z) + d.y, d.z);
+        // whoever has no counter or chair to stand at gets a place that is free: not in a wall, and not in somebody
+        let bound = d.keeper || d.sit || d.named || d.always || d.y != 0.0 || !d.job.is_empty() || !d.ruler.is_empty() || !d.court.is_empty();
+        let crowd = self.folk.iter().any(|f| !f.c.dead && !f.hidden() && (f.c.pos - p).flat() < 0.85);
+        let p = if !bound && crowd || self.w.solids.blocked(p.x, p.z, if bound { 0.0 } else { 0.36 }) && p.x < DEPTH { self.free_place(p, if bound { 0.2 } else { 0.38 }) } else { p };
         let mut c = Creature::new(id, &name, p, if guard { 900.0 } else { 160.0 });
         c.r = 0.42;
         c.yaw = d.yaw;
@@ -271,9 +285,19 @@ impl Play {
         let links = NETS[net].at[at].3;
         self.folk.push(Folk {
             c, vel: Vec3::ZERO, i, d, mind: m, look, form: Form::None, role: if guard { Role::Guard } else { Role::Plain }, realm: d.realm, hollow: d.hollow, state: Calm::Calm, t: r.range(0.0, 5.0), foe: Who::None, threat: Who::None, net, at, next: links[r.below(links.len())], side: r.range(-2.2, 2.2), pause: 0.0, talk_t: r.range(5.0, 40.0), eye_t: r.f(), fright: 0.0,
-            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, plan: None, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::default(), beat: 0.0, gone: false, umbrella: None, heed: false,
+            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, plan: None, shelter: Default::default(), stuck: Default::default(), sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::default(), beat: 0.0, gone: false, umbrella: None, heed: false, away: false,
         });
         let _ = net;
+        // in the middle of a downpour or a night they are at home already
+        let i = self.folk.len() - 1;
+        if self.wants_in(i) && self.time > 1.0 || self.wants_in(i) && self.night > 0.55 {
+            if let Some(q) = self.refuge(i, None, 70.0) {
+                let f = &mut self.folk[i];
+                (f.indoors, f.porch) = (true, Some(q));
+                (f.c.pos.x, f.c.pos.z) = (q.x, q.z);
+                f.c.active = false;
+            }
+        }
     }
     pub fn folk_update(&mut self, dt: f32) {
         self.folk_t -= dt;
@@ -290,7 +314,8 @@ impl Play {
                 }
             }
             self.folk.retain(|f| !f.gone);
-            let mut l: Vec<(f32, usize)> = PEOPLE.iter().enumerate().filter(|(i, _)| !self.out_there[*i]).map(|(i, d)| ((d.x - p.x).hypot(d.z - p.z), i)).filter(|q| q.0 < 92.0).collect();
+            let twins = super::town::twins();
+            let mut l: Vec<(f32, usize)> = PEOPLE.iter().enumerate().filter(|(i, _)| !self.out_there[*i] && !twins[*i]).map(|(i, d)| ((d.x - p.x).hypot(d.z - p.z), i)).filter(|q| q.0 < 92.0).collect();
             l.sort_by(|a, b| a.0.total_cmp(&b.0));
             for (_, i) in l.into_iter().take(if self.time < 1.0 { 200 } else { 2 }) {
                 self.out_there[i] = true;
@@ -301,7 +326,7 @@ impl Play {
             self.person(i, dt);
         }
     }
-    fn walks(&mut self, i: usize, to: Vec3, dt: f32) -> f32 {
+    pub(super) fn walks(&mut self, i: usize, to: Vec3, dt: f32) -> f32 {
         let mut n = std::mem::take(&mut self.folk[i].nav);
         let y = self.w.ways.steer(&self.w.solids, &mut n, self.folk[i].c.pos, to, dt);
         self.folk[i].nav = n;
@@ -318,13 +343,14 @@ impl Play {
             return self.stand_up(i, dt, 0.0);
         }
         if f.indoors {
-            if self.night > 0.35 || self.sky.rain > 0.3 {
-                f.c.active = false;
+            if self.stays_in(i, dt) {
+                self.folk[i].c.active = false;
                 return;
             }
-            f.indoors = false;
-            f.porch = None;
+            self.folk[i].indoors = false;
+            self.folk[i].porch = None;
         }
+        let f = &mut self.folk[i];
         f.c.active = d < 88.0 || f.foe != Who::None;
         if !f.c.active {
             return;
@@ -400,7 +426,26 @@ impl Play {
             f.heed = false;
             return self.stand_up(i, dt, speed);
         }
-        let homebound = !f.d.walk.is_empty() && f.role != Role::Guard && (self.night > 0.55 && !f.owl || self.sky.rain > 0.4);
+        if go > 0.0 && !f.heed {
+            self.wary(i, dt);
+        }
+        // on the way to a door already, or with a reason to set out for one
+        let going = if go > 0.0 && self.folk[i].state == Calm::Calm && !self.folk[i].heed {
+            if self.wants_in(i) { self.homeward(i, dt) } else {
+                if self.folk[i].shelter.wait > 0.0 {
+                    self.folk[i].shelter.wait = 0.0;
+                    self.folk[i].porch = None;
+                }
+                None
+            }
+        } else {
+            None
+        };
+        if self.folk[i].indoors {
+            self.folk[i].c.active = false;
+            return;
+        }
+        let f = &self.folk[i];
         let panic = f.role != Role::Guard && f.state == Calm::Calm && !f.d.keeper && !f.d.named && !f.d.sit && self.scene.is_some_and(|s| (s.0 - f.c.pos).flat() < 15.0);
         if go == 0.0 {
         } else if f.role == Role::Guard {
@@ -424,13 +469,31 @@ impl Play {
             if f.d.sit || f.d.job == "sitchair" {
                 y = f.d.yaw;
             }
-        } else if homebound {
-            (v, y) = self.homeward(i, dt);
+        } else if let Some(way) = going {
+            (v, y) = way;
         } else if !f.d.walk.is_empty() {
             (v, y) = self.stroll(i, dt, d, hero);
+        } else if (f.c.home - f.c.pos).flat() > if f.away { 0.35 } else { 1.2 } {
+            // back to one's place after having been chased or rained off
+            let (home, gap, seat) = (f.c.home, (f.c.home - f.c.pos).flat(), f.d.sit || f.d.keeper || !f.d.job.is_empty());
+            self.folk[i].away = true;
+            y = self.walks(i, home, dt);
+            v = 1.9f32.min(0.5 + gap * 1.5);
+            if gap < 1.3 && seat {
+                // the last bit lies behind the bench or the counter
+                let f = &mut self.folk[i];
+                f.c.pos.x = damp(f.c.pos.x, home.x, 3.0, dt);
+                f.c.pos.z = damp(f.c.pos.z, home.z, 3.0, dt);
+                (v, y) = (0.0, (home - f.c.pos).yaw());
+            }
         } else {
+            self.folk[i].away = false;
             y = self.post(i, dt, d, hero);
         }
+        if v > 0.0 && d < 60.0 {
+            (v, y) = self.courteous(i, v, y);
+        }
+        self.unstick(i, v > 0.4 && go > 0.0, dt);
         if v > 0.0 && d < 2.1 && self.folk[i].role != Role::Guard {
             let toward = (hero - self.folk[i].c.pos).yaw();
             let delta = turn(toward, y);
@@ -515,32 +578,6 @@ impl Play {
             self.fx.blade(id, hex(0xdfe6ea), a, b);
         }
     }
-    fn runs(&mut self, i: usize, dt: f32, hero: Vec3) -> (f32, f32) {
-        let from = self.pos_of(self.folk[i].threat).unwrap_or(hero);
-        let p = self.folk[i].c.pos;
-        let g = self.folk.iter().filter(|q| q.role == Role::Guard && !q.c.dead && q.c.active).map(|q| (q.c.pos, (q.c.pos - p).flat())).min_by(|a, b| a.1.total_cmp(&b.1));
-        let y = match g {
-            Some((q, d)) if d < 40.0 && (q - from).flat() > 3.0 => {
-                if d < 4.0 && !self.folk[i].told {
-                    self.folk[i].told = true;
-                    let t = self.pick(&["That one! There!", "Guard! Over there!"]);
-                    self.folk[i].say(t, 3.0);
-                }
-                self.walks(i, q, dt)
-            }
-            _ => {
-                let y = (p - from).yaw() + (self.time * 2.0 + self.folk[i].c.home.x).sin() * 0.5;
-                self.w.ways.feel(&self.w.solids, p, y)
-            }
-        };
-        let f = &mut self.folk[i];
-        f.t -= dt;
-        if f.t < 0.0 {
-            f.state = Calm::Calm;
-            f.threat = Who::None;
-        }
-        (5.4, y)
-    }
     /// Stands in place: a craft, a chat, applause.
     fn post(&mut self, i: usize, dt: f32, near: f32, hero: Vec3) -> f32 {
         let (r, like) = ([self.rng.f(), self.rng.f()], self.regard(&self.folk[i]));
@@ -583,25 +620,11 @@ impl Play {
         }
         f.d.yaw
     }
-    /// In the evening people go to the nearest door, and come out again in the morning.
-    fn homeward(&mut self, i: usize, dt: f32) -> (f32, f32) {
-        let f = &mut self.folk[i];
-        let p = f.c.pos;
-        let q = *f.porch.get_or_insert_with(|| self.w.built.porches.iter().copied().filter(|q| (*q - p).flat() < 60.0).min_by(|a, b| (*a - p).flat().total_cmp(&(*b - p).flat())).unwrap_or(f.c.home));
-        if (q - p).flat() < 1.1 {
-            f.indoors = true;
-            if (p - self.men[0].pos).flat() < 30.0 {
-                self.snd("door", Some(p), 0.5);
-            }
-            return (0.0, self.folk[i].c.yaw);
-        }
-        (2.3, self.walks(i, q, dt))
-    }
     /// Wants something: to shop, to meet people on the square.
     fn think(&mut self, i: usize) {
         let f = &self.folk[i];
         let (p, m, realm) = (f.c.pos, &f.mind, f.realm);
-        let shops: Vec<(u32, Vec3, f32)> = self.folk.iter().filter(|k| k.d.keeper && k.c.active && !k.c.dead && matches!(k.d.shop, "tomes" | "potions" | "weapons" | "armour" | "inn") && (k.c.pos - p).flat() < 48.0).map(|k| (k.c.id, k.c.home, k.d.yaw)).collect();
+        let shops: Vec<(u32, Vec3, f32)> = self.folk.iter().filter(|k| k.d.keeper && k.c.active && !k.c.dead && matches!(k.d.shop, "tomes" | "potions" | "weapons" | "armour" | "inn") && (k.c.pos - p).flat() < 48.0).filter(|k| self.folk.iter().filter(|o| o.plan.as_ref().is_some_and(|q| q.shop == Some(k.c.id))).count() < 2).map(|k| (k.c.id, k.c.home, k.d.yaw)).collect();
         let mid = SEATS.iter().find(|c| (c.x as f32 - p.x).hypot(c.z as f32 - p.z) < c.r as f32 + 10.0).map(|c| (v3(c.x as f32, p.y, c.z as f32), c.core as f32)).or((realm == "empire" && in_city(p.x, p.z, 0.0)).then_some((v3(0., p.y, 10.), 9.0)));
         let r = [self.rng.f(), self.rng.f(), self.rng.f()];
         if !shops.is_empty() && r[0] < 0.5 + m.greed * 0.2 {
@@ -703,7 +726,7 @@ impl Play {
         if self.folk[i].plan.is_some() {
             return self.errand(i, dt);
         }
-        if self.rng.f() < dt * 0.045 && near < 80.0 {
+        if self.rng.f() < dt * 0.045 && near < 80.0 && self.sky.rain < 0.3 {
             self.think(i);
         }
         let pace = self.folk[i].d.pace;
@@ -775,7 +798,7 @@ impl Play {
                 }
             }
             let crook = !l.is_empty();
-            l.extend(self.foes.iter().filter(|e| !e.c.dead && e.c.active && e.kind().is_some() && e.state == foes::State::Fight && (e.c.pos - p).flat() < 24.0).filter_map(|e| self.mark(e.who())));
+            l.extend(self.foes.iter().filter(|e| !e.c.dead && e.c.active && e.kind().is_some() && (e.c.pos - p).flat() < if e.state == foes::State::Fight { 30.0 } else { 15.0 }).filter_map(|e| self.mark(e.who())));
             let foe = l.into_iter().min_by(|a, b| (a.pos - p).flat().total_cmp(&(b.pos - p).flat())).map_or(Who::None, |m| m.who);
             self.folk[i].foe = foe;
             if foe == Who::None {

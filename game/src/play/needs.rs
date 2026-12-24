@@ -98,6 +98,10 @@ pub static SKIES: [Sky; 5] = [
     Sky { name: "Storm", wind: 8.6, cloud: 1.0, rain: 1.0, t: [70., 150.], next: &[(3, 6.), (1, 2.)] },
 ];
 impl Weather {
+    /// Keeps to one kind of weather for a long while, for testing.
+    pub fn hold(&mut self, kind: usize) {
+        (self.kind, self.told, self.left) = (kind, kind, 9000.0);
+    }
     pub fn new(s: &Save) -> Weather {
         let kind = (s.u("sky") as usize).min(4);
         let k = &SKIES[kind];

@@ -815,6 +815,38 @@ pub fn demo(script: &str) {
                 p.night = needs::night(p.s.f("clock"));
                 continue;
             }
+            "beside" => {
+                // where the companions are, seen from the way the hero goes: ahead and to the right
+                let p = a.play.as_ref().unwrap();
+                let h = &p.men[0];
+                let (f, r) = (Vec3::heading(p.view.yaw), v3(-p.view.yaw.cos(), 0., p.view.yaw.sin()));
+                let l: Vec<String> = p.men.iter().skip(1).filter(|m| m.mate.is_some()).map(|m| { let d = m.pos - h.pos; format!("{} ahead {:+.1} right {:+.1} speed {:.1}", m.name, d.dot(f), d.dot(r), m.vel.flat()) }).collect();
+                println!("hero {:.1} m/s energy {:.0} at {:.1} {:.1} | {}", h.vel.flat(), h.energy, h.pos.x, h.pos.z, l.join(" | "));
+                continue;
+            }
+            "town" => {
+                // how the townsfolk are doing: where they are, and whether anybody stands in anybody
+                let p = a.play.as_ref().unwrap();
+                let l: Vec<&folk::Folk> = p.folk.iter().filter(|f| !f.c.dead).collect();
+                let out: Vec<&&folk::Folk> = l.iter().filter(|f| f.c.active && !f.hidden()).collect();
+                let wet = out.iter().filter(|f| f.role != folk::Role::Guard && !f.d.keeper && f.umbrella.is_none() && crate::world::built::indoors(f.c.pos.x, f.c.pos.z).is_none()).count();
+                let mut close = Vec::new();
+                for (i, x) in out.iter().enumerate() {
+                    for y in &out[..i] {
+                        if (x.c.pos - y.c.pos).flat() < 0.55 {
+                            close.push(format!("{}+{} at {:.0} {:.0}", x.d.name, y.d.name, x.c.pos.x, x.c.pos.z));
+                        }
+                    }
+                }
+                let walls: Vec<String> = out.iter().filter(|f| p.w.solids.blocked(f.c.pos.x, f.c.pos.z, 0.05)).map(|f| format!("{} at {:.1} {:.1}", f.d.name, f.c.pos.x, f.c.pos.z)).collect();
+                let h = p.men[0].pos;
+                for f in p.foes.iter().filter(|f| f.c.active && !f.c.dead && f.kind().is_some() && (f.c.pos - h).flat() < 45.0) {
+                    let near = out.iter().map(|o| (o.c.pos - f.c.pos).flat()).fold(99.0, f32::min);
+                    println!("  {} {:?} at {:.0} {:.0}, {:.0} m from the hero, {near:.0} m from the nearest person", f.c.name, f.state, f.c.pos.x, f.c.pos.z, (f.c.pos - h).flat());
+                }
+                println!("town: {} people, {} out, {} behind doors, {} without cover, fleeing {}, still {} | in each other {:?} | in walls {:?}", l.len(), out.len(), l.len() - out.len(), wet, out.iter().filter(|f| f.state == folk::Calm::Flee).count(), out.iter().filter(|f| f.vel.flat() < 0.1).count(), close, walls);
+                continue;
+            }
             "who" => {
                 // what everybody near is up to
                 let p = a.play.as_ref().unwrap();
@@ -842,9 +874,26 @@ pub fn demo(script: &str) {
                 let i = p.spawn(Box::leak(w[1].to_string().into_boxed_str()), q.x, q.z, 0);
                 p.foes[i].c.active = true;
             }
+            "spawnat" => {
+                let p = a.play.as_mut().unwrap();
+                let i = p.spawn(Box::leak(w[1].to_string().into_boxed_str()), n(2), n(3), 0);
+                p.foes[i].c.active = true;
+            }
+            "rouse" => {
+                // every monster near has seen the hero
+                let p = a.play.as_mut().unwrap();
+                let h = p.men[0].pos;
+                for i in 0..p.foes.len() {
+                    if (p.foes[i].c.pos - h).flat() < 45.0 {
+                        p.rouse(i, Who::Man(0), false);
+                    }
+                }
+                continue;
+            }
             "weather" => {
                 let p = a.play.as_mut().unwrap();
                 (p.sky.rain, p.sky.cloud) = (n(1), n(1));
+                p.sky.hold(if n(1) > 0.8 { 4 } else if n(1) > 0.2 { 3 } else { 0 });
             }
             "check_arrows" => {
                 let p = a.play.as_ref().unwrap();
@@ -862,7 +911,8 @@ pub fn demo(script: &str) {
                 // time passes without pictures
                 a.blind = true;
                 for _ in 0..(n(1) * 30.0) as usize {
-                    input.take(&[]);
+                    // a key that was only pressed is let go first
+                    input.take(&std::mem::take(&mut fire));
                     a.frame(1.0 / 30.0, &input);
                 }
                 a.blind = false;

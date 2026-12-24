@@ -576,7 +576,9 @@ impl Play {
         let kin = self.kindred(f);
         let mut best = (1e9, Who::None);
         for m in &self.men {
-            if !m.alive || m.hidden > 0.0 || m.rogue != Who::None || self.safe(m.pos) || kin && m.id == 0 {
+            // whoever is being chased is only out of reach once they are well in among the houses
+            let chased = f.state == State::Fight && f.focus == m.who() && !f.prowler && haven(m.pos.x, m.pos.z) > -11.0 && city_at(m.pos.x, m.pos.z, 8.0).is_none();
+            if !m.alive || m.hidden > 0.0 || m.rogue != Who::None || self.safe(m.pos) && !chased || kin && m.id == 0 {
                 continue;
             }
             let mut d = (m.pos - f.c.pos).flat() - if f.focus == m.who() { 2.5 } else { 0.0 } + if m.ai { 2.0 } else { 0.0 };
@@ -787,9 +789,12 @@ impl Play {
         } else if self.foes[i].atk.is_some() && !k.boss {
             self.foes[i].atk = None;
         }
-        // towns and villages are safe ground
+        // towns are safe ground, and so is the middle of a village. Something in hot pursuit comes in between the
+        // outer houses for a moment, though, and that is when people run for their doors
         let p = self.foes[i].c.pos;
         let (d, n) = sanctuary(p.x, p.z);
+        let bold = self.foes[i].state == State::Fight && !self.foes[i].prowler && city_at(p.x, p.z, 8.0).is_none();
+        let d = d + if bold { 9.0 } else { 0.0 };
         if d < 1.5 && !self.foes[i].deep {
             v += n * ((1.5 - d) * 5.0 + 1.0);
             let f = &mut self.foes[i];
