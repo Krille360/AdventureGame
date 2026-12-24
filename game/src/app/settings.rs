@@ -1,0 +1,294 @@
+//! Machine preferences and the pause overlay. Both the title and game use this panel.
+use super::*;
+use lobby::{INK, PAPER, PAPER2, RED};
+
+const LEVELS: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
+const FINE: [f32; 4] = [0.25, 0.5, 0.5, 0.75];
+const GOLD: u32 = 0xe9be79;
+const MUTED: u32 = 0x726474;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) struct Settings {
+    pub volume: f32,
+    pub music: f32,
+    pub effects: f32,
+    pub interface: f32,
+    pub fine: f32,
+    pub ink: f32,
+    pub full: bool,
+    pub graphics: Graphics,
+    pub sensitivity: Option<f32>,
+    pub invert: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            volume: 0.8, music: 0.6, effects: 1., interface: 1.,
+            fine: 0.5, ink: 0.5, full: false, graphics: Graphics::default(),
+            sensitivity: None, invert: false,
+        }
+    }
+}
+impl Settings {
+    fn file() -> std::path::PathBuf { data_dir().join("settings.txt") }
+    pub(super) fn read() -> Self {
+        Self::parse(&std::fs::read_to_string(Self::file()).unwrap_or_default())
+    }
+    fn parse(text: &str) -> Self {
+        let mut s = Self::default();
+        for line in text.lines() {
+            let Some((key, raw)) = line.split_once(' ') else { continue };
+            let Some(v) = raw.parse::<f32>().ok().filter(|x| x.is_finite()) else { continue };
+            let unit = v.clamp(0., 1.);
+            let quality = v.clamp(0., 3.) as u8;
+            match key {
+                "volume" => s.volume = unit,
+                "music" => s.music = unit,
+                "effects" => s.effects = unit,
+                "interface" => s.interface = unit,
+                "ink" => s.ink = unit,
+                "fine" => s.fine = unit,
+                "full" => s.full = unit > 0.5,
+                "invert" => s.invert = unit > 0.5,
+                "sens" => s.sensitivity = Some(v.clamp(0.2, 2.5)),
+                "aa" => s.graphics.aa = quality.min(2),
+                "lod" => s.graphics.lod = quality,
+                "lighting" => s.graphics.lighting = quality,
+                "shadows" => s.graphics.shadows = quality,
+                "particles" => s.graphics.particles = quality,
+                "water" => s.graphics.water = quality,
+                "surfaces" => s.graphics.surfaces = quality,
+                "occlusion" => s.graphics.occlusion = quality,
+                _ => {}
+            }
+        }
+        s
+    }
+    fn text(&self) -> String {
+        let g = self.graphics;
+        let mut out = format!(concat!(
+            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nink {}\nfull {}\ninvert {}\n",
+            "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\n"),
+            self.volume, self.music, self.effects, self.interface, self.fine, self.ink, self.full as u8, self.invert as u8,
+            g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion);
+        if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
+        out
+    }
+    pub(super) fn write(&self) {
+        let _ = std::fs::create_dir_all(data_dir());
+        let _ = std::fs::write(Self::file(), self.text());
+    }
+    fn preset(&self) -> Option<u8> {
+        (0u8..4).find(|&q| self.graphics == Graphics::preset(q) && self.fine == FINE[q as usize])
+    }
+}
+
+fn label(ui: &mut Ui, x: f32, y: f32, t: &str, col: u32) {
+    ui.text(x, y, BOLD, 15., Align::Left, tint(col, 1.), t);
+}
+fn button(ui: &mut Ui, r: Rect, name: &str, selected: bool, primary: bool) -> bool {
+    let over = ui.over(r);
+    let bg = if primary { if over { 0x852838 } else { RED } } else if selected { INK } else if over { 0xf9dca4 } else { PAPER2 };
+    let fg = if selected || primary { PAPER } else { INK };
+    ui.plate(r, 5., tint(bg, 1.));
+    let size = if r.h > 48. { 19. } else { 15. };
+    ui.text(r.x + r.w * 0.5, r.y + r.h * 0.5 + size * 0.36, BOLD, size, Align::Mid, tint(fg, 1.), name);
+    ui.pressed(r)
+}
+fn choices(ui: &mut Ui, r: Rect, options: &[&str], current: u8) -> Option<u8> {
+    let step = (r.w + 5.) / options.len() as f32;
+    let mut pick = None;
+    for (i, name) in options.iter().enumerate() {
+        let at = rect(r.x + i as f32 * step, r.y, step - 5., r.h);
+        if button(ui, at, name, current == i as u8, false) { pick = Some(i as u8); }
+    }
+    pick
+}
+fn adjust(ui: &mut Ui, r: Rect, id: u64, title: &str, v: &mut f32, value: &str) -> bool {
+    label(ui, r.x, r.y + 23., title, INK);
+    ui.text(r.x + r.w, r.y + 23., BOLD, 14., Align::Right, tint(MUTED, 1.), value);
+    ui.slider(id, rect(r.x + 201., r.y + 8., r.w - 278., 20.), v, tint(RED, 1.), tint(0xcbbd9f, 1.))
+}
+fn panel(ui: &mut Ui, w: f32, h: f32, title: &str) -> Rect {
+    let r = rect((ui.w - w) * 0.5, (ui.h - h) * 0.5, w, h);
+    ui.fill(rect(0., 0., ui.w, ui.h), tint(0x161426, 0.56));
+    card(ui, r);
+    ui.fill(rect(r.x + 2., r.y + 2., w - 4., 73.), tint(INK, 1.));
+    ui.fill(rect(r.x + 3., r.y + 75., w - 6., 3.), tint(GOLD, 1.));
+    ui.text(r.x + 30., r.y + 50., HEAD_F, 30., Align::Left, tint(PAPER, 1.), title);
+    ui.text(r.x + w - 30., r.y + 46., BOLD, 14., Align::Right, tint(GOLD, 1.), "ELDORIA");
+    r.inset(30.)
+}
+fn pct(v: f32) -> String { format!("{:.0} %", v * 100.) }
+
+impl App {
+    pub(super) fn save_game(p: &mut Play) -> bool {
+        if p.retired || p.fallen > 0. || !p.men[0].alive { return false; }
+        p.store();
+        p.s.say("at", p.zone_name);
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        p.s.set("played", now as f64);
+        p.s.write()
+    }
+
+    pub(super) fn pause(&mut self, p: &mut Play, input: &Input, fresh: bool) {
+        if p.open == Page::Settings {
+            if self.preferences(input, Some(p)) { p.back(); }
+            return;
+        }
+        let cancel = !fresh && (input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE));
+        let ui = &mut self.ui;
+        if p.open == Page::Exit {
+            let r = panel(ui, 490., 360., "Exit game?");
+            label(ui, r.x, r.y + 86., "Save your progress and close Eldoria?", INK);
+            label(ui, r.x, r.y + 116., self.save_note, RED);
+            if button(ui, rect(r.x, r.y + 140., r.w, 48.), "Save and exit", false, true) {
+                if Self::save_game(p) { self.quit = true; } else { self.save_note = "Save failed. Your game is still open."; }
+            }
+            if button(ui, rect(r.x, r.y + 196., r.w, 44.), "Exit without saving", false, false) {
+                // App::end normally saves on window close. Explicit discard bypasses it.
+                self.quit = true;
+            }
+            if cancel || button(ui, rect(r.x, r.y + 252., r.w, 44.), "Cancel", true, false) { p.back(); }
+            return;
+        }
+        let r = panel(ui, 438., 550., "Paused");
+        ui.text(r.x, r.y + 87., HEAD_F, 20., Align::Left, tint(INK, 1.), &p.s.name);
+        ui.text(r.x + r.w, r.y + 85., BOLD, 14., Align::Right, tint(MUTED, 1.), &format!("Level {}", p.s.level()));
+        let row = |i: f32| rect(r.x, r.y + 111. + i * 64., r.w, 54.);
+        if cancel || button(ui, row(0.), "Return", false, true) { p.close(); }
+        if button(ui, row(1.), "Save", false, false) {
+            self.save_note = if Self::save_game(p) { "Game saved" } else { "Unable to save right now" };
+        }
+        if button(ui, row(2.), "Settings", false, false) { p.go(Page::Settings); }
+        if button(ui, row(3.), "Exit", true, false) {
+            self.save_note = "";
+            p.go(Page::Exit);
+        }
+        let half = (r.w - 8.) * 0.5;
+        if button(ui, rect(r.x, r.y + 382., half, 40.), "Change hero", false, false) {
+            if Self::save_game(p) { p.quit = true; } else { self.save_note = "Unable to save right now"; }
+        }
+        if button(ui, rect(r.x + half + 8., r.y + 382., half, 40.), "Retire hero", false, false) { p.go(Page::Retire); }
+        let note = if self.save_note.is_empty() { "Esc   /   Resume game" } else { self.save_note };
+        ui.text(r.x + r.w * 0.5, r.y + 466., BOLD, 15., Align::Mid, tint(MUTED, 1.), note);
+    }
+pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>) -> bool {
+        let ui = &mut self.ui;
+        let width = (ui.w - 50.).clamp(650., 818.);
+        let r = panel(ui, width, [814., 470., 680.][self.tab as usize], "Settings");
+        let row = |i: f32| rect(r.x, r.y + 130. + i * 44., r.w, 36.);
+        let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 36.);
+        let tabs = rect(r.x, r.y + 66., r.w, 42.);
+        if let Some(tab) = choices(ui, tabs, &["Graphics", "Audio", "Controls"], self.tab) {
+            self.tab = tab;
+            return false;
+        }
+        let old = self.set;
+        let s = &mut self.set;
+        match self.tab {
+            0 => {
+                let active = s.preset();
+                label(ui, r.x, row(0.).y + 23., if active.is_some() { "Graphics preset" } else { "Preset · Custom" }, RED);
+                if let Some(level) = choices(ui, pick(0.), &LEVELS, active.unwrap_or(4)) {
+                    s.graphics = Graphics::preset(level);
+                    s.fine = FINE[level as usize];
+                }
+                let g = &mut s.graphics;
+                let rows: [(&str, &mut u8, &[&str]); 8] = [
+                    ("Anti-aliasing", &mut g.aa, &["Off", "FXAA", "Crisp FXAA"]),
+                    ("Level of detail (LOD)", &mut g.lod, &LEVELS),
+                    ("Lighting", &mut g.lighting, &["Basic", "Cel", "Soft", "Rich"]),
+                    ("Shadows", &mut g.shadows, &["Off", "Hard", "Soft", "Ultra"]),
+                    ("Ambient occlusion", &mut g.occlusion, &["Off", "Low", "High", "Ultra"]),
+                    ("Particles", &mut g.particles, &LEVELS),
+                    ("Water", &mut g.water, &LEVELS),
+                    ("Surface detail", &mut g.surfaces, &LEVELS),
+                ];
+                for (i, (name, value, names)) in rows.into_iter().enumerate() {
+                    let i = i as f32 + 1.;
+                    label(ui, r.x, row(i).y + 23., name, INK);
+                    if let Some(v) = choices(ui, pick(i), names, *value) { *value = v; }
+                }
+                let value = pct(scale(s.fine));
+                if adjust(ui, row(9.), 702, "Render scale", &mut s.fine, &value) {
+                    s.fine = (s.fine * 40.).round() / 40.;
+                    if (s.fine - 0.5).abs() < 0.03 { s.fine = 0.5; }
+                }
+                let value = pct(s.ink * 2.);
+                adjust(ui, row(10.), 703, "Ink outlines", &mut s.ink, &value);
+                label(ui, r.x, row(11.).y + 23., "Display", INK);
+                if let Some(mode) = choices(ui, pick(11.), &["Windowed", "Fullscreen"], s.full as u8) {
+                    s.full = mode != 0;
+                }
+                let (w, h) = self.size;
+                let k = scale(s.fine);
+                label(ui, r.x, row(12.).y + 17., &format!("3D resolution   {} × {}   /   UI   {w} × {h}", (w as f32 * k) as u32, (h as f32 * k) as u32), MUTED);
+            }
+            1 => {
+                for (i, (name, v)) in [("Master volume", &mut s.volume), ("Music", &mut s.music), ("Effects & voices", &mut s.effects), ("Interface", &mut s.interface)].into_iter().enumerate() {
+                    let value = pct(*v);
+                    adjust(ui, row(i as f32 * 1.15), 710 + i as u64, name, v, &value);
+                }
+            }
+            _ => {
+                let speed = s.sensitivity.unwrap_or_else(|| play.as_ref().map_or(1., |p| p.s.f("sens")));
+                let mut value = ((speed - 0.2) / 2.3).clamp(0., 1.);
+                if adjust(ui, row(0.), 720, "Mouse sensitivity", &mut value, &pct(speed)) {
+                    let speed = 0.2 + value * 2.3;
+                    s.sensitivity = Some(speed);
+                    if let Some(p) = play.as_mut() { p.s.set("sens", speed as f64); }
+                }
+                label(ui, r.x, row(1.).y + 23., "Invert vertical look", INK);
+                if let Some(v) = choices(ui, pick(1.), &["Off", "On"], s.invert as u8) { s.invert = v != 0; }
+                if let Some(p) = play.as_mut() {
+                    label(ui, r.x, row(2.).y + 23., "Camera", INK);
+                    if let Some(v) = choices(ui, pick(2.), &["Third person", "First person"], p.first as u8) { p.first = v != 0; }
+                }
+                let keys = [
+                    ("W A S D", "Move"), ("E / O", "Interact / alternate"),
+                    ("Space", "Jump or flip"), ("Y / 9", "Horse / umbrella"),
+                    ("Shift / F", "Sprint / dodge"), ("1–4", "Potions"),
+                    ("LMB / RMB", "Attack / skill"), ("5 / 6 / 7", "Eat / camp / drink"),
+                    ("Z X C R G V T", "Skills"), ("I / K / B", "Stats / skills / bag"),
+                    ("Q", "Ultimate"), ("J / P / M", "Journal / party / map"),
+                    ("U / Wheel", "View / zoom"), ("F11", "Fullscreen"),
+                    ("Backspace", "Back"), ("Esc", "Close / pause"),
+                ];
+                for (i, (key, action)) in keys.iter().enumerate() {
+                    let x = r.x + (i % 2) as f32 * r.w * 0.5;
+                    let y = row(3.).y + 32. + (i / 2) as f32 * 31.;
+                    label(ui, x, y, key, RED);
+                    label(ui, x + 117., y, action, INK);
+                }
+            }
+        }
+        let back = button(ui, rect(r.x + r.w - 142., r.y + r.h - 44., 142., 44.), "Back", false, true)
+            || input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE);
+        label(ui, r.x, r.y + r.h - 16., "Changes apply immediately", MUTED);
+        if old.full != s.full { self.win.fullscreen(); }
+        if old.volume != s.volume { self.audio.volume(s.volume); }
+        if *s != old || back { s.write(); }
+        back
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn quality_settings_round_trip_and_accept_old_files() {
+        let old = Settings::parse("volume 0\nfine 0.5\nink 0.25\nfull 1\nsens NaN\n");
+        assert_eq!((old.volume, old.ink, old.full, old.sensitivity), (0., 0.25, true, None));
+        assert_eq!(old.preset(), Some(2));
+        for q in 0..4 {
+            let mut s = Settings { graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
+            assert_eq!(s.preset(), Some(q));
+            s.graphics.lod = (q + 1) % 4;
+            assert_eq!(s.preset(), None);
+            assert_eq!(Settings::parse(&s.text()), s);
+        }
+        let bad = Settings::parse("lod 700\naa 3\nfine NaN\nshadows -1\n");
+        assert_eq!((bad.graphics.lod, bad.graphics.aa, bad.fine, bad.graphics.shadows), (3, 2, 0.5, 0));
+    }
+}

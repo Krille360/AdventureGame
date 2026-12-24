@@ -21,44 +21,9 @@ use ink::ui::*;
 use ink::*;
 use std::rc::Rc;
 
-/// What belongs to the computer and not to a hero.
-struct Settings {
-    volume: f32,
-    music: f32,
-    /// How finely the picture is drawn, from half the window to a half more.
-    fine: f32,
-    ink: f32,
-    full: bool,
-}
-const SETTINGS: [&str; 4] = ["volume", "music", "fine", "ink"];
-impl Settings {
-    fn file() -> std::path::PathBuf {
-        data_dir().join("settings.txt")
-    }
-    fn read() -> Settings {
-        let mut s = Settings { volume: 0.8, music: 0.6, fine: 0.5, ink: 0.5, full: false };
-        for l in std::fs::read_to_string(Self::file()).unwrap_or_default().lines() {
-            let Some((k, v)) = l.split_once(' ') else { continue };
-            let Some(n) = v.parse::<f32>().ok().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0)) else { continue };
-            match k {
-                "volume" => s.volume = n,
-                "music" => s.music = n,
-                "fine" => s.fine = n,
-                "ink" => s.ink = n,
-                "full" => s.full = n > 0.5,
-                _ => {}
-            }
-        }
-        s
-    }
-    fn write(&self) {
-        let _ = std::fs::create_dir_all(data_dir());
-        let _ = std::fs::write(Self::file(), format!("volume {}\nmusic {}\nfine {}\nink {}\nfull {}\n", self.volume, self.music, self.fine, self.ink, self.full as u8));
-    }
-    fn all(&mut self) -> [&mut f32; 4] {
-        [&mut self.volume, &mut self.music, &mut self.fine, &mut self.ink]
-    }
-}
+mod settings;
+use settings::Settings;
+
 /// How finely the picture is drawn: the middle is exactly the size of the window.
 pub fn scale(fine: f32) -> f32 {
     if fine < 0.5 { lerp(0.5, 1.0, fine * 2.0) } else { lerp(1.0, 1.6, (fine - 0.5) * 2.0) }
@@ -73,6 +38,8 @@ struct App {
     assets: Rc<Assets>,
     set: Settings,
     setting: bool,
+    tab: u8,
+    save_note: &'static str,
     stage: Stage,
     lobby: Lobby,
     /// The world, made ready while one chooses a hero.
@@ -115,7 +82,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), setting: false, stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
+        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), setting: false, tab: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -133,10 +100,10 @@ impl App {
     }
     fn begin(&mut self, mut s: Save) {
         let Some(w) = self.world.take() else { return };
-        for (k, v) in SETTINGS.iter().zip(self.set.all()) {
-            s.set(k, (*v as f64).max(1e-6));
+        if let Some(sens) = self.set.sensitivity {
+            s.set("sens", sens as f64);
         }
-        s.set("full", self.set.full as u32 as f64);
+        self.save_note = "";
         self.stage.forget(&mut self.ui, "card.");
         self.play = Some(Box::new(Play::new(s, w, self.assets.clone())));
         self.hud = Hud::default();
@@ -147,12 +114,7 @@ impl App {
     fn end(&mut self) {
         let Some(mut p) = self.play.take() else { return };
         if !p.retired {
-            p.store();
-            let at = p.zone_name.to_string();
-            p.s.say("at", &at);
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-            p.s.set("played", now as f64);
-            p.s.write();
+            Self::save_game(&mut p);
         }
         self.decor = None;
         // the world is built anew for the next one: this one has tents, shops and felled trees in it
@@ -169,6 +131,7 @@ impl App {
         }
         self.size = self.win.size();
         let (w, h) = self.size;
+        self.r.configure(self.set.graphics);
         self.r.resize(w, h, scale(self.set.fine));
         self.assets.studio.update(dt);
         self.ui.begin(w, h, Mouse { pos: input.pointer, down: input.buttons[0], clicked: input.pressed[0], right: input.pressed[1], wheel: input.wheel });
@@ -180,7 +143,7 @@ impl App {
         }
         self.ui.end();
         if self.ui.sound {
-            self.bank.play(&self.audio, "ui", 1.0, 0.0, 1.0);
+            self.bank.play(&self.audio, "ui", self.set.interface, 0.0, 1.0);
         }
         let grab = !self.free && self.decor.is_none() && self.play.as_ref().is_some_and(|p| p.open == Page::None);
         self.win.grab(grab);
@@ -189,9 +152,6 @@ impl App {
         self.set.full = on;
         self.win.fullscreen();
         self.set.write();
-        if let Some(p) = &mut self.play {
-            p.s.set("full", on as u32 as f64);
-        }
     }
 
     // ---------- before the game ----------
@@ -259,7 +219,10 @@ impl App {
             return;
         }
         if self.setting {
-            return self.settings(input);
+            if self.preferences(input, None) {
+                self.setting = false;
+            }
+            return;
         }
         match self.lobby.roster(&mut self.ui, &mut self.stage) {
             Wish::Play(slot) => {
@@ -270,41 +233,6 @@ impl App {
             Wish::Settings => self.setting = true,
             Wish::Quit => self.quit = true,
             Wish::Nothing => {}
-        }
-    }
-    /// Sound and picture, before anyone has been chosen.
-    fn settings(&mut self, input: &Input) {
-        let ui = &mut self.ui;
-        let r = rect(ui.w * 0.94 - 520.0, ui.h * 0.5 - 215.0, 520.0, 430.0);
-        card(ui, r);
-        ui.text(r.x + 28.0, r.y + 52.0, HEAD_F, 25.0, Align::Left, tint(lobby::INK, 1.0), "Settings");
-        let mut change = false;
-        for (i, (v, t)) in self.set.all().into_iter().zip(["Sound", "Music", "Sharpness", "Ink lines"]).enumerate() {
-            let y = r.y + 88.0 + i as f32 * 58.0;
-            ui.text(r.x + 28.0, y + 8.0, BOLD, 15.0, Align::Left, tint(lobby::INK, 1.0), t);
-            let k = match i { 2 => scale(*v), 3 => *v * 2.0, _ => *v };
-            ui.text(r.x + 492.0, y + 8.0, BODY, 14.0, Align::Right, tint(lobby::INK, 1.0), &format!("{} %", (k * 100.0).round()));
-            change |= ui.slider(700 + i as u64, rect(r.x + 28.0, y + 20.0, 464.0, 18.0), v, tint(lobby::RED, 1.0), tint(0xcbbd9f, 1.0));
-        }
-        let on = self.set.full;
-        let q = rect(r.x + 28.0, r.y + 340.0, 200.0, 42.0);
-        let over = ui.over(q);
-        ui.fill(q, tint(if over { lobby::RED } else { lobby::INK }, 1.0));
-        ui.text(q.x + 100.0, q.y + 26.0, BOLD, 15.0, Align::Mid, tint(lobby::PAPER, 1.0), if on { "Full screen: on" } else { "Full screen: off" });
-        let full = ui.pressed(q);
-        let q = rect(r.x + 392.0, r.y + 340.0, 100.0, 42.0);
-        let over = ui.over(q);
-        ui.fill(q, tint(if over { lobby::INK } else { lobby::RED }, 1.0));
-        ui.text(q.x + 50.0, q.y + 27.0, HEAD_F, 17.0, Align::Mid, tint(lobby::PAPER, 1.0), "Done");
-        if ui.pressed(q) || input.hit.contains(&key::ESC) {
-            self.setting = false;
-            self.set.write();
-        }
-        if full {
-            self.full(!on);
-        }
-        if change {
-            self.audio.volume(self.set.volume);
         }
     }
     fn mirror(&mut self, dt: f32, input: &Input) {
@@ -337,11 +265,20 @@ impl App {
         if input.lost && p.open == Page::None && self.decor.is_none() && p.fallen == 0.0 {
             p.open = Page::Menu;
         }
-        // time stands still while the menu lies open, but not while one reads or shops
-        let halt = matches!(p.open, Page::Menu | Page::Settings | Page::Retire | Page::Crystal(_) | Page::Legend(_));
+        p.graphics = self.set.graphics;
+        p.w.flora.lod = p.graphics.lod;
+        let mut adjusted;
+        let input = if self.set.invert {
+            adjusted = input.clone();
+            adjusted.look[1] *= -1.;
+            &adjusted
+        } else {
+            input
+        };
         if self.decor.is_none() {
             p.control(input, dt);
         }
+        let halt = matches!(p.open, Page::Menu | Page::Settings | Page::Exit | Page::Retire | Page::Crystal(_) | Page::Legend(_));
         if !halt {
             p.update(dt);
         }
@@ -349,20 +286,6 @@ impl App {
         p.aim();
         p.reach_out();
         self.noise(&mut p, dt);
-        // what has been set on the page of settings
-        let mut change = false;
-        for (k, v) in SETTINGS.iter().zip(self.set.all()) {
-            let n = p.s.f(k);
-            change |= (n - *v).abs() > 1e-4;
-            *v = n;
-        }
-        if change {
-            self.audio.volume(self.set.volume);
-            self.set.write();
-        }
-        if p.s.on("full") != self.set.full {
-            self.full(!self.set.full);
-        }
         if let Page::Decor(l) = p.open {
             p.open = Page::None;
             p.trail.clear();
@@ -376,6 +299,8 @@ impl App {
         if !self.blind {
             self.draw(&mut p, input, dt);
         }
+        // The exit dialogue has already saved or explicitly discarded the changes.
+        if self.quit { return; }
         if p.quit {
             self.play = Some(p);
             return self.end();
@@ -401,13 +326,29 @@ impl App {
         if self.decor.is_some() {
             return;
         }
+        // A modal gets the pointer before the HUD so clicks cannot activate a quick slot.
+        if matches!(p.open, Page::Menu | Page::Settings | Page::Exit) {
+            self.free = false;
+            let fresh = self.was == Page::None;
+            if fresh {
+                self.save_note = "";
+                self.desk.closed();
+            }
+            self.was = p.open.clone();
+            self.pause(p, input, fresh);
+            if p.open == Page::None { self.was = Page::None; }
+            return;
+        }
         let me = fighter::attire(&p.men[0].look, p.men[0].cls.id, p.men[0].tiers[1]);
         let mut bare = me;
         bare.extra.helm = false;
         self.stage.want("face", &bare, "", 0, Shot2::Bust);
         self.atlas.update(&mut self.ui, p.men[0].pos, p.deep.as_ref());
         match self.hud.draw(&mut self.ui, p, dt, self.free) {
-            Push::Go(q) => p.go(q),
+            Push::Go(q) => {
+                p.go(q);
+                if p.open == Page::Menu { self.save_note = ""; }
+            }
             Push::Quick(i) => p.quick(i),
             Push::Eat => p.eat_best(),
             Push::Camp => p.open = Page::Camp,
@@ -444,7 +385,7 @@ impl App {
         } else if self.desk.typing.is_none() && !fresh {
             let must = matches!(p.open, Page::Crystal(_) | Page::Legend(_));
             if hit(key::ESC) && !must {
-                p.close();
+                if p.open == Page::Retire { p.back(); } else { p.close(); }
                 self.free = false;
             } else if hit(key::BACKSPACE) && !p.trail.is_empty() {
                 p.back();
@@ -496,14 +437,14 @@ impl App {
         };
         for (n, at, k, rate) in std::mem::take(&mut p.out) {
             if let Some((g, pan)) = place(at, 13.0) {
-                self.bank.play(&self.audio, n, g * k, pan, rate);
+                self.bank.play(&self.audio, n, g * k * self.set.effects, pan, rate);
             }
         }
         for (who, what, at, size) in std::mem::take(&mut p.cries) {
             let big = who == "dragon";
             if let Some((g, pan)) = place(Some(at), if big { 34.0 } else { 13.0 }) {
                 let k = if !big { 1.0 } else { match what { "snore" => 0.9, "growl" => 1.45, "chuff" => 1.27, "yawn" => 1.45, _ => 2.1 } };
-                self.bank.cry(&self.audio, who, what, g * k, pan, size);
+                self.bank.cry(&self.audio, who, what, g * k * self.set.effects, pan, size);
             }
         }
         self.ear_t -= dt;
@@ -538,7 +479,7 @@ impl App {
             self.fire_t = r(0.25, 0.7);
             if let Some((q, _)) = p.fires().find(|f| (f.0 - me).flat() < 12.0) {
                 if let Some((g, pan)) = place(Some(q), 13.0) {
-                    self.bank.play(&self.audio, "crackle", g * 0.7, pan, 1.0);
+                    self.bank.play(&self.audio, "crackle", g * 0.7 * self.set.effects, pan, 1.0);
                 }
             }
         }
@@ -548,7 +489,7 @@ impl App {
             self.bird_t = if night { r(5.0, 14.0) } else { r(1.2, if self.ear.city { 7.0 } else { 5.0 }) };
             let sea = self.ear.water < 20.0 && !self.ear.city && r(0.0, 1.0) < 0.6;
             let pan = r(-0.7, 0.7);
-            self.bank.play(&self.audio, if sea { "gull" } else if night { "owl" } else { "bird" }, r(0.2, 0.7), pan, 1.0);
+            self.bank.play(&self.audio, if sea { "gull" } else if night { "owl" } else { "bird" }, r(0.2, 0.7) * self.set.effects, pan, 1.0);
         }
     }
     fn mood(&self, p: &Play) -> &'static str {

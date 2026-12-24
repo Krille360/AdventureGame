@@ -251,7 +251,7 @@ pub fn bake(l: Vec<Vec<Clay>>) -> Vec<Arc<Oven>> {
             while let Some((oven, clay)) = { let j = jobs.lock().unwrap().pop(); j } {
                 let make = |k: f32| clay.iter().enumerate().map(|(i, c)| c.bake(k, ((i * 41 + 7) & 127) as u8)).collect::<Vec<_>>();
                 let t = std::time::Instant::now();
-                let s = Arc::new([make(1.0), make(2.5)]);
+                let s = Arc::new([make(0.88), make(2.5)]);
                 if std::env::var("COUNT").is_ok() {
                     eprintln!("baked in {:?}", t.elapsed());
                 }

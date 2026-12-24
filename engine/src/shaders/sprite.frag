@@ -1,3 +1,4 @@
+uniform float uParticles;
 in vec2 vUv;
 in vec4 vCol;
 layout(location=0) out vec4 oCol;
@@ -21,5 +22,18 @@ void main(){
     else m=step(length(v*vec2(1.,2.6)),.62);
     if(m<.5) discard;
   } else m=k==1.?smoothstep(.5,.0,abs(vUv.x)*abs(vUv.y)*9.+l*.5):smoothstep(1.,.2,abs(vUv.y))*(1.-abs(vUv.x));
+  if(uParticles>1.5){
+    if(k==0.){
+      float wisps=noise(vUv*6.4+c.xy*11.);
+      m*=.72+.28*wisps;
+      c*=.93+.18*wisps;
+    } else if(k==1.){
+      float halo=exp(-5.3*l*l);
+      m=max(m,.51*halo);
+      c+=vec3(.62,.42,.18)*exp(-25.*l*l);
+    } else if(k==2.){
+      m*=1.-smoothstep(.45,1.,abs(vUv.x));
+    }
+  }
   if(m*a<.01) discard; oCol=vec4(c,a*m); oNorm=vec4(0.);
 }

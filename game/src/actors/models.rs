@@ -651,7 +651,8 @@ impl Puppet {
             Some(r) => self.m.iter().zip(&r.inv).map(|(m, i)| *m * *i).collect(),
             None => self.m.iter().zip(&self.model.world).map(|(m, w)| *m * Mat4::at(-*w)).collect(),
         };
-        let far = (s.focus - centre).len() > 22.0 * self.scale.max(1.0) + self.height() * 4.0;
+        let reach = [12., 18., 26., 40.][s.graphics.lod.min(3) as usize];
+        let far = (s.focus - centre).len() > reach * self.scale.max(1.0) + self.height() * 4.0;
         s.figures.push(Figure { mesh: &self.mesh[far as usize], bones, face: None, mood: [1.0, 1.0, 0.0, 0.0], flash, centre, radius: (self.height() * 1.6).max(3.0) });
     }
 }

@@ -35,7 +35,7 @@ impl Studio {
                 let i = (0..q.len()).max_by_key(|i| (q[*i].0, *i)).unwrap();
                 let (k, l) = q.remove(i);
                 drop(q);
-                let d = Draft::new(l, [2.3, 1.7, 1.2][k as usize]);
+                let d = Draft::new(l, [2.3, 1.55, 0.96][k as usize]);
                 if give.send((k, d)).is_err() {
                     return;
                 }
@@ -73,7 +73,7 @@ impl Studio {
         self.time.set(self.time.get() + dt);
         if let Ok((k, d)) = self.made.try_recv() {
             self.asked.borrow_mut().retain(|l| l.1 != d.asked);
-            let c = Rc::new(d.finish([224, 384, 640][k as usize]));
+            let c = Rc::new(d.finish([224, 448, 896][k as usize]));
             self.done.borrow_mut().push((c, self.time.get()));
         }
         let mut d = self.done.borrow_mut();

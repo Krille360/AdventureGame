@@ -41,9 +41,12 @@ fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f3
             let down = side.cross(tilt);
             let s = size * r.range(0.75, 1.25);
             let tone = Rgb(128, 128, 128).lit(0.80 + 0.26 * (u * 0.5 + 0.5) + r.range(-0.07, 0.07));
+            let vein = (n * 0.72 + tilt * 0.28).norm();
             let i = b.verts.len() as u32;
             for (x, y) in [(0.0, 1.0), (0.62, 0.0), (0.0, -1.15), (-0.62, 0.0)] {
-                b.verts.push(vert(p + side * (x * s) + down * (y * s), n, tone, mat::LEAVES, b.part));
+                let normal = (vein + side * (x * 0.31)).norm();
+                let fold = tilt * (s * 0.16 * x.abs());
+                b.verts.push(vert(p + side * (x * s) + down * (y * s) - fold, normal, tone.lit(1.0 - y * 0.09), mat::LEAVES, b.part));
             }
             b.idx.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
         }
@@ -71,6 +74,10 @@ fn shape(k: Kind, near: bool) -> Builder {
         Kind::Broad => {
             trunk(&mut b, 3.9, 0.30, bark(0x7a5648));
             if near {
+                for i in 0..6 {
+                    let dir = Vec3::heading(i as f32 * TAU / 6.);
+                    b.next().bar(dir * 0.15 + Vec3::Y * 0.45, dir * 0.84 - Vec3::Y * 0.07, 0.15, 0.04, 6, bark(0x684339), mat::WOOD);
+                }
                 b.next().bar(v3(0., 2.4, 0.), v3(1.1, 3.6, 0.3), 0.13, 0.07, 5, bark(0x7a5648), mat::WOOD);
                 b.next().bar(v3(0., 2.7, 0.), v3(-1.0, 3.7, -0.5), 0.12, 0.06, 5, bark(0x7a5648), mat::WOOD);
             }
@@ -149,7 +156,8 @@ fn tuft(flower: bool) -> Builder {
         let green = |k: f32| if flower { hex(0x6a9a4a).lit(k) } else { Rgb(128, 128, 128).lit(k) };
         let stem = if flower { mat::CLOTH } else { mat::LEAVES };
         for (p, k) in [(o - side, 0.80), (o + side, 0.80), (o + lean * 0.4 - side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean * 0.4 + side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean + v3(0., h, 0.), 1.16)] {
-            b.verts.push(vert(p, Vec3::Y, green(k), stem, 0));
+            let normal = (Vec3::Y - lean * (k * 2.7) + (p - o) * 0.45).norm();
+            b.verts.push(vert(p, normal, green(k), stem, 0));
         }
         b.idx.extend([i0, i0 + 1, i0 + 2, i0 + 2, i0 + 1, i0 + 3, i0 + 2, i0 + 3, i0 + 4]);
         if flower {
@@ -231,6 +239,7 @@ pub struct Flora {
     blades: [usize; 2],
     city: Vec<[f32; 2]>,
     pub reach: f32,
+    pub lod: u8,
 }
 fn free(x: f64, z: f64, gap: f64, s: &Solids) -> bool {
     if road(x, z) <= gap || in_city(x as f32, z as f32, 7.0) || s.blocked(x as f32, z as f32, 2.0) {
@@ -259,6 +268,7 @@ impl Flora {
             blades: [0; 2],
             city,
             reach: 300.0,
+            lod: 2,
         }
     }
     fn sow(&self, i: i32, j: i32, solids: &mut Solids) -> Vec<Plant> {
@@ -385,6 +395,7 @@ impl Flora {
                 self.tiles.insert(k, l);
             }
         }
+        let lod = self.lod.min(3) as usize;
         let mut lists: Vec<[Vec<Inst>; 2]> = (0..KINDS.len()).map(|_| [Vec::new(), Vec::new()]).collect();
         for (k, l) in &self.tiles {
             if (k.0 - t(p.x)).abs() > n || (k.1 - t(p.z)).abs() > n {
@@ -393,7 +404,7 @@ impl Flora {
             for q in l.iter().filter(|q| !q.gone) {
                 let d = (q.at.pos - p).flat();
                 if d < self.reach && (q.kind != Kind::Bush || d < 170.0) && (q.kind != Kind::Glowcap || d < 95.0) {
-                    lists[q.kind as usize][(d > 62.0) as usize].push(q.at);
+                    lists[q.kind as usize][(d > [32., 48., 70., 96.][lod]) as usize].push(q.at);
                 }
             }
         }
@@ -403,7 +414,7 @@ impl Flora {
             self.counts[k] = [l[0].len(), l[1].len()];
         }
         let f = |v: f32| (v / PATCH).floor() as i32;
-        let r = 5;
+        let r = [3, 4, 5, 7][lod];
         let mut l = [Vec::new(), Vec::new()];
         for i in f(p.x) - r..=f(p.x) + r {
             for j in f(p.z) - r..=f(p.z) + r {

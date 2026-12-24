@@ -5,7 +5,30 @@ use crate::math::*;
 use crate::mesh::{Inst, INSTANCE};
 
 const COMMON: &str = include_str!("shaders/common.glsl");
-const SHADOW: u32 = 3072;
+/// Quality is chosen once per view, including the character mirror and split screen.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Graphics {
+    pub aa: u8,
+    pub lod: u8,
+    pub lighting: u8,
+    pub shadows: u8,
+    pub particles: u8,
+    pub water: u8,
+    pub surfaces: u8,
+    pub occlusion: u8,
+}
+impl Graphics {
+    pub fn preset(level: u8) -> Self {
+        let q = level.min(3);
+        Self { aa: q.min(2), lod: q, lighting: q, shadows: q, particles: q, water: q, surfaces: q, occlusion: q }
+    }
+    fn shadow_size(self) -> u32 {
+        [1, 1536, 3072, 4096][self.shadows.min(3) as usize]
+    }
+}
+impl Default for Graphics {
+    fn default() -> Self { Self::preset(2) }
+}
 const NEAR: f32 = 0.12;
 const FAR: f32 = 1400.0;
 
@@ -91,6 +114,7 @@ pub struct Scene<'a> {
     pub marks: (Vec<Mark>, Vec<u32>),
     /// Middle of the shadows, usually the hero.
     pub focus: Vec3,
+    pub graphics: Graphics,
 }
 
 pub struct Renderer {
@@ -107,6 +131,7 @@ pub struct Renderer {
     post: Program,
     smooth: Program,
     shadow: Target,
+    graphics: Graphics,
     scene: Target,
     mid: Target,
     quad: Mesh,
@@ -199,7 +224,8 @@ impl Renderer {
             rune: runes(),
             post: Program::new("post", full, &format!("{COMMON}{}", include_str!("shaders/post.frag"))),
             smooth: Program::new("smooth", full, include_str!("shaders/smooth.frag")),
-            shadow: Target::new(vec![], Some(Texture::new(SHADOW, SHADOW, Kind::Depth, None, true, false).compare())),
+            graphics: Graphics::default(),
+            shadow: Self::shadow_map(Graphics::default().shadow_size()),
             scene,
             mid,
             quad: Mesh::new(&quad, &[0, 1, 2, 0, 2, 3], &[Attr::F32(0, 3)]).instanced::<Inst>(&INSTANCE),
@@ -212,6 +238,15 @@ impl Renderer {
             view: Mat4::ID,
             count: Default::default(),
         }
+    }
+    fn shadow_map(size: u32) -> Target {
+        Target::new(vec![], Some(Texture::new(size, size, Kind::Depth, None, true, false).compare()))
+    }
+    pub fn configure(&mut self, graphics: Graphics) {
+        if self.shadow.w != graphics.shadow_size() {
+            self.shadow = Self::shadow_map(graphics.shadow_size());
+        }
+        self.graphics = graphics;
     }
     fn targets(w: u32, h: u32) -> (Target, Target) {
         let t = |k, s| Texture::new(w.max(1), h.max(1), k, None, s, false);
@@ -297,26 +332,31 @@ impl Renderer {
         let mut turn = Mat4::look(e.sun, Vec3::ZERO);
         (turn.0[12], turn.0[13], turn.0[14]) = (0.0, 0.0, 0.0);
         let mut c = turn.dir(s.focus);
-        let step = 2.0 * r / SHADOW as f32;
+        let step = 2.0 * r / self.shadow.w as f32;
         c = v3((c.x / step).floor() * step, (c.y / step).floor() * step, c.z);
         let sv = Mat4::ortho(r, r, -160.0, 160.0) * Mat4::at(-c) * turn;
         gl::enable(gl::DEPTH_TEST);
         gl::depth_func(0x0203);
         gl::depth_mask(1);
         gl::disable(gl::BLEND);
-        self.shadow.bind();
-        gl::clear(0x100);
-        gl::enable(gl::OFFSET);
-        gl::polygon_offset(1.6, 2.5);
-        self.solid(s, [&self.dark[0], &self.dark[1], &self.dark[2]], &sv, e, true);
-        gl::disable(gl::OFFSET);
+        let gfx = self.graphics;
+        if gfx.shadows != 0 {
+            self.shadow.bind();
+            gl::clear(0x100);
+            gl::enable(gl::OFFSET);
+            gl::polygon_offset(1.6, 2.5);
+            self.solid(s, [&self.dark[0], &self.dark[1], &self.dark[2]], &sv, e, true);
+            gl::disable(gl::OFFSET);
 
+        }
         self.scene.bind();
         gl::clear_color(0.0, 0.0, 0.0, 0.0);
         gl::clear(0x4100);
         self.shadow.depth.as_ref().unwrap().bind(0);
         for p in [&self.fixed, &self.figure, &self.crowd] {
             Self::light(p, e, cam.eye);
+            p.float("uLighting", gfx.lighting as f32).float("uShadows", gfx.shadows as f32)
+                .float("uSurfaces", gfx.surfaces as f32).float("uWater", gfx.water as f32);
             p.int("uShadow", 0).int("uFace", 1).mat("uShadowMat", &sv).float("uWet", e.wet);
             let mut l = [[0f32; 4]; 8];
             l.iter_mut().zip(&e.lamps).for_each(|(a, b)| *a = *b);
@@ -335,7 +375,7 @@ impl Renderer {
         gl::color_mask_i(1, 0, 0, 0, 0);
         if !s.water.is_empty() {
             Self::light(&self.water, e, cam.eye);
-            self.water.mat("uView", &view).mat("uModel", &Mat4::ID);
+            self.water.float("uWater", gfx.water as f32).float("uRain", e.wet).mat("uView", &view).mat("uModel", &Mat4::ID);
             s.water.iter().for_each(|m| m.draw());
         }
         if !s.glass.is_empty() {
@@ -356,7 +396,7 @@ impl Renderer {
         if !s.sprites.is_empty() {
             let f = (cam.to - cam.eye).norm();
             let right = f.cross(Vec3::Y).norm();
-            self.sprite.bind().mat("uView", &view).vec3("uRight", right).vec3("uUp", right.cross(f));
+            self.sprite.bind().float("uParticles", gfx.particles as f32).mat("uView", &view).vec3("uRight", right).vec3("uUp", right.cross(f));
             self.quad.fill_instances(&s.sprites);
             self.quad.draw_many(s.sprites.len());
         }
@@ -369,7 +409,7 @@ impl Renderer {
         self.scene.colour[1].bind(1);
         self.scene.depth.as_ref().unwrap().bind(2);
         self.post.bind().int("uCol", 0).int("uNorm", 1).int("uDepth", 2).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
-        self.post.float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt).float("uSpeed", e.speed).float("uDim", e.dim).float("uTime", e.time);
+        self.post.float("uAO", gfx.occlusion as f32).float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt).float("uSpeed", e.speed).float("uDim", e.dim).float("uTime", e.time);
         self.full();
         match &self.out {
             Some(t) => t.bind(),
@@ -379,7 +419,7 @@ impl Renderer {
             },
         }
         self.mid.colour[0].bind(0);
-        self.smooth.bind().int("uCol", 0).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
+        self.smooth.bind().float("uAA", gfx.aa as f32).int("uCol", 0).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
         self.full();
     }
     /// Whatever is drawn next goes straight to the window.

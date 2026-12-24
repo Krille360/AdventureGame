@@ -93,6 +93,7 @@ pub enum Page {
     None,
     Menu,
     Settings,
+    Exit,
     Retire,
     Bag,
     Journal,
@@ -173,6 +174,7 @@ pub struct Notice {
 pub type Heard = (&'static str, Option<Vec3>, f32, f32);
 
 pub struct Play {
+    pub graphics: ink::render::Graphics,
     pub s: Save,
     pub w: World,
     pub a: Rc<assets::Assets>,
@@ -288,6 +290,7 @@ impl Play {
         let sky = needs::Weather::new(&s);
         let brains = brain::Brains::load(&s);
         let mut p = Play {
+            graphics: Default::default(),
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,

@@ -221,14 +221,12 @@ impl Save {
     pub fn free_slot() -> Option<u32> {
         (0..12).find(|i| !Save::file(*i).exists())
     }
-    pub fn write(&self) {
+    pub fn write(&self) -> bool {
         let _ = std::fs::create_dir_all(platform::data_dir());
         // to a new file first, so that a power cut cannot take the old one along
         let to = Save::file(self.slot);
         let tmp = to.with_extension("new");
-        if std::fs::write(&tmp, self.text()).is_ok() {
-            let _ = std::fs::rename(&tmp, to);
-        }
+        std::fs::write(&tmp, self.text()).and_then(|_| std::fs::rename(&tmp, to)).is_ok()
     }
     /// A dead hero leaves a line in the book of the fallen and nothing else.
     pub fn bury(&self, by: &str) {

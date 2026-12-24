@@ -191,7 +191,7 @@ impl Play {
     pub fn scene<'a>(&'a self, eye: Vec3) -> Scene<'a> {
         let me = &self.men[0];
         let deep = me.pos.x > DEPTH;
-        let mut s = Scene { focus: if self.showing.is_some() { self.view.cam.to } else { me.pos }, ..Default::default() };
+        let mut s = Scene { graphics: self.graphics, focus: if self.showing.is_some() { self.view.cam.to } else { me.pos }, ..Default::default() };
         self.w.draw(&mut s, eye, self.time, self.night, deep);
         if let Some(d) = &self.deep {
             self.dungeon(&mut s, d, eye);
@@ -254,6 +254,15 @@ impl Play {
         }
         self.camping(&mut s);
         self.fx.draw(&mut s, eye);
+        // Keep readable icons and all ground warnings even at the lowest budget.
+        if self.graphics.particles < 2 {
+            let stride = if self.graphics.particles == 0 { 4 } else { 2 };
+            let mut count = 0;
+            s.sprites.retain(|v| {
+                count += 1;
+                v.yaw >= 30. || count % stride == 1
+            });
+        }
         self.falling(&mut s, eye);
         s
     }
@@ -381,6 +390,7 @@ impl Play {
     /// Rain and snow in a box that follows the camera.
     fn falling(&self, s: &mut Scene, eye: Vec3) {
         let k = self.sky.rain;
+        let density = [0.25, 0.6, 1., 1.65][self.graphics.particles.min(3) as usize];
         if k < 0.03 || self.sky.inside {
             return;
         }
@@ -391,7 +401,7 @@ impl Play {
         let dim = 1.0 - self.night * 0.5;
         let c = |v: f32| (v * dim) as u8;
         let wrap = |a: f32, v: f32, e: f32, w: f32| (((a as f64 + v as f64 * t - e as f64) % w as f64 + w as f64) % w as f64) as f32 - w / 2.0 + e;
-        for _ in 0..(n as f32 * k.min(1.0)) as usize {
+        for _ in 0..(n as f32 * k.min(1.0) * density) as usize {
             let (a, b, h, j) = (r.f() * 26.0, r.f() * 26.0, r.f() * 14.0, r.f());
             let p = v3(wrap(a, self.wind.x * drift, eye.x, 26.0), wrap(h, fall, eye.y, 14.0), wrap(b, self.wind.z * drift, eye.z, 26.0));
             let d = (p - eye).flat();
@@ -406,7 +416,7 @@ impl Play {
         }
         // rings where drops hit the ground
         let mut ring = Rng::new((self.time * 9.0) as u32 * 31 + 5);
-        for _ in 0..(34.0 * k) as usize {
+        for _ in 0..(34.0 * k * density) as usize {
             let (a, d) = (ring.f() * TAU, 1.5 + ring.f().powf(0.6) * 11.0);
             let (x, z) = (self.men[0].pos.x + a.sin() * d, self.men[0].pos.z + a.cos() * d);
             let y = self.w.solids.height(x, z).max(WATER) + 0.03;

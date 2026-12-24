@@ -10,8 +10,13 @@ vec3 sky(vec3 d){
   if(d.y>.015){
     vec2 p=d.xz/(d.y+.12)*1.5+uTime*.006;
     float n=noise(p)*.55+noise(p*2.3+7.)*.3+noise(p*5.1)*.15;
-    float g=.52-uCloud*.34, k=smoothstep(g,g+.08,n)*smoothstep(.015,.16,d.y);
+    float feather=noise(p*10.4+uTime*.019);
+    n+=(feather-.5)*.047;
+    float g=.52-uCloud*.34, k=smoothstep(g-.035,g+.10,n)*smoothstep(.015,.16,d.y);
     vec3 lit=mix(uSkyLow*1.12+.08,vec3(1.),.55*(1.-uNight)), low=mix(uSkyLow,uShade,.35);
+    float silver=pow(s,9.)*(1.-smoothstep(.015,.14,abs(n-g)))*(1.-uNight);
+    lit+=uSunCol*silver*.53;
+    low*=.91+.14*feather;
     c=mix(c,mix(low,lit,smoothstep(g+.04,g+.16+uCloud*.25,n)*(1.-uCloud*.35)),k*mix(.92,.45,uNight));
     if(uNight>.2){ vec2 q=d.xz/(d.y+.3)*90.; float st=step(.9965,hash(floor(q)))*smoothstep(.5,.1,length(fract(q)-.5)); c+=st*uNight*(1.-k); }
   }

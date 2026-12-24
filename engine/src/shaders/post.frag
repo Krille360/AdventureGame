@@ -2,10 +2,28 @@ in vec2 vUv;
 out vec4 oCol;
 uniform sampler2D uCol, uNorm, uDepth;
 uniform vec2 uPx;
+uniform float uAO;
 uniform float uNear, uFar, uInk, uHurt, uSpeed, uDim;
 float lin(vec2 p){ float z=texture(uDepth,p).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 void main(){
   vec4 c4=texture(uCol,vUv); vec3 c=c4.rgb; float d=lin(vUv); vec4 n=texture(uNorm,vUv);
+  // Paired samples cancel first-order depth slope. Reject unrelated
+  // silhouettes and the sky instead of putting a halo behind the hero.
+  if(uAO>.5 && d<70. && c4.a>.1 && n.a>.016){
+    float radius=clamp(.19/(d*uPx.y),3.,32.);
+    float obscured=0.;
+    int pairs=uAO>2.5?8:(uAO>1.5?5:3);
+    for(int i=0;i<pairs;i++){
+      float t=(float(i)+.5)/float(pairs);
+      float a=float(i)*2.399963;
+      vec2 off=vec2(cos(a),sin(a))*uPx*radius*(.18+.82*t);
+      float left=d-lin(vUv-off), right=d-lin(vUv+off);
+      float reach=.03+.24*t;
+      float weight=1.-smoothstep(reach,reach*2.,max(abs(left),abs(right)));
+      obscured+=weight*smoothstep(.002+.001*d,.003+reach*.52,left+right);
+    }
+    c*=1.-vec3(.42,.46,.49)*obscured/float(pairs)*(1.-smoothstep(23.,70.,d))*c4.a;
+  }
   // ink where the depth jumps, the surface folds or one part meets another
   float w=mix(1.25,.7,smoothstep(8.,70.,d))*uInk, e=0., g=0., id=0.;
   bool leaf=n.a>0.&&n.a<.016;
@@ -15,13 +33,13 @@ void main(){
     g=max(g,1.-dot(n.xyz*2.-1.,m.xyz*2.-1.)); if(m.a>0.&&n.a>0.) id=max(id,step(.004,abs(m.a-n.a))); }
   e=smoothstep(.008,.022,abs(slope)/max(near,.3)/(1.+near*.03));
   float ink=max(e,max(smoothstep(.75,1.1,g)*.7,id*.85))*(1.-smoothstep(60.,170.,near));
-  if(n.a==0.) ink=0.; ink*=c4.a;
+  if(n.a==0.||uInk<=.001) ink=0.; ink*=c4.a;
   vec3 dark=c*.22+vec3(.035,.022,.05);
   c=mix(c,dark,ink*.88);
   float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=c*(1.+c*.12)/(1.+c*.10);
   vec2 q=vUv-.5; c*=1.-dot(q,q)*.34; c=mix(c,vec3(.55,.05,.06),uHurt*smoothstep(.25,.75,length(q)));
   if(uSpeed>.01){ float a=atan(q.y,q.x)*14.; c+=uSpeed*.35*smoothstep(.62,.95,noise(vec2(a,floor(uTime*18.)*7.)))*smoothstep(.28,.62,length(q)); }
   c*=1.-uDim*.55;
-  c+=(noise(gl_FragCoord.xy*.7)-.5)*.018;
+  c+=(noise(gl_FragCoord.xy*.7)-.5)*.007;
   oCol=vec4(c,1.);
 }

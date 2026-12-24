@@ -362,7 +362,7 @@ impl Person {
         bones.extend(self.loose.iter().map(|m| k * *m * rig.inv[HEAD]));
         bones.resize(BONES, Mat4::ID);
         let centre = self.pos + v3(0., 1.0, 0.);
-        let far = (centre - eye).len() > 13.0;
+        let far = (centre - eye).len() > [8., 13., 19., 28.][s.graphics.lod.min(3) as usize];
         s.figures.push(Figure { mesh: if far { &self.cast.low } else { &self.cast.mesh }, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
         for (b, mesh) in &self.cast.worn {
             let mut m = self.m[*b];

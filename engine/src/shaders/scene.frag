@@ -1,4 +1,5 @@
-in vec3 vPos, vNorm;
+in vec3 vPos, vNorm, vLocal;
+uniform float uLighting, uShadows, uSurfaces, uWater;
 in vec4 vCol;
 in vec2 vUv;
 flat in float vMat, vPart;
@@ -13,10 +14,32 @@ uniform float uFog, uWet, uGlass;
 uniform vec4 uMood;
 uniform vec4 uCutA, uCutB, uShow;
 float lit(vec3 n){
-  vec4 s=uShadowMat*vec4(vPos+n*.05,1.); vec3 q=s.xyz*.5+.5;
-  float e=max(abs(s.x),abs(s.y)); if(e>.98||q.z>1.) return 1.;
-  float o=0.; for(int x=-1;x<=1;x++) for(int y=-1;y<=1;y++) o+=texture(uShadow,vec3(q.xy+vec2(x,y)/3400.,q.z-.0012));
-  return mix(o/9.,1.,smoothstep(.85,.98,e));
+  if(uShadows<.5) return 1.;
+  float slope=1.-clamp(dot(n,uSun),0.,1.);
+  vec4 s=uShadowMat*vec4(vPos+n*(.011+.032*slope),1.);
+  vec3 q=s.xyz*.5+.5;
+  float e=max(abs(s.x),abs(s.y));
+  if(e>.98||q.z>1.||q.z<0.) return 1.;
+  q.z-=.00017+.00030*slope;
+  if(uShadows<1.5) return mix(texture(uShadow,q),1.,smoothstep(.85,.98,e));
+  vec2 texel=1./vec2(textureSize(uShadow,0));
+  int radius=uShadows>2.5?2:1;
+  float sum=0., total=0.;
+  for(int x=-radius;x<=radius;x++) for(int y=-radius;y<=radius;y++){
+    vec2 k=vec2(x,y);
+    float weight=1./(1.+.65*dot(k,k));
+    sum+=weight*texture(uShadow,vec3(q.xy+k*texel,q.z));
+    total+=weight;
+  }
+  return mix(sum/total,1.,smoothstep(.85,.98,e));
+}
+// Filter the fine motifs before they shrink to less than one pixel.
+float visible(vec2 uv){
+  vec2 width=fwidth(uv);
+  return 1.-smoothstep(.26,.85,max(width.x,width.y));
+}
+vec2 projectPlane(vec3 p,vec3 n){
+  return abs(n.y)>.75?p.xz:vec2(abs(n.x)>abs(n.z)?p.z:p.x,p.y);
 }
 void main(){
   if(dot(vPos,uCutA.xyz)+uCutA.w<0.||dot(vPos,uCutB.xyz)+uCutB.w<0.) discard;
@@ -27,6 +50,10 @@ void main(){
   }
   vec3 n=normalize(vNorm); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
   float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart;
+  float range=length(vPos-uEye);
+  float quality=uSurfaces/3.;
+  float detail=quality*(1.-smoothstep(12.,56.+14.*uSurfaces,range));
+  vec2 wall=projectPlane(vPos,n);
   bool skin=vMat==1.||vMat==19.||vMat==25.;
   if(vMat==19.||vMat==25.){
     // the pattern repeats, so whole steps of 64 and 256 can carry the colour of the thread
@@ -63,9 +90,22 @@ void main(){
       c+=pale*near*step(.9965,hash(floor(p*26.)+floor(uTime*1.6)))*.7*(1.-uNight*.5);
     } else { // laid stones, each with its own shade
       vec2 q=p*1.25+bw*.25; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q),f=fract(q)-.5; float far=smoothstep(14.,46.,l),e=max(abs(f.x),abs(f.y));
-      c*=mix(.88+.2*hash(id),1.,far)*mix(1.-.34*smoothstep(.41,.46,e+.05*noise(p*8.)),.95,far);
+      float edge=e+.038*noise(p*8.);
+      float grout=smoothstep(.43,.48,edge);
+      c*=mix(.88+.2*hash(id),1.,far)*mix(1.-.34*grout,.95,far);
+      if(detail>0.){
+        vec2 bevel=sign(f)*smoothstep(vec2(.365),vec2(.48),abs(f));
+        n=normalize(n+detail*vec3(bevel.x,0.,bevel.y)*.65*(1.-grout));
+        c*=1.+detail*(.12*(noise(p*16.)-.5)+.07*dot(bevel,uSun.xz));
+      }
     }
-    gloss=uWet*.35;
+    if(detail>0.){
+      float grit=(noise(p*32.)-.5)*visible(p*32.);
+      float patch=noise(p*.92+9.)-.5;
+      c*=1.+detail*(.16*grit+.18*patch);
+      c=mix(c,c*vec3(.69,.78,.85),uWet*smoothstep(.46,.79,n2)*detail);
+    }
+    gloss=uWet*(.22+.56*smoothstep(.46,.79,n2));
   } else if(vMat==9.) c*=.94+.10*noise(vec2(vPos.y*9.+vPos.x*2.,vPos.z*2.+vPos.x*7.));
   else if(vMat==11.){ // rows of tiles, every other row shifted
     float along=abs(n.x)>abs(n.z)?vPos.z:vPos.x; vec2 q=vec2(along*2.6,vPos.y*3.1); q.x+=step(1.,mod(floor(q.y),2.))*.5; vec2 f=fract(q),id=floor(q); float far=smoothstep(75.,25.,length(vPos-uEye));
@@ -96,8 +136,60 @@ void main(){
   else if(vMat==20.){ float w=fwidth(vUv.x), r=abs(fract(vUv.x)-.5)*2.; c*=1.+(smoothstep(.15,.55,r)-.72)*.42*(1.-smoothstep(.20,.60,w)); }
   else if(vMat==5.){ glow=.62+.38*uNight; c=mix(c*.98,c*1.15,uNight); }
   else if(vMat==10.) glow=1.;
+  if(detail>0.){
+    // Unlike screen-space grain, the weave follows the animated rest pose.
+    vec2 local=vec2(vLocal.x+.47*vLocal.z,vLocal.y-.33*vLocal.z);
+    if(vMat==2.){
+      vec2 thread=local*185.;
+      float silk=sin(thread.x*6.283)*sin(thread.y*6.283)*visible(thread);
+      c*=1.+detail*(.075*silk+.06*(noise(local*45.)-.5));
+      gloss=.055*detail;
+    } else if(vMat==1.){
+      float warm=(noise(local*17.)-.5)*.032*visible(local*17.);
+      float micro=(noise(local*265.)-.5)*.025*visible(local*265.);
+      c*=1.+detail*(micro+vec3(1.,.28,.12)*warm);
+    } else if(vMat==6.){
+      vec2 leaves=local*vec2(4.,6.);
+      float speckle=noise(leaves)*.7+noise(leaves*2.5)*.3;
+      c*=mix(vec3(.74,.82,.86),vec3(1.22,1.15,.85),speckle);
+      if(vPart<0.) c*=mix(vec3(.66,.75,.66),vec3(1.13,1.12,.91),smoothstep(.02,.39,vLocal.y));
+    } else if(vMat==9.){
+      vec2 wood=wall*vec2(12.,1.4);
+      float rings=sin((wood.x+.82*noise(wood*.65))*4.);
+      c*=1.+detail*(.10*rings*visible(wood)+.2*(noise(wood)-.5));
+      gloss=.1*detail;
+    } else if(vMat==11.||vMat==12.||vMat==0.){
+      vec2 q=wall*(vMat==11.?vec2(2.6,3.1):vec2(.9,1.5));
+      q.x+=.5*mod(floor(q.y),2.);
+      vec2 f=fract(q)-.5;
+      if(vMat!=0.){
+        vec2 lip=sign(f)*smoothstep(vec2(.38),vec2(.49),abs(f));
+        vec3 tangent=abs(n.x)>abs(n.z)?vec3(0,0,1):vec3(1,0,0);
+        n=normalize(n+detail*.32*(lip.x*tangent+lip.y*(abs(n.y)>.75?vec3(0,0,1):vec3(0,1,0))));
+        c*=1.+detail*.10*(noise(wall*6.)-.5);
+      }
+      c*=1.+detail*(.11*(noise(wall*18.)-.5)*visible(wall*18.)+.13*(noise(wall*1.7)-.5));
+      gloss=detail*uWet*.26;
+    } else if(vMat==22.){
+      vec2 scale=vUv*vec2(5.2,4.2);
+      scale.x+=.5*mod(floor(scale.y),2.);
+      vec2 cell=fract(scale)-vec2(.5,.10);
+      float ridge=1.-smoothstep(.015,.08,abs(length(cell)-.54));
+      c*=1.+detail*visible(scale)*(.24*ridge+.12*(noise(scale*5.)-.5));
+      gloss=.18*detail;
+    } else if(vMat==21.||vMat==24.){
+      vec2 grain=local*vec2(96.,53.);
+      c*=1.+.18*detail*visible(grain)*(noise(grain)-.5);
+    }
+  }
   float ndl=dot(n,uSun); if(vMat==6.) ndl=ndl*.5+.35;
-  float sh=smoothstep(-.02,.10,ndl)*lit(n);
+  float shadow=lit(n);
+  float sh=smoothstep(-.02,.10,ndl)*shadow;
+  if(uLighting>1.5){
+    float diffuse=clamp(.24+.87*ndl,0.,1.);
+    float soft=smoothstep(-.24,.42,ndl);
+    sh=mix(soft,diffuse,skin?.76:.53)*shadow;
+  } else if(uLighting<.5) sh=shadow*clamp(.54+.46*ndl,0.,1.);
   float up=n.y*.5+.5;
   // on snow and other pale things the shade is greyer, or it looks painted blue
   vec3 dusk=mix(uShade,vec3(dot(uShade,vec3(.3,.5,.2))),.55*smoothstep(.62,.88,min(c.r,min(c.g,c.b))));
@@ -106,13 +198,34 @@ void main(){
   if(skin) amb=mix(amb,dot(amb,vec3(.3,.5,.2))*vec3(1.30,.98,.95),.72);
   vec3 sun=uSunCol; if(skin) sun=mix(sun,vec3(dot(sun,vec3(.35,.5,.15)))*vec3(1.05,1.01,1.0),.65);
   vec3 light=mix(amb,sun,sh);
+  if(uLighting>1.5){
+    // Cooler skylight, warm reflected light on downward-facing surfaces.
+    light*=mix(vec3(.85,.79,.78),vec3(1.04,1.04,1.06),up);
+    light+=vec3(.092,.055,.034)*(1.-up)*(1.-uNight);
+    if(uLighting>2.5){
+      float cloud=noise(vPos.xz*.021-uTime*.005);
+      light*=1.-.17*sh*smoothstep(.54,.91,cloud)*uCloud;
+      light+=uSkyTop*.085*pow(1.-clamp(dot(n,v),0.,1.),3.)*up;
+    }
+  }
   vec3 lamp=vec3(0.);
-  for(int i=0;i<8;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=smoothstep(uLamp[i].w,0.,l); lamp+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
+  for(int i=0;i<(uLighting<.5?3:8);i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=1.-smoothstep(0.,uLamp[i].w,l); lamp+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
   // many lamps in one room add up, but not without end
   light+=lamp/(1.+.36*max(lamp.r,0.));
   vec3 o=c*light;
   if(skin){ float nv=max(dot(n,v),0.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
   vec3 h=normalize(v+uSun);
+  if(uLighting>1.5){
+    float fresnel=pow(1.-clamp(dot(n,v),0.,1.),3.);
+    if(skin||vMat==24.){
+      float gleam=pow(max(0.,dot(n,h)),29.)*.107+pow(max(0.,dot(n,h)),85.)*.032;
+      o+=uSunCol*(sh*gleam+.065*fresnel*up);
+      o+=c*vec3(.095,.026,.014)*shadow*(1.-smoothstep(.04,.44,abs(ndl)));
+    }
+    if(vMat==6.) o+=c*vec3(.37,.28,.085)*pow(max(dot(-v,uSun),0.),3.)*(1.-uNight);
+    if(vMat==21.) o+=c*(.12+.34*up)*fresnel;
+    if(vMat==5.) o+=vec3(.27,.12,.02)*uNight;
+  }
   if(vMat==3.){
     // the ring of light around the head, frayed where the strands part
     float far=smoothstep(.35,1.1,fwidth(vUv.x)), q=mix(noise(vec2(vUv.x*.9,vUv.y*.2)),.5,far), r=n.y+(q-.5)*.26;
@@ -134,6 +247,7 @@ void main(){
   o=mix(o,uFlash.rgb,max(uFlash.a,0.));
   if(vMat==14.){ float s=noise(vec2(vPos.x*5.+vPos.z*7.,vPos.y*2.6+uTime*6.)),t=noise(vec2(vPos.x*9.-vPos.z*5.,vPos.y*1.5+uTime*8.)); o=mix(vec3(.55,.80,.88),vec3(1.),step(.55,s)*.6+.35*step(.62,t))*mix(uShade,uSunCol,.6); see=mix(.45,.85,step(.5,s)); if(s*.6+t*.5<.28) discard; }
   if(vMat==15.){ vec2 p=vPos.xz; float a=noise(p*1.9+vec2(uTime*.5,uTime*.2)),b=noise(p*2.6-vec2(uTime*.4,-uTime*.3)); vec3 w=normalize(vec3((a-.5)*.4,1.,(b-.5)*.4)); float fr=pow(1.-max(dot(w,v),0.),3.);
+    if(uWater>1.5) w=normalize(w+vec3(sin(9.*p.x+uTime*2.+b*4.),0.,cos(p.y*8.-uTime+a*3.))*.045);
     o=mix(vec3(.30,.62,.70),vec3(.88,.97,1.),vCol.r*vCol.r*vCol.r*.0)*mix(uShade,uSunCol,.7); o=mix(o,sky(reflect(-v,w)),.22+.5*fr); o+=smoothstep(.07,.02,abs(a-b))*.22; see=.90; }
   float d=length(vPos-uEye); float f=1.-exp(-pow(d*uFog,1.6));
   vec3 fd=normalize(vPos-uEye); fd.y=max(fd.y,.0)*.5+.02;

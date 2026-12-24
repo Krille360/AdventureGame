@@ -22,10 +22,6 @@ pub fn bad(t: impl std::fmt::Display) -> String {
 pub fn faint(t: impl std::fmt::Display) -> String {
     format!("\x06{t}\x06")
 }
-pub fn kbd(t: impl std::fmt::Display) -> String {
-    format!("\x07{t}\x07")
-}
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Skin {
     Paper,
@@ -181,7 +177,6 @@ pub enum Block {
     Legend(Vec<String>, String),
     Status(Box<Status>),
     World,
-    Keys(Vec<String>, Vec<String>),
 }
 pub struct Sheet {
     pub title: String,
@@ -1059,17 +1054,6 @@ impl Desk {
                     }
                 }
                 side
-            }
-            Block::Keys(a, b) => {
-                let half = (w - 26.0) * 0.5;
-                let mut hs = [0.0f32; 2];
-                for (k, l) in [a, b].into_iter().enumerate() {
-                    let q = x + k as f32 * (half + 26.0);
-                    for t in l {
-                        hs[k] += p.rich(q, y + 8.0 + hs[k], half, 15.0, 1.45, ink, &t);
-                    }
-                }
-                hs[0].max(hs[1]) + 16.0
             }
         }
     }

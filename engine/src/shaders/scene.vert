@@ -18,11 +18,12 @@ uniform vec4 uPush;
 uniform mat4 uView;
 uniform vec2 uWind;
 uniform float uClock;
-out vec3 vPos, vNorm;
+out vec3 vPos, vNorm, vLocal;
 out vec4 vCol;
 out vec2 vUv;
 flat out float vMat, vPart;
 void main(){
+  vLocal=aPos;
   vMat=floor(aCol.a*255.+.5); vPart=aNorm.w; vCol=vec4(aCol.rgb,aNorm.w); vUv=vec2(-9.);
 #ifdef SKIN
   mat4 m=uBones[aBone.x]*aWeight.x+uBones[aBone.y]*aWeight.y+uBones[aBone.z]*aWeight.z+uBones[aBone.w]*aWeight.w;
@@ -35,6 +36,9 @@ void main(){
   if(iTint.a<.5) vPart=-1.; // grass and flowers get no ink
   if(vMat==6.){ // leaves and grass bend with the wind, grass also away from feet
     float sway=(sin(a)+.5*sin(a*2.3+aPos.x*3.))*.035*k+.02*k;
+    float gust=sin(.91*uClock+dot(iPos.xz,vec2(.31,.18)));
+    float flutter=sin(a*2.7+aPos.y*3.1+aPos.x*4.);
+    sway+=k*(iTint.a<.5?.14:.012)*(gust+.45*flutter);
     p.xz+=uWind*sway*iPos.w; vec2 d=p.xz-uPush.xz; float l=length(d);
     if(iTint.a<.5&&l<uPush.w) p.xz+=d/max(l,.05)*(uPush.w-l)*k*.9;
   }

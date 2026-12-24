@@ -186,8 +186,7 @@ impl Play {
             Page::Journal => self.journal(),
             Page::Party => self.party_page(),
             Page::Map => self.map_page(),
-            Page::Menu => self.menu(),
-            Page::Settings => self.menu(),
+            Page::Menu | Page::Settings | Page::Exit => return None,
             Page::Retire => Sheet::new("Retire this hero?", vec![Block::P("The hero hangs up the sword for good and leaves your list. A class and a life are chosen once. You will start over with somebody new.".into())], vec![button("Keep playing", |p| p.back()), button("Retire for good", |p| {
                 p.s.bury("a quiet retirement");
                 p.retired = true;
@@ -1279,59 +1278,6 @@ impl Play {
         self.travel_to(x + 1.0, z + 1.5);
         self.tell(n);
     }
-    fn menu(&mut self) -> Sheet {
-        let k = kbd;
-        let left = vec![
-            format!("{} Move", k("W A S D")),
-            format!("{} Jump, twice for a flip", k("Space")),
-            format!("{} Sprint, or gallop", k("Shift")),
-            format!("{} Dodge", k("F")),
-            format!("{} Attack {} Second skill", k("LMB"), k("RMB")),
-            format!("{} {} {} {} {} {} {} Skills", k("Z"), k("X"), k("C"), k("R"), k("G"), k("V"), k("T")),
-            format!("{} Ultimate", k("Q")),
-        ];
-        let right = vec![
-            format!("{} Talk, read, carve, gather", k("E")),
-            format!("{} Chop, fish, second choice", k("O")),
-            format!("{} Call or leave your horse", k("Y")),
-            format!("{} – {} Potions {} Eat {} Camp {} Drink", k("1"), k("4"), k("5"), k("6"), k("7")),
-            format!("{} Stats {} Skills {} Bag", k("I"), k("K"), k("B")),
-            format!("{} Journal {} Party {} Map", k("J"), k("P"), k("M")),
-            format!("{} First or third person {} Umbrella", k("U"), k("9")),
-            format!("{} Back one page {} Close", k("Backspace"), k("Esc")),
-        ];
-        let set = |key: &'static str| Box::new(move |p: &mut Play, v: f32| p.s.set(key, v as f64)) as Box<dyn FnOnce(&mut Play, f32)>;
-        let s = &self.s;
-        let pct = |v: f32| format!("{} %", (v * 100.0).round());
-        let fine = s.f("fine").clamp(0.0, 1.0);
-        let body = vec![
-            Block::Keys(left, right),
-            Block::Slider("Sound", pct(s.f("volume")), s.f("volume"), set("volume")),
-            Block::Slider("Music", pct(s.f("music")), s.f("music"), set("music")),
-            Block::Slider("Mouse speed", pct(s.f("sens")), (s.f("sens") - 0.2) / 2.3, Box::new(|p, v| p.s.set("sens", (0.2 + v * 2.3) as f64))),
-            Block::Slider("Sharpness", pct(crate::app::scale(fine)), fine, Box::new(|p, v| p.s.set("fine", if (v - 0.5).abs() < 0.03 { 0.5 } else { v } as f64))),
-            Block::Slider("Ink lines", pct(s.f("ink") * 2.0), s.f("ink"), set("ink")),
-        ];
-        let first = self.first;
-        let opts = vec![
-            button("Continue", |p| p.close()),
-            button("Stats", |p| p.go(Page::Stats)),
-            button(format!("Full screen: {}", if s.on("full") { "on" } else { "off" }), |p| {
-                let v = !p.s.on("full");
-                p.s.set("full", v as u32 as f64);
-            }),
-            button(format!("View: {}", if first { "first person" } else { "third person" }), |p| p.first = !p.first),
-            button("Change hero", |p| {
-                p.close();
-                p.quit = true;
-            }),
-            button("Retire this hero", |p| p.go(Page::Retire)),
-        ];
-        let mut sh = Sheet::new("Paused", body, opts);
-        sh.wide = false;
-        sh
-    }
-
     // ---------- the crystal, and the end ----------
     fn crystal(&mut self, l: Vec<(&'static str, &'static str)>) -> Sheet {
         let hi = ["“Nothing. Not a flicker. I have seen bricks with more. It happens, and it is no shame: everything can be learned.”", "“One gift, sleeping in you since you were born. That is what most heroes get.”", "“Two. TWO. Hold still, I need to write this down.”", "“Three. I have read this crystal for sixty years. I have never seen three. Please do not tell the priests.”"][l.len().min(3)];
