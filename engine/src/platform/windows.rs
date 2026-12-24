@@ -247,11 +247,6 @@ impl Window {
             if rc.is_null() || wglMakeCurrent(dc, rc) == 0 {
                 return Err("could not create an OpenGL 3.3 context. Update the graphics driver.".into());
             }
-            let sync = wglGetProcAddress(c"wglSwapIntervalEXT".as_ptr());
-            if !sync.is_null() {
-                let f: unsafe extern "system" fn(c_int) -> c_int = std::mem::transmute(sync);
-                f(1);
-            }
             RegisterRawInputDevices(&RawDevice { page: 1, usage: 2, flags: 0, target: win }, 1, std::mem::size_of::<RawDevice>() as u32);
             let mut c = Rect::default();
             GetClientRect(win, &mut c);
@@ -271,6 +266,14 @@ impl Window {
     }
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+    pub fn set_vsync(&self, enabled: bool) -> bool {
+        let ptr = self.proc_address("wglSwapIntervalEXT");
+        if ptr.is_null() { return false; }
+        unsafe {
+            let set: unsafe extern "system" fn(c_int) -> c_int = std::mem::transmute(ptr);
+            set(enabled as c_int) != 0
+        }
     }
     pub fn swap(&mut self) {
         unsafe { SwapBuffers(self.dc) };

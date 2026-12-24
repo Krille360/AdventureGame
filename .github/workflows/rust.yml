@@ -2,7 +2,7 @@ name: Eldoria in Rust
 
 on:
   push:
-    branches: [rust]
+    branches: [rust, 'fix/uncapped-vsync']
   pull_request:
     paths: ['engine/**', 'game/**', 'Cargo.*', '.github/workflows/rust.yml']
   workflow_dispatch:

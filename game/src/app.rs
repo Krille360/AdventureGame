@@ -56,6 +56,7 @@ impl FrameMeter {
 
 struct App {
     meter: FrameMeter,
+    sync_available: bool,
     win: Window,
     size: (u32, u32),
     r: Renderer,
@@ -112,12 +113,13 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
+        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
             a.win.fullscreen();
         }
+        a.sync_available = a.win.set_vsync(a.set.vsync);
         Ok(a)
     }
     fn build(&mut self) {
@@ -185,6 +187,7 @@ impl App {
     fn full(&mut self, on: bool) {
         self.set.full = on;
         self.win.fullscreen();
+        self.sync_available = self.win.set_vsync(self.set.vsync);
         self.set.write();
     }
 

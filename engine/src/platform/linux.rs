@@ -74,6 +74,7 @@ table!(Glx {
     glXGetVisualFromFBConfig: fn(Dpy, *mut c_void) -> *mut Visual,
     glXMakeCurrent: fn(Dpy, Xid, *mut c_void) -> c_int,
     glXSwapBuffers: fn(Dpy, Xid),
+    glXQueryExtensionsString: fn(Dpy, c_int) -> *const c_char,
     glXGetProcAddressARB: fn(*const c_char) -> *const c_void,
 });
 
@@ -173,11 +174,6 @@ impl Window {
             if ctx.is_null() || (glx.glXMakeCurrent)(dpy, win, ctx) == 0 {
                 return Err("could not create an OpenGL 3.3 context".into());
             }
-            let sync = (glx.glXGetProcAddressARB)(c"glXSwapIntervalEXT".as_ptr());
-            if !sync.is_null() {
-                let f: unsafe extern "C" fn(Dpy, Xid, c_int) = std::mem::transmute(sync);
-                f(dpy, win, 1);
-            }
             let bits = [0 as c_char; 8];
             let pix = (x.XCreateBitmapFromData)(dpy, win, bits.as_ptr(), 8, 8);
             let mut black = [0; 4];
@@ -222,6 +218,32 @@ impl Window {
     }
     pub fn size(&self) -> (u32, u32) {
         self.size
+    }
+    pub fn set_vsync(&self, enabled: bool) -> bool {
+        unsafe {
+            // GLX can return non-null stubs for unsupported extensions.
+            let screen = (self.x.XDefaultScreen)(self.dpy);
+            let ptr = (self.glx.glXQueryExtensionsString)(self.dpy, screen);
+            if ptr.is_null() { return false; }
+            let extensions = CStr::from_ptr(ptr).to_bytes();
+            let has = |name: &[u8]| extensions.split(|&b| b == b' ').any(|e| e == name);
+            if has(b"GLX_EXT_swap_control") {
+                let ptr = self.proc_address("glXSwapIntervalEXT");
+                if !ptr.is_null() {
+                    let set: unsafe extern "C" fn(Dpy, Xid, c_int) = std::mem::transmute(ptr);
+                    set(self.dpy, self.win, enabled as c_int);
+                    return true;
+                }
+            }
+            if has(b"GLX_MESA_swap_control") {
+                let ptr = self.proc_address("glXSwapIntervalMESA");
+                if !ptr.is_null() {
+                    let set: unsafe extern "C" fn(c_uint) -> c_int = std::mem::transmute(ptr);
+                    return set(enabled as c_uint) == 0;
+                }
+            }
+            false
+        }
     }
     pub fn swap(&mut self) {
         unsafe { (self.glx.glXSwapBuffers)(self.dpy, self.win) }

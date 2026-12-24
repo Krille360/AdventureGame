@@ -18,6 +18,7 @@ pub(super) struct Settings {
     pub fine: f32,
     pub adaptive: u8,
     pub fps: u8,
+    pub vsync: bool,
     pub ink: f32,
     pub full: bool,
     pub graphics: Graphics,
@@ -29,7 +30,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.8, music: 0.6, effects: 1., interface: 1.,
-            fine: 0.5, adaptive: 0, fps: 0, ink: 0.5, full: false, graphics: Graphics::default(),
+            fine: 0.5, adaptive: 0, fps: 0, vsync: false, ink: 0.5, full: false, graphics: Graphics::default(),
             sensitivity: None, invert: false, bindings: Bindings::default(),
         }
     }
@@ -57,6 +58,7 @@ impl Settings {
                 "interface" => s.interface = unit,
                 "ink" => s.ink = unit,
                 "fine" => s.fine = unit,
+                "vsync" => s.vsync = unit > 0.5,
                 "fps" => s.fps = v.clamp(0., 4.) as u8,
                 "adaptive" => s.adaptive = quality,
                 "full" => s.full = unit > 0.5,
@@ -80,9 +82,9 @@ impl Settings {
     fn text(&self) -> String {
         let g = self.graphics;
         let mut out = format!(concat!(
-            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nink {}\nfull {}\ninvert {}\n",
+            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nvsync {}\nink {}\nfull {}\ninvert {}\n",
             "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\ncontact {}\nbloom {}\n"),
-            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.ink, self.full as u8, self.invert as u8,
+            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.vsync as u8, self.ink, self.full as u8, self.invert as u8,
             g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion, g.contact, g.bloom);
         for (i,k) in self.bindings.0.iter().enumerate() { out.push_str(&format!("bind.{i} {k}\n")); }
         if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
@@ -201,9 +203,9 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
         }
         let width = (ui.w - 36.).clamp(636., 818.);
         let r = panel(ui, width, [814., 470., 680.][self.tab as usize], "Settings");
-        let spacing = if self.tab == 0 { 35.5 } else { 44. };
-        let row = |i: f32| rect(r.x, r.y + 130. + i * spacing, r.w, 33.);
-        let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 33.);
+        let spacing = if self.tab == 0 { 33.5 } else { 44. };
+        let row = |i: f32| rect(r.x, r.y + 130. + i * spacing, r.w, 31.);
+        let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 31.);
         let tabs = rect(r.x, r.y + 66., r.w, 42.);
         if !capturing { if let Some(tab) = choices(ui, tabs, &["Graphics", "Audio", "Controls"], self.tab) {
             self.tab = tab;
@@ -257,6 +259,14 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                 if let Some(corner) = choices(ui, pick(15.), &["Off", "Top L", "Top R", "Bottom L", "Bottom R"], s.fps) {
                     s.fps = corner;
                 }
+                label(ui, r.x, row(16.).y + 23., "VSync", INK);
+                if self.sync_available {
+                    if let Some(mode) = choices(ui, pick(16.), &["Off (uncapped)", "On"], s.vsync as u8) {
+                        s.vsync = mode == 1;
+                    }
+                } else {
+                    label(ui, pick(16.).x, row(16.).y + 23., "Controlled by graphics driver", MUTED);
+                }
             }
             1 => {
                 for (i, (name, v)) in [("Master volume", &mut s.volume), ("Music", &mut s.music), ("Effects & voices", &mut s.effects), ("Interface", &mut s.interface)].into_iter().enumerate() {
@@ -306,6 +316,9 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
             label(ui, r.x, r.y + r.h - 16., "Changes apply immediately", MUTED);
         }
         if old.full != s.full { self.win.fullscreen(); }
+        if old.vsync != s.vsync || old.full != s.full {
+            self.sync_available = self.win.set_vsync(s.vsync);
+        }
         if old.volume != s.volume { self.audio.volume(s.volume); }
         if *s != old || back { s.write(); }
         back
@@ -364,6 +377,18 @@ mod tests {
         for _ in 0..2400 { r.sample(0.01, 2, 1.3, true); }
         assert_eq!(r.current, 1.3);
         assert_eq!(r.sample(0.04, 0, 0.5, true), 0.5);
+    }
+    #[test]
+    fn vsync_defaults_off_and_is_independent_of_dynamic_resolution() {
+        for target in 0..=3 {
+            let mut s = Settings::parse(&format!("adaptive {target}\n"));
+            assert!(!s.vsync);
+            for mode in [true, false] {
+                s.vsync = mode;
+                let saved = Settings::parse(&s.text());
+                assert_eq!((saved.vsync, saved.adaptive), (mode, target));
+            }
+        }
     }
     #[test]
     fn quality_settings_round_trip_and_accept_old_files() {
