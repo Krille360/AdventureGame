@@ -218,7 +218,12 @@ impl Ground {
             self.asked.retain(|k, _| (k.0 - ci).abs() <= f + 2 && (k.1 - cj).abs() <= f + 2);
         }
         let t = std::time::Instant::now();
-        while let Ok(((i, j, n), p)) = self.done.try_recv() {
+        // On arrival, give the workers time to finish a patch between
+        // progress checks. Ordinary movement never waits for a worker.
+        let first = if wait && self.tiles.len() < self.asked.len() {
+            self.done.recv_timeout(std::time::Duration::from_millis(3)).ok()
+        } else { None };
+        for ((i, j, n), p) in first.into_iter().chain(self.done.try_iter()) {
             if self.asked.get(&(i, j)) == Some(&n) {
                 let mid = SIZE * 0.5;
                 let h = p.verts[p.verts.len() / 2].pos.y;

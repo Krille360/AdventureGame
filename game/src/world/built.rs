@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 /// A piece of the world that does not move.
 pub struct Still {
     pub mesh: gl::Mesh,
+    coarse: Option<gl::Mesh>,
     pub centre: Vec3,
     pub radius: f32,
     /// How far away it is still worth drawing.
@@ -23,11 +24,19 @@ pub struct Still {
 impl Still {
     fn new(b: &Builder, reach: f32, two_sided: bool) -> Still {
         let (lo, hi) = b.verts.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), v| (l.min(v.pos), h.max(v.pos)));
-        Still { mesh: b.upload(), centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
+        Still { mesh: b.upload(), coarse: None, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, far: f32) {
-        if (self.centre - eye).len() - self.radius < far.min(self.reach) {
-            s.fixed.push(Fixed { mesh: &self.mesh, model: Mat4::ID, centre: self.centre, radius: self.radius, shadow: true, two_sided: self.two_sided, flash: [0.0; 4] });
+        let distance = (self.centre - eye).len() - self.radius;
+        if distance < far.min(self.reach) {
+            let item = |mesh, shadow| Fixed { mesh, model: Mat4::ID, centre: self.centre, radius: self.radius, shadow, two_sided: self.two_sided, flash: [0.0; 4] };
+            if let Some(coarse) = &self.coarse {
+                let reach = [14., 22., 31., 46.][s.graphics.lod.min(3) as usize];
+                s.fixed.push(item(if distance > reach { coarse } else { &self.mesh }, false));
+                s.casters.push(item(coarse, true));
+            } else {
+                s.fixed.push(item(&self.mesh, true));
+            }
         }
     }
 }
@@ -223,7 +232,7 @@ fn offshore(b: &mut Builder, p: Vec3, size: Vec3, colour: Rgb) {
     }
 }
 /// Reads a heap of simple shapes and builds them into the squares they stand in.
-fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) {
+fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) -> Vec<Still> {
     let n = f.i32() as usize;
     let kind: Vec<u8> = (0..n).map(|_| f.u8()).collect();
     let tint: Vec<Rgb> = (0..n).map(|_| f.rgb()).collect();
@@ -241,8 +250,11 @@ fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) {
     size.iter_mut().for_each(|p| p.z = f.i32() as f32 / 1000.0);
     // box, ball, round, orb, bead, cone, cyl, bell, gem, ring
     if !keep {
-        return;
+        return Vec::new();
     }
+    // Only curved pieces have duplicate geometry. Keep boxes and boards shared.
+    let mut curves = Cells::new();
+    let mut simple = Cells::new();
     let round = |d: usize| Form::of(|b| { b.ball(Vec3::ZERO, Vec3::ONE * 0.5, GOLD, 0, d); });
     let cube = Form::of(|b| { b.cube(Vec3::ZERO, Vec3::ONE, GOLD, 0); });
     let gem = Form::of(|b| {
@@ -270,12 +282,13 @@ fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) {
             }
         }
     });
+    let bead = round(3);
     let balls = [round(4), round(6), round(9), round(14)];
     let sides = [6, 9, 14, 22, 32];
     let tubes = sides.map(|n| Form::prism(0.5, 0.5, n));
     let cones = sides.map(|n| Form::prism(0.0, 0.5, n));
     let bells = sides.map(|n| Form::prism(0.33, 0.5, n));
-    let fine = |r: f32| if r < 0.16 { 0 } else if r < 0.5 { 1 } else if r < 1.6 { 2 } else if r < 4.0 { 3 } else { 4 };
+    let fine = |r: f32| -> usize { if r < 0.16 { 0 } else if r < 0.5 { 1 } else if r < 1.6 { 2 } else if r < 4.0 { 3 } else { 4 } };
     for i in 0..n {
         let (k, lit) = (kind[i] >> 1, kind[i] & 1 == 1);
         let (p, s, c) = (place[i], size[i], tint[i]);
@@ -283,11 +296,12 @@ fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) {
         let q = Quat { x: q[0], y: q[1], z: q[2], w: q[3] }.norm();
         let top = s.x.max(s.y).max(s.z);
         let m = stuff(k, lit, c, s);
-        let b = cell(cells, p, top < 0.75);
         if k == 5 && s.x > 75. && s.y > 60. && (2040.0..2350.0).contains(&p.flat()) {
-            offshore(b, p, s, c);
+            offshore(cell(cells, p, false), p, s, c);
             continue;
         }
+        let curved = (1..=7).contains(&k) && top < 10.;
+        let b = if curved { cell(&mut curves, p, top < 0.75) } else { cell(cells, p, top < 0.75) };
         // rows of shingles and planks are one surface, not hundreds of outlined tiles
         let thin = k == 0 && s.y < 0.17 && s.x < 4.0 && s.z < 4.0 && top > 0.6 && q.x.abs() + q.z.abs() > 0.02;
         let plank = k == 0 && s.y < 0.12 && q.x.abs() + q.y.abs() + q.z.abs() < 0.02 && top > 3.0;
@@ -308,14 +322,35 @@ fn pieces(f: &mut Bin, cells: &mut Cells, keep: bool) {
             8 => &gem,
             _ => &ring,
         };
-        form.put(b, p, q, s.max(Vec3::ONE * 1e-3), c, m);
+        let size = s.max(Vec3::ONE * 1e-3);
+        form.put(b, p, q, size, c, m);
+        if curved {
+            let proxy = cell(&mut simple, p, top < 0.75);
+            proxy.part = b.part;
+            let sides = fine(w).saturating_sub(2);
+            let shape = match k {
+                5 => &cones[sides],
+                6 => &tubes[sides],
+                7 => &bells[sides],
+                _ if top < 0.8 => &bead,
+                _ if top < 2.5 => &balls[0],
+                _ => &balls[1],
+            };
+            shape.put(proxy, p, q, size, c, m);
+        }
     }
+    curves.into_iter().map(|(key, b)| {
+        let mut group = Still::new(&b, if key.2 { 95. } else { 1e9 }, false);
+        group.coarse = Some(simple.remove(&key).unwrap().upload());
+        group
+    }).collect()
 }
 /// Shapes for a floor below ground. `keep` tells whether they are wanted or only have to be passed over.
 pub fn read_parts(f: &mut Bin, keep: bool) -> Vec<Still> {
     let mut cells = Cells::new();
-    pieces(f, &mut cells, keep);
-    stills(cells)
+    let mut parts = pieces(f, &mut cells, keep);
+    parts.extend(stills(cells));
+    parts
 }
 impl Built {
     pub fn spot(&self, k: &str) -> Spot {
@@ -328,7 +363,7 @@ impl Built {
     pub fn new(title: &Font, plain: &Font) -> Built {
         let mut f = Bin::new(include_bytes!("../../assets/world.bin"));
         let mut cells = Cells::new();
-        pieces(&mut f, &mut cells, true);
+        let mut still = pieces(&mut f, &mut cells, true);
         // the slender roofs of the elves
         let np = f.i32() as usize;
         let mut spire = Form { v: (0..np).map(|_| (v3(f.f32(), f.f32(), f.f32()), Vec3::ZERO)).collect(), i: Vec::new() };
@@ -427,7 +462,7 @@ impl Built {
         super::flora::great_crown(&mut b);
         let up = v3(e.x as f32, soil(e.x as f32, e.z as f32), e.z as f32);
         b.verts.iter_mut().for_each(|v| v.pos += up);
-        let mut still: Vec<Still> = stills(cells);
+        still.extend(stills(cells));
         still.extend(cloth.into_values().map(|b| Still::new(&b, 330.0, true)));
         still.push(Still::new(&b, 1100.0, true));
         let pools = wet.into_values().map(|b| Still::new(&b, 260.0, true)).collect();

@@ -111,6 +111,7 @@ const MARK: [Attr; 4] = [Attr::F32(0, 3), Attr::F32(1, 2), Attr::U8n(2, 4), Attr
 #[derive(Default)]
 pub struct Scene<'a> {
     pub fixed: Vec<Fixed<'a>>,
+    pub casters: Vec<Fixed<'a>>,
     pub figures: Vec<Figure<'a>>,
     pub crowds: Vec<Crowd<'a>>,
     pub water: Vec<(&'a Mesh, Vec3, f32)>,
@@ -298,7 +299,8 @@ impl Renderer {
         let sided = |two: bool| if two { gl::disable(gl::CULL) } else { gl::enable(gl::CULL) };
         let [fixed, figure, crowd] = prog;
         fixed.bind().mat("uView", view);
-        for f in s.fixed.iter().filter(|f| (!shadow || f.shadow) && seen(&pl, f.centre, f.radius)) {
+        let extra = if shadow { s.casters.as_slice() } else { &[] };
+        for f in s.fixed.iter().chain(extra).filter(|f| (!shadow || f.shadow) && seen(&pl, f.centre, f.radius)) {
             sided(f.two_sided || shadow);
             fixed.mat("uModel", &f.model);
             if !shadow {
@@ -433,6 +435,12 @@ impl Renderer {
         self.scene.colour[1].bind(1);
         self.scene.depth.as_ref().unwrap().bind(2);
         self.post.bind().int("uCol", 0).int("uNorm", 1).int("uDepth", 2).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
+        let (sx, sy, front) = view.project(cam.eye + e.sun * 100.);
+        let shafts = if gfx.lighting == 3 && self.out.is_none() && front > 0. && sx.abs() < 1. && sy.abs() < 1. {
+            let fade = 1. - ease(0.75, 1., sx.abs().max(sy.abs()));
+            [sx * 0.5 + 0.5, sy * 0.5 + 0.5, fade * (1. - e.night) * (1. - e.cloud), 0.]
+        } else { [0.; 4] };
+        self.post.vec4("uShafts", shafts).vec3("uSunCol", e.sun_col);
         self.post.float("uAO", gfx.occlusion as f32).float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt).float("uSpeed", e.speed).float("uDim", e.dim).float("uTime", e.time);
         self.full();
         match &self.out {

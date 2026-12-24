@@ -614,6 +614,10 @@ mod tests {
         assert!(s.walk(&mut p, 13., 0., 0.08));
         assert!((p.x - 11.91).abs() < 0.001);
         assert!(s.blocked(12., 12., 0.));
+        let floor = s.height(12., 12.);
+        assert!(s.hits_solid(v3(12.09, floor + 3.06, 12.), 0.1));
+        assert!(!s.hits_solid(v3(12., floor + 3.2, 12.), 0.1));
+        assert!(!s.hits_solid(v3(12., floor - 0.2, 12.), 0.1));
     }
     #[test]
     fn wading_reaches_water_but_stops_before_deep_sea() {

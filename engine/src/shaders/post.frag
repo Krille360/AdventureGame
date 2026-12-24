@@ -3,6 +3,7 @@ out vec4 oCol;
 uniform sampler2D uCol, uNorm, uDepth;
 uniform vec2 uPx;
 uniform float uAO;
+uniform vec4 uShafts;
 uniform float uNear, uFar, uInk, uHurt, uSpeed, uDim;
 float lin(vec2 p){ float z=texture(uDepth,p).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 void main(){
@@ -38,6 +39,21 @@ void main(){
   vec3 dark=c*.22+vec3(.035,.022,.05);
   c=mix(c,dark,ink*.88);
   float l=dot(c,vec3(.3,.59,.11)); c=mix(vec3(l),c,1.12); c=c*(1.+c*.12)/(1.+c*.10);
+  // Integrate light through gaps in foreground silhouettes. Cull this
+  // pass altogether when the sun is behind the camera or hidden by cloud.
+  if(uShafts.z>.01){
+    vec2 ray=uShafts.xy-vUv;
+    float radial=1.-smoothstep(.06,.69,length(ray*vec2(uPx.y/uPx.x,1.)));
+    if(radial>0.){
+      float scatter=0., jitter=hash(floor(gl_FragCoord.xy));
+      for(int i=0;i<8;i++){
+        float t=(float(i)+jitter)*.125;
+        float z=texture(uDepth,vUv+ray*t).r;
+        scatter+=smoothstep(.99993,.999995,z)*(1.-.7*t);
+      }
+      c+=uSunCol*radial*scatter*.026*uShafts.z;
+    }
+  }
   vec2 q=vUv-.5; c*=1.-dot(q,q)*.34; c=mix(c,vec3(.55,.05,.06),uHurt*smoothstep(.25,.75,length(q)));
   if(uSpeed>.01){ float a=atan(q.y,q.x)*14.; c+=uSpeed*.35*smoothstep(.62,.95,noise(vec2(a,floor(uTime*18.)*7.)))*smoothstep(.28,.62,length(q)); }
   c*=1.-uDim*.55;

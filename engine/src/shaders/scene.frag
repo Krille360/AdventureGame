@@ -226,7 +226,14 @@ void main(){
     light+=vec3(.092,.055,.034)*(1.-up)*(1.-uNight);
     if(uLighting>2.5){
       float cloud=noise(vPos.xz*.021-uTime*.005);
+      float air=(1.-uNight)*(1.-uCloud);
       light*=1.-.17*sh*smoothstep(.54,.91,cloud)*uCloud;
+      light*=mix(vec3(1.),mix(vec3(.86,.91,.98),vec3(1.055,1.024,.995),sh),air);
+      // Sky bounce and grazing warm backlight separate foliage and hair.
+      float back=max(0.,dot(-v,uSun));
+      float rim=1.-clamp(dot(n,v),0.,1.);
+      if(vMat==6.||vMat==3.||vMat==21.||skin)
+        light+=uSunCol*air*rim*rim*(.065+.42*back*back)*(.4+.6*shadow);
       light+=uSkyTop*.085*pow(1.-clamp(dot(n,v),0.,1.),3.)*up;
     }
   }
@@ -303,6 +310,12 @@ void main(){
   vec3 fogDir=normalize(fd);
   vec3 haze=mix(uSkyLow,uSkyTop,1.-exp(-max(fogDir.y,0.)*3.2));
   haze+=uSunCol*(.18*pow(max(dot(fogDir,uSun),0.),18.))*(1.-uNight);
+  if(uLighting>2.5){
+    float facing=max(dot(fogDir,uSun),0.);
+    float mist=(.045+.085*uCloud)*smoothstep(8.,128.,range)*exp(-.027*max(vPos.y,0.));
+    f+=mist*(1.-f);
+    haze+=uSunCol*.33*pow(facing,7.)*(1.-uNight)*(1.-uCloud);
+  }
   o=mix(o,haze+uBolt*vec3(.35,.36,.42),clamp(f,0.,1.));
   oCol=vec4(o,uGlass>0.?see*uGlass:1.);
   oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+(skin?1.:vMat)*.137));

@@ -160,6 +160,7 @@ pub struct Cast {
     pub body: Body,
     pub rig: Rig,
     pub mesh: gl::Mesh,
+    medium: Option<gl::Mesh>,
     /// The same figure with far fewer corners, for a distance.
     pub low: gl::Mesh,
     pub face: gl::Texture,
@@ -173,6 +174,7 @@ pub struct Draft {
     /// The look somebody asked for, before it was made whole: the one to find this figure by.
     pub asked: Look,
     model: Model,
+    medium: Option<Model>,
     low: Model,
     strands: Vec<Vec<Vec3>>,
 }
@@ -192,18 +194,21 @@ impl Draft {
         if std::env::var("COUNT").is_ok() {
             eprintln!("fine {fine}: {} triangles after {:?}", model.idx.len() / 3, time.elapsed());
         }
+        // Preserve the full sculpt at portrait distances. Only the densest
+        // casts justify an extra buffer for normal third-person distances.
+        let medium = (model.idx.len() > 3 * 170_000).then(|| model.thin(0.009));
         let low = model.thin(0.027);
         if std::env::var("COUNT").is_ok() {
             eprintln!("all after {:?}, {} triangles from afar", time.elapsed(), low.idx.len() / 3);
         }
-        Draft { look, asked, model, low, strands: chains.points }
+        Draft { look, asked, model, medium, low, strands: chains.points }
     }
     pub fn finish(self, face_px: usize) -> Cast {
         let body = Body::new(self.look.build);
         let rig = Rig::new(body.at);
         let l = &self.look;
         let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 8.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
-        Cast { worn: super::extras::worn(&body, l), mesh: self.model.upload(), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
+        Cast { worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::face(&paint, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -362,8 +367,16 @@ impl Person {
         bones.extend(self.loose.iter().map(|m| k * *m * rig.inv[HEAD]));
         bones.resize(BONES, Mat4::ID);
         let centre = self.pos + v3(0., 1.0, 0.);
-        let far = (centre - eye).len() > [8., 11., 14., 19.][s.graphics.lod.min(3) as usize];
-        s.figures.push(Figure { shadow_mesh: Some(&self.cast.low), mesh: if far { &self.cast.low } else { &self.cast.mesh }, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
+        let distance = (centre - eye).len() / self.scale.max(0.1);
+        let lod = s.graphics.lod.min(3) as usize;
+        let mesh = if distance > [8., 11., 14., 19.][lod] {
+            &self.cast.low
+        } else if distance > [2.4, 3.1, 3.8, 4.7][lod] {
+            self.cast.medium.as_ref().unwrap_or(&self.cast.mesh)
+        } else {
+            &self.cast.mesh
+        };
+        s.figures.push(Figure { shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
         for (b, mesh) in &self.cast.worn {
             let mut m = self.m[*b];
             if *b == HIPS && self.cast.look.extra.tail() {

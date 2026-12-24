@@ -14,6 +14,7 @@ pub(super) struct Settings {
     pub effects: f32,
     pub interface: f32,
     pub fine: f32,
+    pub adaptive: u8,
     pub ink: f32,
     pub full: bool,
     pub graphics: Graphics,
@@ -24,7 +25,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.8, music: 0.6, effects: 1., interface: 1.,
-            fine: 0.5, ink: 0.5, full: false, graphics: Graphics::default(),
+            fine: 0.5, adaptive: 0, ink: 0.5, full: false, graphics: Graphics::default(),
             sensitivity: None, invert: false,
         }
     }
@@ -48,6 +49,7 @@ impl Settings {
                 "interface" => s.interface = unit,
                 "ink" => s.ink = unit,
                 "fine" => s.fine = unit,
+                "adaptive" => s.adaptive = quality,
                 "full" => s.full = unit > 0.5,
                 "invert" => s.invert = unit > 0.5,
                 "sens" => s.sensitivity = Some(v.clamp(0.2, 2.5)),
@@ -67,9 +69,9 @@ impl Settings {
     fn text(&self) -> String {
         let g = self.graphics;
         let mut out = format!(concat!(
-            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nink {}\nfull {}\ninvert {}\n",
+            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nink {}\nfull {}\ninvert {}\n",
             "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\n"),
-            self.volume, self.music, self.effects, self.interface, self.fine, self.ink, self.full as u8, self.invert as u8,
+            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.ink, self.full as u8, self.invert as u8,
             g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion);
         if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
         out
@@ -221,9 +223,10 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                 if let Some(mode) = choices(ui, pick(11.), &["Windowed", "Fullscreen"], s.full as u8) {
                     s.full = mode != 0;
                 }
-                let (w, h) = self.size;
-                let k = scale(s.fine);
-                label(ui, r.x, row(12.).y + 17., &format!("3D resolution   {} × {}   /   UI   {w} × {h}", (w as f32 * k) as u32, (h as f32 * k) as u32), MUTED);
+                label(ui, r.x, row(12.).y + 23., "Dynamic resolution", INK);
+                if let Some(target) = choices(ui, pick(12.), &["Off", "30 FPS", "60 FPS", "90 FPS"], s.adaptive) {
+                    s.adaptive = target;
+                }
             }
             1 => {
                 for (i, (name, v)) in [("Master volume", &mut s.volume), ("Music", &mut s.music), ("Effects & voices", &mut s.effects), ("Interface", &mut s.interface)].into_iter().enumerate() {
@@ -265,7 +268,13 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
         }
         let back = button(ui, rect(r.x + r.w - 142., r.y + r.h - 44., 142., 44.), "Back", false, true)
             || input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE);
-        label(ui, r.x, r.y + r.h - 16., "Changes apply immediately", MUTED);
+        if self.tab == 0 {
+            let (w, h) = self.size;
+            let k = self.r.scale;
+            label(ui, r.x, r.y + r.h - 16., &format!("3D   {} × {}   /   UI   {w} × {h}", (w as f32 * k) as u32, (h as f32 * k) as u32), MUTED);
+        } else {
+            label(ui, r.x, r.y + r.h - 16., "Changes apply immediately", MUTED);
+        }
         if old.full != s.full { self.win.fullscreen(); }
         if old.volume != s.volume { self.audio.volume(s.volume); }
         if *s != old || back { s.write(); }
@@ -273,16 +282,67 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
     }
 }
 
+/// Only change the size of the 3D buffers after sustained pressure or headroom.
+/// Pausing suspends measurement, while leaving gameplay restores the requested scale.
+#[derive(Default)]
+pub(super) struct Resolution {
+    target: u8,
+    ceiling: f32,
+    current: f32,
+    elapsed: f32,
+    frames: u32,
+    fast: u32,
+}
+impl Resolution {
+    pub(super) fn sample(&mut self, dt: f32, target: u8, ceiling: f32, running: bool) -> f32 {
+        if self.target != target || self.ceiling != ceiling {
+            *self = Self { target, ceiling, current: ceiling, ..Self::default() };
+        }
+        if target == 0 || !running { return self.current; }
+        let budget = 1. / (30. * target as f32);
+        self.elapsed += dt.min(3. * budget);
+        self.frames += 1;
+        if self.elapsed >= 0.9 && self.frames >= 18 {
+            let cost = self.elapsed / (self.frames as f32 * budget);
+            self.elapsed = 0.;
+            self.frames = 0;
+            self.fast = if cost < 0.88 { self.fast + 1 } else { 0 };
+            if cost > 1.10 {
+                let step = if cost > 1.4 { 0.15 } else { 0.075 };
+                self.current = (self.current - step).max(0.7_f32.min(ceiling));
+            } else if self.fast >= 2 {
+                self.current = (self.current + 0.075).min(ceiling);
+                self.fast = 0;
+            }
+        }
+        self.current
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn resolution_ignores_spikes_pause_and_recovers() {
+        let mut r = Resolution::default();
+        for _ in 0..60 { r.sample(1./60., 2, 1.3, true); }
+        assert_eq!(r.sample(0.05, 2, 1.3, true), 1.3);
+        for _ in 0..300 { r.sample(0.05, 2, 1.3, false); }
+        assert_eq!(r.current, 1.3);
+        for _ in 0..300 { r.sample(0.04, 2, 1.3, true); }
+        assert_eq!(r.current, 0.7);
+        for _ in 0..2400 { r.sample(0.01, 2, 1.3, true); }
+        assert_eq!(r.current, 1.3);
+        assert_eq!(r.sample(0.04, 0, 0.5, true), 0.5);
+    }
     #[test]
     fn quality_settings_round_trip_and_accept_old_files() {
         let old = Settings::parse("volume 0\nfine 0.5\nink 0.25\nfull 1\nsens NaN\n");
         assert_eq!((old.volume, old.ink, old.full, old.sensitivity), (0., 0.25, true, None));
         assert_eq!(old.preset(), Some(2));
+        assert_eq!(old.adaptive, 0);
         for q in 0..4 {
-            let mut s = Settings { graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
+            let mut s = Settings { adaptive: q, graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
             assert_eq!(s.preset(), Some(q));
             s.graphics.lod = (q + 1) % 4;
             assert_eq!(s.preset(), None);

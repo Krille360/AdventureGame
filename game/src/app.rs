@@ -37,6 +37,7 @@ struct App {
     bank: Bank,
     assets: Rc<Assets>,
     set: Settings,
+    resolution: settings::Resolution,
     setting: bool,
     tab: u8,
     save_note: &'static str,
@@ -82,7 +83,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), setting: false, tab: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
+        let mut a = App { win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -132,7 +133,10 @@ impl App {
         self.size = self.win.size();
         let (w, h) = self.size;
         self.r.configure(self.set.graphics);
-        self.r.resize(w, h, scale(self.set.fine));
+        let target = if self.play.is_some() { self.set.adaptive } else { 0 };
+        let playing = !self.blind && self.play.as_ref().is_some_and(|p| p.open == Page::None);
+        let factor = self.resolution.sample(dt, target, scale(self.set.fine), playing);
+        self.r.resize(w, h, factor);
         self.assets.studio.update(dt);
         self.ui.begin(w, h, Mouse { pos: input.pointer, down: input.buttons[0], clicked: input.pressed[0], right: input.pressed[1], wheel: input.wheel });
         if self.play.is_some() { self.game(dt, input) } else { self.front(dt, input) }
