@@ -1,0 +1,43 @@
+name: Publish v0.1.0-ultra
+on:
+  push:
+    branches: ['release/0.1.0-ultra']
+    paths: ['.github/workflows/publish-ultra.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, file: eldoria.exe, platform: Windows }
+          - { os: ubuntu-22.04, file: eldoria, platform: Linux }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8ae23a08024a79d7af34034b77a8cb9404e7ed68
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --release
+      - run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Eldoria-${{ matrix.platform }}
+          path: target/release/${{ matrix.file }}
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+      - name: Package and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd downloads
+          (cd Eldoria-Windows && zip -r ../Eldoria-Windows.zip .)
+          (cd Eldoria-Linux && chmod +x eldoria && tar -czf ../Eldoria-Linux.tar.gz eldoria)
+          gh release create v0.1.0-ultra Eldoria-Windows.zip Eldoria-Linux.tar.gz --target 8ae23a08024a79d7af34034b77a8cb9404e7ed68 --title "Eldoria v0.1.0-ultra" --notes "Ultra graphics, water and weather physics, collision improvements, and performance optimizations. Windows and Linux builds." --draft=false
