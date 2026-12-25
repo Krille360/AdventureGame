@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/eldoria.webp" alt="Eldoria" width="560">
+  <img src="assets/eldoria.webp" alt="Eldoria" width="280">
 </p>
 
 # AdventureGame – Eldoria 2.3
