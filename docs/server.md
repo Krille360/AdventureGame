@@ -10,9 +10,11 @@ The server has to be known to GLic, or nobody can come in:
 2. Under **Servrar → Ny server**, make a server for that product and provision it. In Pelican, make an **Install-token** instead and go on [there](#in-pelican).
 3. Put the two files that come out of it, `server-identity.json` and `server-private.pem`, in the server's folder. The second is the server's own key: give it to nobody, and never use it for two servers at once.
 
-The server reads its name, its product and GLic's address from `server-identity.json` (`serverId`, `productId` and `authApiUrl`). What is missing there can be said with `--product` and `--glic`. Without either, GLic is at `http://10.100.1.56:8080`, or wherever was decided when the program was built.
+The server reads its id, its product and GLic's address from `server-identity.json` (`serverId`, `productId` and `authApiUrl`). What is missing there can be said with `--product` and `--glic`. Without either, GLic is at `http://10.100.1.56:8080`, or wherever was decided when the program was built.
 
 An official server that GLic can reach from the internet is shown in everybody's list. The server tells GLic its port every minute, and GLic tries it: the log says whether it got through. A server on a private network is never in the list, and those who are near it write its address instead.
+
+The server is called what it is called in GLic, so the name need not be written again. It stands in `server-identity.json` if GLic has put it there (`name`), and otherwise comes with the list a minute after GLic has seen the server from the internet. On a private network, where there is no list, the log says so if the name is missing, and `set name` gives it one.
 
 The computer's clock has to be right within two minutes, or GLic refuses what the server says.
 
@@ -50,7 +52,8 @@ It listens on **TCP port 4747**. For players outside your own network, forward t
 | **GLic address** | has to begin with `https`, unless it is on a private network. The node has to reach it |
 | **Update at start** | fetches a newer server from GLic whenever it starts. After a release, press **Restart** in the panel, or let a schedule do it every night: until then nobody who has the new game gets in |
 | **Public address** | the setting `host`: only if players should find the server under a name of its own |
-| **Name**, **Password**, **Players** | win over what `set` has written down. Leave them empty to decide with `set` in the console |
+| **Name** | empty: what the server is called in GLic. Only write here if it is to be called something else. A name given with `set name` in the console comes before GLic's: write `set name` and nothing more to be rid of it |
+| **Password**, **Players** | win over what `set` has written down. Leave them empty to decide with `set` in the console |
 | **Database** | empty for SQLite, or the JDBC connection string of a database made in the panel |
 | **Manager port** | empty for no manager, since the console understands all [orders](#the-manager). Otherwise give the server a second port and write its number here. The console then shows the address with the key: put the node's own address in place of `127.0.0.1`. It is not encrypted, so keep that port away from the internet |
 
@@ -80,7 +83,7 @@ All settings lie in the database. Change them in the [manager](#the-manager), or
 
 | Setting | Option | |
 | --- | --- | --- |
-| `name Eldoria` | `--name` | what the server is called |
+| `name` | `--name` | what the server is called, if not what [GLic calls it](glic.md#what-the-server-is-called) |
 | `motd Welcome to Eldoria.` | `--motd` | a greeting to everybody who arrives |
 | `address 0.0.0.0` | `--address` | where to listen, `::` for IPv6 |
 | `port 4747` | `--port` | |
@@ -166,7 +169,7 @@ Everything can also be typed where the server runs, or in the manager's log afte
 
 ## Updates
 
-A game and a server fit together only when they are built from the same source. Both show their version, `0.11.1-` and eight signs that change with every change to the game. Somebody who has another is told so, and gets the right one by starting the game from the launcher. Every [release](release.md) has a game and a server that fit together.
+A game and a server fit together only when they are built from the same source. Both show their version, `0.11.2-` and eight signs that change with every change to the game. Somebody who has another is told so, and gets the right one by starting the game from the launcher. Every [release](release.md) has a game and a server that fit together.
 
 1. Put the new server beside the old one and call it `eldoria-server-new.exe`, or `eldoria-server-new` on Linux.
 2. Press **Restart** in the manager, or write `restart 5` to give everybody five minutes.

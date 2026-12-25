@@ -210,7 +210,7 @@ impl Hub {
         let nonce = secret::chance().to_vec();
         self.conns.get_mut(&id)?.stage = Stage::Asked { nonce: nonce.clone() };
         let (name, product) = self.known.clone();
-        self.tell(id, &Hear::Door { nonce, locked: !self.conf.password.is_empty(), server: self.conf.name.clone(), id: name, product, build: build().into() });
+        self.tell(id, &Hear::Door { nonce, locked: !self.conf.password.is_empty(), server: self.conf.title().into(), id: name, product, build: build().into() });
         None
     }
     fn login(&mut self, id: u32, ticket: String, made: String, door: &[u8], theirs: &str) -> Option<String> {
@@ -284,7 +284,7 @@ impl Hub {
         let c = self.conns.get_mut(&id)?;
         (c.account, c.tag, c.stage) = (account, tag.clone(), Stage::Home);
         c.trusted.store(true, Ordering::Relaxed);
-        let m = Hear::Welcome { tag, server: self.conf.name.clone(), motd: self.conf.motd.clone(), pvp: self.conf.pvp, receipt: g.receipt };
+        let m = Hear::Welcome { tag, server: self.conf.title().into(), motd: self.conf.motd.clone(), pvp: self.conf.pvp, receipt: g.receipt };
         self.tell(id, &m);
         for (slot, text) in heroes {
             self.tell(id, &Hear::Hero { slot, text });

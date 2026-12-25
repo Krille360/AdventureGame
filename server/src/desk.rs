@@ -139,7 +139,7 @@ impl Desk {
             "list" => std::iter::once(format!("{} of {} players", h.count(), h.conf.players)).chain(h.list()).collect::<Vec<_>>().join("\n"),
             "say" if !v.is_empty() => {
                 h.announce(v);
-                log(&format!("<{}> {v}", h.conf.name));
+                log(&format!("<{}> {v}", h.conf.title()));
                 String::new()
             }
             "kick" => match who(h) {

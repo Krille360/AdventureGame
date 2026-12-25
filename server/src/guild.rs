@@ -18,6 +18,8 @@ pub struct Guild {
     /// What this server is called there, and which game it is for.
     pub id: String,
     pub product: String,
+    /// What people call it, if that stands in the identity.
+    pub called: String,
     key: SigningKey,
 }
 /// Somebody GLic has vouched for.
@@ -42,7 +44,8 @@ impl Guild {
         let key = signer(&read(KEY)?).ok_or(format!("{KEY} holds no key for ES256"))?;
         let or = |said: &str, l: &[&str], else_: &str| if said.is_empty() { j.word(l).unwrap_or_else(|| else_.into()) } else { said.into() };
         let id = j.word(&["serverId", "id"]).ok_or(format!("{IDENTITY} does not say what the server is called"))?;
-        Ok(Guild { home: glic::tidy(&or(&c.glic, &["authApiUrl", "glicUrl", "authUrl"], glic::HOME)), id, product: or(&c.product, &["productId", "product"], glic::PRODUCT), key })
+        let called = j.word(&["name", "serverName", "displayName"]).map_or(String::new(), |n| wire::clean(&n, 40));
+        Ok(Guild { home: glic::tidy(&or(&c.glic, &["authApiUrl", "glicUrl", "authUrl"], glic::HOME)), id, product: or(&c.product, &["productId", "product"], glic::PRODUCT), called, key })
     }
     fn sign(&self, t: &str) -> String {
         let s: Signature = self.key.sign(t.as_bytes());
@@ -59,6 +62,11 @@ impl Guild {
         let account = a.0.or(b.0).ok_or(Trouble { code: String::new(), http: 0, text: "GLic did not say who that was.".into() })?;
         // written as .NET writes a Guid, since that is what is signed in the heartbeat
         Ok(Guest { account: wire::clean(&account, 90).to_lowercase(), tag: a.1.or(b.1), receipt, odd })
+    }
+    /// What GLic calls this server today. It only says so of official servers that it sees from the internet.
+    pub fn listed(&self) -> Option<String> {
+        let l = glic::servers(&self.home, &self.product).ok()?;
+        l.into_iter().find(|s| s.id == self.id && s.name != s.id).map(|s| s.name)
     }
     /// Tells GLic who is here, and where here is.
     pub fn beat(&self, accounts: &[String], port: u16, host: &str) -> Result<glic::Beat, String> {

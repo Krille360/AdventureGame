@@ -22,15 +22,23 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 
 ## GLic
 
+- **Must:** go by GLic's own guide, *Utveckla produkter med GLic*, and its `AuthModels.cs`. They are the owner's and not in this repository. [docs/glic.md](docs/glic.md) says which day's it is written after. When the owner has newer ones, compare all of it and change it together: `docs/glic.md`, `net/src/glic.rs`, `server/src/guild.rs`, the egg and `server/examples/glic.rs`. What neither of them says is not made up: ask, or write in `docs/glic.md` that it has not been seen.
+- GLic stands on a private network. Nobody outside it can try anything against the real one, so do not look for it: use the small one, and say that it was the small one.
 - **Must:** log in, make accounts, get tickets and list servers through GLic only (`net/src/glic.rs`, `net/src/purse.rs`). The server lets somebody in only after GLic has said yes to their ticket (`server/src/guild.rs`, `Hub::guest`).
 - **Must:** know a player by their account's number at GLic. The gamertag is for people to read and can change.
 - **Must:** send the names of fields and sign the texts exactly as in [docs/glic.md](docs/glic.md). One sign too many, and GLic refuses everything.
 - **Must:** send away those who are missing from `licensedAccounts` when a heartbeat is answered with `ok`. If GLic does not answer, those who are inside stay and nobody new gets in.
+- **Must:** check everything in a receipt: the signature, the time, the server, the number, the product and that it says whose account it is.
+- **Must:** let what is on the screen stay when GLic does not answer. A list is never emptied because of the network, and nothing is asked again and again without a pause: GLic answers `429`.
+- **Must:** call a server what GLic calls it, unless whoever runs it has decided something else. The order stands in [docs/glic.md](docs/glic.md#what-the-server-is-called).
+- **Must:** use a server's key for one running server only. A copy of a server's folder needs an identity of its own, or GLic answers `server_key_in_use`.
 - **Never:** accounts or passwords of the server's own, a way in for guests, a switch that turns GLic off, or a "test mode" in the program itself. To test, use the small GLic in `server/examples/glic.rs`, and keep it in step with the real one.
 - **Never:** let the server see or store a password or an e-mail address, or write a token, a ticket, a key or a password in a log.
+- **Never:** send a log to GLic (`/v1/logs/…`) unless the player has seen it and said yes to that very one. It becomes an issue in this repository, for everybody to read. `userConsented` is never `true` by itself, by a setting or because somebody said yes the last time.
+- **Never:** tell GLic of an address on a private network in a security report (`/v1/security/report`).
 - **Never:** put `server-private.pem`, `server-identity.json`, `login.txt`, `manager.txt`, `server.txt` or a database in the repository, a release or a test. The repository is public.
 - **Never:** speak plain `http` to anything but a private network. `net/src/web.rs` sees to that; do not work around it.
-- **Must:** get a server's program, identity and key from GLic in the egg, with an install token the first time and the server's own signature after that. Never a way to install without a token, and never a key in the egg, an image or the repository.
+- **Must:** get a server's program, identity and key from GLic in the egg, with an install token the first time and the server's own signature after that (`bootstrap-install`, then `update-download`). An update never touches the identity or the key. Never a way to install without a token, and never a key in the egg, an image or the repository.
 - What one logs in again with (`refreshToken`) is good once. Write the new one down before anything else is done.
 - **Must:** play on a server. Playing alone has been taken away: there is no button for it and no hero is read from the computer, and it is not put back unless the owner asks for it. What the code still does without a server is for the scripts of `--demo`, which GitHub Actions uses to try the game out.
 
@@ -42,9 +50,10 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 - These names and forms are read by GLic, for the launcher and for Pelican, and are written in the product there. Do not change them unless the owner changes the product as well:
   - `Eldoria-Client-win-x64.zip`, `Eldoria-Client-linux-x64.zip`, with `eldoria.exe` or `eldoria` at the top of the zip
   - `Eldoria-Server-win-x64.zip`, `Eldoria-Server-linux-x64.zip`, with `eldoria-server.exe` or `eldoria-server` at the top
-  - alpha is marked as a prerelease, beta and stable are not
+  - alpha is marked as a prerelease, beta and stable are not: GLic takes every prerelease for an alpha
   - the text is short, in English and for players, and ends with `### SHA-256` and one line for each file: ``- `NAME.zip`: `64 hexadecimal digits` ``
-- Both systems are always built. A release with only one of them is not finished.
+- Both systems are always built, and lie in the same release. A release with only one of them is not finished.
+- The launcher for Linux installs nothing that a program needs. Do not make the game or the server need something more from the system: see [docs/release.md](docs/release.md#what-a-computer-has-to-have).
 - **Ask the owner before you publish, delete or change a release.** They are public, and the launcher hands them out at once.
 
 ## What has to stay true

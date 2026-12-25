@@ -45,7 +45,9 @@ pub(super) struct Join {
     field: usize,
     /// The servers GLic knows of, when they have come, and which of them is chosen. None is for an address of one's own.
     list: Vec<Official>,
-    find: Option<Receiver<Vec<Official>>>,
+    find: Option<Receiver<Option<Vec<Official>>>>,
+    /// Whether GLic did not answer when it was asked for them.
+    silent: bool,
     chosen: Option<usize>,
     scroll: usize,
     /// Where one was the last time.
@@ -113,7 +115,7 @@ impl Join {
         let t = std::fs::read_to_string(file()).unwrap_or_default();
         let mut l = t.lines().map(|t| wire::clean(t, 100));
         let (mail, last, address) = (l.next().unwrap_or_default(), l.next().unwrap_or_default(), l.next().unwrap_or_default());
-        let mut j = Join { step: Step::Login, field: if mail.is_empty() { MAIL } else { PASS }, lines: [mail, String::new(), String::new(), address, String::new()], list: Vec::new(), find: None, chosen: None, scroll: 0, last, note: String::new(), wait: None, done: None, way: Arc::new(Mutex::new(Way::Who)), to: String::new() };
+        let mut j = Join { step: Step::Login, field: if mail.is_empty() { MAIL } else { PASS }, lines: [mail, String::new(), String::new(), address, String::new()], list: Vec::new(), find: None, silent: false, chosen: None, scroll: 0, last, note: String::new(), wait: None, done: None, way: Arc::new(Mutex::new(Way::Who)), to: String::new() };
         if purse.tag().is_some() {
             j.servers(purse);
             // what shows who one is gets old, and a new one is ready when one has chosen where to go
@@ -129,7 +131,7 @@ impl Join {
     fn servers(&mut self, purse: &Arc<Purse>) {
         (self.step, self.field, self.chosen) = (Step::Servers, ADDRESS, None);
         let home = purse.home().to_string();
-        self.find = away(move || glic::servers(&home, glic::PRODUCT).unwrap_or_default());
+        self.find = away(move || glic::servers(&home, glic::PRODUCT).ok());
     }
     /// The lines on this page, from the top.
     fn shown(&self) -> &'static [usize] {
@@ -139,10 +141,12 @@ impl Join {
             Step::Servers => &[ADDRESS, DOOR],
         }
     }
-    /// The servers have been told of: the one from the last time is chosen, or the first.
-    fn found(&mut self, l: Vec<Official>) {
+    /// The servers have been told of: the one from the last time is chosen, or the first. When GLic did not answer, the
+    /// ones that were known already stay.
+    fn found(&mut self, l: Option<Vec<Official>>) {
         self.find = None;
-        self.list = l;
+        self.silent = l.is_none();
+        self.list = l.unwrap_or(std::mem::take(&mut self.list));
         let is = |id: &str| self.list.iter().position(|s| s.id == id);
         let own = !self.lines[ADDRESS].is_empty() && self.last == self.lines[ADDRESS];
         self.chosen = is(&self.last).or_else(|| if own { None } else { is(&glic::favourite().unwrap_or_default()).or((!self.list.is_empty()).then_some(0)) });
@@ -261,7 +265,7 @@ impl App {
                 j.scroll = if ui.mouse.wheel > 0. { j.scroll.saturating_sub(1) } else { (j.scroll + 1).min(most) };
             }
             if j.list.is_empty() {
-                let t = if j.find.is_some() { "Asking GLic which servers there are…" } else { "No official servers just now. Write the address of one." };
+                let t = if j.find.is_some() { "Asking GLic which servers there are…" } else if j.silent { "GLic did not answer. Write the address of a server." } else { "No official servers just now. Write the address of one." };
                 ui.fill(q, tint(0x232247, 0.8));
                 ui.text(q.x + q.w * 0.5, q.y + q.h * 0.5 + 5., BODY, 15., Align::Mid, tint(PAPER, 0.8), t);
             }

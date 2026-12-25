@@ -128,8 +128,8 @@ pub fn state(h: &Hub, d: &Desk, after: u64, began: Instant, waiting: bool) -> St
     let plan = d.plan.as_ref().map_or("null".into(), |p| format!("{{\"in\":{},\"then\":{},\"why\":{}}}", p.at.saturating_duration_since(Instant::now()).as_secs(), quote(match p.then { Then::Wait => "close", Then::Restart => "restart", Then::Stop => "stop" }), quote(&p.why)));
     let settings = [("name", &c.name), ("motd", &c.motd), ("password", &c.password), ("download", &c.download), ("host", &c.host)].map(|(k, v)| format!("{}:{}", quote(k), quote(v))).join(",");
     format!(
-        "{{\"build\":{},\"glic\":{},\"up\":{},\"port\":{},\"shut\":{},\"plan\":{plan},\"waiting\":{waiting},\"day\":{},\"clock\":{:.4},\"sky\":{},\"settings\":{{{settings},\"players\":{},\"lease\":{},\"pvp\":{},\"newcomers\":{},\"strict\":{}}},\"players\":{},\"shops\":{},\"accounts\":{},\"banned\":{},\"log\":{}}}",
-        quote(wire::build()), quote(&h.known.0), began.elapsed().as_secs(), c.port, h.shut.as_ref().map_or("null".into(), |w| quote(w)), h.realm.day, h.realm.clock, h.realm.sky,
+        "{{\"name\":{},\"build\":{},\"glic\":{},\"up\":{},\"port\":{},\"shut\":{},\"plan\":{plan},\"waiting\":{waiting},\"day\":{},\"clock\":{:.4},\"sky\":{},\"settings\":{{{settings},\"players\":{},\"lease\":{},\"pvp\":{},\"newcomers\":{},\"strict\":{}}},\"players\":{},\"shops\":{},\"accounts\":{},\"banned\":{},\"log\":{}}}",
+        quote(c.title()), quote(wire::build()), quote(&h.known.0), began.elapsed().as_secs(), c.port, h.shut.as_ref().map_or("null".into(), |w| quote(w)), h.realm.day, h.realm.clock, h.realm.sky,
         c.players, c.lease, c.pvp, c.newcomers, c.strict,
         list(h.players().into_iter()), list(h.shops().into_iter()),
         list(h.store.players().into_iter().take(300).map(|(a, p)| format!("[{},{},{},{}]", quote(a), quote(&p.tag), p.heroes, p.seen))),

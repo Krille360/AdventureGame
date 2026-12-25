@@ -129,6 +129,7 @@ $('setsky').onclick = () => order('weather ' + $('sky').value);
 const SETTINGS = [['name', 'Name', 'text'], ['motd', 'Greeting', 'text'], ['password', 'Password', 'text'], ['players', 'Room for', 'number'], ['host', 'Address for players', 'text'], ['download', 'Where to get the game', 'text'], ['lease', 'Days a shop waits', 'number'], ['newcomers', 'Let new players in', 'checkbox'], ['pvp', 'Fighting everywhere', 'checkbox'], ['strict', 'Send cheats away', 'checkbox']];
 for (const [k, name, type] of SETTINGS) {
   const i = el('input'), l = el('label', name); i.type = type; i.id = 's-' + k; l.htmlFor = i.id;
+  if (k === 'name') i.placeholder = 'What GLic calls it';
   if (k === 'password') i.placeholder = 'Everybody gets in';
   if (k === 'download') i.placeholder = 'https://…';
   if (k === 'host') i.placeholder = 'Where GLic sees the server';
@@ -147,8 +148,8 @@ function cells(tr, l) { for (const c of l) { const td = el('td'); td.append(...(
 function rows(id, l, make) { const s = JSON.stringify(l), b = $(id); if (b.was === s) return; b.was = s; b.replaceChildren(...l.map(make)); }
 function show(s) {
   const c = s.settings, inn = s.players.filter(p => p.name !== null).length;
-  document.title = `${c.name} · ${inn} playing`;
-  $('name').textContent = c.name;
+  document.title = `${s.name} · ${inn} playing`;
+  $('name').textContent = s.name;
   $('top').className = s.shut ? 'shut' : s.plan ? 'soon' : '';
   const left = s.plan ? `${Math.floor(s.plan.in / 60)}:${String(s.plan.in % 60).padStart(2, '0')}` : '';
   $('status').textContent = s.plan ? `${{ close: 'Closes', restart: 'Restarts', stop: 'Stops' }[s.plan.then]} in ${left}` : s.shut ? 'Closed' : 'Open';

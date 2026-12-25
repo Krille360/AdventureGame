@@ -44,6 +44,8 @@ enum Event {
     /// What GLic says about a ticket, and about those who are here.
     Guest(u32, Result<Guest, Trouble>),
     Beat(Vec<String>, Result<glic::Beat, String>),
+    /// What GLic calls this server.
+    Called(String),
     Order(String),
     /// The manager wants something, and waits for an answer.
     Ask(Ask, manager::Answer),
@@ -250,6 +252,12 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
                     }
                 }
             }
+            Ok(Event::Called(n)) => {
+                if h.conf.called != n && h.conf.name.is_empty() {
+                    log(&format!("GLic calls this server {n}"));
+                }
+                h.conf.called = n;
+            }
             Ok(Event::Order(t)) => {
                 let a = desk.order(&mut h, &t);
                 if !a.is_empty() {
@@ -277,9 +285,14 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
         if let Some(g) = guild.clone().filter(|_| !asking && told.is_none_or(|t| t.elapsed().as_secs() >= BEAT)) {
             (told, asking) = (Some(now), true);
             let (l, port, host, to) = (h.accounts(), h.conf.port, h.conf.host.clone(), back.clone());
+            let unnamed = h.conf.name.is_empty();
             std::thread::spawn(move || {
                 let r = g.beat(&l, port, &host);
-                to.send(Event::Beat(l, r))
+                let listed = r.as_ref().is_ok_and(|b| b.seen == "public");
+                let _ = to.send(Event::Beat(l, r));
+                if let Some(n) = if unnamed && listed { g.listed() } else { None } {
+                    let _ = to.send(Event::Called(n));
+                }
             });
         }
         for id in h.lost() {
@@ -375,7 +388,7 @@ fn main() {
         std::process::exit(1)
     };
     let me = std::env::current_exe().unwrap_or_default();
-    let (c, store) = Config::read(&args).unwrap_or_else(|e| fail(e));
+    let (mut c, store) = Config::read(&args).unwrap_or_else(|e| fail(e));
     let mut tries = if std::env::var_os(AGAIN).is_some() { 40 } else { 1 };
     let l = loop {
         match TcpListener::bind((c.address.trim_matches(['[', ']']), c.port)) {
@@ -388,11 +401,16 @@ fn main() {
             Err(e) => fail(format!("Port {} on {} could not be opened: {e}", c.port, c.address)),
         }
     };
-    log(&format!("{} is open on port {} for {} players{}{}", c.name, c.port, c.players, if c.password.is_empty() { "" } else { ", with a password" }, if c.pvp { ", who can hurt each other" } else { "" }));
+    let guild = Guild::load(&c);
+    c.called = guild.as_ref().map_or(String::new(), |g| g.called.clone());
+    log(&format!("{} is open on port {} for {} players{}{}", c.title(), c.port, c.players, if c.password.is_empty() { "" } else { ", with a password" }, if c.pvp { ", who can hurt each other" } else { "" }));
     log(&format!("This is version {}. Everything is kept in {}", build(), base::shown(&c.database)));
-    let guild = match Guild::load(&c) {
+    let guild = match guild {
         Ok(g) => {
             log(&format!("GLic is at {}, where this server is {} for {}", g.home, g.id, g.product));
+            if c.name.is_empty() && c.called.is_empty() {
+                log(&format!("{} does not say what this server is called. It gets its name when GLic has it in the list, or when somebody writes set name", guild::IDENTITY));
+            }
             Some(Arc::new(g))
         }
         Err(e) => {
@@ -528,6 +546,50 @@ mod tests {
         let other = Guild::load(&Config { glic: format!("http://{}", g.at), ..c }).unwrap();
         assert!(other.beat(&[], 1, "").unwrap_err().contains("recognise"));
         assert_eq!(other.redeem("t", "0123456789abcdef").unwrap_err().code, "invalid_server_signature");
+    }
+    /// Nobody has to write the name of a server twice: it has one at GLic.
+    #[test]
+    fn a_server_is_called_what_glic_calls_it() {
+        let dir = store::scratch("called");
+        let c = Config { dir: dir.clone(), ..Default::default() };
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = l.local_addr().unwrap().to_string();
+        let g = small::open("127.0.0.1:0", &dir, &at);
+        // it may stand in the identity, and that is all there is to go by on a private network
+        let f = dir.join(guild::IDENTITY);
+        let who = std::fs::read_to_string(&f).unwrap();
+        assert_eq!(Guild::load(&c).unwrap().called, "");
+        std::fs::write(&f, who.replacen('{', r#"{"name":"Krilles v\u00E4rld","#, 1)).unwrap();
+        let guild = Guild::load(&c).unwrap();
+        assert_eq!(guild.called, "Krilles värld");
+        // once GLic sees it from the internet it is in the list, and what stands there is newer
+        assert_eq!(guild.listed().as_deref(), Some("Lightholm"));
+        g.state.lock().unwrap().public = true;
+        let c = Config { called: guild.called.clone(), ..c };
+        let store = Store::open(&c.database, &c.dir).unwrap();
+        std::thread::spawn(move || run(c, store, Some(Arc::new(guild)), l, false));
+        let anna = pass(&g, "Anna");
+        let name = || Link::open(&at, &anna, &|_| {}).map_err(|e| format!("{e:?}")).unwrap().1.server;
+        assert!((0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            name() == "Lightholm"
+        }));
+    }
+    #[test]
+    fn a_receipt_says_who_it_is_for() {
+        use p256::ecdsa::{signature::Signer, Signature, SigningKey};
+        use p256::pkcs8::EncodePublicKey;
+        let k = SigningKey::from_slice(&[7; 32]).unwrap();
+        let glic = wire::curve::Key::pem(&k.verifying_key().to_public_key_pem(Default::default()).unwrap()).unwrap();
+        let read = |account: &str, until: u64| {
+            let said = wire::secret::b64(format!(r#"{{"accountId":"{account}","serverId":"s","clientNonce":"n","requiredEntitlement":"eldoria","expiresAtUnix":{until}}}"#).as_bytes());
+            let by: Signature = k.sign(said.as_bytes());
+            wire::glic::receipt(&format!("{said}.{}", wire::secret::b64(&by.to_bytes())), &glic, "s", "n", "eldoria")
+        };
+        let later = wire::glic::now() + 60;
+        assert!(read("6f1d3c1e-0000-4000-8000-000000000001", later).is_ok());
+        assert!(read("6f1d3c1e-0000-4000-8000-000000000001", 1).unwrap_err().contains("too old"));
+        assert!(read("00000000-0000-0000-0000-000000000000", later).unwrap_err().contains("who it is for"));
     }
     #[test]
     fn strangers_who_talk_nonsense_do_no_harm() {

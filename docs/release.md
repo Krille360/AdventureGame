@@ -3,8 +3,8 @@
 GLic's launcher installs and updates the game from the releases of this repository. First give the game its new number, `version` in `Cargo.toml`, one higher than the latest [release](https://github.com/Krille360/AdventureGame/releases): the launcher only fetches what is newer. Then a tag with the same number is all it takes. If the two differ, nothing is built.
 
 ```sh
-git tag -a client-alpha-0.11.1 -m "New: accounts through GLic, and servers with a database."
-git push origin client-alpha-0.11.1
+git tag -a client-alpha-0.11.2 -m "New: accounts through GLic, and servers with a database."
+git push origin client-alpha-0.11.2
 ```
 
 Without git at hand, do the same on GitHub: **Releases → Draft a new release**, write the tag under **Choose a tag** and create it, choose the branch to build from, write what is new, tick **Set as a pre-release** for an alpha, and publish. The files come a few minutes later, when everything is built.
@@ -13,9 +13,9 @@ Without git at hand, do the same on GitHub: **Releases → Draft a new release**
 
 | Channel | Tag to push | Game | Server |
 | --- | --- | --- | --- |
-| alpha | `client-alpha-0.11.1` | `client-alpha-0.11.1`, a prerelease | `server-alpha-0.11.1`, a prerelease |
-| beta | `client-beta-0.11.1` | `client-beta-0.11.1` | `server-beta-0.11.1` |
-| stable | `client-0.11.1` | `client-0.11.1` | `server-0.11.1` |
+| alpha | `client-alpha-0.11.2` | `client-alpha-0.11.2`, a prerelease | `server-alpha-0.11.2`, a prerelease |
+| beta | `client-beta-0.11.2` | `client-beta-0.11.2` | `server-beta-0.11.2` |
+| stable | `client-0.11.2` | `client-0.11.2` | `server-0.11.2` |
 
 What the tag (`-m`) or the release says is what players read in the launcher, so write it for them, short and in English. The hashes GLic wants are added below it.
 
@@ -27,8 +27,17 @@ What the tag (`-m`) or the release says is what players read in the launcher, so
 | Tag prefix | `client-` |
 | File | `Eldoria-Client-{runtime}.zip` |
 | Program | `eldoria.exe`, and `eldoria` on Linux |
-| Git address | `https://github.com/Krille360/AdventureGame` |
-| Server package, under **Spelserver** | `Eldoria-Server-{runtime}.zip`, with the tag prefix `server-`. Without it no server can be made, and Pelican gets nothing to install |
+| Git address | `https://github.com/Krille360/AdventureGame`. It is public, so GLic needs no Git token |
+| Server package, under **Spelserver** | `Eldoria-Server-{runtime}.zip`, with the tag prefix `server-`. Without it no server can be made, and Pelican gets nothing to install. The names for Windows and Linux apart, and the Git address for the server, are left empty: GLic puts `win-x64` or `linux-x64` in place of `{runtime}`, and both are in this repository |
+
+GLic takes every release that is marked as a prerelease for an alpha, whatever its tag says. That is why beta and stable must not be.
+
+## What a computer has to have
+
+GLic does not mind what a product is written in, but its launchers do not do the same:
+
+- **On Windows** the launcher sees to .NET 11, Vulkan and the Visual C++ runtime before it installs anything, for every product. That cannot be turned off for one of them. Eldoria only uses the last.
+- **On Linux** the launcher installs nothing. The game carries everything inside but what a desktop has already: `libGL`, `libX11` and `libcurl`, and `libXi` and `libasound` if they are there. Nothing may be added to that list without telling players.
 
 ## Where the game looks for GLic
 

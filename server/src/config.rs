@@ -6,7 +6,10 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
+    /// What somebody here has decided that the server is called. Empty for what GLic calls it.
     pub name: String,
+    /// What GLic calls it, once that is known. It is not a setting.
+    pub called: String,
     pub motd: String,
     pub address: String,
     pub port: u16,
@@ -37,7 +40,7 @@ pub struct Config {
 }
 impl Default for Config {
     fn default() -> Config {
-        Config { name: "Eldoria".into(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, newcomers: true, strict: true, loud: false, lease: 14, download: String::new(), host: String::new(), manager: "127.0.0.1:4748".into(), glic: String::new(), product: String::new(), database: "sqlite:eldoria.db".into(), dir: ".".into() }
+        Config { name: String::new(), called: String::new(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, newcomers: true, strict: true, loud: false, lease: 14, download: String::new(), host: String::new(), manager: "127.0.0.1:4748".into(), glic: String::new(), product: String::new(), database: "sqlite:eldoria.db".into(), dir: ".".into() }
     }
 }
 pub const HELP: &str = "\
@@ -50,7 +53,7 @@ eldoria-server [options]
   --port N          the port to listen on (4747)
   --host A:PORT     where players find the server, if it is not the address GLic sees it come from
   --address A       the address to listen on (0.0.0.0, or :: for IPv6)
-  --name TEXT       what the server is called
+  --name TEXT       what the server is called, if not what GLic calls it
   --motd TEXT       a greeting to everybody who arrives
   --password TEXT   what one has to know to be let in, besides having an account (nothing)
   --players N       how many there is room for, 1 to 64 (16)
@@ -107,6 +110,10 @@ impl Config {
             _ => return Err(format!("nobody here knows what {k:?} means")),
         }
         Ok(())
+    }
+    /// What the server is called: what somebody here has decided, or else what GLic calls it.
+    pub fn title(&self) -> &str {
+        [&self.name, &self.called].into_iter().find(|n| !n.is_empty()).map_or("Eldoria", |n| n)
     }
     /// Everything that lies in the database, by name.
     pub fn all(&self) -> Vec<(&'static str, String)> {
@@ -199,6 +206,15 @@ mod tests {
         let mut e = Config::default();
         c.all().iter().for_each(|(k, v)| e.set(k, v).unwrap());
         assert_eq!(e, Config { dir: ".".into(), ..c });
+        // GLic only has a say while nobody here has decided
+        let mut c = Config::default();
+        assert_eq!(c.title(), "Eldoria");
+        c.called = "Lightholm".into();
+        assert_eq!(c.title(), "Lightholm");
+        c.set("name", "Mitt rike").unwrap();
+        assert_eq!(c.title(), "Mitt rike");
+        c.set("name", "").unwrap();
+        assert_eq!(c.title(), "Lightholm");
         assert!(Config::read(&args(&["--players", "900"])).is_err() && Config::read(&args(&["--colour", "blue"])).is_err());
     }
 }

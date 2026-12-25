@@ -207,6 +207,10 @@ pub fn receipt(token: &str, key: &Key, server: &str, nonce: &str, product: &str)
     if j.num(&["expiresAtUnix"]).is_none_or(|t| (t as u64) < now()) {
         return Err("the receipt is too old".into());
     }
+    // an empty Guid is what .NET writes when there is nobody
+    if who(&j).0.is_none_or(|a| a.chars().all(|c| c == '0' || c == '-')) {
+        return Err("the receipt does not say who it is for".into());
+    }
     Ok(j)
 }
 

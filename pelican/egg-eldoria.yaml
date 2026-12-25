@@ -2,7 +2,7 @@ _comment: 'Eldoria for Pelican. See docs/server.md in the repository.'
 meta:
   version: PLCN_v3
   update_url: 'https://raw.githubusercontent.com/Krille360/AdventureGame/server/pelican/egg-eldoria.yaml'
-exported_at: '2026-12-25T15:00:00+00:00'
+exported_at: '2026-12-25T22:00:00+00:00'
 name: Eldoria
 author: Krille360@users.noreply.github.com
 uuid: 3d431fd4-6053-5278-90ec-a9329377037b
@@ -170,7 +170,7 @@ scripts:
         exit 1
       fi
 
-      # what is left empty in the panel is decided by the server's own settings
+      # what is left empty in the panel is decided by the server's own settings, and its name by GLic when they do not say
       with=(--dir . --address 0.0.0.0 --port "$SERVER_PORT" --glic "$GLIC")
       [ -n "$PUBLIC_ADDRESS" ] && with+=(--host "$PUBLIC_ADDRESS")
       [ -n "$ELDORIA_NAME" ] && with+=(--name "$ELDORIA_NAME")
@@ -241,7 +241,7 @@ variables:
     sort: 4
   -
     name: 'Name'
-    description: 'What the server is called. Empty: what is set with "set name ..." in the console.'
+    description: 'Empty: what the server is called in GLic, unless "set name ..." has been written in the console. Otherwise a name of its own.'
     env_variable: ELDORIA_NAME
     default_value: ''
     user_viewable: true

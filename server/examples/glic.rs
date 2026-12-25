@@ -29,6 +29,8 @@ pub struct State {
     pub unlicensed: HashSet<String>,
     pub beat: Vec<String>,
     pub place: (u16, String),
+    /// Whether the server is seen from the internet. Otherwise it stands on a private network, as it does at home.
+    pub public: bool,
     /// The server's own key, which changes when it is installed. The program to hand out, what it is called, and the
     /// tokens it is handed out for.
     server: Option<VerifyingKey>,
@@ -157,7 +159,7 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, host: &str) -> s
             s.refresh.remove(&w("refreshToken"));
             (200, Json::map(&[("ok", Json::Bool(true))]))
         }
-        // the real one leaves out those it cannot see from the internet
+        // the real one leaves out those it cannot see from the internet, which would be this one
         "/v1/servers/official" => (200, Json::map(&[("servers", Json::List(vec![Json::map(&[("id", SERVER.into()), ("name", "Lightholm".into()), ("productId", PRODUCT.into()), ("hostHint", host.into()), ("isOfficial", Json::Bool(true)), ("exposure", "public".into())])]))])),
         "/v1/servers/bootstrap-install" => {
             if !s.tokens.remove(&w("token")) {
@@ -224,7 +226,7 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, host: &str) -> s
                 let good = l.iter().filter(|a| !s.unlicensed.contains(*a)).map(|a| a.as_str().into()).collect();
                 s.beat = l;
                 s.place = (j.num(&["gamePort"]).unwrap_or(0.0) as u16, w("hostHint"));
-                (200, Json::map(&[("ok", Json::Bool(true)), ("licensedAccounts", Json::List(good)), ("isPublic", Json::Bool(false)), ("exposure", "local".into())]))
+                (200, Json::map(&[("ok", Json::Bool(true)), ("licensedAccounts", Json::List(good)), ("isPublic", Json::Bool(s.public)), ("exposure", if s.public { "public" } else { "local" }.into())]))
             } else {
                 no(400, "invalid_server_signature")
             }
