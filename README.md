@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/eldoria.webp" alt="Eldoria" width="560">
+</p>
+
 # AdventureGame – Eldoria 2.3
 
 Ett svenskt äventyrsrollspel i 3D med Three.js, fyra yrken, gillesuppdrag och samspel.
