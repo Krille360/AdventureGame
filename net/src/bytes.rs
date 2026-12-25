@@ -52,15 +52,11 @@ impl Wire for bool {
 }
 impl Wire for String {
     fn put(&self, o: &mut Vec<u8>) {
-        let mut n = self.len().min(u16::MAX as usize);
-        while !self.is_char_boundary(n) {
-            n -= 1;
-        }
-        (n as u16).put(o);
-        o.extend(&self.as_bytes()[..n]);
+        (self.len() as u32).put(o);
+        o.extend(self.as_bytes());
     }
     fn get(r: &mut Reader) -> Option<Self> {
-        let n = u16::get(r)? as usize;
+        let n = u32::get(r)? as usize;
         String::from_utf8(r.take(n)?.to_vec()).ok()
     }
 }

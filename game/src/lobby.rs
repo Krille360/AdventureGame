@@ -102,7 +102,10 @@ pub fn model_of(cls: &'static str) -> Look {
 pub enum Wish {
     Nothing,
     Play(u32),
-    Online(u32),
+    /// To a server, or home from one.
+    Online,
+    Leave,
+    Delete(u32),
     Settings,
     Quit,
 }
@@ -115,6 +118,8 @@ pub struct Lobby {
     pub click: bool,
     /// Why one is back here, when it was not one's own idea.
     pub note: String,
+    /// The server they live on, if they do not live here.
+    pub server: Option<String>,
 }
 fn text_button(ui: &mut Ui, r: Rect, t: &str, main: bool, see: f32) -> bool {
     let over = ui.over(r);
@@ -134,25 +139,31 @@ pub fn card(ui: &mut Ui, r: Rect) {
 }
 impl Lobby {
     pub fn new() -> Lobby {
-        let mut heroes = Save::heroes();
+        Lobby::of(Save::heroes(), None)
+    }
+    pub fn of(mut heroes: Vec<Save>, server: Option<String>) -> Lobby {
         heroes.sort_by(|a, b| b.get("played").total_cmp(&a.get("played")));
-        Lobby { heroes, maker: None, sure: None, scroll: 0.0, click: false, note: String::new() }
+        Lobby { heroes, maker: None, sure: None, scroll: 0.0, click: false, note: String::new(), server }
     }
     /// The heroes, over the painting.
     pub fn roster(&mut self, ui: &mut Ui, stage: &mut Stage) -> Wish {
         let mut wish = Wish::Nothing;
         let n = self.heroes.len();
-        let free = Save::free_slot().is_some();
+        let there = self.server.is_some();
+        let free = if there { n < 12 } else { Save::free_slot().is_some() };
         let rows = (n + free as usize) as f32;
         let w = 600.0;
-        let h = (24.0 + 38.0 + 12.0 + rows * 102.0 + 44.0).min(ui.h * 0.92);
+        let h = (90.0 + rows * 102.0 + 44.0).min(ui.h * 0.92);
         let r = rect(ui.w - ui.w * 0.06 - w, (ui.h - h) * 0.5, w, h);
         card(ui, r);
-        ui.text(r.x + 26.0, r.y + 49.0, HEAD_F, 25.0, Align::Left, tint(INK, 1.0), if n > 0 { "Welcome back" } else { "Welcome" });
-        if !self.note.is_empty() {
-            ui.text(r.x + w - 26.0, r.y + 47.0, BOLD, 13.0, Align::Right, tint(RED, 1.0), &self.note);
+        ui.text(r.x + 26.0, r.y + 44.0, HEAD_F, 25.0, Align::Left, tint(INK, 1.0), self.server.as_deref().unwrap_or(if n > 0 { "Welcome back" } else { "Welcome" }));
+        let (small, c) = if !self.note.is_empty() { (self.note.as_str(), RED) } else if there { ("Your heroes on this server", FINE) } else { ("Heroes on this computer play alone", FINE) };
+        let l = ui.wrap(BOLD, 13.0, w - 52.0, small);
+        ui.text(r.x + 26.0, r.y + 68.0, BOLD, 13.0, Align::Left, tint(c, 1.0), l.first().map_or("", |l| l));
+        if text_button(ui, rect(r.x + w - 26.0 - 160.0, r.y + 16.0, 160.0, 40.0), if there { "Leave server" } else { "Play Online" }, !there, 1.0) {
+            wish = if there { Wish::Leave } else { Wish::Online };
         }
-        let view = rect(r.x + 3.0, r.y + 68.0, w - 6.0, h - 68.0 - 50.0);
+        let view = rect(r.x + 3.0, r.y + 80.0, w - 6.0, h - 80.0 - 50.0);
         let most = (rows * 102.0 - view.h).max(0.0);
         if view.has(ui.mouse.pos) {
             self.scroll = (self.scroll - ui.mouse.wheel * 60.0).clamp(0.0, most);
@@ -172,14 +183,11 @@ impl Lobby {
             ui.text(q.x + 97.0, q.y + 54.0, BODY, 13.0, Align::Left, tint(FINE, 1.0), &format!("Level {} {}", s.level(), class(s.cls()).name));
             let at = s.word("at");
             ui.text(q.x + 97.0, q.y + 73.0, BODY, 13.0, Align::Left, tint(FINE, 1.0), if at.is_empty() { "Lightholm" } else { at });
-            if text_button(ui, rect(q.x + q.w - 154.0, q.y + 9.0, 140.0, 44.0), "Play Online", true, 1.0) {
-                wish = Wish::Online(s.slot);
-            }
-            if text_button(ui, rect(q.x + q.w - 226.0, q.y + 57.0, 104.0, 30.0), "Singleplayer", false, 1.0) {
+            if text_button(ui, rect(q.x + q.w - 154.0, q.y + 9.0, 140.0, 44.0), if there { "Play" } else { "Singleplayer" }, true, 1.0) {
                 wish = Wish::Play(s.slot);
             }
             let sure = self.sure == Some(s.slot);
-            let del = rect(q.x + q.w - 118.0, q.y + 57.0, 114.0, 30.0);
+            let del = rect(q.x + q.w - 141.0, q.y + 57.0, 114.0, 30.0);
             if text_button(ui, del, if sure { "Really delete?" } else { "Delete" }, false, 1.0) {
                 if sure { gone = Some(s.slot) } else { self.sure = Some(s.slot) }
             }
@@ -206,8 +214,12 @@ impl Lobby {
             wish = Wish::Quit;
         }
         if let Some(slot) = gone {
-            Save::remove(slot);
             self.sure = None;
+            if there {
+                // the server says when they are gone
+                return Wish::Delete(slot);
+            }
+            Save::remove(slot);
             self.heroes.retain(|s| s.slot != slot);
             stage.forget(ui, "card.");
         }

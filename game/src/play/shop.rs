@@ -98,18 +98,25 @@ impl Play {
     pub fn lot_key(l: usize) -> String {
         format!("lot.{}", LOTS[l].id)
     }
-    pub fn rents(&self, l: usize) -> bool {
+    /// Whether a shop is let, to oneself or to somebody else.
+    pub fn taken(&self, l: usize) -> bool {
         self.s.on(&Play::lot_key(l))
+    }
+    pub fn tenant(&self, l: usize) -> &str {
+        self.s.word(&format!("{}.owner", Play::lot_key(l)))
+    }
+    pub fn rents(&self, l: usize) -> bool {
+        self.taken(l) && (self.net.is_none() || self.tenant(l) == self.s.name)
     }
     pub fn shop_title(&self, l: usize) -> String {
         let n = self.s.word(&format!("{}.name", Play::lot_key(l)));
-        if n.is_empty() { "your shop".into() } else { n.into() }
+        if !n.is_empty() { n.into() } else if self.rents(l) { "your shop".into() } else { format!("{}’s shop", self.tenant(l)) }
     }
     pub fn lot_at(&self, p: Vec3, m: f32) -> Option<usize> {
         LOTS.iter().position(|l| l.has(p, m))
     }
     pub fn load_rooms(&mut self) {
-        self.rooms = (0..LOTS.len()).filter(|l| self.rents(*l)).map(|l| Room { lot: l, items: read_items(self.s.word(&format!("{}.items", Play::lot_key(l)))), near: false, goods: Vec::new(), paper: None }).collect();
+        self.rooms = (0..LOTS.len()).filter(|l| self.taken(*l)).map(|l| Room { lot: l, items: read_items(self.s.word(&format!("{}.items", Play::lot_key(l)))), near: false, goods: Vec::new(), paper: None }).collect();
     }
     pub fn room(&self, l: usize) -> Option<&Room> {
         self.rooms.iter().find(|r| r.lot == l)
@@ -138,11 +145,15 @@ impl Play {
     }
     pub fn rent(&mut self, l: usize) -> bool {
         let c = LOTS[l].deposit as f64;
-        if self.s.get("gold") < c {
+        if self.s.get("gold") < c || self.taken(l) {
             return false;
         }
         self.s.add("gold", -c);
         let k = Play::lot_key(l);
+        if self.net.is_some() {
+            let name = self.s.name.clone();
+            self.s.say(&format!("{k}.owner"), &name);
+        }
         self.s.set(&k, 1.0);
         self.s.set(&format!("{k}.markup"), 1.2);
         self.rooms.push(Room { lot: l, items: Vec::new(), near: false, goods: Vec::new(), paper: None });
@@ -164,6 +175,45 @@ impl Play {
         self.s.forget(&format!("goods.{}.", LOTS[l].id));
         self.rooms.retain(|r| r.lot != l);
         self.store();
+    }
+    /// Somebody else has rented a shop, or left it.
+    pub fn let_go(&mut self, l: usize, on: bool) {
+        if on && self.room(l).is_none() {
+            let items = read_items(self.s.word(&format!("{}.items", Play::lot_key(l))));
+            self.rooms.push(Room { lot: l, items, near: false, goods: Vec::new(), paper: None });
+        } else if !on {
+            self.lift_blocks(l);
+            self.rooms.retain(|r| r.lot != l);
+        }
+    }
+    /// Somebody else has moved the furniture about.
+    pub fn rearranged(&mut self, l: usize) {
+        let items = read_items(self.s.word(&format!("{}.items", Play::lot_key(l))));
+        self.lift_blocks(l);
+        if let Some(r) = self.rooms.iter_mut().find(|r| r.lot == l) {
+            r.items = items;
+        }
+    }
+    /// Buys something in somebody else's shop.
+    pub fn buy_in(&mut self, l: usize, id: &str) {
+        let k = format!("goods.{}.{id}", LOTS[l].id);
+        let c = self.shelf_price(l, id);
+        if !self.s.on(&k) || !self.pay(c) {
+            return;
+        }
+        self.s.add(&k, -1.0);
+        self.supply(id, 1);
+        self.sold(l, id, c);
+        self.restock(l);
+        self.store();
+    }
+    /// Money in the till, and a line in the book.
+    fn sold(&mut self, l: usize, id: &str, c: u32) {
+        let k = Play::lot_key(l);
+        self.s.add(&format!("{k}.till"), c as f64);
+        let log = format!("{k}.log");
+        let new = std::iter::once(format!("{}|{c}", item_name(id))).chain(self.s.word(&log).split(';').filter(|t| !t.is_empty()).map(String::from)).take(8).collect::<Vec<_>>().join(";");
+        self.s.say(&log, &new);
     }
     fn solid(i: &Piece) -> bool {
         let f = i.def();
@@ -282,7 +332,7 @@ impl Play {
     pub fn shops_hour(&mut self) {
         for l in 0..LOTS.len() {
             let k = Play::lot_key(l);
-            if !self.rents(l) || !self.room(l).is_some_and(|r| r.items.iter().any(|i| matches!(i.def().id, "counter" | "corner"))) {
+            if !self.taken(l) || !self.room(l).is_some_and(|r| r.items.iter().any(|i| matches!(i.def().id, "counter" | "corner"))) {
                 continue;
             }
             let kinds = self.shelf_stock(l).len();
@@ -308,10 +358,7 @@ impl Play {
                     continue;
                 }
                 self.s.add(&format!("goods.{}.{id}", LOTS[l].id), -1.0);
-                self.s.add(&format!("{k}.till"), c as f64);
-                let log = format!("{k}.log");
-                let new = std::iter::once(format!("{}|{c}", item_name(&id))).chain(self.s.word(&log).split(';').filter(|t| !t.is_empty()).map(String::from)).take(8).collect::<Vec<_>>().join(";");
-                self.s.say(&log, &new);
+                self.sold(l, &id, c);
                 sum += c;
                 n += 1;
             }

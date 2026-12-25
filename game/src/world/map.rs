@@ -423,8 +423,18 @@ pub struct Solids {
     blocks: std::collections::HashMap<(i32, i32), Vec<Block>>,
     decks: std::collections::HashMap<(i32, i32), Vec<Deck>>,
     slabs: std::collections::HashMap<(i32, i32), Vec<Slab>>,
+    /// What stood here before anything grew or was pitched.
+    first: std::collections::HashMap<(i32, i32), Vec<Block>>,
 }
 impl Solids {
+    /// Everything is built: from here on, things only come and go.
+    pub fn settle(&mut self) {
+        self.first = self.blocks.clone();
+    }
+    /// Was there something here from the beginning? The answer is the same for everybody.
+    pub fn founded(&self, x: f32, z: f32, r: f32) -> bool {
+        self.first.get(&((x / 12.0).floor() as i32, (z / 12.0).floor() as i32)).is_some_and(|l| l.iter().any(|b| b.contact(x, z, r).is_some()))
+    }
     pub fn block(&mut self, b: Block) {
         let f = |v: f32| (v / 12.0).floor() as i32;
         for i in f(b.x - b.a - 3.0)..=f(b.x + b.a + 3.0) {

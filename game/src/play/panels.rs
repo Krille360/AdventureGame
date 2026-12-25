@@ -185,6 +185,7 @@ impl Play {
             Page::Bag => self.bag_page(),
             Page::Journal => self.journal(),
             Page::Party => self.party_page(),
+            Page::Player(id) => self.player_page(id)?,
             Page::Map => self.map_page(),
             Page::Menu | Page::Settings | Page::Exit => return None,
             Page::Retire => Sheet::new("Retire this hero?", vec![Block::P("The hero hangs up the sword for good and leaves your list. A class and a life are chosen once. You will start over with somebody new.".into())], vec![button("Keep playing", |p| p.back()), button("Retire for good", |p| {
@@ -538,6 +539,11 @@ impl Play {
                 }
             })]
         };
+        let mut opts = opts;
+        if self.in_company() {
+            let c = q.clone();
+            opts.push(button("Show it to your party", move |p| p.share_quest(&c)));
+        }
         Sheet::new(q.title.clone(), body, opts)
     }
     fn take_note(&mut self, id: u32) -> bool {
@@ -1272,19 +1278,27 @@ impl Play {
             body.push(Block::List(follow));
         }
         body.push(Block::Soft(format!("Other adventurers can be asked to hunt with you when you meet them. Friendly fire is {}.", if pvp { "on" } else { "off" })));
-        body.push(Block::Head("Two players, one keyboard".into()));
-        body.push(Block::Soft("Sora uses the arrow keys, K to strike, L and O for skills, U for the great one and I to dodge. Your second choice moves from O to 8. The screen divides when you part ways.".into()));
-        body.push(Block::List(if self.buddy.is_some() {
-            vec![row("Send Sora home", "", "", |p| p.toggle_buddy(""))]
+        if self.net.is_some() {
+            // the others come first: they do not wait for ever
+            let mut l = self.players();
+            l.push(Block::Head("Companions".into()));
+            l.append(&mut body);
+            body = l;
         } else {
-            super::data::CLASSES.iter().map(|c| {
-                let id = c.id;
-                row(format!("Sora as {}", c.name), c.role, "", move |p| {
-                    p.toggle_buddy(id);
-                    p.close();
-                })
-            }).collect()
-        }));
+            body.push(Block::Head("Two players, one keyboard".into()));
+            body.push(Block::Soft("Sora uses the arrow keys, K to strike, L and O for skills, U for the great one and I to dodge. Your second choice moves from O to 8. The screen divides when you part ways.".into()));
+            body.push(Block::List(if self.buddy.is_some() {
+                vec![row("Send Sora home", "", "", |p| p.toggle_buddy(""))]
+            } else {
+                super::data::CLASSES.iter().map(|c| {
+                    let id = c.id;
+                    row(format!("Sora as {}", c.name), c.role, "", move |p| {
+                        p.toggle_buddy(id);
+                        p.close();
+                    })
+                }).collect()
+            }));
+        }
         Sheet::new("Party", body, vec![button(format!("Friendly fire: {}", if pvp { "on" } else { "off" }), |p| {
             let v = !p.s.on("pvp");
             p.s.set("pvp", v as u32 as f64);

@@ -274,6 +274,7 @@ impl Play {
                 p.close();
             })]),
             Page::Shelves(l) => self.shelves_page(l),
+            Page::Visit(l) => self.visit_page(l),
             _ => return None,
         })
     }
@@ -663,7 +664,8 @@ impl Play {
     fn arena_page(&mut self) -> Sheet {
         let l = self.ladder();
         let me = l.iter().position(|q| q.6.is_none()).unwrap_or(0);
-        let busy = self.bout.is_some() || !self.cup.is_empty() || self.next_cup.0 > 0.0;
+        let guest = self.ring_guest().map(String::from);
+        let busy = self.bout.is_some() || !self.cup.is_empty() || self.next_cup.0 > 0.0 || guest.is_some();
         let won = self.s.get("cups");
         let beaten = self.s.u("arena") as usize;
         let lessons = self.s.all("lore.").map(|l| l.1).sum::<f64>().round();
@@ -700,7 +702,10 @@ impl Play {
             }).now(i == beaten).off(i > beaten || busy)
         }).collect();
         Sheet::new("The Arena", vec![
-            Block::P("“No killing, no biting, no refunds. The crowd likes a story.”".into()),
+            Block::P(match guest {
+                Some(n) => format!("“Not now. {n} is in the ring. You can watch from the rail like everybody else.”"),
+                None => "“No killing, no biting, no refunds. The crowd likes a story.”".into(),
+            }),
             Block::Soft(format!("Losing costs nothing but pride. Everyone who fights here learns, and they remember how you fight{}. Hits inside the ring are not a crime.", if lessons > 0.0 { format!(": {lessons} lessons so far") } else { String::new() })),
             Block::Head("The cup".into()),
             Block::List(cup),
@@ -827,6 +832,9 @@ impl Play {
     // ---------- a shop of one's own ----------
     fn lot_page(&mut self, l: usize) -> Sheet {
         let lot = &LOTS[l];
+        if self.taken(l) && !self.rents(l) {
+            return self.visit_page(l);
+        }
         if !self.rents(l) {
             return Sheet::new("Shop to let", vec![Block::P(format!("“Dry, sturdy, and nobody has died in it recently. In {}. Do what you like inside. Pay on time.”", lot.place)), Block::Soft(format!("Deposit {} gold, then {} gold every day, taken from the till first. Furnish it, stock the shelves and customers will come by themselves. Smiths, alchemists and cooks can work here too.", money(lot.deposit as f64), money(lot.rent as f64))), self.wallet()], vec![button(format!("Rent it · {} gold", money(lot.deposit as f64)), move |p| {
                 if !p.rent(l) {
@@ -854,10 +862,23 @@ impl Play {
             let k = format!("{}.till", Play::lot_key(l));
             let v = p.s.get(&k);
             p.s.add("gold", v);
-            p.s.set(&k, 0.0);
+            p.s.add(&k, -v);
             p.snd("coin", None, 1.0);
             p.store();
         }).off(till <= 0.0), button("Stock the shelves", move |p| p.go(Page::Shelves(l))), button("Furnish the shop", move |p| p.go(Page::Decor(l))), button("End the lease", move |p| p.go(Page::EndLease(l)))]).wide()
+    }
+    /// What somebody else has for sale.
+    fn visit_page(&mut self, l: usize) -> Sheet {
+        let l_ = self.shelf_stock(l);
+        let inside = self.lot_at(self.men[0].pos, 1.5) == Some(l);
+        let mut body = vec![Block::Soft(format!("{} keeps this shop. {}", self.tenant(l), LOTS[l].place)), self.wallet()];
+        body.push(if l_.is_empty() { Block::P("There is nothing on the shelves just now.".into()) } else {
+            Block::Cards(l_.into_iter().map(|(id, n)| {
+                let (q, c) = (id.clone(), self.shelf_price(l, &id));
+                Card { title: item_name(&id), note: String::new(), text: format!("{n} left at {} gold each", money(c as f64)), acts: vec![button("Buy", move |p| p.buy_in(l, &q)).off(!inside || self.s.get("gold") < c as f64)], quick: vec![], id }
+            }).collect())
+        });
+        Sheet::new(self.shop_title(l), body, vec![]).wide()
     }
     fn shelves_page(&mut self, l: usize) -> Sheet {
         let free = self.room_in(l).saturating_sub(self.shelved(l));

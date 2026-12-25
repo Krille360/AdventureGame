@@ -156,8 +156,35 @@ pub struct Folk {
     pub heed: bool,
     /// Has left the place where they usually stand.
     away: bool,
+    /// Another player's program moves them. This is what was heard last.
+    pub ghost: Option<Box<online::Ghost>>,
+    /// And this is what others were told last.
+    pub sent: online::Told,
 }
 impl Folk {
+    /// What was on their mind is somebody else's business now.
+    pub fn forget_plans(&mut self) {
+        (self.plan, self.reply, self.atk, self.foe) = (None, None, None, Who::None);
+        self.porch = None;
+    }
+    /// Behind a door, or out in the street again.
+    pub fn within(&mut self, on: bool) {
+        self.indoors = on;
+    }
+    /// What their hands do all day.
+    pub fn craft(&self) -> Option<&'static Clip> {
+        job(self.d.job)
+    }
+    pub fn idles(&self) -> bool {
+        self.still()
+    }
+    /// A guard lifts the halberd.
+    pub fn strikes(&mut self, sweep: bool) {
+        let c: &'static Clip = if sweep { &SWEEP } else { &STAB };
+        self.atk = Some((0.0, c, false));
+        self.play(c, 0.85);
+        self.express(face::ANGRY, 1.0);
+    }
     pub fn who(&self) -> Who {
         Who::Folk(self.c.id)
     }
@@ -279,13 +306,14 @@ impl Play {
         if soul > 0 && !m.plain {
             m.first = name.clone();
         }
+        let ghost = self.stranger(i, &c);
         let net = NETS.iter().position(|n| n.id == d.net).unwrap_or(0);
         let at = NETS[net].at.iter().position(|q| q.0 == d.walk).unwrap_or(0);
         let r = &mut self.rng;
         let links = NETS[net].at[at].3;
         self.folk.push(Folk {
             c, vel: Vec3::ZERO, i, d, mind: m, look, form: Form::None, role: if guard { Role::Guard } else { Role::Plain }, realm: d.realm, hollow: d.hollow, state: Calm::Calm, t: r.range(0.0, 5.0), foe: Who::None, threat: Who::None, net, at, next: links[r.below(links.len())], side: r.range(-2.2, 2.2), pause: 0.0, talk_t: r.range(5.0, 40.0), eye_t: r.f(), fright: 0.0,
-            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, plan: None, shelter: Default::default(), stuck: Default::default(), sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::default(), beat: 0.0, gone: false, umbrella: None, heed: false, away: false,
+            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, plan: None, shelter: Default::default(), stuck: Default::default(), sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::default(), beat: 0.0, gone: false, umbrella: None, heed: false, away: false, ghost, sent: Default::default(),
         });
         let _ = net;
         // in the middle of a downpour or a night they are at home already
@@ -307,8 +335,11 @@ impl Play {
             if self.out_there.len() != PEOPLE.len() {
                 self.out_there = vec![false; PEOPLE.len()];
             }
+            let online = self.net.is_some();
             for f in &mut self.folk {
-                if (f.c.pos - p).flat() > 125.0 && (f.foe == Who::None || f.c.dead) {
+                // on a server the place is free again once somebody has been carried away
+                let over = online && f.c.dead && f.c.dead_t > 160.0;
+                if (f.c.pos - p).flat() > 125.0 && (f.foe == Who::None || f.c.dead || online) || over {
                     f.gone = true;
                     self.out_there[f.i] = false;
                 }
@@ -341,6 +372,9 @@ impl Play {
             f.c.flash = (f.c.flash - dt * 8.0).max(0.0);
             f.c.active = d < 80.0 && f.c.dead_t < 150.0;
             return self.stand_up(i, dt, 0.0);
+        }
+        if f.ghost.is_some() {
+            return self.shade(i, dt);
         }
         if f.indoors {
             if self.stays_in(i, dt) {
@@ -543,7 +577,7 @@ impl Play {
         }
     }
     /// The figure follows.
-    fn stand_up(&mut self, i: usize, dt: f32, speed: f32) {
+    pub(super) fn stand_up(&mut self, i: usize, dt: f32, speed: f32) {
         let actor = &self.folk[i];
         if !self.needs_pose(actor.c.pos, 2.5) && actor.foe == Who::None { return; }
         let (time, wind, eye) = (self.time, self.wind, self.fx.eye);
@@ -741,6 +775,40 @@ impl Play {
     fn hunts(&self, realm: &str, w: Who) -> bool {
         self.wanted.contains_key(&w) && self.law_where == realm
     }
+    /// A blow of a guard on its way, here or in another program: it strikes those who are here. Gives how far it has
+    /// come, when it lands, and whom it is meant for.
+    pub(super) fn guard_swings(&mut self, i: usize, dt: f32) -> Option<(f32, f32, Mark)> {
+        let (mut t, c, mut done) = self.folk[i].atk?;
+        t += dt;
+        let p = self.folk[i].c.pos;
+        let Some(m) = self.mark(self.folk[i].foe) else {
+            self.folk[i].atk = None;
+            return None;
+        };
+        let hit = c.hit.max(0.2) / 0.85;
+        if !done && t > hit {
+            done = true;
+            self.snd("swingHeavy", Some(p), 0.7);
+            let yaw = self.folk[i].c.yaw;
+            let half = if std::ptr::eq(c, &SWEEP) { 1.3 } else { 0.6 };
+            let dmg = 20.0 + self.s.level() as f32 * 3.4;
+            let mut on = vec![m.who];
+            on.extend(self.wanted.keys().copied().filter(|w| *w != m.who));
+            let src = self.folk[i].who();
+            let on: Vec<combat::Mark> = on.into_iter().filter_map(|w| self.mark(w)).collect();
+            for q in on {
+                if (q.pos - p).flat() < 3.5 + q.r && turn(yaw, (q.pos - p).yaw()).abs() < half {
+                    if let Who::Man(id) = q.who {
+                        self.hurt(id, dmg, Hit { src, kb: 6.0, stun: 0.15, ..Default::default() });
+                    } else {
+                        self.take(q.who, dmg * 2.2, Hit { src, kb: 5.0, stun: 0.3, dir: Some(Vec3::heading(yaw)), ..Default::default() });
+                    }
+                }
+            }
+        }
+        self.folk[i].atk = (t <= c.dur / 0.85).then_some((t, c, done));
+        Some((t, hit, m))
+    }
     fn duty(&mut self, i: usize, dt: f32) -> (f32, f32) {
         let level = self.s.level() as f32;
         let r = [self.rng.f(), self.rng.f(), self.rng.range(0.5, 1.2)];
@@ -753,41 +821,12 @@ impl Play {
         f.wait -= dt;
         f.scan -= dt;
         let (p, realm, home) = (f.c.pos, f.realm, f.c.home);
-        if let Some((mut t, c, mut done)) = f.atk {
-            t += dt;
-            let on = self.mark(self.folk[i].foe);
-            let Some(m) = on else {
-                self.folk[i].atk = None;
-                return (0.0, self.folk[i].c.yaw);
-            };
-            let hit = c.hit.max(0.2) / 0.85;
-            if !done && t > hit {
-                done = true;
-                self.snd("swingHeavy", Some(p), 0.7);
-                let yaw = self.folk[i].c.yaw;
-                let half = if std::ptr::eq(c, &SWEEP) { 1.3 } else { 0.6 };
-                let dmg = 20.0 + level * 3.4;
-                let mut on = vec![m.who];
-                on.extend(self.wanted.keys().copied().filter(|w| *w != m.who));
-                let src = self.folk[i].who();
-                let on: Vec<combat::Mark> = on.into_iter().filter_map(|w| self.mark(w)).collect();
-                for q in on {
-                    if (q.pos - p).flat() < 3.5 + q.r && turn(yaw, (q.pos - p).yaw()).abs() < half {
-                        if let Who::Man(id) = q.who {
-                            self.hurt(id, dmg, Hit { src, kb: 6.0, stun: 0.15, ..Default::default() });
-                        } else {
-                            self.take(q.who, dmg * 2.2, Hit { src, kb: 5.0, stun: 0.3, dir: Some(Vec3::heading(yaw)), ..Default::default() });
-                        }
-                    }
-                }
-            }
+        if f.atk.is_some() {
+            let Some((t, hit, m)) = self.guard_swings(i, dt) else { return (0.0, self.folk[i].c.yaw) };
             let y = if t < hit - 0.1 { (m.pos - p).yaw() } else { self.folk[i].c.yaw };
             let far = (m.pos - p).flat() > 2.4;
-            let f = &mut self.folk[i];
-            f.atk = Some((t, c, done));
-            if t > c.dur / 0.85 {
-                f.atk = None;
-                f.wait = r[2];
+            if self.folk[i].atk.is_none() {
+                self.folk[i].wait = r[2];
             }
             return (if t < hit && far { 3.0 } else { 0.0 }, y);
         }
@@ -801,6 +840,8 @@ impl Play {
                     l.extend(self.mark(*w));
                 }
             }
+            // and those somebody else has made an enemy of
+            l.extend(self.men.iter().filter(|q| q.outlaw == Some(realm) && q.alive && q.hidden <= 0.0 && (q.pos - p).flat() < 62.0 && (city_at(q.pos.x, q.pos.z, 26.0) == Some(realm) || (q.pos - home).flat() < 45.0)).filter_map(|q| self.mark(q.who())));
             let crook = !l.is_empty();
             l.extend(self.foes.iter().filter(|e| !e.c.dead && e.c.active && e.kind().is_some() && (e.c.pos - p).flat() < if e.state == foes::State::Fight { 30.0 } else { 15.0 }).filter_map(|e| self.mark(e.who())));
             let foe = l.into_iter().min_by(|a, b| (a.pos - p).flat().total_cmp(&(b.pos - p).flat())).map_or(Who::None, |m| m.who);
@@ -820,11 +861,9 @@ impl Play {
             let y = self.walks(i, m.pos, dt);
             let open = !self.folk[i].nav.detour();
             if d < 2.9 && open && self.folk[i].wait < 0.0 {
-                let c: &'static Clip = if r[0] < 0.66 { &STAB } else { &SWEEP };
-                let f = &mut self.folk[i];
-                f.atk = Some((0.0, c, false));
-                f.play(c, 0.85);
-                f.express(face::ANGRY, 1.0);
+                let sweep = r[0] >= 0.66;
+                self.folk[i].strikes(sweep);
+                self.show_guard(i, sweep);
                 self.voice("human", "attack", p, 1.0);
                 return (0.0, y);
             }
@@ -888,7 +927,14 @@ impl Play {
         f.express(face::SHUT, 99.0);
         f.line = None;
         let (d, guard, name) = (f.d, f.role == Role::Guard, f.c.name.clone());
-        self.grave(d, guard);
+        // whoever moved them digs the grave
+        if f.ghost.is_none() {
+            self.grave(d, guard);
+        }
+        if self.net.is_none() || o.src == Who::Man(0) {
+            self.s.add("deed.buried", 1.0);
+        }
+        self.buried(i, o.src);
         if d.keeper || d.named {
             self.tell(format!("{name} is dead. {}", if d.keeper { "The counter will stand empty for a couple of days." } else { "Eldoria is quieter now." }));
         }
@@ -900,7 +946,6 @@ impl Play {
         let day = self.s.get("day");
         self.s.set(&k, day + wait);
         self.s.add(&format!("{k}.n"), 1.0);
-        self.s.add("deed.buried", 1.0);
     }
     /// A village that burned while one was elsewhere: some who lived there are no more.
     pub fn mourn(&mut self, x: f32, z: f32, n: usize) -> usize {
@@ -917,8 +962,11 @@ impl Play {
     }
     fn assault_by(&mut self, src: Who, victim: Who, n: f32) {
         let Who::Man(by) = src else { return };
-        // what other players do is judged where they sit
+        // what other players do is judged where they sit, but people run from it wherever they are
         if self.is_peer(src) || self.is_peer(victim) {
+            if let Who::Folk(_) = victim {
+                self.scene = self.pos_of(victim).map(|p| (p, 6.0));
+            }
             return;
         }
         let time = self.time;
@@ -960,6 +1008,9 @@ impl Play {
     }
     pub fn crime(&mut self, src: Who, victim: Who, kill: bool) {
         let Who::Man(by) = src else { return };
+        if self.is_peer(src) {
+            return;
+        }
         let q = self.m(by);
         if q.ai && q.rogue == Who::None {
             return;

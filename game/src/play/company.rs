@@ -46,6 +46,10 @@ impl Bivouac {
     fn step(&self) -> Vec3 {
         self.tent + Vec3::heading(self.yaw) * 1.9
     }
+    /// Somebody else takes over in the middle of it all.
+    pub fn resume(&mut self) {
+        (self.stage, self.t, self.work) = (if self.up { Stage::Rest } else { Stage::Walk }, 0.0, 0.0);
+    }
     pub fn covers(&self, x: f32, z: f32, y: f32) -> bool {
         self.up && (x - self.tent.x).hypot(z - self.tent.z) < 1.7 && y < self.tent.y + 2.2
     }
@@ -312,11 +316,46 @@ impl Play {
         let y = (to - self.m(id).pos).yaw();
         self.act(id, "do.camp", &GATHER, Do { face: Some(y), walk: 0.0, still: true, speed: 0.72, ..Default::default() });
     }
+    /// The camp of an adventurer somebody else looks after, as it was last heard of: where the fire and the tent are,
+    /// which way it faces, whether it burns and whether the tent is up.
+    pub fn mirror_camp(&mut self, i: usize, l: &[f32]) {
+        let old = self.bivouacs.iter().position(|b| b.who == i);
+        let [fx, fy, fz, tx, ty, tz, yaw, lit, up] = *l else {
+            if let Some(k) = old {
+                self.raise_tent(k, false);
+                self.kindle(k, false);
+                self.bivouacs.remove(k);
+            }
+            return;
+        };
+        if l.iter().any(|v| !v.is_finite()) {
+            return;
+        }
+        let (fire, tent) = (v3(fx, fy, fz), v3(tx, ty, tz));
+        let old = old.filter(|k| {
+            let same = (self.bivouacs[*k].fire - fire).flat() < 0.1;
+            if !same {
+                self.raise_tent(*k, false);
+                self.bivouacs.remove(*k);
+            }
+            same
+        });
+        let k = old.unwrap_or_else(|| {
+            self.bivouacs.push(Bivouac { who: i, fire, tent, yaw, lit: false, up: false, stage: Stage::Rest, t: 0.0, rest: 0.0, night: self.night > 0.42, work: 0.0 });
+            self.bivouacs.len() - 1
+        });
+        self.raise_tent(k, up > 0.0);
+        self.kindle(k, lit > 0.0);
+    }
     /// One moment in every camp. Those far away go on without being looked at.
     pub fn camps_update(&mut self, dt: f32) {
         let mut k = 0;
         while k < self.bivouacs.len() {
             let i = self.bivouacs[k].who;
+            if self.looked_after(i) {
+                k += 1;
+                continue;
+            }
             let id = self.lives[i].f.filter(|id| self.men.iter().any(|m| m.id == *id));
             let done = if self.lives[i].busy { true } else {
                 match id {

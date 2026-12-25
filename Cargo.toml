@@ -9,6 +9,10 @@ version = "9.0.0"
 edition = "2021"
 rust-version = "1.87"
 
+# passwords take a while to stir, and tests stir many
+[profile.dev.package.wire]
+opt-level = 3
+
 [profile.release]
 opt-level = 3
 lto = "fat"

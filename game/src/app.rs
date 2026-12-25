@@ -81,8 +81,9 @@ struct App {
     desk: Desk,
     hud: Hud,
     decor: Option<Decor>,
-    /// The page where one chooses a server, and the server that has let one in.
+    /// The page where one logs in, the server one is on, and what the game needs to know of it.
     join: Option<online::Join>,
+    host: Option<online::Host>,
     online: Option<crate::play::online::Online>,
     /// Someone has been chosen and waits for the world to be ready around them.
     entering: Option<(Save, u32)>,
@@ -123,7 +124,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -148,7 +149,9 @@ impl App {
         self.save_note = "";
         self.stage.forget(&mut self.ui, "card.");
         let mut p = Box::new(Play::new(s, w, self.assets.clone()));
-        p.net = self.online.take().map(Box::new);
+        if let Some(n) = self.online.take() {
+            p.connect(n);
+        }
         self.play = Some(p);
         self.hud = Hud::default();
         self.desk = Desk::new();
@@ -160,13 +163,13 @@ impl App {
         if !p.retired {
             Self::save_game(&mut p);
         }
+        self.see_off(&mut p);
         self.decor = None;
         // the world is built anew for the next one: this one has tents, shops and felled trees in it
         for k in ["face", "figure", "mug"] {
             self.stage.forget(&mut self.ui, k);
         }
-        self.lobby = Lobby::new();
-        self.lobby.note = std::mem::take(&mut self.farewell);
+        self.come_back();
     }
     fn frame(&mut self, dt: f32, input: &Input) {
         self.time += dt;
@@ -229,6 +232,7 @@ impl App {
             self.r.clear();
             self.r.canvas(self.size.0, self.size.1);
         }
+        self.attend();
         if let Some((s, step)) = &mut self.entering {
             *step += 1;
             let (name, step) = (s.name.clone(), *step);
@@ -280,14 +284,18 @@ impl App {
         }
         match self.lobby.roster(&mut self.ui, &mut self.stage) {
             Wish::Play(slot) => {
-                if let Some(s) = self.lobby.heroes.iter().find(|s| s.slot == slot) {
+                if self.host.is_some() {
+                    self.enter_there(slot);
+                } else if let Some(s) = self.lobby.heroes.iter().find(|s| s.slot == slot) {
                     self.entering = Some((s.clone(), 0));
                 }
             }
-            Wish::Online(slot) => {
+            Wish::Online => {
                 self.lobby.note.clear();
-                self.join = self.lobby.heroes.iter().find(|s| s.slot == slot).map(|s| online::Join::new(s.clone()));
+                self.join = Some(online::Join::new());
             }
+            Wish::Leave => self.go_home(String::new()),
+            Wish::Delete(slot) => self.drop_there(slot),
             Wish::Settings => self.setting = true,
             Wish::Quit => self.quit = true,
             Wish::Nothing => {}
@@ -304,6 +312,7 @@ impl App {
         match m.panel(&mut self.ui, &mut self.stage, input) {
             None => self.lobby.maker = Some(m),
             Some(false) => {}
+            Some(true) if self.host.is_some() => self.make_there(&m.done(0)),
             Some(true) => {
                 if let Some(slot) = Save::free_slot() {
                     let mut s = m.done(slot);
@@ -380,7 +389,14 @@ impl App {
             self.draw(&mut p, input, dt);
         }
         // The exit dialogue has already saved or explicitly discarded the changes.
-        if self.quit { return; }
+        if self.quit {
+            // a server has to be told that one leaves
+            if p.net.is_some() {
+                self.play = Some(p);
+                self.end();
+            }
+            return;
+        }
         if p.quit {
             self.play = Some(p);
             return self.end();
@@ -717,10 +733,23 @@ pub fn demo(script: &str) {
                 }
             }
             "online" => {
-                // where, and as whom: the next one who is made goes there
-                let c = crate::play::online::card(&Save::fresh(w[2], w[3], "human"));
-                let (link, hello) = wire::link::Link::open(w[1], w.get(4).unwrap_or(&""), c).unwrap();
-                a.online = Some(crate::play::online::Online::new(link, hello));
+                // address, account, class, people, name, and perhaps the server's password
+                a.straight_in(w[1], w[2], w[3], w[4], w[5], w.get(6).unwrap_or(&""));
+            }
+            "leave" => {
+                a.play.as_mut().unwrap().quit = true;
+                a.frame(0.01, &input);
+                println!("{}", a.roll_call());
+                continue;
+            }
+            "heroes" => {
+                println!("{}", a.roll_call());
+                continue;
+            }
+            "with" => {
+                // something one does with others, or where others see it
+                println!("{}", a.play.as_mut().unwrap().try_out(&w[1..]));
+                continue;
             }
             "chat" => {
                 let n = a.play.as_ref().unwrap().net.as_ref().unwrap();

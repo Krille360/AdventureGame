@@ -45,6 +45,11 @@ pub struct Fallen {
     day: f64,
     down: bool,
 }
+impl Fallen {
+    pub fn grown(&self) -> &Grown {
+        &self.grown
+    }
+}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Bite {
     Fly,
@@ -103,6 +108,9 @@ pub enum Deed {
     Coffer(usize),
     Gate(usize),
     Lot(usize),
+    Visit(usize),
+    /// Somebody else's hero.
+    Player(u32),
     Furnish(usize),
     Shelves(usize),
     Bench(&'static str),
@@ -337,6 +345,7 @@ impl Play {
         match (skill, w) {
             ("do.pick", Work::Pick(g)) => {
                 self.w.flora.pick(&g, day);
+                self.show_growth(&g, "picked", day + 1.0);
                 let r = [self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f()];
                 self.snd("pickup", Some(p), 1.0);
                 match g.kind {
@@ -398,6 +407,7 @@ impl Play {
                 self.w.ways.forget();
                 self.grow_t = 0.0;
                 self.fallen_trees.push(Fallen { t: 0.0, at, kind: g.kind, yaw, grown: g, day: day + 3.0, down: false });
+                self.show_growth(&g, "felled", day + 3.0);
                 self.snd("timber", Some(p), 1.0);
                 let n = self.lucky(if self.s.on("tools.saw") { 3.0 } else { 2.0 });
                 self.give("log", n);
@@ -423,6 +433,7 @@ impl Play {
                 self.w.ways.forget();
                 self.grow_t = 0.0;
                 self.broken.push((g, day + 3.0));
+                self.show_growth(&g, "felled", day + 3.0);
                 self.snd("boom", Some(g.pos), 0.4);
                 self.fx.chunk(g.pos + v3(0., g.size * 0.4, 0.), c, 26, 5.0, 0.16, 1.1);
                 self.fx.puff(g.pos + v3(0., 0.3, 0.), &[0xb8b2ac, 0x9a949c], Cloud { n: 16, size: 0.5, speed: 2.4, ..Default::default() });
@@ -510,6 +521,18 @@ impl Play {
             _ => {}
         }
     }
+    /// Tells everybody who shares this world that something is cut or picked here, and until when.
+    fn show_growth(&mut self, g: &Grown, what: &str, day: f64) {
+        if self.net.is_some() {
+            self.s.set(&online::plant(g, what), day);
+        }
+    }
+    /// Somebody else has cut down a tree near by.
+    pub fn topple(&mut self, g: Grown, day: f64) {
+        let Some(at) = self.w.flora.look(&g) else { return };
+        let yaw = (g.pos.x * 1.7 + g.pos.z).sin() * PI;
+        self.fallen_trees.push(Fallen { t: 0.0, at, kind: g.kind, yaw, grown: g, day, down: false });
+    }
     fn lay_down(&mut self) {
         self.men[0].tool = "";
         self.work = None;
@@ -522,7 +545,7 @@ impl Play {
     }
     /// Fires one can warm oneself or cook by.
     pub fn fires(&self) -> impl Iterator<Item = (Vec3, f32)> + '_ {
-        self.w.built.fires.iter().map(|f| (f.pos, f.size)).chain(self.camp.fire.iter().map(|f| (f.0, 0.62))).chain(self.bivouacs.iter().filter(|b| b.lit).map(|b| (b.fire, 0.62))).chain(self.shop_fires.iter().copied())
+        self.w.built.fires.iter().map(|f| (f.pos, f.size)).chain(self.camp.fire.iter().map(|f| (f.0, 0.62))).chain(self.others_fires().map(|p| (p, 0.62))).chain(self.bivouacs.iter().filter(|b| b.lit).map(|b| (b.fire, 0.62))).chain(self.shop_fires.iter().copied())
     }
     pub fn near_fire(&self, r: f32) -> Option<Vec3> {
         let p = self.men[0].pos;

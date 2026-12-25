@@ -156,12 +156,13 @@ impl App {
         let ui = &mut self.ui;
         if p.open == Page::Exit {
             let r = panel(ui, 490., 360., "Exit game?");
-            label(ui, r.x, r.y + 86., "Save your progress and close Eldoria?", INK);
+            let there = p.net.is_some();
+            label(ui, r.x, r.y + 86., if there { "Leave the server and close Eldoria?" } else { "Save your progress and close Eldoria?" }, INK);
             label(ui, r.x, r.y + 116., self.save_note, RED);
             if button(ui, rect(r.x, r.y + 140., r.w, 48.), "Save and exit", false, true) {
                 if Self::save_game(p) { self.quit = true; } else { self.save_note = "Save failed. Your game is still open."; }
             }
-            if button(ui, rect(r.x, r.y + 196., r.w, 44.), "Exit without saving", false, false) {
+            if !there && button(ui, rect(r.x, r.y + 196., r.w, 44.), "Exit without saving", false, false) {
                 // App::end normally saves on window close. Explicit discard bypasses it.
                 self.quit = true;
             }

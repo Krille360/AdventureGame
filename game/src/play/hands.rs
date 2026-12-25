@@ -309,6 +309,14 @@ impl Play {
                     continue;
                 }
                 let within = lot.has(p, 0.4);
+                if self.taken(i) && !self.rents(i) {
+                    let name = self.shop_title(i);
+                    offer(v3(lot.out[0], 0., lot.out[1]), 3.4, &format!("See what {name} sells"), Deed::Visit(i), false);
+                    if within {
+                        offer(p, 3.0, &format!("See what {name} sells"), Deed::Visit(i), false);
+                    }
+                    continue;
+                }
                 if !self.rents(i) {
                     offer(v3(lot.out[0], 0., lot.out[1]), 3.4, "Read the notice: shop to let", Deed::Lot(i), false);
                     if within {
@@ -384,8 +392,12 @@ impl Play {
                 offer(q, 2.6, &format!("Talk to {name}"), Deed::Talk(id), false);
             }
             for m in self.men.iter().filter(|m| m.id > 0 && m.alive && m.rogue == Who::None && !m.in_bout && m.helper.is_none()) {
-                if m.rival.is_some() || m.mate.is_some() {
+                if m.rival.is_some_and(|r| !self.lives[r].busy) || m.mate.is_some() {
                     offer(m.pos, 3.0, &format!("Talk to {}", m.name), Deed::TalkMan(m.id), false);
+                }
+                // somebody else's hero is always worth a word, but never in the way of anything else
+                if let Some(id) = m.peer.filter(|_| m.key == 0) {
+                    offer(m.pos, 2.4, &m.name, Deed::Player(id), true);
                 }
             }
             if me.mount.is_none() {
@@ -448,6 +460,7 @@ impl Play {
                 self.mm(id).yaw = (me - p).yaw();
                 self.men[0].yaw = (p - me).yaw();
                 if let Some(r) = rival {
+                    self.approached(r);
                     let line = party::RIVALS[r].line.to_string();
                     self.open = Page::Rival(r, line);
                 } else if let Some(i) = mate {
@@ -456,6 +469,7 @@ impl Play {
                 }
             }
             Deed::Dragon(i) => {
+                self.speak_to_dragon(i);
                 let line = if self.standing(i) > 28.0 { "Sit. Tell me what the world is doing without me." } else { "Well? You did not climb all this way to stare at my teeth." };
                 self.open = Page::Wyrm(i, line.into());
             }
@@ -495,6 +509,8 @@ impl Play {
             Deed::Coffer(i) => self.open_coffer(i),
             Deed::Gate(d) => self.open = Page::Gate(d),
             Deed::Lot(l) => self.open = Page::Lot(l),
+            Deed::Visit(l) => self.open = Page::Visit(l),
+            Deed::Player(id) => self.open = Page::Player(id),
             Deed::Furnish(l) => self.open = Page::Decor(l),
             Deed::Shelves(l) => self.open = Page::Shelves(l),
             Deed::Bench("forge") => {
@@ -534,6 +550,7 @@ impl Play {
         let me = self.men[0].pos;
         self.men[0].yaw = (q - me).yaw();
         self.trail.clear();
+        self.address(i);
         let f = &mut self.folk[i];
         f.heed = true;
         if d.job.is_empty() && !d.sit && !d.keeper {
@@ -543,7 +560,12 @@ impl Play {
         self.host = Some(id);
         self.open = self.page_for(i);
     }
-    fn open_chest(&mut self, i: usize) {
+    pub fn open_chest(&mut self, i: usize) {
+        self.show_open(format!("chest.{i}"));
+        if self.net.is_some() && !self.wired {
+            let day = self.s.get("day");
+            self.s.set(&format!("lid.{i}"), day + 1.0);
+        }
         self.s.set(&format!("chest.{i}"), 1.0);
         let c = CHESTS[i];
         let p = v3(c[0], self.height(c[0], c[1]), c[1]);

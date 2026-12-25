@@ -289,7 +289,7 @@ impl Play {
         if f.owner == a.id && f.helper.is_some() || a.owner == f.id && a.helper.is_some() {
             return true;
         }
-        if self.duels() && (f.peer.is_some() && (a.id == 0 || a.peer.is_some()) || a.peer.is_some() && f.id == 0) {
+        if f.id == 0 && self.quarrel(a.who()) || a.id == 0 && self.quarrel(f.who()) {
             return false;
         }
         a.rogue == Who::None && f.rogue == Who::None
@@ -516,9 +516,12 @@ impl Play {
                     self.outbox.push(wire::Say::Stagger { key, group, secs: t });
                 }
             }
-            Who::Folk(_) => {
+            Who::Folk(i) => {
                 if let Some(c) = self.creature(w) {
                     c.st.stun = c.st.stun.max(t);
+                }
+                if let Some(key) = self.folk.iter().find(|f| f.c.id == i && f.ghost.is_some()).map(|f| f.key()) {
+                    self.outbox.push(wire::Say::Stagger { key, group: key, secs: t });
                 }
             }
             Who::Man(i) => {
@@ -533,17 +536,19 @@ impl Play {
     }
     /// Damage reaches anyone. Gives how much it did.
     pub fn take(&mut self, w: Who, n: f32, o: Hit) -> Option<f32> {
-        // what another player's skills do here is only for show: the damage comes over the wire
-        if self.is_peer(o.src) && !self.wired && !(self.duels() && w == Who::Man(0)) {
+        // what others do here is only for show: if it does any damage, that comes over the wire. But the fire of a
+        // dragon burns everybody where they are
+        if !self.wired && self.elsewhere(o.src) && match w {
+            Who::Man(i) => !matches!(o.src, Who::Man(_)) && self.is_peer(w) || matches!(o.src, Who::Man(_)) && !(i == 0 && self.quarrel(o.src)),
+            _ => !matches!((o.src, w), (Who::Foe(_), Who::Folk(_))),
+        } {
             return None;
         }
         if let Who::Man(i) = w {
             return self.take_man(i, n, o);
         }
-        if let Who::Foe(i) = w {
-            if self.foe(i).is_some_and(|f| f.ghost.is_some()) {
-                return self.hit_ghost(i, n, o);
-            }
+        if self.elsewhere(w) {
+            return self.hit_ghost(w, n, o);
         }
         let mut n = n;
         // the ones who can fence meet some blows from the front
@@ -655,7 +660,7 @@ impl Play {
     }
     /// The slow damage of fire and acid, and stars around a dazed head.
     pub fn smoulder(&mut self, w: Who, dt: f32) {
-        let ghost = matches!(w, Who::Foe(i) if self.foe(i).is_some_and(|f| f.ghost.is_some()));
+        let ghost = self.elsewhere(w);
         let power = self.power_of(0);
         let r = self.rng.f();
         let Some(c) = self.creature(w) else { return };
@@ -674,7 +679,9 @@ impl Play {
                 self.fx.puff(p + v3(0., h * 0.5, 0.), colours, Cloud { n: 1, size: 0.22 + wide * 0.1, spread: wide * 0.6, rise: 2.0, ..Default::default() });
             }
             if due && !ghost {
-                self.take(w, (max * k * 0.3).min(7.0 * power), Hit { dot: true, src: Who::Man(0), ..Default::default() });
+                // what somebody else has set on fire is not the hero's doing
+                let src = if self.net.is_some() && self.creature(w).is_none_or(|c| c.by_me <= 0.0) { Who::None } else { Who::Man(0) };
+                self.take(w, (max * k * 0.3).min(7.0 * power), Hit { dot: true, src, ..Default::default() });
                 if self.creature(w).is_none_or(|c| c.dead) {
                     return;
                 }

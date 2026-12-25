@@ -211,7 +211,7 @@ impl Play {
     }
     /// How good the roof and the fire are. One means no danger at all.
     pub fn shelter(&self, p: Vec3) -> f32 {
-        if self.camp.tent.as_ref().is_some_and(|t| (t.0 - p).flat() < 1.7) {
+        if self.camp.tent.as_ref().is_some_and(|t| (t.0 - p).flat() < 1.7) || self.others_tents().any(|t| (t.0 - p).flat() < 1.7) {
             return 1.0;
         }
         let deep = p.x > DEPTH;
@@ -312,7 +312,10 @@ impl Play {
     /// The sun goes round. Dawn counts the days.
     pub fn clock(&mut self, dt: f32) {
         let t = self.s.get("clock") + (dt / DAY) as f64;
-        if t >= 1.0 {
+        if self.net.is_some() {
+            // the server counts the days
+            self.s.put("clock", t.min(0.99999));
+        } else if t >= 1.0 {
             self.s.set("clock", t - 1.0);
             self.dawn();
         } else {

@@ -1,32 +1,47 @@
 //! What Eldoria and its server say to each other.
 //!
 //! Every message is a length (four bytes, the smallest first) and then the message itself, over one TCP connection.
-//! The server knows who is there, what the time and the weather are, and whose machine moves which monsters. What a
-//! hero can do and how hard it hits is worked out by the players' own programs.
+//! The server knows who there is and keeps their heroes, what the time and the weather are, what is left in the shops,
+//! and whose machine moves which monsters and people. What a hero can do and how hard it hits is worked out by the
+//! players' own programs.
 
 pub mod bytes;
 pub mod link;
+pub mod secret;
+pub mod world;
 
 pub use bytes::{Reader, Wire};
 use std::io::{self, Read, Write};
 
 /// Goes up whenever the messages change. Both sides must have the same.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 /// Where a server listens unless told otherwise.
 pub const PORT: u16 = 4747;
-/// No message is longer than this.
-pub const LONGEST: usize = 64 * 1024;
+/// No message is longer than this, and none before one has been let in is longer than that.
+pub const LONGEST: usize = 1024 * 1024;
+pub const SHORT: usize = 4 * 1024;
+/// A hero as text is no longer than this.
+pub const HERO: usize = 600 * 1024;
 /// How long a chat line can be, and a name.
 pub const LINE: usize = 200;
 pub const NAME: usize = 20;
+/// How many heroes one account has room for.
+pub const HEROES: u8 = 12;
+/// How many can go together.
+pub const PARTY: usize = 6;
 /// Seconds from one dawn to the next.
 pub const DAY: f64 = 1500.0;
+/// Groups from here on are dungeon floors, and those from there on belong to one player: this number and their own.
+pub const FLOORS: u32 = 200_000;
+pub const ABOVE: u32 = 300_000;
+pub const PERSONAL: u32 = 500_000;
 
 /// Which way something was turned, at whom or what.
 pub mod aim {
     pub const NOBODY: u8 = 0;
     pub const PLAYER: u8 = 1;
-    pub const FOE: u8 = 2;
+    /// A monster, an animal, a dragon or somebody who lives in a town, by number.
+    pub const LIFE: u8 = 2;
 }
 /// What somebody is doing, one bit each.
 pub mod doing {
@@ -58,6 +73,8 @@ pub mod blow {
     pub const SKILL: u16 = 16;
     pub const ARROW: u16 = 32;
     pub const FLASK: u16 = 64;
+    /// Struck by a guard, an animal or somebody else no player answers for.
+    pub const OTHER: u16 = 128;
 }
 
 record! {
@@ -91,6 +108,8 @@ record! {
         horse: u8,
         /// Which umbrella is up, or 255.
         umbrella: u8,
+        /// Whose guards are after them, or 255.
+        wanted: u8,
         /// What is in the hands besides a weapon.
         tool: String,
         eats: String,
@@ -98,8 +117,24 @@ record! {
     }
 }
 record! {
+    /// Somebody who is not a player but goes and fights like one: a companion, an adventurer, an opponent in the ring.
+    Fig {
+        key: u32,
+        group: u32,
+        name: String,
+        class: String,
+        level: u16,
+        weapon: u8,
+        might: f32,
+        at: Move,
+    }
+}
+record! {
     /// A skill that is used, with everything needed to do it again elsewhere.
     Cast {
+        /// Whose: nought for the player, otherwise the number of a figure, and its group.
+        key: u32,
+        group: u32,
         skill: String,
         pos: [f32; 3],
         yaw: f32,
@@ -117,10 +152,11 @@ record! {
     }
 }
 record! {
-    /// A monster as whoever moves it sees it.
+    /// A monster, an animal or a dragon as whoever moves it sees it.
     Beast {
         key: u32,
         group: u32,
+        /// Monsters from 0, animals from 100, dragons from 200.
         kind: u8,
         tier: u8,
         pos: [f32; 3],
@@ -130,10 +166,38 @@ record! {
         hp: f32,
         max: f32,
         flags: u16,
+        /// How it holds itself, for those that need more words than the rest.
+        act: Vec<f32>,
     }
 }
 record! {
-    /// A monster begins an attack.
+    /// Somebody who lives in a town.
+    Soul {
+        key: u32,
+        pos: [f32; 3],
+        yaw: f32,
+        speed: f32,
+        /// 0 calm, 1 running, 2 cowering, 3 behind a door.
+        state: u8,
+        foe: (u8, u32),
+        hp: f32,
+        max: f32,
+    }
+}
+record! {
+    /// What an adventurer of the Guild is up to, near or far away.
+    Life {
+        i: u8,
+        at: [f32; 2],
+        goal: [f32; 2],
+        task: u8,
+        left: f32,
+        /// Their camp, if they have one: fire, tent, which way it faces, whether it burns and whether it is up.
+        camp: Vec<f32>,
+    }
+}
+record! {
+    /// Somebody who is moved by a program begins an attack.
     Assault {
         key: u32,
         group: u32,
@@ -144,7 +208,7 @@ record! {
     }
 }
 record! {
-    /// Somebody strikes a monster that another player's program moves.
+    /// Somebody strikes what another player's program moves.
     Blow {
         key: u32,
         group: u32,
@@ -159,52 +223,123 @@ record! {
         flags: u16,
     }
 }
+record! {
+    /// A quest that is shown to the others in a party. Bounties are written out: the note may be gone from the board.
+    Quest {
+        id: u32,
+        hunt: u32,
+        n: u32,
+        gold: u32,
+    }
+}
 message! {
     /// From a player to the server.
     Say {
-        1 Hello { protocol: u32, password: String, card: Card }
-        2 Card { card: Card }
-        3 Move { at: Move }
-        4 Cast { cast: Cast }
+        // ---------- at the door ----------
+        1 Hello { protocol: u32, account: String }
+        /// Proofs that one knows the account's password and the server's. A key makes a new account.
+        2 Login { proof: Vec<u8>, door: Vec<u8>, key: Vec<u8> }
+        // ---------- among one's heroes ----------
+        3 Make { text: String }
+        4 Drop { slot: u8 }
+        5 Enter { slot: u8, card: Card }
+        // ---------- in the world ----------
+        6 Save { text: String }
+        7 Bury { by: String }
+        /// Saves for the last time and goes back to one's heroes.
+        8 Quit { text: String }
+        9 Card { card: Card }
+        10 Move { at: Move }
+        11 Cast { cast: Cast }
         /// A movement of the body that is not a skill: a flip, a bite of bread, a fall.
-        5 Gesture { clip: u8, rate: f32 }
-        /// One has come near the home of some monsters, given by group and where it is.
-        6 Near { group: u32, at: [f32; 2] }
-        7 Far { group: u32 }
-        8 Beasts { place: u16, beasts: Vec<Beast> }
-        9 Assault { what: Assault }
-        /// A monster has died. `secs` is how long until another takes its place.
-        10 Slain { key: u32, group: u32, by: u16, secs: f32 }
-        11 Blow { blow: Blow }
-        12 Stagger { key: u32, group: u32, secs: f32 }
-        13 Chat { text: String }
-        14 Ping { t: u32 }
+        12 Gesture { key: u32, group: u32, clip: u8, rate: f32 }
+        /// One has come near the home of some, given by group and where it is.
+        13 Near { list: Vec<(u32, [f32; 2])> }
+        14 Far { list: Vec<u32> }
+        /// One talks to them, or wants to: whoever does that moves them.
+        15 Claim { group: u32 }
+        16 Beasts { beasts: Vec<Beast> }
+        17 Figs { figs: Vec<Fig> }
+        18 Souls { souls: Vec<Soul> }
+        19 Lives { lives: Vec<Life> }
+        20 Assault { what: Assault }
+        /// Somebody has died. `secs` is how long until another takes their place.
+        21 Slain { key: u32, group: u32, by: u32, secs: f32 }
+        22 Blow { blow: Blow }
+        23 Stagger { key: u32, group: u32, secs: f32 }
+        /// Said out loud by somebody one moves.
+        24 Line { key: u32, group: u32, text: String }
+        25 Shout { who: String, text: String }
+        26 Chat { text: String }
+        27 Ping { t: u32 }
+        // ---------- what the world remembers ----------
+        28 Set { key: String, v: f64 }
+        29 Add { key: String, v: f64 }
+        30 Word { key: String, text: String }
+        /// A chest or a coffer is opened, for everybody who stands by.
+        31 Open { what: String }
+        32 Camp { fire: Vec<f32>, tent: Vec<f32> }
+        // ---------- each other ----------
+        33 Invite { to: u32, duel: bool }
+        34 Answer { to: u32, duel: bool, yes: bool }
+        35 Part {}
+        /// One has lost, or run from, a duel.
+        36 Yield {}
+        37 Offer { quest: Quest }
     }
 }
 message! {
     /// From the server to a player.
     Hear {
-        1 Welcome { you: u16, name: String, server: String, motd: String, pvp: bool, clock: f64, sky: u8 }
+        1 Door { nonce: Vec<u8>, salt: Vec<u8>, rounds: u32, known: bool, locked: bool, server: String }
         2 Refused { why: String }
-        3 Join { id: u16, card: Card }
-        4 Leave { id: u16 }
-        5 Moves { at: Vec<(u16, Move)> }
-        6 Cast { id: u16, cast: Cast }
-        7 Gesture { id: u16, clip: u8, rate: f32 }
-        /// These monsters are yours to move. Those named are dead for so many seconds yet.
-        8 Yours { group: u32, dead: Vec<(u32, f32)> }
+        3 Welcome { account: String, server: String, motd: String, pvp: bool }
+        4 Hero { slot: u8, text: String }
+        5 Gone { slot: u8 }
+        /// All one's heroes have been told.
+        6 Ready {}
+        /// Something one asked for could not be done.
+        7 Sorry { why: String }
+        8 Entered { you: u32, name: String, clock: f64, day: f64, sky: u8 }
+        9 Numbers { list: Vec<(String, f64)> }
+        10 Words { list: Vec<(String, String)> }
+        11 Join { id: u32, card: Card }
+        12 Leave { id: u32 }
+        13 Moves { at: Vec<(u32, Move)> }
+        14 Cast { id: u32, cast: Cast }
+        15 Gesture { id: u32, key: u32, clip: u8, rate: f32 }
+        /// These are yours to move. Those named are dead for so many seconds yet.
+        16 Yours { groups: Vec<(u32, Vec<(u32, f32)>)> }
         /// Somebody else moves these.
-        9 NotYours { group: u32, dead: Vec<(u32, f32)> }
-        10 Beasts { beasts: Vec<Beast> }
-        11 Assault { what: Assault }
-        12 Slain { key: u32, by: u16 }
-        13 Blow { id: u16, blow: Blow }
-        14 Stagger { key: u32, secs: f32 }
+        17 NotYours { groups: Vec<(u32, Vec<(u32, f32)>)> }
+        18 Beasts { beasts: Vec<Beast> }
+        19 Figs { id: u32, figs: Vec<Fig> }
+        20 Souls { souls: Vec<Soul> }
+        21 Lives { lives: Vec<Life> }
+        22 Assault { what: Assault }
+        23 Slain { key: u32, by: u32 }
+        24 Blow { id: u32, blow: Blow }
+        25 Stagger { key: u32, secs: f32 }
+        26 Line { key: u32, text: String }
+        27 Shout { who: String, text: String }
         /// `id` is 0 when the server itself speaks.
-        15 Chat { id: u16, text: String }
-        16 World { clock: f64, sky: u8 }
-        17 Pong { t: u32 }
-        18 Pings { ms: Vec<(u16, u16)> }
+        28 Chat { id: u32, text: String }
+        29 World { clock: f64, day: f64, sky: u8 }
+        30 Pong { t: u32 }
+        31 Pings { ms: Vec<(u32, u16)> }
+        32 Open { id: u32, what: String }
+        33 Camp { id: u32, fire: Vec<f32>, tent: Vec<f32> }
+        /// Everybody in one's party, oneself included, or nobody.
+        34 Party { members: Vec<u32> }
+        35 Invite { from: u32, duel: bool }
+        /// A duel with somebody begins, or is over and won or not.
+        36 Duel { with: u32, on: bool, won: bool }
+        37 Offer { from: u32, quest: Quest }
+        38 Saved { ok: bool }
+        /// Whether one keeps the shops going for everybody.
+        39 Steward { on: bool }
+        /// The server is about to stop: the last chance to save.
+        40 Closing {}
     }
 }
 
@@ -218,11 +353,15 @@ pub fn frame(m: &impl Wire) -> Vec<u8> {
 }
 /// Waits for the next message. Rubbish is an error, and so is a message with something left over.
 pub fn read<M: Wire>(s: &mut impl Read, most: usize) -> io::Result<M> {
+    read_up_to(s, || most)
+}
+/// The same, but how long a message may be is asked once one has begun.
+pub fn read_up_to<M: Wire>(s: &mut impl Read, most: impl FnOnce() -> usize) -> io::Result<M> {
     let mut n = [0; 4];
     s.read_exact(&mut n)?;
     let n = u32::from_le_bytes(n) as usize;
     let bad = |t: &str| io::Error::new(io::ErrorKind::InvalidData, t.to_string());
-    if n > most {
+    if n > most() {
         return Err(bad("a message that is too long"));
     }
     let mut b = vec![0; n];
@@ -260,16 +399,18 @@ mod tests {
     }
     #[test]
     fn messages_come_back_as_they_were() {
-        let beast = Beast { key: 7, group: 7, kind: 3, tier: 1, pos: [1.0, 2.0, -3.0], vel: [0.5, 0.0], air: 0.0, yaw: 1.2, hp: 40.0, max: 60.0, flags: mood::FIGHT | mood::BURN };
+        let beast = Beast { key: 7, group: 7, kind: 3, tier: 1, pos: [1.0, 2.0, -3.0], vel: [0.5, 0.0], air: 0.0, yaw: 1.2, hp: 40.0, max: 60.0, flags: mood::FIGHT | mood::BURN, act: vec![0.5, -1.0] };
         for m in [
-            Say::Hello { protocol: PROTOCOL, password: "hemligt".into(), card: card() },
-            Say::Beasts { place: 0, beasts: vec![beast.clone(), beast] },
-            Say::Chat { text: "Hej på er".into() },
+            Say::Hello { protocol: PROTOCOL, account: "åsa".into() },
+            Say::Enter { slot: 3, card: card() },
+            Say::Beasts { beasts: vec![beast.clone(), beast] },
+            Say::Save { text: "x".repeat(200_000) },
+            Say::Part {},
         ] {
             let f = frame(&m);
             assert_eq!(read::<Say>(&mut &f[..], LONGEST).unwrap(), m);
         }
-        let m = Hear::Yours { group: 9, dead: vec![(9, 12.5)] };
+        let m = Hear::Yours { groups: vec![(9, vec![(9, 12.5)]), (10, vec![])] };
         assert_eq!(read::<Hear>(&mut &frame(&m)[..], LONGEST).unwrap(), m);
     }
     #[test]
@@ -277,7 +418,7 @@ mod tests {
         // too long, unknown, cut short, with a tail, and with a number that is none
         assert!(read::<Say>(&mut &[255u8, 255, 255, 255][..], LONGEST).is_err());
         assert!(read::<Say>(&mut &[1u8, 0, 0, 0, 200][..], LONGEST).is_err());
-        let mut f = frame(&Say::Hello { protocol: 1, password: String::new(), card: card() });
+        let mut f = frame(&Say::Enter { slot: 1, card: card() });
         for n in 0..f.len() {
             assert!(read::<Say>(&mut &f[..n], LONGEST).is_err());
         }
@@ -287,8 +428,9 @@ mod tests {
         assert!(read::<Say>(&mut &f[..], LONGEST).is_err());
         let f = frame(&Say::Stagger { key: 1, group: 1, secs: f32::NAN });
         assert!(read::<Say>(&mut &f[..], LONGEST).is_err());
-        // a list that claims to be longer than the message
-        assert!(read::<Hear>(&mut &[3u8, 0, 0, 0, 18, 255, 255][..], LONGEST).is_err());
+        // a list and a word that claim to be longer than the message
+        assert!(read::<Hear>(&mut &[3u8, 0, 0, 0, 31, 255, 255][..], LONGEST).is_err());
+        assert!(read::<Hear>(&mut &[5u8, 0, 0, 0, 2, 255, 255, 255, 255][..], LONGEST).is_err());
     }
     #[test]
     fn addresses_get_a_port() {

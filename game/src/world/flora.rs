@@ -359,6 +359,15 @@ pub struct Grown {
     pub picks: u32,
     pub day: f64,
 }
+/// How wide something is that one cannot walk through.
+fn girth(kind: Kind, size: f32) -> f32 {
+    match kind {
+        Kind::Rock if size > BOULDER => size * 0.92,
+        Kind::Rock | Kind::Bush | Kind::Glowcap | Kind::Pebble => 0.0,
+        Kind::Silver => 0.5,
+        _ => 0.36,
+    }
+}
 fn tint(c: Rgb) -> [u8; 4] {
     // half strength means the colour itself, as the leaves are painted in middle grey
     [c.0, c.1, c.2, 255]
@@ -409,9 +418,13 @@ pub struct Flora {
     pub quality: u8,
     /// The day it is, for what grows back.
     pub today: f64,
+    /// What others have cut down or picked on a server, by tile and number: the first is the day it is back, the
+    /// second the day after it was picked.
+    marks: HashMap<(i32, i32), HashMap<usize, [f64; 2]>>,
 }
+/// Room for something to grow: not on a road, in a town, or in anything that was built.
 fn free(x: f64, z: f64, gap: f64, s: &Solids) -> bool {
-    if road(x, z) <= gap || in_city(x as f32, z as f32, 7.0) || s.blocked(x as f32, z as f32, 2.0) {
+    if road(x, z) <= gap || in_city(x as f32, z as f32, 7.0) || s.founded(x as f32, z as f32, 2.0) {
         return false;
     }
     !flats(x, z).iter().any(|f| {
@@ -444,21 +457,22 @@ impl Flora {
             lod: 2,
             quality: 3,
             today: 0.0,
+            marks: HashMap::new(),
         }
     }
     fn sow(&self, i: i32, j: i32, solids: &mut Solids) -> Vec<Plant> {
         let mut r = Rng::new(((i + 60) as u32).wrapping_mul(7919) ^ ((j + 60) as u32).wrapping_mul(104729) ^ 17);
-        let mut o = Vec::new();
-        let mut put = |solids: &mut Solids, r: &mut Rng, kind: Kind, x: f32, z: f32, c: Rgb, size: f32| {
+        // every tile is sown by itself and never looks at its neighbours, so that the same trees stand everywhere
+        let mut o: Vec<Plant> = Vec::new();
+        let crowded = |o: &[Plant], x: f64, z: f64, r: f32| o.iter().any(|q| {
+            let hit = girth(q.kind, q.at.scale);
+            hit > 0.0 && (q.at.pos.x - x as f32).hypot(q.at.pos.z - z as f32) < hit + r
+        });
+        let put = |o: &mut Vec<Plant>, solids: &mut Solids, r: &mut Rng, kind: Kind, x: f32, z: f32, c: Rgb, size: f32| {
             let size = size * r.range(0.84, 1.32);
             let y = soil(x, z);
             let y = if kind == Kind::Rock { y - size * 0.12 } else { y };
-            let hit = match kind {
-                Kind::Rock if size > BOULDER => size * 0.92,
-                Kind::Rock | Kind::Bush | Kind::Glowcap | Kind::Pebble => 0.0,
-                Kind::Silver => 0.5,
-                _ => 0.36,
-            };
+            let hit = girth(kind, size);
             if hit > 0.0 {
                 solids.block(Block { x, z, a: hit, b: hit, h: if kind == Kind::Rock { size * 0.60 } else { 4.0 }, round: true });
             }
@@ -467,7 +481,7 @@ impl Flora {
         let (x0, z0) = (i as f64 * TILE, j as f64 * TILE);
         for (n, t) in self.city.iter().enumerate().filter(|(_, t)| (t[0] as f64 / TILE).floor() as i32 == i && (t[1] as f64 / TILE).floor() as i32 == j) {
             let c = if n % 3 == 0 { hex(*r.pick(&GREENS)) } else { hex(*r.pick(&PINKS)) };
-            put(solids, &mut r, Kind::Broad, t[0], t[1], c, 0.82);
+            put(&mut o, solids, &mut r, Kind::Broad, t[0], t[1], c, 0.82);
         }
         if shore(x0 + TILE / 2.0, z0 + TILE / 2.0) < -90.0 {
             return o;
@@ -475,7 +489,7 @@ impl Flora {
         for n in 0..84 {
             let (x, z) = (x0 + r.f() as f64 * TILE, z0 + r.f() as f64 * TILE);
             let h = soil64(x, z);
-            if h < WATER as f64 + 0.5 || shore(x, z) < 12.0 || !free(x, z, 5.0, solids) {
+            if h < WATER as f64 + 0.5 || shore(x, z) < 12.0 || !free(x, z, 5.0, solids) || crowded(&o, x, z, 2.0) {
                 continue;
             }
             let w = wood(biome(x, z));
@@ -486,37 +500,37 @@ impl Flora {
                 if n % 5 == 0 {
                     let c = hex(*r.pick(w.2));
                     let s = r.range(0.6, 1.2);
-                    put(solids, &mut r, Kind::Bush, fx, fz, c, s);
+                    put(&mut o, solids, &mut r, Kind::Bush, fx, fz, c, s);
                 }
                 continue;
             }
             if n % 13 == 0 || h > 44.0 {
                 let s = r.range(1.2, 4.0);
-                put(solids, &mut r, Kind::Rock, fx, fz, if h > 47.0 { hex(0xc6cfd8) } else { hex(w.3) }, s);
+                put(&mut o, solids, &mut r, Kind::Rock, fx, fz, if h > 47.0 { hex(0xc6cfd8) } else { hex(w.3) }, s);
                 continue;
             }
             if h > 20.0 {
                 let c = if h > 32.0 { hex(0xa9bfc0) } else { hex(*r.pick(&FIRS)) };
-                put(solids, &mut r, Kind::Pine, fx, fz, c, 1.12);
+                put(&mut o, solids, &mut r, Kind::Pine, fx, fz, c, 1.12);
             } else {
                 let t = r.f();
                 let k = w.1.iter().find(|k| t <= k.3).unwrap_or(&w.1[0]);
                 let c = hex(*r.pick(k.1));
-                put(solids, &mut r, k.0, fx, fz, c, k.2);
+                put(&mut o, solids, &mut r, k.0, fx, fz, c, k.2);
             }
             if matches!(biome(x, z), Biome::Deep | Biome::Elven) && n % 2 == 0 {
                 for _ in 0..3 {
                     let (a, b, s) = (fx + r.range(-2.4, 2.4), fz + r.range(-2.4, 2.4), r.range(0.5, 1.3));
                     let c = hex(*r.pick(&[0x8fe6e0, 0xb9a6ff, 0xffd8f0]));
-                    put(solids, &mut r, Kind::Glowcap, a, b, c, s);
+                    put(&mut o, solids, &mut r, Kind::Glowcap, a, b, c, s);
                 }
             }
         }
         for _ in 0..7 {
             let (x, z) = (x0 + r.f() as f64 * TILE, z0 + r.f() as f64 * TILE);
-            if shore(x, z) > 6.0 && free(x, z, 3.5, solids) {
+            if shore(x, z) > 6.0 && free(x, z, 3.5, solids) && !crowded(&o, x, z, 2.0) {
                 let s = r.range(0.3, 1.2);
-                put(solids, &mut r, Kind::Rock, x as f32, z as f32, hex(wood(biome(x, z)).3), s);
+                put(&mut o, solids, &mut r, Kind::Rock, x as f32, z as f32, hex(wood(biome(x, z)).3), s);
             }
         }
         // small stones lie here and there: along the roads, in the open, and most of all around the boulders.
@@ -534,7 +548,7 @@ impl Flora {
         for (x, z) in small {
             let (dx, dz) = (x as f64, z as f64);
             let h = soil64(dx, dz);
-            if h < WATER as f64 + 0.35 || shore(dx, dz) < 5.0 || in_city(x, z, 4.0) || solids.blocked(x, z, 0.25) || solids.paved(x, z, 0.3) || !(2.6..60.0).contains(&road(dx, dz)) {
+            if h < WATER as f64 + 0.35 || shore(dx, dz) < 5.0 || in_city(x, z, 4.0) || solids.founded(x, z, 0.25) || crowded(&o, dx, dz, 0.25) || solids.paved(x, z, 0.3) || !(2.6..60.0).contains(&road(dx, dz)) {
                 continue;
             }
             if flats(dx, dz).iter().any(|f| (dx - f.x).hypot(dz - f.z) < if matches!(f.kind, FlatKind::Stop(_)) { 7.0 } else { f.r }) {
@@ -598,6 +612,9 @@ impl Flora {
                 made += 1;
                 let l = self.sow(k.0, k.1, solids);
                 self.tiles.insert(k, l);
+                for (n, m) in self.marks.get(&k).cloned().unwrap_or_default() {
+                    self.apply(k, n, m, solids);
+                }
             }
         }
         self.prepared = (made < budget).then_some((p, [self.lod, self.quality], self.reach));
@@ -708,6 +725,50 @@ impl Flora {
             solids.block(Block { x: at.pos.x, z: at.pos.z, a: r, b: r, h, round: true });
         }
         Some(at)
+    }
+    /// Somebody else has cut something down (0) or picked it (1), or it has grown back: then `v` is nought. Gives what
+    /// it was if it can be seen here, and whether that has changed anything.
+    pub fn mark(&mut self, key: (i32, i32), n: usize, what: usize, v: f64, solids: &mut Solids) -> Option<Grown> {
+        let m = self.marks.entry(key).or_default().entry(n).or_default();
+        m[what.min(1)] = v;
+        let m = *m;
+        if m == [0.0; 2] {
+            self.marks.get_mut(&key)?.remove(&n);
+        }
+        self.apply(key, n, m, solids)
+    }
+    /// It has grown back, but whoever saw it fall is still there: it stands up when they have gone.
+    pub fn unmark(&mut self, key: (i32, i32), n: usize, what: usize) {
+        if let Some(m) = self.marks.get_mut(&key).and_then(|l| l.get_mut(&n)) {
+            m[what.min(1)] = 0.0;
+        }
+    }
+    /// Whether something is cut down or picked up, if it is close enough to know.
+    pub fn gone(&self, key: (i32, i32), n: usize) -> Option<bool> {
+        self.tiles.get(&key)?.get(n).map(|q| q.gone)
+    }
+    /// How something stands, or stood.
+    pub fn look(&self, g: &Grown) -> Option<Inst> {
+        self.tiles.get(&g.key)?.get(g.n).map(|q| q.at)
+    }
+    fn apply(&mut self, key: (i32, i32), n: usize, m: [f64; 2], solids: &mut Solids) -> Option<Grown> {
+        let q = self.tiles.get_mut(&key)?.get_mut(n)?;
+        let g = Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day };
+        let small = q.kind == Kind::Pebble || q.kind == Kind::Rock && q.at.scale <= BOULDER;
+        if m[1] > 0.0 {
+            q.day = m[1] - 1.0;
+        }
+        let gone = m[0] > 0.0 || small && m[1] > 0.0;
+        if gone == q.gone {
+            return None;
+        }
+        self.prepared = None;
+        if small {
+            q.gone = gone;
+        } else {
+            self.fell(&g, gone, solids);
+        }
+        Some(g)
     }
     pub fn tree(&self, k: Kind) -> &gl::Mesh {
         if self.quality > 4 && !self.close.is_empty() { &self.close[k as usize] } else { &self.near[k as usize] }

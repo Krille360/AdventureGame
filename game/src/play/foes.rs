@@ -422,7 +422,7 @@ impl Play {
             _ => &["“ALL OF YOU! CHARGE!”", "“Surround them, you slugs!”", "“No one eats until they are dead!”"],
         };
         let t = l[self.rng.below(l.len())];
-        self.shout(name, t);
+        self.proclaim(name, t);
         let on = if focus == Who::None { Who::Man(0) } else { focus };
         for j in 0..self.foes.len() {
             if j != i && self.foes[j].camp == camp && !self.foes[j].c.dead && self.foes[j].state != State::Flee {
@@ -514,14 +514,20 @@ impl Play {
         let Who::Foe(id) = w else { return };
         let Some(i) = self.foes.iter().position(|f| f.c.id == id) else { return };
         let second = self.rng.f() < 0.5;
+        // online everyone who did their part has the whole reward, and nobody else has any
+        let earned = self.earned(i, o.src);
+        if self.net.is_some() {
+            self.slain(i, o.src);
+        }
         match self.foes[i].sort {
-            Sort::Dragon(_) => self.dragon_dies(i),
+            Sort::Dragon(_) => self.dragon_dies(i, earned),
             Sort::Animal(_) => {
                 self.foes[i].c.corpse = 70.0;
                 self.foes[i].c.air = 0.0;
             }
             Sort::Dummy(_) => return,
             Sort::Monster(_) => {
+                let shared = self.net.is_some();
                 let f = &mut self.foes[i];
                 f.c.air = 0.0;
                 f.atk = None;
@@ -529,18 +535,17 @@ impl Play {
                 f.play(if second { &DIE } else { &DIE2 }, 1.0);
                 f.express(crate::actors::face::SHUT, 99.0);
                 f.c.corpse = if f.c.boss { 90.0 } else { 50.0 };
-                f.respawn = if !f.camp.is_empty() || f.deep || f.born > 0 { 1e9 } else { 95.0 };
+                f.respawn = if shared || !f.camp.is_empty() || f.deep || f.born > 0 { 1e9 } else { 95.0 };
                 let (camp, leader, deep) = (f.camp, f.leader, f.deep);
-                if self.net.is_some() && self.foes[i].key != 0 {
-                    self.slain(i, o.src);
-                }
                 if deep {
                     self.deep_death(id);
                 }
                 if leader && !camp.is_empty() {
                     let t = self.s.get("age");
                     self.s.set(&format!("fallen.{camp}"), t);
-                    self.s.add(&format!("camps.{camp}"), 1.0);
+                    if earned {
+                        self.s.add(&format!("camps.{camp}"), 1.0);
+                    }
                     for f in self.foes.iter_mut().filter(|f| f.camp == camp && !f.c.dead) {
                         f.interrupt();
                         f.state = State::Flee;
@@ -552,10 +557,9 @@ impl Play {
                 }
             }
         }
-        // online everyone who did their part has the whole reward, and nobody else has any
-        let c = &self.foes[i].c;
-        if self.net.is_none() || self.foes[i].key == 0 || c.by_me > c.max * 0.05 {
-            self.on_kill(id, Hit { src: if self.is_peer(o.src) { Who::Man(0) } else { o.src }, ..o });
+        if earned {
+            let mine = self.net.is_none() || matches!(o.src, Who::Man(_)) && !self.is_peer(o.src);
+            self.on_kill(id, Hit { src: if mine { o.src } else { Who::Man(0) }, ..o });
         }
     }
 
@@ -644,9 +648,10 @@ impl Play {
         if self.foes[i].c.dead {
             return self.corpse(i, dt, far);
         }
+        let eyes = self.eyes(self.foes[i].c.pos);
         let f = &mut self.foes[i];
         let k = f.kind().unwrap();
-        if far > if !f.camp.is_empty() { 100.0 } else if f.deep { 60.0 } else { 74.0 } {
+        if eyes > if !f.camp.is_empty() { 100.0 } else if f.deep { 60.0 } else { 74.0 } {
             if f.c.active {
                 f.c.active = false;
                 if f.state != State::Idle {
@@ -1372,8 +1377,8 @@ impl Play {
                 e.c.gold = 0;
                 e.c.active = true;
                 e.group = group;
-                if group != 0 {
-                    e.key = online::BROOD | (self.net.as_ref().map_or(0, |n| n.me as u32) << 14) | (e.c.id & 0x3fff);
+                if let Some(n) = self.net.as_ref().filter(|_| group != 0) {
+                    e.key = n.own_key(e.c.id).0;
                 }
                 let q = e.c.pos;
                 self.fx.pillar(q, 0.8, 4.0, 0xb48aff, 0.7);
@@ -1472,7 +1477,7 @@ impl Play {
                 self.pose(i, dt, 0.0);
             }
         } else if f.respawn > 9e8 {
-            f.gone = f.lair.is_none();
+            f.gone = f.lair.is_none() || f.key != 0;
         } else if f.respawn <= 0.0 && far > 34.0 {
             self.revive(i);
         }
@@ -1644,7 +1649,7 @@ impl Play {
         // those left behind are put away again
         for i in 0..self.foes.len() {
             let f = &self.foes[i];
-            let Some(l) = f.lair.filter(|l| self.net.is_none() || *l >= LAIRS.len()) else { continue };
+            let Some(l) = f.lair.filter(|_| self.net.is_none()) else { continue };
             let far = if !f.camp.is_empty() { 235.0 } else if l >= LAIRS.len() { 130.0 } else { 185.0 };
             if (f.c.pos - p).flat() > far && (f.state != State::Fight || f.c.dead) {
                 let d = &mut self.dens[l];
@@ -1669,7 +1674,7 @@ impl Play {
                 near.push((d, i));
             }
         }
-        for (i, l) in HERDS.iter().enumerate() {
+        for (i, l) in HERDS.iter().enumerate().filter(|_| self.net.is_none()) {
             let i = i + LAIRS.len();
             let d = (l.1 - p.x).hypot(l.2 - p.z);
             if d < 95.0 && !self.dens[i].out && !self.dens[i].gone && self.dens[i].until <= time {

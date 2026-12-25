@@ -296,11 +296,12 @@ impl Play {
     }
     pub fn trade_update(&mut self, dt: f32) {
         for k in ["kitchen", "apothecary", "smithy", "guild"] {
-            if !self.s.on(&format!("open.empire.{k}")) {
+            if self.keeps_shop() && !self.s.on(&format!("open.empire.{k}")) {
                 self.books(k, "empire");
             }
         }
-        if self.s.add("trade.t", dt as f64) > HOUR {
+        // on a server one of those who are there does this for everybody
+        if self.keeps_shop() && self.s.add("trade.t", dt as f64) > HOUR {
             self.s.add("trade.t", -HOUR);
             self.trade_hour();
         }

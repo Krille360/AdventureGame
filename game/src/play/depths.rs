@@ -351,7 +351,9 @@ impl Play {
         let Some(c) = l.chests.get_mut(i).filter(|c| !c.2) else { return };
         c.2 = true;
         let p = c.0;
-        self.s.set(&format!("loot.{}.{f}.{i}", def.id), day + 4.0);
+        let k = format!("loot.{}.{f}.{i}", def.id);
+        self.show_open(k.clone());
+        self.s.set(&k, day + 4.0);
         let g = (def.floors[f].gold as f32 * self.rng.range(0.12, 0.24)).round();
         self.s.add("gold", g as f64);
         self.snd("coin", Some(p), 1.0);

@@ -1,0 +1,61 @@
+//! What belongs to the world and not to anybody in it. The names are those the game uses when it is saved.
+
+/// Beginnings of the names that are the same for everybody: shops, the quest board, the dead, ore, trees, rooms to let.
+const NUMBERS: [&str; 20] = [
+    "open.", "store.", "stock.", "energy.stock.", "bounty.", "grave.", "mined.", "loot.", "lid.", "felled.", "picked.", "rival.", "lot.", "goods.",
+    // whole names
+    "serial", "pact", "oathbroken", "day", "clock", "sky",
+];
+const WORDS: [&str; 2] = ["lot.", "ring.by"];
+/// These are only told by the server itself.
+const TOLD: [&str; 3] = ["day", "clock", "sky"];
+
+fn among(l: &[&str], k: &str) -> bool {
+    l.iter().any(|p| if p.ends_with('.') { k.starts_with(p) } else { k == *p })
+}
+/// Whether a number with this name is the world's.
+pub fn number(k: &str) -> bool {
+    among(&NUMBERS, k)
+}
+pub fn word(k: &str) -> bool {
+    among(&WORDS, k)
+}
+/// Whether a player may change it.
+pub fn free(k: &str) -> bool {
+    !TOLD.contains(&k) && k.len() <= 120 && !k.contains(char::is_whitespace) && !k.contains(char::is_control)
+}
+/// Whether nought is the least there can be.
+pub fn counted(k: &str) -> bool {
+    among(&["store.", "stock.", "goods."], k) || k.starts_with("lot.") && k.ends_with(".till")
+}
+/// Whether something is over once this day has come. What nobody asks about any more would otherwise be kept for ever.
+pub fn over(k: &str, v: f64, day: f64) -> bool {
+    if k.starts_with("picked.") {
+        // told as the day after, since nought is the same as nothing
+        return v + 1.0 <= day;
+    }
+    among(&["mined.", "loot.", "lid.", "felled."], k) && v <= day
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn heroes_keep_what_is_theirs() {
+        for k in ["stock.empire.kitchen.bread", "lot.mill.till", "pact", "bounty.104.n", "rival.3.elo"] {
+            assert!(number(k) && free(k), "{k}");
+        }
+        for k in ["gold", "bag.potion", "taken.104.n", "openly", "pact.x", "stocking", "job.104", "chest.4", "clocks"] {
+            assert!(!number(k), "{k}");
+        }
+        assert!(word("lot.mill.name") && !word("cls") && !word("ring.bye"));
+        assert!(!free("day") && !free("a b") && !free(&"x".repeat(200)));
+        assert!(counted("lot.mill.till") && !counted("lot.mill.markup") && !counted("rival.1.elo"));
+    }
+    #[test]
+    fn old_things_are_forgotten() {
+        assert!(over("felled.1,2.3", 5.0, 5.0) && !over("felled.1,2.3", 5.0, 4.0));
+        assert!(over("picked.1,2.3", 5.0, 6.0) && !over("picked.1,2.3", 5.0, 5.0));
+        assert!(!over("stock.empire.kitchen.bread", 1.0, 900.0));
+    }
+}

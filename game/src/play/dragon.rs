@@ -39,6 +39,8 @@ pub enum Way {
     Retreat,
     Fight,
 }
+/// Everything a dragon can begin, by number for those who hear of it from afar.
+pub const MOVES: [&str; 13] = ["bite", "claws", "tail", "gust", "stomp", "breath", "slam", "grab", "taunt", "pounce", "barrage", "storm", "ascend"];
 #[derive(Clone)]
 struct Move {
     name: &'static str,
@@ -111,8 +113,43 @@ pub struct Drakon {
     raid: Option<Raid>,
     leaving: Option<f32>,
     fell: bool,
+    /// How it holds itself just now, and when the hero last struck one that somebody else moves.
+    pub shown: Drake,
+    pub offended: f32,
 }
 impl Drakon {
+    pub fn down(&self) -> f32 {
+        self.down.max(0.0)
+    }
+    pub fn raiding(&self) -> bool {
+        self.raid.is_some()
+    }
+    pub fn peak_at(&self) -> [f32; 3] {
+        [self.peak.x, self.peak.y, self.peak.z]
+    }
+    pub fn aloft(&mut self, alt: f32) {
+        self.alt = alt;
+    }
+    /// How another program says that it is doing.
+    pub fn heard(&mut self, way: Way, phase: u32, down: f32, spar: bool, raid: bool, peak: [f32; 3]) {
+        if way != self.way {
+            (self.t, self.roared) = (0.0, false);
+        }
+        if way != Way::Fight || down > 0.0 {
+            self.act = None;
+        }
+        (self.way, self.phase, self.down, self.sparring) = (way, phase, down, spar);
+        let h = &PEAKS[self.i];
+        self.roam = if raid { 34.0 } else { h.flat as f32 + 12.0 };
+        if peak.iter().all(|v| v.is_finite()) {
+            self.peak = v3(peak[0], peak[1], peak[2]);
+        }
+        match (&self.raid, raid) {
+            (None, true) => self.raid = Some(Raid { t: 60.0, next: 3.0, hp: 0.0 }),
+            (Some(_), false) => self.raid = None,
+            _ => {}
+        }
+    }
     pub fn angry(&self) -> bool {
         matches!(self.way, Way::Fight | Way::Wake) && self.leaving.is_none()
     }
@@ -179,7 +216,7 @@ impl Play {
             c.yaw = i as f32 * 1.7;
             let dead = self.s.on(&format!("dead.{i}")) && (i != 3 || self.s.get("age") - self.s.get("dead.3") < 1200.0);
             c.dead = dead;
-            let d = Drakon { i, way: Way::Sleep, peak: p, roam: h.flat as f32 + 12.0, alt: 0.0, phase: 1, poise: 100.0, down: 0.0, mem: HashMap::new(), threat: HashMap::new(), wait: 0.0, cool: 0.0, last: ["", ""], act: None, t: 0.0, flown: -99.0, sore: -9.0, lone: 0.0, snore: 0.0, nap: None, roared: false, growled: false, bored: 0.0, talk: 0.0, sparring: false, spar_hp: 0.0, remark: 20.0, mutter: 3.0, shake: 0.0, twist: (0.0, 1.0), cry: -9.0, dodged: 0.0, defiant: false, moving: 0.0, step: 0.0, flap: 0.0, raid: None, leaving: None, fell: false };
+            let d = Drakon { i, way: Way::Sleep, peak: p, roam: h.flat as f32 + 12.0, alt: 0.0, phase: 1, poise: 100.0, down: 0.0, mem: HashMap::new(), threat: HashMap::new(), wait: 0.0, cool: 0.0, last: ["", ""], act: None, t: 0.0, flown: -99.0, sore: -9.0, lone: 0.0, snore: 0.0, nap: None, roared: false, growled: false, bored: 0.0, talk: 0.0, sparring: false, spar_hp: 0.0, remark: 20.0, mutter: 3.0, shake: 0.0, twist: (0.0, 1.0), cry: -9.0, dodged: 0.0, defiant: false, moving: 0.0, step: 0.0, flap: 0.0, raid: None, leaving: None, fell: false, shown: fold(), offended: -99.0 };
             let mut f = Foe::bare(c, Sort::Dragon(Box::new(d)));
             f.form = Form::Puppet(Box::new(Puppet::new(self.a.models.get("dragon"), i, k.scale, 0.1 * i as f32)));
             f.scale = k.scale;
@@ -199,7 +236,7 @@ impl Play {
         let p = self.foes[i].c.pos;
         self.voice("dragon", what, p, 1.0);
     }
-    fn break_pact(&mut self) {
+    pub fn break_pact(&mut self) {
         if self.s.on("pact") {
             self.s.set("pact", 0.0);
             self.s.set("oathbroken", 1.0);
@@ -211,11 +248,23 @@ impl Play {
     pub fn mend_pact(&mut self) {
         self.s.set("pact", 1.0);
         self.s.set("oathbroken", 0.0);
-        if let Some((i, _)) = self.drake_of(4) {
-            self.go_home(i);
-        }
+        self.call_off();
         self.please(4, 70.0);
         self.notice("The pact is renewed", &["A white flag flies from the castle. Far above, something golden turns back towards the mountain.".into()]);
+    }
+    /// Whatever Aurelion is doing among the houses, she stops doing it.
+    pub fn call_off(&mut self) {
+        if let Some((i, _)) = self.drake_of(4).filter(|f| f.1.ghost.is_none() && !f.1.c.dead) {
+            self.go_home(i);
+        }
+    }
+    /// Another one has taken the peak, or the old one is well again.
+    pub fn dragon_again(&mut self, i: usize) {
+        let c = &mut self.foes[i].c;
+        (c.dead, c.carved, c.dead_t, c.corpse, c.by_me) = (false, false, 0.0, 0.0, 0.0);
+        let d = self.d(i);
+        (d.fell, d.leaving) = (false, None);
+        self.go_home(i);
     }
     fn go_home(&mut self, i: usize) {
         let k = self.d(i).i;
@@ -254,7 +303,8 @@ impl Play {
         }
         d.sore = now;
         if d.way == Way::Sleep {
-            self.wake(i, true);
+            let mine = self.net.is_none() || matches!(o.src, Who::Man(m) if m == 0 || self.m(m).mate.is_some());
+            self.wake(i, true, mine);
         }
         if self.d(i).way == Way::Parley {
             self.betrayed(i, o.src == Who::Man(0));
@@ -296,7 +346,7 @@ impl Play {
         (d.sparring, d.way, d.wait) = (false, Way::Fight, 0.5);
         self.roar(i, "alert");
         self.shake(0.6);
-        self.shout(WYRMS[k].name, SOULS[k].angry);
+        self.proclaim(WYRMS[k].name, SOULS[k].angry);
     }
     /// A friendly trial: a fifth of its strength, and nobody dies.
     pub fn spar(&mut self, i: usize) {
@@ -332,7 +382,7 @@ impl Play {
         self.roar(i, "alert");
         self.shake = 0.6;
     }
-    fn wake(&mut self, i: usize, hit: bool) {
+    fn wake(&mut self, i: usize, hit: bool, mine: bool) {
         let k = self.d(i).i;
         if self.d(i).way != Way::Sleep || self.foes[i].c.dead {
             return;
@@ -344,15 +394,15 @@ impl Play {
             self.s.add(&format!("wyrm.{k}.met"), 1.0);
             self.roar(i, "yawn");
             let t = if self.attitude(k) == 2 { SOULS[k].warm[0] } else { self.pick(SOULS[k].calm) };
-            return self.shout(WYRMS[k].name, t);
+            return self.proclaim(WYRMS[k].name, t);
         }
-        if hit {
+        if hit && mine {
             self.please(k, -35.0);
         }
         let d = self.d(i);
         (d.way, d.t) = (Way::Wake, 0.0);
-        self.shout(WYRMS[k].name, SOULS[k].woken);
-        if k == 4 && hit {
+        self.proclaim(WYRMS[k].name, SOULS[k].woken);
+        if k == 4 && hit && mine {
             self.break_pact();
         }
     }
@@ -369,7 +419,7 @@ impl Play {
         }
         let Sort::Dragon(d) = &f.sort else { return None };
         let mut best = (-1e9, Who::None);
-        for m in self.men.iter().filter(|m| m.alive && m.hidden <= 0.0 && m.peer.is_none()) {
+        for m in self.men.iter().filter(|m| m.alive && m.hidden <= 0.0) {
             let w = m.who();
             let v = d.threat.get(&w).copied().unwrap_or(0.0) / f.c.max * 60.0 - (m.pos - f.c.pos).flat() * 0.5 + if m.life < m.max * 0.35 { 6.0 } else { 0.0 } + if m.playing(&EAT) { 14.0 } else { 0.0 } + if f.focus == w { 3.0 } else { 0.0 };
             if v > best.0 {
@@ -401,8 +451,11 @@ impl Play {
         if self.foes[i].c.dead {
             return self.dragon_corpse(i, dt, far);
         }
+        if self.foes[i].ghost.is_some() {
+            return self.haunt_dragon(i, dt);
+        }
         let raid = self.d(i).raid.is_some();
-        if far > if raid { 420.0 } else { 190.0 } {
+        if self.eyes(self.foes[i].c.pos) > if raid { 420.0 } else { 190.0 } {
             if self.foes[i].c.active {
                 self.foes[i].c.active = false;
                 self.dragon_reset(i);
@@ -429,7 +482,7 @@ impl Play {
         let mut speed = 0.0;
         let m = self.wyrm_target(i);
         let near = m.is_some_and(|m| self.in_reach(i, m.pos));
-        let any = self.men.iter().filter(|m| m.alive && m.peer.is_none()).map(|m| m.pos).collect::<Vec<_>>().into_iter().any(|p| self.in_reach(i, p));
+        let any = self.men.iter().filter(|m| m.alive).map(|m| m.pos).collect::<Vec<_>>().into_iter().any(|p| self.in_reach(i, p));
         let r = [self.rng.f(), self.rng.f(), self.rng.f()];
         let p = self.foes[i].c.pos;
         let d = self.d(i);
@@ -471,7 +524,7 @@ impl Play {
                     self.fx.puff(q, &[kind.fx[1]], Cloud { n: 2, size: 0.3, rise: 1.2, speed: 0.4, life: 1.2, ..Default::default() });
                 }
                 if far < 24.0 && self.men[0].alive && self.men[0].hidden <= 0.0 {
-                    self.wake(i, false);
+                    self.wake(i, false, true);
                 }
             }
             Way::Wake => {
@@ -488,15 +541,7 @@ impl Play {
                 }
                 if t > 0.9 && !self.d(i).roared {
                     self.d(i).roared = true;
-                    self.roar(i, "alert");
-                    self.shake(0.9);
-                    self.fx.speed = 1.0;
-                    self.shock(p, 26.0, kind.fx[1], 0.9);
-                    for f in self.men.iter_mut().filter(|f| (f.pos - p).flat() < 24.0) {
-                        let q = f.pos - p;
-                        f.push += v3(q.x, 0., q.z).norm() * 12.0;
-                        f.slow = 1.2;
-                    }
+                    self.awakens(i, p);
                 }
                 if t > 2.9 {
                     let d = self.d(i);
@@ -521,7 +566,7 @@ impl Play {
                     let d = self.d(i);
                     (d.way, d.act) = (Way::Sleep, None);
                     if far < 60.0 {
-                        self.shout(kind.name, "“If that was all, I shall go back to not moving.”");
+                        self.proclaim(kind.name, "“If that was all, I shall go back to not moving.”");
                     }
                 }
                 if r[0] < dt * 0.35 {
@@ -612,7 +657,7 @@ impl Play {
                 d.phase += 1;
                 let two = d.phase == 2;
                 self.start(i, "ascend", m.map_or(Who::Man(0), |m| m.who));
-                self.shout(kind.name, if two { "“Enough playing.”" } else { "“THEN BURN WITH MY MOUNTAIN!”" });
+                self.proclaim(kind.name, if two { "“Enough playing.”" } else { "“THEN BURN WITH MY MOUNTAIN!”" });
             }
         }
         let g = self.height(self.foes[i].c.pos.x, self.foes[i].c.pos.z);
@@ -631,6 +676,21 @@ impl Play {
             a.twist = 0.16 * d.twist.1;
         }
         a.speed = d.moving;
+        d.shown = a;
+        let f = &mut self.foes[i];
+        f.c.air = alt;
+        f.c.pos.y = g + alt;
+        f.vel = Vec3::heading(f.c.yaw) * speed;
+        let (pos, yaw) = (f.c.pos, f.c.yaw);
+        if let Form::Puppet(p) = &mut f.form {
+            p.dragon(dt, time, Mat4::trs(pos, Quat::axis(Vec3::Y, yaw), Vec3::ONE), a);
+        }
+        self.dragon_steps(i, dt, speed, alt, far);
+    }
+    /// Its feet on the ground, and its wings in the air.
+    pub fn dragon_steps(&mut self, i: usize, dt: f32, speed: f32, alt: f32, far: f32) {
+        let pos = self.foes[i].c.pos;
+        let d = self.d(i);
         let (mut stomp, mut beat) = (false, false);
         if speed > 2.0 && alt < 1.0 {
             d.step += dt * speed;
@@ -646,14 +706,6 @@ impl Play {
                 beat = true;
             }
         }
-        let f = &mut self.foes[i];
-        f.c.air = alt;
-        f.c.pos.y = g + alt;
-        f.vel = Vec3::heading(f.c.yaw) * speed;
-        let (pos, yaw) = (f.c.pos, f.c.yaw);
-        if let Form::Puppet(p) = &mut f.form {
-            p.dragon(dt, time, Mat4::trs(pos, Quat::axis(Vec3::Y, yaw), Vec3::ONE), a);
-        }
         if stomp {
             self.snd("stomp", Some(pos), 1.6);
             if far < 26.0 {
@@ -662,6 +714,59 @@ impl Play {
         }
         if beat {
             self.snd("flap", Some(pos), 1.4);
+        }
+    }
+    /// What there is of a dragon here while another program thinks for it: its fire burns whoever stands in it.
+    pub fn dragon_shadow(&mut self, i: usize, dt: f32) {
+        let p = self.foes[i].c.pos;
+        let r = self.rng.f();
+        let d = self.d(i);
+        d.down -= dt;
+        d.t += dt;
+        let k = d.i;
+        match d.way {
+            Way::Sleep => {
+                d.snore -= dt;
+                if d.snore < 0.0 {
+                    d.snore = 3.6;
+                    self.roar(i, "snore");
+                }
+                if r < dt * 0.5 {
+                    let q = self.mouth(i);
+                    self.fx.puff(q, &[WYRMS[k].fx[1]], Cloud { n: 2, size: 0.3, rise: 1.2, speed: 0.4, life: 1.2, ..Default::default() });
+                }
+            }
+            Way::Wake if d.t > 0.9 && !d.roared => {
+                d.roared = true;
+                self.awakens(i, p);
+            }
+            Way::Fight if d.act.is_some() && d.down <= 0.0 => {
+                self.strike_out(i, dt, &mut fold());
+            }
+            _ => {}
+        }
+        // nobody dies of a trial, not even somebody who came to look
+        let spar = self.d(i).sparring;
+        let who = self.foes[i].who();
+        let f = &mut self.men[0];
+        if spar && !f.alive && f.last_foe == who {
+            f.alive = true;
+            f.stop();
+            f.life = f.max * 0.2;
+            self.fallen = 0.0;
+        }
+    }
+    /// The roar that everybody on the mountain feels.
+    fn awakens(&mut self, i: usize, p: Vec3) {
+        let c = WYRMS[self.d(i).i].fx[1];
+        self.roar(i, "alert");
+        self.shake(0.9);
+        self.fx.speed = 1.0;
+        self.shock(p, 26.0, c, 0.9);
+        for f in self.men.iter_mut().filter(|f| (f.pos - p).flat() < 24.0) {
+            let q = f.pos - p;
+            f.push += v3(q.x, 0., q.z).norm() * 12.0;
+            f.slow = 1.2;
         }
     }
     fn d_ref(&self, i: usize) -> &Drakon {
@@ -776,19 +881,32 @@ impl Play {
     }
     fn start(&mut self, i: usize, name: &'static str, on: Who) {
         let (r, hd, time) = (self.rng.f(), self.s.f("habit.dodge"), self.time);
-        let p = self.foes[i].c.pos;
+        // for a ghost it is another program that decides
+        if self.foes[i].ghost.is_some() {
+            return;
+        }
         let d = self.d(i);
         let feint = if r < d.dodged * 0.3 + hd * 0.3 { 0.45 } else { 0.0 };
+        self.set_about(i, name, on, feint);
+        self.show_move(i, name, on, feint);
+        if name == "ascend" {
+            self.d(i).flown = time;
+        }
+    }
+    pub fn set_about(&mut self, i: usize, name: &'static str, on: Who, feint: f32) {
+        let p = self.foes[i].c.pos;
+        let d = self.d(i);
         d.act = Some(Move { name, on, t: 0.0, n: 0, hits: 0, feint, seen: vec![], side: 0.0, from: p, to: p, aim: None, tick: 0.0, held: None, passes: if d.phase > 2 { 3 } else { 2 }, p: 0, s: 0.0, ang: 0.0, line: None, done: vec![], d: 0.0, dive: false, h0: 0.0 });
         d.last = [name, d.last[0]];
-        if name == "ascend" {
-            d.flown = time;
-        }
     }
     /// Ends an attack and learns from how it went.
     fn finish(&mut self, i: usize, m: &Move, pause: f32) {
         let r = [self.rng.range(0.7, 1.2), self.rng.f()];
         let p = self.foes[i].c.pos;
+        if self.foes[i].ghost.is_some() {
+            self.d(i).act = None;
+            return;
+        }
         let d = self.d(i);
         let k = d.mem.entry(m.name).or_insert(1.0);
         *k = (*k * if m.hits > 0 { 1.25 } else { 0.82 }).clamp(0.35, 2.4);
@@ -1440,23 +1558,29 @@ impl Play {
             _ => {}
         }
     }
-    pub fn dragon_dies(&mut self, i: usize) {
+    pub fn dragon_dies(&mut self, i: usize, earned: bool) {
         let k = self.d(i).i;
         self.d(i).act = None;
         self.d(i).down = 0.0;
         let p = self.foes[i].c.pos;
         self.foes[i].c.corpse = 240.0;
         self.foes[i].respawn = 1e9;
-        let age = self.s.get("age").max(1.0);
-        self.s.set(&format!("dead.{k}"), age);
-        self.s.add(&format!("slain.{k}"), 1.0);
+        if self.net.is_none() {
+            let age = self.s.get("age").max(1.0);
+            self.s.set(&format!("dead.{k}"), age);
+        }
+        if earned {
+            self.s.add(&format!("slain.{k}"), 1.0);
+        }
         self.shake(1.0);
         self.slowmo = 0.5;
         self.roar(i, "die");
         if k == 3 {
             self.foes[i].c.yields.clear();
             self.d(i).leaving = Some(0.0);
-            self.s.set("win", 1.0);
+            if earned {
+                self.s.set("win", 1.0);
+            }
             self.popup(p, "VESPER YIELDS", "gold");
         }
         self.store();
@@ -1512,7 +1636,7 @@ impl Play {
             }
         } else {
             self.foes[i].c.active = false;
-            if k == 3 && far > 120.0 && age - self.s.get("dead.3") > 1200.0 {
+            if self.net.is_none() && k == 3 && far > 120.0 && age - self.s.get("dead.3") > 1200.0 {
                 let c = &mut self.foes[i].c;
                 (c.dead, c.carved, c.dead_t) = (false, false, 0.0);
                 self.d(i).fell = false;
@@ -1538,7 +1662,7 @@ impl Play {
         if f.c.dead {
             return;
         }
-        let (hp, max) = (f.c.hp, f.c.max);
+        let (hp, max, ghost) = (f.c.hp, f.c.max, f.ghost.is_some());
         if let Some(mut r) = self.d(i).raid.clone() {
             r.t -= dt;
             r.next -= dt;
@@ -1561,14 +1685,19 @@ impl Play {
                 }
             }
             let hurt = hp < r.hp - max * 0.07;
-            if r.t < 0.0 || hurt {
-                self.shout(WYRMS[4].name, if hurt { "“You have teeth. Good. I will remember where you live.”" } else { "“Tell your king what you saw.”" });
+            if ghost {
+                self.d(i).raid = Some(r);
+            } else if r.t < 0.0 || hurt {
+                self.proclaim(WYRMS[4].name, if hurt { "“You have teeth. Good. I will remember where you live.”" } else { "“Tell your king what you saw.”" });
                 self.roar(i, "alert");
                 self.go_home(i);
                 self.foes[i].c.hp = hp.max(max * 0.35);
             } else {
                 self.d(i).raid = Some(r);
             }
+            return;
+        }
+        if ghost {
             return;
         }
         self.raid_t -= dt;
@@ -1590,7 +1719,7 @@ impl Play {
             self.foes[i].c.pos = c + v3(24., 26., 0.);
             self.foes[i].c.active = true;
             self.start(i, "ascend", Who::Man(0));
-            self.shout(WYRMS[4].name, format!("“{} will do.”", v.name));
+            self.proclaim(WYRMS[4].name, format!("“{} will do.”", v.name));
             self.tell(format!("Aurelion is attacking {}!", v.name));
             self.snd("horn", None, 1.3);
             self.shake(0.5);

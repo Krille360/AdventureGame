@@ -97,9 +97,8 @@ impl Play {
         let p = self.m(id).pos;
         let mut l: Vec<Who> = self.men.iter().filter(|a| a.alive && a.rogue == Who::None && a.helper.is_none() && (a.id == id || (a.pos - p).flat() < r)).map(|a| a.who()).collect();
         // where players fight each other, a blessing is for oneself
-        if self.duels() {
-            l.retain(|w| *w == Who::Man(id) || !self.is_peer(*w) && !self.is_peer(Who::Man(id)));
-        }
+        let own = self.m(id).peer.is_none();
+        l.retain(|w| *w == Who::Man(id) || if own { !self.quarrel(*w) } else { !self.quarrel(Who::Man(id)) || self.is_peer(*w) });
         l.extend(self.folk.iter().filter(|a| a.c.active && !a.c.dead && a.c.hp < a.c.max && a.foe == Who::None && (a.c.pos - p).flat() < r).map(|a| a.who()));
         l
     }
@@ -1021,8 +1020,8 @@ impl Play {
         if !f.alive || f.stun > 0.0 {
             return;
         }
-        if id == 0 && self.s.arrows() > 0 {
-            let c = self.casting("hunter.lmb", h);
+        if self.on_stage(id) && (id != 0 || self.s.arrows() > 0) {
+            let c = self.casting(id, "hunter.lmb", h);
             self.show_cast(c);
         }
         let f = self.mm(id);

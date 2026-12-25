@@ -509,6 +509,12 @@ impl Play {
         if let Some((p, yaw)) = self.camp.tent {
             s.fixed.push(still(&self.a.tent, Mat4::trs(p, Quat::axis(Vec3::Y, yaw), Vec3::ONE), p, 3.0));
         }
+        for p in self.others_fires().filter(|p| s.sees(*p, 6.0)).collect::<Vec<_>>() {
+            s.fixed.push(still(&self.a.hearth, Mat4::at(p), p, 1.2));
+        }
+        for (p, yaw) in self.others_tents().filter(|t| s.sees(t.0, 6.0)).collect::<Vec<_>>() {
+            s.fixed.push(still(&self.a.tent, Mat4::trs(p, Quat::axis(Vec3::Y, yaw), Vec3::ONE), p, 3.0));
+        }
         for b in &self.bivouacs {
             if !s.sees(b.fire, 6.0) {
                 continue;
@@ -551,12 +557,14 @@ impl Play {
             let (w, d) = h.half();
             (h.x - eye.x).abs() < w + 14. && (h.z - eye.z).abs() < d + 14.
         }).collect();
+        let tents: Vec<_> = self.others_tents().filter(|t| (t.0 - eye).flat() < 40.0).collect();
         let sheltered = |x: f32, z: f32, y: f32| {
             roofs.iter().any(|h| {
                 let (w, d) = h.half();
                 (x - h.x).abs() < w && (z - h.z).abs() < d && y < CITY.h + h.h
             }) || self.camp.tent.is_some_and(|(p, _)| (x - p.x).hypot(z - p.z) < 1.7 && y < p.y + 2.2)
             || self.bivouacs.iter().any(|b| b.covers(x, z, y))
+            || tents.iter().any(|(p, _)| (x - p.x).hypot(z - p.z) < 1.7 && y < p.y + 2.2)
             || self.men.iter().take(2).any(|f| f.umbrella.is_some() && y < f.pos.y + 2.45
                 && (x - f.pos.x).hypot(z - f.pos.z) < 1.05)
         };

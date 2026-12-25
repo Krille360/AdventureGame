@@ -107,14 +107,29 @@ impl Play {
     }
 
     // ---------- the board ----------
+    /// Where a bounty is written: on the board, or on the copy one has in one's pocket. On a server somebody else may
+    /// have taken the note down in the meantime.
+    pub fn note_key(&self, id: u32) -> String {
+        if self.s.on(&format!("taken.{id}.h")) { format!("taken.{id}") } else { format!("bounty.{id}") }
+    }
     fn bounty(&self, id: u32) -> Option<Quest> {
-        let k = format!("bounty.{id}");
-        let h = HUNTS.get((self.s.u(&format!("{k}.h")) as usize).checked_sub(1)?)?;
-        Some(Quest { id, title: format!("Bounty: {}", h.1), npc: h.5, text: h.6, action: format!("Hunt {}", h.1), key: h.0, n: self.s.u(&format!("{k}.n")), gold: self.s.u(&format!("{k}.g")), rank: h.3, lv: h.4, k: 0.3, bounty: true })
+        let k = self.note_key(id);
+        self.written(id, self.s.u(&format!("{k}.h")), self.s.u(&format!("{k}.n")), self.s.u(&format!("{k}.g")))
+    }
+    /// A bounty as it stands on a note: which hunt, how many, and what it pays.
+    pub fn written(&self, id: u32, hunt: u32, n: u32, gold: u32) -> Option<Quest> {
+        let h = HUNTS.get((hunt as usize).checked_sub(1)?)?;
+        Some(Quest { id, title: format!("Bounty: {}", h.1), npc: h.5, text: h.6, action: format!("Hunt {}", h.1), key: h.0, n, gold, rank: h.3, lv: h.4, k: 0.3, bounty: true })
+    }
+    /// Copies a note, so that it is still there when the one on the board is gone.
+    pub fn copy_note(&mut self, id: u32, hunt: u32, n: u32, gold: u32) {
+        for (k, v) in [("h", hunt), ("n", n), ("g", gold)] {
+            self.s.set(&format!("taken.{id}.{k}"), v as f64);
+        }
     }
     fn bounties(&self) -> Vec<Quest> {
         let last = self.s.u("serial");
-        (last.saturating_sub(60).max(100)..last.max(100)).filter_map(|i| self.bounty(i)).collect()
+        (last.saturating_sub(60).max(100)..last.max(100)).filter(|i| self.s.on(&format!("bounty.{i}.h"))).filter_map(|i| self.bounty(i)).collect()
     }
     fn refill(&mut self) {
         if self.s.u("serial") < 100 {
@@ -122,10 +137,12 @@ impl Play {
         }
         loop {
             let have = self.bounties();
-            if have.len() >= 5 {
+            let (lv, r) = (self.s.level(), step(self.rank()));
+            // everybody finds something to do on the board, but it is not endless
+            let fits = |b: &&Quest| self.net.is_none() || b.lv <= lv + 2 && step(b.rank) + 2 >= r;
+            if have.iter().filter(fits).count() >= 5 || have.len() >= 40 {
                 return;
             }
-            let (lv, r) = (self.s.level(), step(self.rank()));
             let l: Vec<usize> = (0..HUNTS.len()).filter(|i| HUNTS[*i].4 <= lv + 2 && step(HUNTS[*i].3) + 2 >= r && !have.iter().any(|b| b.key == HUNTS[*i].0)).collect();
             if l.is_empty() {
                 return;
@@ -135,6 +152,10 @@ impl Play {
             let x = 0.1 + self.rng.f() * 0.35 + (lv as f32 * 0.02).min(0.5);
             let rich = self.rng.f() < 0.25;
             let id = self.s.add("serial", 1.0) as u32 - 1;
+            // notes nobody has wanted for a long time are taken down
+            if let Some(old) = id.checked_sub(60).filter(|_| self.net.is_some()) {
+                self.s.forget(&format!("bounty.{old}."));
+            }
             self.s.set(&format!("bounty.{id}.h"), i as f64 + 1.0);
             self.s.set(&format!("bounty.{id}.n"), if rich { (h.2 as f32 * 1.6).round() } else { h.2 as f32 } as f64);
             self.s.set(&format!("bounty.{id}.g"), pay(h.3, x + if rich { 0.3 } else { 0.0 }) as f64);
@@ -191,6 +212,12 @@ impl Play {
             return false;
         }
         let v = self.tally(c.key) + 1.0;
+        if c.bounty && self.net.is_some() {
+            let k = self.note_key(c.id);
+            let of = |w: &str| self.s.u(&format!("{k}.{w}"));
+            let (h, n, g) = (of("h"), of("n"), of("g"));
+            self.copy_note(c.id, h, n, g);
+        }
         self.s.set(&format!("job.{}", c.id), v);
         self.s.set("track", c.id as f64 + 1.0);
         self.store();
@@ -198,6 +225,7 @@ impl Play {
     }
     pub fn abandon(&mut self, id: u32) {
         self.s.set(&format!("job.{id}"), 0.0);
+        self.s.forget(&format!("taken.{id}."));
         if self.s.u("track") == id + 1 {
             self.s.set("track", 0.0);
         }
@@ -208,6 +236,7 @@ impl Play {
         self.s.set(&format!("job.{}", c.id), 0.0);
         if c.bounty {
             self.s.forget(&format!("bounty.{}.", c.id));
+            self.s.forget(&format!("taken.{}.", c.id));
         } else {
             self.s.set(&format!("contract.{}", c.id), 1.0);
         }

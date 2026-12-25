@@ -75,6 +75,7 @@ impl World {
         for s in &SHRINES {
             solids.block(Block { x: s.1 + 3.0, z: s.2, a: 0.9, b: 0.5, h: 3.4, round: false });
         }
+        solids.settle();
         let trees = std::mem::take(&mut built.trees);
         World { solids, ground: Ground::new(), flora: Flora::new(trees), ways: nav::Ways::new(), built }
     }
@@ -103,6 +104,8 @@ pub enum Page {
     Journal,
     Map,
     Party,
+    /// Somebody else's hero.
+    Player(u32),
     Stats,
     Skills,
     // ---------- the Guild ----------
@@ -163,6 +166,8 @@ pub enum Page {
     Rest(bool),
     // ---------- a shop of one's own ----------
     Lot(usize),
+    /// A shop somebody else keeps.
+    Visit(usize),
     EndLease(usize),
     Shelves(usize),
     Decor(usize),
@@ -338,7 +343,9 @@ impl Play {
         let new = !self.s.on("began");
         if new {
             self.s.set("began", 1.0);
-            self.s.set("clock", START as f64);
+            if self.s.away.is_none() {
+                self.s.set("clock", START as f64);
+            }
             self.s.set("found.0", 1.0);
             for (k, v) in [("sens", 1.0), ("volume", 0.8), ("music", 0.7), ("zoom", 6.4)] {
                 if !self.s.on(k) {
@@ -546,6 +553,7 @@ impl Play {
                 let name = dragon::WYRMS[i].name;
                 self.tell(format!("{name} is slain. The whole continent felt it."));
                 if i == 4 {
+                    self.s.set("oathbroken", 0.0);
                     self.s.set("pact", 0.0);
                     self.notice("The sky is empty", &["Aurelion is dead. The mountain above Lightholm is quiet for the first time in four hundred years.".into(), "Nobody in the city is quite sure whether to cheer.".into()]);
                 }
@@ -578,10 +586,7 @@ impl Play {
             // nobody comes back from this
             self.men[0].alive = false;
             self.men[0].down_t = 1e9;
-            let by = match self.men[0].last_foe {
-                Who::None if !self.men[0].bane.is_empty() => self.men[0].bane.into(),
-                w => self.name_at(w),
-            };
+            let by = self.undoing();
             self.s.bury(&by);
             self.open = Page::Legend(by);
             return;
@@ -589,6 +594,13 @@ impl Play {
         let f = &mut self.men[0];
         f.life = f.life.max(f.max * 0.4);
         f.immune = 2.0;
+    }
+    /// What the hero has died of, or is about to.
+    pub fn undoing(&self) -> String {
+        match self.men[0].last_foe {
+            Who::None if !self.men[0].bane.is_empty() => self.men[0].bane.into(),
+            w => self.name_at(w),
+        }
     }
     pub fn name_at(&self, w: Who) -> String {
         match w {
@@ -647,7 +659,7 @@ impl Play {
             .any(|v| v.sees(pos + Vec3::Y, radius + 0.6))
     }
     pub fn update(&mut self, raw: f32) {
-        self.listen(raw);
+        self.listen();
         let volume = |v: &View| ((v.cam.to-v.cam.eye).len() > 0.01)
             .then(|| ink::render::Frustum::camera(&v.cam, self.aspect));
         self.views = [volume(&self.view), if self.split { volume(&self.view2) } else { None }];
@@ -743,7 +755,7 @@ impl Play {
     fn places(&mut self, dt: f32) {
         let p = self.men[0].pos;
         for (i, l) in self.lids.iter_mut().enumerate() {
-            if self.s.on(&format!("chest.{i}")) {
+            if self.s.on(&format!("chest.{i}")) || self.s.on(&format!("lid.{i}")) {
                 *l = (*l + dt * 3.0).min(1.0);
             }
         }

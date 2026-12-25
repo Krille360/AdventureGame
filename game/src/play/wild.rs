@@ -58,6 +58,8 @@ pub struct Beastly {
     rush: f32,
     done: bool,
     nav: Nav,
+    /// How it holds itself just now.
+    pub shown: Act,
 }
 impl Beastly {
     pub fn brave(&self) -> bool {
@@ -79,7 +81,7 @@ impl Play {
         c.yields = b.yields.to_vec();
         c.yaw = self.rng.range(0., TAU);
         let r = &mut self.rng;
-        let beast = Beastly { b, mode: Mode::Graze, t: r.range(0., 4.), nerve: r.range(0.65, 1.4), tame: r.f(), zig: r.f() * 6.0, away: 0.0, scare: Who::None, foe: Who::None, trust: 0.0, sense: r.f() * 0.2, still: 0.0, goal: None, prey: 0, stalk: false, fed: 0.0, cd: 0.0, wind: 0.0, rush: 0.0, done: false, nav: Nav::default() };
+        let beast = Beastly { b, mode: Mode::Graze, t: r.range(0., 4.), nerve: r.range(0.65, 1.4), tame: r.f(), zig: r.f() * 6.0, away: 0.0, scare: Who::None, foe: Who::None, trust: 0.0, sense: r.f() * 0.2, still: 0.0, goal: None, prey: 0, stalk: false, fed: 0.0, cd: 0.0, wind: 0.0, rush: 0.0, done: false, nav: Nav::default(), shown: Act::default() };
         let seed = r.f();
         let mut f = Foe::bare(c, Sort::Animal(Box::new(beast)));
         let p = Puppet::new(self.a.models.get(b.model), 0, 1.0, seed);
@@ -162,10 +164,15 @@ impl Play {
         let hero = self.men[0].pos;
         let far = (self.foes[i].c.pos - hero).flat();
         if self.foes[i].c.dead {
-            self.foes[i].respawn = self.foes[i].respawn.min(140.0);
+            if self.net.is_none() {
+                self.foes[i].respawn = self.foes[i].respawn.min(140.0);
+            }
             return self.corpse(i, dt, far);
         }
-        if far > 68.0 {
+        if self.foes[i].ghost.is_some() {
+            return self.haunt(i, dt);
+        }
+        if self.eyes(self.foes[i].c.pos) > 68.0 {
             self.foes[i].c.active = false;
             return;
         }
@@ -404,6 +411,9 @@ impl Play {
         f.vel = m;
         f.c.physics(dt, m, &self.w.solids);
         act.speed = v * go;
+        if let Sort::Animal(b) = &mut f.sort {
+            b.shown = act;
+        }
         let (pos, yaw) = (f.c.pos, f.c.yaw);
         if let Form::Puppet(p) = &mut f.form {
             p.beast(dt, time, pos, yaw, act);

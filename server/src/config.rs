@@ -11,12 +11,14 @@ pub struct Config {
     pub password: String,
     pub players: usize,
     pub pvp: bool,
-    /// Where `server.txt` and `world.txt` lie.
+    /// Whether somebody without an account can make one.
+    pub newcomers: bool,
+    /// Where `server.txt`, `world.txt` and the accounts lie.
     pub dir: PathBuf,
 }
 impl Default for Config {
     fn default() -> Config {
-        Config { name: "Eldoria".into(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, dir: ".".into() }
+        Config { name: "Eldoria".into(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, newcomers: true, dir: ".".into() }
     }
 }
 pub const HELP: &str = "\
@@ -28,8 +30,9 @@ eldoria-server [options]
   --motd TEXT       a greeting to everybody who arrives
   --password TEXT   what one has to know to be let in (nothing)
   --players N       how many there is room for, 1 to 64 (16)
-  --pvp             players can hurt each other (off)
-  --dir PATH        where server.txt and world.txt are kept (here)
+  --pvp             players can hurt each other everywhere (off)
+  --newcomers on|off  whether new accounts can be made (on)
+  --dir PATH        where server.txt, world.txt and all heroes are kept (here)
 
 The same names without the dashes work in server.txt, one on each line:
   name My server
@@ -45,12 +48,13 @@ impl Config {
             "port" => self.port = v.parse().map_err(|_| bad())?,
             "password" => self.password = v.into(),
             "players" => self.players = v.parse().ok().filter(|n| (1..=64).contains(n)).ok_or_else(bad)?,
-            "pvp" => {
-                self.pvp = match v {
+            "pvp" | "newcomers" => {
+                let on = match v {
                     "" | "on" | "yes" | "true" | "1" => true,
                     "off" | "no" | "false" | "0" => false,
                     _ => return Err(bad()),
-                }
+                };
+                if k == "pvp" { self.pvp = on } else { self.newcomers = on }
             }
             _ => return Err(format!("nobody here knows what {k:?} means")),
         }
@@ -66,8 +70,8 @@ impl Config {
     }
     pub fn text(&self) -> String {
         format!(
-            "# The settings of an Eldoria server. They are read when it starts.\nname {}\nmotd {}\naddress {}\nport {}\n# what one has to know to be let in; nothing lets everybody in\npassword {}\nplayers {}\n# whether players can hurt each other\npvp {}\n",
-            self.name, self.motd, self.address, self.port, self.password, self.players, if self.pvp { "on" } else { "off" }
+            "# The settings of an Eldoria server. They are read when it starts.\nname {}\nmotd {}\naddress {}\nport {}\n# what one has to know to be let in; nothing lets everybody in\npassword {}\nplayers {}\n# whether players can hurt each other everywhere; duels are always possible\npvp {}\n# whether somebody without an account can make one\nnewcomers {}\n",
+            self.name, self.motd, self.address, self.port, self.password, self.players, if self.pvp { "on" } else { "off" }, if self.newcomers { "on" } else { "off" }
         )
     }
     pub fn read(args: &[String]) -> Result<Config, String> {
@@ -106,7 +110,7 @@ mod tests {
     use super::*;
     #[test]
     fn a_file_comes_back_as_it_was() {
-        let c = Config { name: "Mitt rike".into(), password: "två ord".into(), players: 5, pvp: true, port: 9000, ..Default::default() };
+        let c = Config { name: "Mitt rike".into(), password: "två ord".into(), players: 5, pvp: true, newcomers: false, port: 9000, ..Default::default() };
         let mut d = Config::default();
         d.file(&c.text()).unwrap();
         assert_eq!(c, d);

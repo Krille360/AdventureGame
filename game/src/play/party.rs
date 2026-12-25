@@ -155,6 +155,15 @@ pub struct Life {
     pub spoils: u32,
     out: f32,
 }
+impl Life {
+    /// How long they keep at it.
+    pub fn left(&self) -> f32 {
+        self.t.max(0.0)
+    }
+    pub fn wait(&mut self, t: f32) {
+        self.t = t;
+    }
+}
 pub const ARENA: (f32, f32, f32) = (-33.0, 81.0, 15.0);
 /// The level from which an adventurer goes looking for a kind of monster.
 fn fit(kind: &str) -> f32 {
@@ -654,6 +663,9 @@ impl Play {
     }
     /// A duel against one of the champions on the wall.
     pub fn duel(&mut self, i: usize) {
+        if self.ring_taken() {
+            return;
+        }
         let c = &CHAMPIONS[i];
         let k = class(c.cls).hp;
         let id = self.recruit(c.name, c.cls, c.lv, (170.0 + c.lv as f32 * 62.0) * k, 0.7 + c.lv as f32 * 0.11);
@@ -676,6 +688,7 @@ impl Play {
         self.begin_bout(id, 0, (p, 11.0), 0.14, Match::Spar(i));
     }
     fn hold(&mut self, i: usize) -> u32 {
+        self.borrow(i);
         self.lives[i].busy = true;
         if let Some(f) = self.lives[i].f {
             return f;
@@ -689,6 +702,9 @@ impl Play {
     }
     /// Challenge another adventurer. It counts in the ranking.
     pub fn challenge(&mut self, i: usize, cup: Option<usize>) {
+        if self.ring_taken() || self.engaged(i) {
+            return;
+        }
         let f = self.hold(i);
         self.mm(f).skill = self.wile(i);
         self.shout(RIVALS[i].name, format!("“{}”", RIVALS[i].line));
@@ -700,6 +716,11 @@ impl Play {
     }
     /// Two adventurers meet while you look on. Betting is allowed.
     pub fn watch(&mut self, a: usize, b: usize, bet: Option<(usize, u32)>) {
+        if self.ring_taken() || self.engaged(a) || self.engaged(b) {
+            // the stake goes back into the pocket it came from
+            self.s.add("gold", bet.map_or(0.0, |b| b.1 as f64));
+            return;
+        }
         let (x, y) = (self.hold(a), self.hold(b));
         self.mm(x).skill = self.wile(a);
         self.mm(y).skill = self.wile(b);
@@ -708,6 +729,9 @@ impl Play {
     }
     /// Eight fighters, three rounds. The matches you are not in are settled by rating.
     pub fn tournament(&mut self) {
+        if self.ring_taken() {
+            return;
+        }
         let mine = self.elo(None);
         let mut l: Vec<usize> = (0..RIVALS.len()).collect();
         l.sort_by(|a, b| (self.elo(Some(*a)) - mine).abs().total_cmp(&(self.elo(Some(*b)) - mine).abs()));
@@ -741,6 +765,7 @@ impl Play {
         w
     }
     fn judge(&mut self, dt: f32) {
+        self.hold_ring();
         if self.next_cup.0 > 0.0 {
             self.next_cup.0 -= dt;
             if self.next_cup.0 <= 0.0 {
@@ -1041,7 +1066,7 @@ impl Play {
     fn rivals_update(&mut self, dt: f32) {
         let hero = self.men[0].pos;
         for i in 0..self.lives.len() {
-            if self.lives[i].busy {
+            if self.lives[i].busy || self.looked_after(i) {
                 continue;
             }
             let camping = self.bivouacs.iter().find(|b| b.who == i).map(|b| (b.fire.x, b.fire.z));
@@ -1060,7 +1085,7 @@ impl Play {
                 let f = self.m(id);
                 let (p, follow, rogue) = (f.pos, f.follow > self.time, f.rogue != Who::None);
                 (self.lives[i].x, self.lives[i].z) = (p.x, p.z);
-                if (p - hero).flat() > 125.0 && !rogue {
+                if self.eyes(p) > 125.0 && !rogue {
                     self.men.retain(|f| f.id != id);
                     self.lives[i].f = None;
                     continue;
@@ -1103,7 +1128,7 @@ impl Play {
                     self.grow(i, dt * 0.8);
                 }
                 let (x, z) = (self.lives[i].x, self.lives[i].z);
-                if (x - hero.x).hypot(z - hero.z) < 100.0 && hero.x < DEPTH {
+                if (hero - v3(x, 0., z)).flat() < 100.0 && hero.x < DEPTH {
                     for q in 0..24 {
                         let a = q as f32 * 2.4;
                         let (u, v) = (x + a.sin() * q as f32 * 0.7, z + a.cos() * q as f32 * 0.7);

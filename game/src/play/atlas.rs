@@ -417,7 +417,8 @@ impl Play {
         }
         for f in self.men.iter().filter(|f| f.id > 0 && f.alive && near(f.pos.x, f.pos.z, -4.0)) {
             let (x, y) = at(f.pos.x, f.pos.z);
-            dot(ui, x, y, 2.7, tint(if f.rogue == Who::None { 0x7fa356 } else { 0xe2493c }, 1.0), INK);
+            let player = f.peer.is_some() && f.key == 0;
+            dot(ui, x, y, if player { 3.2 } else { 2.7 }, tint(if f.rogue != Who::None || self.quarrel(f.who()) { 0xe2493c } else if player { 0x8ab4e8 } else { 0x7fa356 }, 1.0), INK);
         }
         if let Some(t) = self.pointer() {
             let d = (t - p).flat().max(1.0);
@@ -629,6 +630,13 @@ impl Play {
         for f in self.men.iter().filter(|f| f.id > 0 && f.alive && f.helper.is_none()) {
             let (x, y) = at(f.pos.x, f.pos.z);
             dot(ui, x, y, 2.8, tint(0x7fa356, 1.0), INK);
+        }
+        for (name, _, q) in self.net.iter().flat_map(|n| n.fellows()) {
+            if let Some(q) = q {
+                let (x, y) = at(q.x, q.z);
+                dot(ui, x, y, 3.4, tint(0x8ab4e8, 1.0), INK);
+                mark(ui, name, x, y - 7.0, 11.0, 0xdfeaf0);
+            }
         }
         if p.x < DEPTH {
             let (x, y) = at(p.x, p.z);

@@ -13,6 +13,15 @@ pub struct Save {
     pub look: Look,
     pub n: BTreeMap<String, f64>,
     pub t: BTreeMap<String, String>,
+    /// Set when the hero lives on a server, and nothing is kept here.
+    pub away: Option<Box<Away>>,
+}
+/// What is shared with everybody on a server, and has changed since they were last told.
+#[derive(Clone, Default)]
+pub struct Away {
+    pub news: Vec<wire::Say>,
+    /// Somebody wants the hero written down.
+    pub due: std::cell::Cell<bool>,
 }
 pub const STATS: [&str; 5] = ["str", "agi", "vit", "int", "sen"];
 /// Practice, how far it can go, craft and how far that can go, by where one practises.
@@ -86,7 +95,20 @@ impl Save {
     pub fn on(&self, k: &str) -> bool {
         self.get(k) > 0.0
     }
+    /// Whether a change has to be told to everybody else.
+    fn shared(&mut self, k: &str, word: bool) -> Option<&mut Vec<wire::Say>> {
+        self.away.as_mut().filter(|_| wire::world::free(k) && if word { wire::world::word(k) } else { wire::world::number(k) }).map(|a| &mut a.news)
+    }
     pub fn set(&mut self, k: &str, v: f64) {
+        if self.away.is_some() && self.get(k) != v {
+            if let Some(l) = self.shared(k, false) {
+                l.push(wire::Say::Set { key: k.into(), v });
+            }
+        }
+        self.put(k, v);
+    }
+    /// The same, for what others have done.
+    pub fn put(&mut self, k: &str, v: f64) {
         if v == 0.0 {
             self.n.remove(k);
         } else {
@@ -94,14 +116,28 @@ impl Save {
         }
     }
     pub fn add(&mut self, k: &str, v: f64) -> f64 {
+        // two who take from the same shelf at once have both taken something
+        if v != 0.0 {
+            if let Some(l) = self.shared(k, false) {
+                l.push(wire::Say::Add { key: k.into(), v });
+            }
+        }
         let n = self.get(k) + v;
-        self.set(k, n);
+        self.put(k, n);
         n
     }
     pub fn word(&self, k: &str) -> &str {
         self.t.get(k).map_or("", |v| v)
     }
     pub fn say(&mut self, k: &str, v: &str) {
+        if self.away.is_some() && self.word(k) != v {
+            if let Some(l) = self.shared(k, true) {
+                l.push(wire::Say::Word { key: k.into(), text: v.into() });
+            }
+        }
+        self.say_quietly(k, v);
+    }
+    pub fn say_quietly(&mut self, k: &str, v: &str) {
         if v.is_empty() {
             self.t.remove(k);
         } else {
@@ -116,6 +152,12 @@ impl Save {
         self.t.range(start.to_string()..).take_while(move |(k, _)| k.starts_with(start)).map(move |(k, v)| (&k[start.len()..], v.as_str()))
     }
     pub fn forget(&mut self, start: &str) {
+        if self.away.is_some() {
+            let l: Vec<String> = self.all(start).map(|k| format!("{start}{}", k.0)).collect();
+            l.iter().for_each(|k| self.set(k, 0.0));
+            let l: Vec<String> = self.words(start).map(|k| format!("{start}{}", k.0)).collect();
+            l.iter().for_each(|k| self.say(k, ""));
+        }
         self.n.retain(|k, _| !k.starts_with(start));
         self.t.retain(|k, _| !k.starts_with(start));
     }
@@ -260,6 +302,10 @@ impl Save {
         (0..12).find(|i| !Save::file(*i).exists())
     }
     pub fn write(&self) -> bool {
+        if let Some(a) = &self.away {
+            a.due.set(true);
+            return true;
+        }
         let _ = std::fs::create_dir_all(platform::data_dir());
         // to a new file first, so that a power cut cannot take the old one along
         let to = Save::file(self.slot);
@@ -267,7 +313,11 @@ impl Save {
         std::fs::write(&tmp, self.text()).and_then(|_| std::fs::rename(&tmp, to)).is_ok()
     }
     /// A dead hero leaves a line in the book of the fallen and nothing else.
-    pub fn bury(&self, by: &str) {
+    pub fn bury(&mut self, by: &str) {
+        if let Some(a) = &mut self.away {
+            a.news.push(wire::Say::Bury { by: by.into() });
+            return;
+        }
         let line = format!("{}\t{}\t{}\t{}\n", self.name, self.level(), class(self.cls()).name, by);
         use std::io::Write;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(platform::data_dir().join("fallen.txt")) {
@@ -281,13 +331,22 @@ impl Save {
     }
     pub fn text(&self) -> String {
         let mut o = format!("eldoria 11\nname {}\n{}", self.name.replace('\n', " "), look_text(&self.look));
-        for (k, v) in &self.n {
+        // the world's own memory stays with the world
+        let own = self.away.is_none();
+        for (k, v) in self.n.iter().filter(|k| own || !wire::world::number(k.0)) {
             o += &format!("# {k} {v}\n");
         }
-        for (k, v) in &self.t {
+        for (k, v) in self.t.iter().filter(|k| own || !wire::world::word(k.0)) {
             o += &format!("= {k} {}\n", v.replace('\n', " "));
         }
         o
+    }
+    /// Goes to live on a server, where the world has a memory of its own.
+    pub fn abroad(mut self) -> Save {
+        self.n.retain(|k, _| !wire::world::number(k));
+        self.t.retain(|k, _| !wire::world::word(k));
+        self.away = Some(Box::default());
+        self
     }
     pub fn parse(t: &str) -> Save {
         let mut s = Save { name: "Hero".into(), ..Default::default() };

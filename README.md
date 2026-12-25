@@ -27,7 +27,7 @@ Other distributions need the same libraries under their own names. They are look
 
 The finished program is a single file, `target/release/eldoria` or `eldoria.exe`. It carries its fonts, shaders and sounds inside and can be moved anywhere.
 
-Heroes and settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. If the game stops with an error, the reason is in `crash.txt` in the same folder.
+Settings, and the heroes you play alone, are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. If the game stops with an error, the reason is in `crash.txt` in the same folder.
 
 ## Play online
 
@@ -37,7 +37,7 @@ Start the server on a computer that the others can reach, Windows or Linux:
 cargo run --release -p eldoria-server
 ```
 
-Then choose **Play Online** beside a hero on the title page and write the server's address. **Singleplayer** starts the same hero alone, without any server. [docs/server.md](docs/server.md) has the settings, ports, and what is shared between players.
+Then choose **Play Online** on the title page, write the server's address and make an account there. Online heroes and the world they share are saved on the server, so you can log in from any computer. **Singleplayer** needs no server, and its heroes stay on your own computer. [docs/server.md](docs/server.md) has the settings, ports, and what is shared between players.
 
 ## Controls
 
