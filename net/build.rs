@@ -33,6 +33,9 @@ fn main() {
         eat(name.as_bytes(), false);
         eat(&std::fs::read(&p).unwrap_or_default(), text);
     }
+    for e in ["GLIC_URL", "GLIC_PRODUCT"] {
+        println!("cargo:rerun-if-env-changed={e}");
+    }
     let v = std::env::var("CARGO_PKG_VERSION").unwrap();
     println!("cargo:rustc-env=ELDORIA_BUILD={v}-{:08x}", (h ^ h >> 32) as u32);
 }

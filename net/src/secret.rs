@@ -1,7 +1,4 @@
-//! Passwords. They never travel and are never written down: both sides prove that they know the same thing.
-//!
-//! This is what SCRAM does (RFC 5802) with SHA-256: the server keeps a salt and a key that can check a proof but not
-//! make one, and every proof is only good for the one connection it was made for.
+//! Fingerprints, chance, and bytes written as letters.
 
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -10,8 +7,6 @@ const K: [u32; 64] = [
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 pub type Key = [u8; 32];
-/// How often a password is stirred. A thirtieth of a second for one who knows it, and years for one who guesses.
-pub const ROUNDS: u32 = 60_000;
 
 #[derive(Clone)]
 struct Sha {
@@ -101,27 +96,6 @@ pub fn stretch(password: &str, salt: &[u8], rounds: u32) -> Key {
     }
     o
 }
-fn own(password: &str, salt: &[u8], rounds: u32) -> Key {
-    mac(&stretch(password, salt, rounds), b"Client Key")
-}
-/// What a server keeps. It can check a proof with it, but not make one.
-pub fn lock(password: &str, salt: &[u8], rounds: u32) -> Key {
-    hash(&own(password, salt, rounds))
-}
-/// Shows that one knows the password, for this one connection.
-pub fn proof(password: &str, salt: &[u8], rounds: u32, nonce: &[u8], who: &str) -> Key {
-    let k = own(password, salt, rounds);
-    let s = mac(&hash(&k), &[nonce, who.as_bytes()].concat());
-    std::array::from_fn(|i| k[i] ^ s[i])
-}
-pub fn fits(lock: &[u8], proof: &[u8], nonce: &[u8], who: &str) -> bool {
-    if lock.len() != 32 || proof.len() != 32 {
-        return false;
-    }
-    let s = mac(lock, &[nonce, who.as_bytes()].concat());
-    let k: Vec<u8> = proof.iter().zip(s).map(|(a, b)| a ^ b).collect();
-    same(&hash(&k), lock)
-}
 /// Compares without telling by its speed how much was right.
 pub fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0, |o, (x, y)| o | (x ^ y)) == 0
@@ -154,6 +128,32 @@ pub fn unhex(t: &str) -> Option<Vec<u8>> {
     (0..t.len()).step_by(2).map(|i| u8::from_str_radix(&t[i..i + 2], 16).ok()).collect()
 }
 
+const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/// Bytes as letters that can stand in an address: base64url, with nothing at the end.
+pub fn b64(b: &[u8]) -> String {
+    let mut o = String::new();
+    for c in b.chunks(3) {
+        let v = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        (0..=c.len()).for_each(|i| o.push(LETTERS[(v >> (18 - 6 * i) & 63) as usize] as char));
+    }
+    o
+}
+/// The other way round. The ordinary letters of base64 are understood too.
+pub fn un64(t: &str) -> Option<Vec<u8>> {
+    let mut o = Vec::new();
+    let (mut v, mut n) = (0u32, 0);
+    for c in t.trim_end_matches('=').bytes() {
+        let c = match c { b'+' => b'-', b'/' => b'_', c => c };
+        v = v << 6 | LETTERS.iter().position(|l| *l == c)? as u32;
+        n += 6;
+        if n >= 8 {
+            n -= 8;
+            o.push((v >> n) as u8);
+        }
+    }
+    (n < 6).then_some(o)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,20 +170,12 @@ mod tests {
         assert_eq!(hex(&stretch("passwd", b"salt", 1)), "55ac046e56e3089fec1691c22544b605f94185216dde0465e68b9d57c20dacbc");
     }
     #[test]
-    fn a_proof_is_good_once_and_for_one() {
-        let (salt, n) = (chance(), chance());
-        assert_ne!(salt, n);
-        let l = lock("hemligt", &salt, 50);
-        let p = proof("hemligt", &salt, 50, &n, "anna");
-        assert!(fits(&l, &p, &n, "anna"));
-        assert!(!fits(&l, &p, &n, "bo"));
-        assert!(!fits(&l, &p, &salt, "anna"));
-        assert!(!fits(&l, &proof("Hemligt", &salt, 50, &n, "anna"), &n, "anna"));
-        assert!(!fits(&l, &l, &n, "anna") && !fits(&l, &[], &n, "anna") && !fits(&[], &[], &n, "anna"));
-    }
-    #[test]
     fn letters_come_back() {
         assert_eq!(unhex(&hex(&[0, 255, 16])), Some(vec![0, 255, 16]));
         assert!(unhex("abc").is_none() && unhex("zz").is_none() && unhex("åå").is_none());
+        for (a, b) in [("", ""), ("f", "Zg"), ("fo", "Zm8"), ("foo", "Zm9v"), ("foob", "Zm9vYg")] {
+            assert_eq!((b64(a.as_bytes()).as_str(), un64(b)), (b, Some(a.as_bytes().to_vec())));
+        }
+        assert_eq!((b64(&[251, 255]), un64("+/8="), un64("a b"), un64("a")), ("-_8".into(), Some(vec![251, 255]), None, None));
     }
 }

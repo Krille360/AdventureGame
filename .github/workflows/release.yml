@@ -1,0 +1,69 @@
+name: Release for the launcher
+
+# A tag such as client-alpha-9.0.1, client-beta-9.0.1 or client-9.0.1 makes a release of the game and one of the server,
+# as GLic wants them. See docs/release.md
+on:
+  push:
+    tags: ['client-*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/rust.yml
+    permissions:
+      contents: write
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      GLIC_URL: ${{ vars.GLIC_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+      - name: Pack
+        run: |
+          mkdir out
+          chmod +x built/eldoria built/eldoria-server
+          cp docs/server.md built/README.md
+          cd built
+          zip -9 ../out/Eldoria-Client-win-x64.zip eldoria.exe
+          zip -9 ../out/Eldoria-Client-linux-x64.zip eldoria
+          zip -9 ../out/Eldoria-Server-win-x64.zip eldoria-server.exe README.md
+          zip -9 ../out/Eldoria-Server-linux-x64.zip eldoria-server README.md
+      - name: Publish
+        run: |
+          case "$GLIC_URL" in
+            https://*) ;;
+            *) echo "::warning::GLIC_URL is not an https address. Without a launcher this game only finds GLic on a private network." ;;
+          esac
+          version="${TAG#client-}"
+          kind=()
+          name="$version"
+          case "$version" in
+            alpha-*) kind=(--prerelease); name="${version#alpha-} alpha" ;;
+            beta-*) name="${version#beta-} beta" ;;
+          esac
+          # what the tag itself says is what the players read
+          git fetch --quiet --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$TAG" > notes.md
+          built=$(built/eldoria-server --version)
+          hashes() {
+            printf '\n### SHA-256\n'
+            for f in "$@"; do printf -- '- `%s`: `%s`\n' "$f" "$(sha256sum "out/$f" | cut -d' ' -f1)"; done
+          }
+          client=(Eldoria-Client-win-x64.zip Eldoria-Client-linux-x64.zip)
+          server=(Eldoria-Server-win-x64.zip Eldoria-Server-linux-x64.zip)
+          { cat notes.md; hashes "${client[@]}"; } > client.md
+          { printf 'The server for this version of the game: %s.\n' "$built"; hashes "${server[@]}"; } > server.md
+          # the server first, so that nobody has a new game with no server to go to
+          gh release create "server-$version" "${server[@]/#/out/}" --target "$GITHUB_SHA" --latest=false --title "Eldoria server $name" --notes-file server.md "${kind[@]}"
+          gh release create "$TAG" "${client[@]/#/out/}" --verify-tag --title "Eldoria $name" --notes-file client.md "${kind[@]}"

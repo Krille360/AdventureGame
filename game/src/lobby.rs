@@ -1011,6 +1011,10 @@ impl Maker {
         note(ui,x,y,w,"Your class is permanent.");
     }
     /// The finished hero.
+    /// Shows why the hero cannot be as they are, by the name.
+    pub fn object(&mut self, why: String) {
+        self.err = why;
+    }
     pub fn done(&self, slot: u32) -> Save {
         let c = &CLASSES[self.cls];
         let mut s = Save::fresh(self.name.trim(), c.id, PEOPLES[self.people].0);

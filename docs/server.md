@@ -1,10 +1,22 @@
 # The Eldoria server
 
-One small program, for Windows and Linux, that lets people play together. It needs no graphics card, no database and no other files.
+One program, for Windows and Linux, that lets people play together. It needs no graphics card. Accounts are kept by **GLic**, and everything else in a file beside the server, or in a MySQL or MariaDB database if you would rather have that.
+
+## Before the first start
+
+The server has to be known to GLic, or nobody can come in:
+
+1. In GLic, under `/admin` → **Produkter**, there has to be a product for the game. The game asks for the one called `eldoria`.
+2. Under **Servrar → Ny server**, make a server for that product and provision it. An official server with an address (`hostHint`, such as `spel.example.se:4747`) is shown in everybody's list. Others can be reached by writing their address.
+3. Put the two files that come out of it, `server-identity.json` and `server-private.pem`, in the server's folder. The second is the server's own key: give it to nobody, and never use it for two servers at once.
+
+The server reads its name, its product and GLic's address from `server-identity.json` (`serverId`, `productId` and `authApiUrl`). What is missing there can be said with `--product` and `--glic`. Without either, GLic is at `http://10.100.1.56:8080`, or wherever was decided when the program was built.
+
+The computer's clock has to be right within two minutes, or GLic refuses what the server says.
 
 ## Start it
 
-Take `eldoria-server.exe` or `eldoria-server` from the build, or build it with Rust 1.87 or later:
+Take `eldoria-server.exe` or `eldoria-server` from a release or from the build, or build it with Rust 1.87 or later and a C compiler:
 
 ```sh
 cargo build --release -p eldoria-server
@@ -16,64 +28,86 @@ cargo build --release -p eldoria-server
 
 ```sh
 chmod +x eldoria-server
-./eldoria-server --name "My server" --password secret
+./eldoria-server
 ```
 
-It listens on **TCP port 4747**. For players outside your own network, forward that port in the router to the computer the server runs on, and let it through the firewall (`sudo ufw allow 4747/tcp`, for instance).
+It listens on **TCP port 4747**. For players outside your own network, forward that port in the router to the computer the server runs on, and let it through the firewall (`sudo ufw allow 4747/tcp`, for instance). The players' computers have to reach GLic as well: as long as it is at an address like `10.…`, only those on the same network can log in.
 
 ## Join it
 
-Choose **Play Online** on the title page and write:
+Choose **Play Online** on the title page and log in with your GLic account, the same as in the launcher, or make a **New account** there. This is asked for once: the computer remembers who you are until you press **Log out**. Your password is not written down anywhere.
 
-- **Server:** `127.0.0.1` on the same computer, the computer's address on the same network (`192.168.…`), or your public address or domain name. Add `:port` if it is not 4747.
-- **Account** and **Password:** your own on this server. The first time, press **New account**; after that, **Log in**. The game remembers the server and the account, never the password.
-- **Server password:** only if whoever runs the server has set one.
+Then choose a server from the list, or write the address of another one: `127.0.0.1` on the same computer, the computer's address on the same network (`192.168.…`), or a public address or domain name. Add `:port` if it is not 4747. **Server password** is only for servers that have one.
 
-Then choose one of your heroes on that server, or make a new one. The game has to be the very same version as the server: see [Updates](#updates).
+Then choose one of your heroes on that server, or make a new one and go straight into the world. The game has to be the very same version as the server: see [Updates](#updates).
 
 In the game, **Enter** opens the chat and **Tab** shows who is there. Walk up to another player, or choose them in the list, to ask them into your party or challenge them to a duel.
 
 ## Heroes live on the server
 
-An online hero is kept by the server and not on the player's computer. Log in from any computer and the hero stands where you left it, with everything it owns. An account has room for twelve heroes, and no two heroes on a server share a name.
+An online hero is kept by the server and not on the player's computer. Log in on any computer and the hero stands where you left it, with everything it owns. An account has room for twelve heroes, and no two heroes on a server share a name.
 
 Heroes you play alone still lie on your own computer, under **Singleplayer** on the title page. They cannot be taken to a server, and online heroes cannot be played alone.
 
-The game tells the server about the hero every few seconds and when it leaves. If the game, the connection or the server fails, a few seconds are lost at most. Death is as final as when playing alone: the server moves the hero to `fallen.txt`.
+The game tells the server about the hero every few seconds and when it leaves. If the game, the connection or the server fails, a few seconds are lost at most. Death is as final as when playing alone: the server crosses the hero out and writes down how they fell.
 
 ## Settings
 
-The first start writes `server.txt` in the folder it was started from. Change it and start again. Options on the command line win over the file.
+All settings lie in the database. Change them in the [manager](#the-manager), or with `set` where the server runs. An option on the command line comes before them, for that time only.
 
-| Line in `server.txt` | Option | |
+| Setting | Option | |
 | --- | --- | --- |
 | `name Eldoria` | `--name` | what the server is called |
 | `motd Welcome to Eldoria.` | `--motd` | a greeting to everybody who arrives |
 | `address 0.0.0.0` | `--address` | where to listen, `::` for IPv6 |
 | `port 4747` | `--port` | |
-| `password` | `--password` | empty lets everybody in |
+| `password` | `--password` | a password for the server itself, besides everybody's account. Empty lets everybody in |
 | `players 16` | `--players` | 1 to 64 |
 | `pvp off` | `--pvp` | whether players can hurt each other everywhere. Duels are always possible, and losing to a player is never the end of a hero |
-| `newcomers on` | `--newcomers off` | whether new accounts can be made. Turn it off once your friends are in |
+| `newcomers on` | `--newcomers off` | whether those who have never been here are let in. Turn it off once your friends are in |
 | `strict on` | `--strict` | whether a game that says what cannot be so is sent away, or only written about in the log |
 | `loud off` | `--loud` | whether the log tells of everything that did not add up, down to a loaf two people bought at once |
 | `lease 14` | `--lease` | how many days, as people outside count them, a rented shop waits for a tenant who does not come. 0 is for ever |
-| `download` | `--download` | where to find the right version. It is told to everybody who has another |
+| `download` | `--download` | where to find the right version, if it is not in the launcher. It is told to everybody who has another |
 | `manager 127.0.0.1:4748` | `--manager` | where the manager answers, or `off` |
-| | `--dir` | where everything below is kept |
+| `glic`, `product` | `--glic`, `--product` | where GLic is and what the game is called there, if `server-identity.json` does not say it or is wrong |
+| | `--database` | see below |
+| | `--dir` | the server's folder |
 
-## What it keeps
+## Where everything is kept
 
-| In the folder | |
+The one thing that cannot stand in the database is where it is. That stands in `server.txt`, which is written at the first start:
+
+```
+database sqlite:eldoria.db
+```
+
+This is a file of SQLite in the server's folder, and needs nothing else. To use MySQL 8 or MariaDB instead, make a database and a user for it, and write:
+
+```
+database mysql://USER:PASSWORD@HOST:3306/DATABASE
+```
+
+Signs such as `@`, `:` or a space in the password are written as in a web address: `%40`, `%3A`, `%20`. The server makes its tables by itself, and their names begin with `eldoria_`, so they can live among others. Each server needs a database of its own. If the database is out of reach for a while the world goes on, and what has happened is written down when it is back. The line to a database on another computer is not encrypted, so keep it on your own network.
+
+| Table | |
 | --- | --- |
-| `accounts/` | one folder for each account, with `account.txt` and a file for each hero. The folders are named with numbers, since not every letter can stand in a file's name |
-| `world.txt` | the hour, the weather, the shops, the quest board and everything else that is the same for all |
-| `fallen.txt` | the heroes who are no more |
-| `banned.txt` | accounts and addresses that are not let in |
-| `server.txt` | the settings |
+| `settings` | the settings above |
+| `players` | who has been here: account, gamertag, address, and when they came first and last. No e-mail addresses and no passwords |
+| `heroes` | every hero, with whose it is |
+| `fallen` | the heroes who are no more |
+| `banned` | accounts and addresses that are not let in |
+| `world` | the hour, the weather, the shops, the quest board and everything else that is the same for all |
+
+| Also in the folder | |
+| --- | --- |
+| `server.txt` | where the database is |
+| `server-identity.json`, `server-private.pem` | who the server is at GLic |
 | `manager.txt` | the key to the manager |
 
-**To make a backup**, copy the folder. **To move the server**, take the folder along. **To begin a new world with the same heroes**, stop the server and delete `world.txt`.
+**To make a backup**, stop the server and copy the folder, or take a dump of the MySQL database. **To move the server**, take the folder along. **To begin a new world with the same heroes**, stop the server and empty the table `eldoria_world`, for instance with `sqlite3 eldoria.db "DELETE FROM eldoria_world"`.
+
+**From a server before GLic:** the first start takes in `accounts/`, `world.txt`, `fallen.txt`, the settings in `server.txt` and the addresses in `banned.txt`, and puts the files themselves in `before-database/`. The old accounts were only that server's, so it does not know whose they are at GLic. When somebody has logged in once, write `move HERO GAMERTAG`, or press **Give away** in the manager, and the hero is theirs.
 
 ## The manager
 
@@ -85,9 +119,11 @@ There you can
 - restart or stop the server,
 - see who plays, where they are and how much the server doubts their game, and give, kick or ban,
 - read the log, talk to everybody, change the settings, the hour and the weather,
-- take away a forgotten password, and see who rents which shop.
+- see everybody who has been here, and who rents which shop.
 
 The manager answers only on the computer the server runs on. To reach it from elsewhere, go through SSH: `ssh -L 4748:127.0.0.1:4748 you@server`, and open the address at home. `--manager 0.0.0.0:4748` would open it to everybody on the network, with only the key in the way and nothing encrypted.
+
+Every line about a player begins with their gamertag, whichever hero it is about: `[Krille] Mira has arrived (1 of 16)`.
 
 Everything can also be typed where the server runs, or in the manager's log after a `/`:
 
@@ -95,10 +131,10 @@ Everything can also be typed where the server runs, or in the manager's log afte
 | --- | --- |
 | `list` | who is there |
 | `say TEXT` | speak to everybody |
-| `kick NAME [WHY]`, `ban NAME`, `unban NAME` | `NAME` is a hero, an account or an address |
-| `unlock ACCOUNT` | for somebody who has forgotten their password: takes it away. Whoever chooses **New account** with that name next gets the heroes in it, so let them do it at once |
+| `kick NAME [WHY]`, `ban NAME`, `unban NAME` | `NAME` is a gamertag, a hero, an account's number or an address |
+| `move HERO GAMERTAG` | gives a hero to somebody else who has been here |
 | `give NAME THING N` | gold, `exp`, or anything one can carry by the name it has in the game's tables. `send NAME X Z` puts somebody somewhere else |
-| `set SETTING VALUE` | changes a line in `server.txt` |
+| `set SETTING VALUE` | changes one of the settings |
 | `time 0-24`, `weather clear\|windy\|overcast\|rain\|storm` | |
 | `close [MINUTES] [WHY]`, `open` | sends everybody away and lets nobody in, until it is opened again |
 | `restart [MINUTES]`, `stop [MINUTES]` | writes everything down first |
@@ -106,12 +142,12 @@ Everything can also be typed where the server runs, or in the manager's log afte
 
 ## Updates
 
-A game and a server fit together only when they are built from the same source. Both show their version, `9.0.0-` and eight signs that change with every change to the game. Somebody who has another is told so, and where to find the right one if `download` says it.
+A game and a server fit together only when they are built from the same source. Both show their version, `9.0.0-` and eight signs that change with every change to the game. Somebody who has another is told so, and gets the right one by starting the game from the launcher. Every [release](release.md) has a game and a server that fit together.
 
 1. Put the new server beside the old one and call it `eldoria-server-new.exe`, or `eldoria-server-new` on Linux.
 2. Press **Restart** in the manager, or write `restart 5` to give everybody five minutes.
 3. Everybody is warned, their heroes are saved, and they are sent away. The new server takes the old one's place. The old one is kept as `eldoria-server-old`.
-4. Those who have the new game get in again. The others are told to fetch it.
+4. Those who have the new game get in again. The others are told to start it from the launcher.
 
 To do it by hand, **Close for update**, change what you like, and open again.
 
@@ -159,7 +195,15 @@ What a hero has is the server's to say. The game shows at once what came of some
 
 ## How safe it is
 
-Passwords are never sent and never written down. The server keeps a lock that can check a password but not tell it, and the game proves that it knows the password without saying it. After twelve wrong ones in ten minutes the address has to wait.
+Passwords and e-mail addresses are only ever sent to GLic. The server never sees them.
+
+To come in, the game asks GLic for a ticket. It is good once, for a short while, for that server and for a number the game has just made up. The server hands it in, signed with its own key, and GLic tells who has come, whether they are banned and whether they have a licence. GLic's signed receipt goes to the game, which checks it: a server that cannot show one is still possible to play on, but the game says so. A ticket for an official server is only asked for when one has come to the address GLic gives for it.
+
+Once a minute the server tells GLic which accounts are there, and sends away those GLic says may not play any more. When GLic is out of reach nobody new gets in, and those who are inside play on.
+
+The game keeps what it needs to log in again in `login.txt` among its other files. Windows locks that file to whoever is logged in there, and on Linux only the user can read it.
+
+After twelve wrong server passwords or tickets in ten minutes an address has to wait.
 
 ### Cheating
 
@@ -177,5 +221,7 @@ Whatever cannot be so is refused and put right, and leaves a line with a `?` in 
 What it cannot see is what happens inside a fight. A changed game can still ignore blows that hit its own hero, aim by itself, or fight as well as the best player could without a pause. If somebody never seems to bleed, ban them.
 
 ### The connection
+
+What the game says to GLic is encrypted as soon as GLic has an `https` address. On a plain `http` address, passwords can be read by whoever listens, and the game therefore refuses such an address anywhere but on a private network.
 
 Chat and heroes are not encrypted and can be read by whoever can listen on the network between the players and the server.

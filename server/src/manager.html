@@ -43,6 +43,8 @@ td b { font-weight: 600; }
 #log .odd { color: var(--ember); }
 #log .chat { color: var(--sky); }
 #log .ans { color: var(--gold); }
+#log i { color: var(--gold); font-style: normal; }
+.scroll { max-height: 420px; overflow-y: auto; }
 form.line { display: flex; gap: 8px; }
 form.line input { flex: 1; }
 .set { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px 14px; align-items: center; }
@@ -69,7 +71,7 @@ dialog .set { margin: 14px 0 18px; }
 </header>
 <main>
   <div>
-    <section><h2>Players</h2><div class="wide"><table><thead><tr><th>Hero</th><th>Account</th><th>Gold</th><th>Where</th><th>Ping</th><th>Doubt</th><th></th></tr></thead><tbody id="players"></tbody></table></div><p class="dim" id="none" hidden>Nobody is here just now.</p></section>
+    <section><h2>Players</h2><div class="wide"><table><thead><tr><th>Player</th><th>Hero</th><th>Gold</th><th>Where</th><th>Ping</th><th>Doubt</th><th></th></tr></thead><tbody id="players"></tbody></table></div><p class="dim" id="none" hidden>Nobody is here just now.</p></section>
     <section><h2>Log</h2><div id="log" tabindex="0" aria-label="Log"></div>
       <form class="line" id="say"><input id="text" aria-label="Say something to everybody, or give an order" placeholder="Say something to everybody, or /order" autocomplete="off"><button>Send</button></form></section>
     <section id="rented"><h2>Rented shops</h2><div class="wide"><table><thead><tr><th>Shop</th><th>Tenant</th><th>Rent a day</th><th>Till</th><th>Goods</th><th>Unpaid days</th></tr></thead><tbody id="shops"></tbody></table></div></section>
@@ -82,7 +84,7 @@ dialog .set { margin: 14px 0 18px; }
     <section><h2>World</h2><p class="num" id="hour"></p><div class="row">
       <select id="time" aria-label="Hour"></select><button id="settime">Set hour</button>
       <select id="sky" aria-label="Weather"><option>clear</option><option>windy</option><option>overcast</option><option>rain</option><option>storm</option></select><button id="setsky">Set weather</button></div></section>
-    <section><h2>Accounts</h2><div class="wide"><table><tbody id="accounts"></tbody></table></div></section>
+    <section><h2>Everybody who has been here</h2><p class="dim" id="glic"></p><div class="wide scroll"><table><tbody id="accounts"></tbody></table></div></section>
   </div>
 </main>
 <dialog id="ask"><form method="dialog"><h2 id="q"></h2><p id="more" class="dim"></p><div class="set" id="fields"></div><div class="row"><button class="main" value="yes" id="yes">Do it</button><button value="no">Cancel</button></div></form></dialog>
@@ -124,7 +126,7 @@ for (let h = 0; h < 24; h++) { const o = el('option', String(h).padStart(2, '0')
 $('time').value = 9;
 $('settime').onclick = () => order('time ' + $('time').value);
 $('setsky').onclick = () => order('weather ' + $('sky').value);
-const SETTINGS = [['name', 'Name', 'text'], ['motd', 'Greeting', 'text'], ['password', 'Password', 'text'], ['players', 'Room for', 'number'], ['download', 'Where to get the game', 'text'], ['lease', 'Days a shop waits', 'number'], ['newcomers', 'New accounts', 'checkbox'], ['pvp', 'Fighting everywhere', 'checkbox'], ['strict', 'Send cheats away', 'checkbox']];
+const SETTINGS = [['name', 'Name', 'text'], ['motd', 'Greeting', 'text'], ['password', 'Password', 'text'], ['players', 'Room for', 'number'], ['download', 'Where to get the game', 'text'], ['lease', 'Days a shop waits', 'number'], ['newcomers', 'Let new players in', 'checkbox'], ['pvp', 'Fighting everywhere', 'checkbox'], ['strict', 'Send cheats away', 'checkbox']];
 for (const [k, name, type] of SETTINGS) {
   const i = el('input'), l = el('label', name); i.type = type; i.id = 's-' + k; l.htmlFor = i.id;
   if (k === 'password') i.placeholder = 'Everybody gets in';
@@ -133,7 +135,10 @@ for (const [k, name, type] of SETTINGS) {
   $('settings').append(l, i);
 }
 function line(t, cls) {
-  const box = $('log'), low = box.scrollHeight - box.scrollTop - box.clientHeight < 30, d = el('div', t, cls || (/^\S+ +\? /.test(t) ? 'odd' : /^\S+ +</.test(t) ? 'chat' : ''));
+  const box = $('log'), low = box.scrollHeight - box.scrollTop - box.clientHeight < 30, d = el('div', undefined, cls || (/^\S+ +(\[[^\]]*\] )?\? /.test(t) ? 'odd' : /^\S+ +(\[[^\]]*\] )?</.test(t) ? 'chat' : ''));
+  // whose line it is stands first, and stands out
+  const who = cls ? null : t.match(/^(\S+ +)(\[[^\]]*\])(.*)$/s);
+  who ? d.append(who[1], el('i', who[2]), who[3]) : d.textContent = t;
   box.append(d); while (box.childElementCount > 600) box.firstChild.remove(); if (low) box.scrollTop = box.scrollHeight;
 }
 const act = (name, f, cls) => { const b = el('button', name, 'small ' + (cls || '')); b.onclick = f; return b; };
@@ -156,22 +161,26 @@ function show(s) {
   for (const [k, , type] of SETTINGS) { const i = $('s-' + k); if (document.activeElement !== i) type === 'checkbox' ? i.checked = c[k] : i.value = c[k]; }
   $('none').hidden = s.players.length > 0;
   rows('players', s.players, p => {
-    const who = el('span'); who.append(el('b', p.name === null ? 'Choosing a hero' : p.name)); if (p.name !== null) who.append(el('span', `Level ${p.level} ${p.class}`, 'sub'));
-    const acc = el('span', p.account); acc.append(el('span', p.ip, 'sub'));
+    const hero = el('span', p.name === null ? 'Choosing a hero' : p.name, p.name === null ? 'dim' : ''); if (p.name !== null) hero.append(el('span', `Level ${p.level} ${p.class}`, 'sub'));
+    const who = el('span'); who.title = p.account; who.append(el('b', p.tag), el('span', p.ip, 'sub'));
     const b = el('span', undefined, 'row'); b.style.justifyContent = 'flex-end'; b.style.flexWrap = 'nowrap';
     if (p.name !== null) b.append(act('Give', async () => { const n = text('100'); n.type = 'number'; const a = await ask(`Give ${p.name} something`, 'Gold, exp, or what a thing is called in the game, such as potion, bread or iron. A number below nought takes it away.', [['w', 'What', text('gold')], ['n', 'How many', n]], 'Give'); if (a) order(`give ${p.id} ${a.w.trim()} ${a.n}`); }));
-    b.append(act('Kick', async () => { const a = await ask(`Send ${p.name || p.account} away`, 'They can come back at once.', [['w', 'Message', text('', 'You were shown the door.')]], 'Kick'); if (a) order(`kick ${p.id} ${a.w}`); }), act('Ban', async () => { if (await ask(`Never let ${p.account} in again`, 'The account is locked out until you let it in again.', [], 'Ban')) order(`ban ${p.id}`); }, 'hard'));
-    if (p.name === null) return cells(el('tr'), [who, acc, '', '', '', '', b]);
-    return cells(el('tr'), [who, acc, el('span', many(p.gold), 'num'), el('span', p.at, 'num'), el('span', p.ms + ' ms', 'num'), el('span', p.doubt ? p.doubt + ' %' : '–', p.doubt > 30 ? 'num bad' : 'num dim'), b]);
+    b.append(act('Kick', async () => { const a = await ask(`Send ${p.tag} away`, 'They can come back at once.', [['w', 'Message', text('', 'You were shown the door.')]], 'Kick'); if (a) order(`kick ${p.id} ${a.w}`); }), act('Ban', async () => { if (await ask(`Never let ${p.tag} in again`, 'The account is locked out until you let it in again.', [], 'Ban')) order(`ban ${p.id}`); }, 'hard'));
+    if (p.name === null) return cells(el('tr'), [who, hero, '', '', '', '', b]);
+    return cells(el('tr'), [who, hero, el('span', many(p.gold), 'num'), el('span', p.at, 'num'), el('span', p.ms + ' ms', 'num'), el('span', p.doubt ? p.doubt + ' %' : '–', p.doubt > 30 ? 'num bad' : 'num dim'), b]);
   });
   $('rented').hidden = !s.shops.length;
   rows('shops', s.shops, q => { const n = el('span', q.name || q.place); n.append(el('span', q.name ? q.place : q.id, 'sub')); return cells(el('tr'), [n, q.owner, el('span', many(q.rent), 'num'), el('span', many(q.till), 'num'), el('span', q.goods, 'num'), el('span', q.debt, q.debt ? 'num bad' : 'num')]); });
-  const all = [...s.accounts.map(a => [a[0], a[1], s.banned.includes(a[0])]), ...s.banned.filter(b => !s.accounts.some(a => a[0] === b)).map(b => [b, -1, true])];
-  rows('accounts', all, ([n, k, out]) => {
-    const w = el('span', n); w.append(el('span', out ? 'Not let in' : k === 1 ? 'one hero' : k + ' heroes', out ? 'sub bad' : 'sub'));
+  $('glic').textContent = s.glic ? `GLic knows this server as ${s.glic}. Accounts and passwords are kept there.` : 'GLic does not know this server yet, so nobody can come in. The log says what is missing.';
+  $('glic').className = s.glic ? 'dim' : 'bad';
+  const all = [...s.accounts.map(a => [...a, s.banned.includes(a[0])]), ...s.banned.filter(b => !s.accounts.some(a => a[0] === b)).map(b => [b, b, -1, 0, true])];
+  rows('accounts', all, ([id, n, k, seen, out]) => {
+    const l = [out ? 'Not let in' : '', k < 0 ? '' : k === 1 ? 'one hero' : k + ' heroes', seen ? new Date(seen * 1000).toLocaleDateString() : ''].filter(Boolean);
+    const w = el('span', n); w.title = id; w.append(el('span', l.join(' · '), out ? 'sub bad' : 'sub'));
     const b = el('span', undefined, 'row'); b.style.justifyContent = 'flex-end';
-    if (k >= 0) b.append(act('Forgotten password', async () => { if (await ask(`Take away the password of ${n}?`, 'Whoever chooses New account with that name next has the heroes in it, so tell them to do it at once.', [], 'Take it away')) order(`unlock ${n}`); }));
-    b.append(out ? act('Let in', () => order(`unban ${n}`)) : act('Ban', async () => { if (await ask(`Never let ${n} in again`, 'The account is locked out until you let it in again.', [], 'Ban')) order(`ban ${n}`); }, 'hard'));
+    // from before there were accounts at GLic
+    if (id.startsWith('old:')) { if (k > 0) b.append(act('Give away', async () => { const a = await ask(`Give away the heroes of ${n}`, 'They are from before GLic. Write which hero, and the gamertag of whoever it belongs to. They must have logged in here once.', [['h', 'Hero', text()], ['t', 'Gamertag', text()]], 'Give'); if (a) order(`move ${a.h.trim()} ${a.t.trim()}`); })); }
+    else b.append(out ? act('Let in', () => order(`unban ${id}`)) : act('Ban', async () => { if (await ask(`Never let ${n} in again`, 'The account is locked out until you let it in again.', [], 'Ban')) order(`ban ${id}`); }, 'hard'));
     return cells(el('tr'), [w, b]);
   });
   for (const [n, t] of s.log) { line(t); last = n; }

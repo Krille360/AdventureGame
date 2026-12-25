@@ -1,7 +1,9 @@
 //! A server for Eldoria. Start it, let others in through the port, and they can meet.
 
+mod base;
 mod config;
 mod desk;
+mod guild;
 mod hub;
 mod manager;
 mod realm;
@@ -10,6 +12,7 @@ mod watch;
 
 use config::Config;
 use desk::{log, Desk, Then, ORDERS};
+use guild::{Guest, Guild};
 use hub::Hub;
 use manager::Ask;
 use std::collections::HashMap;
@@ -20,6 +23,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::*;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use store::Store;
+use wire::glic::Trouble;
 use wire::*;
 
 /// Messages that may wait for one player before the server gives up on them: about ten seconds' worth.
@@ -29,11 +34,16 @@ const KNOCKING: usize = 64;
 const EACH: usize = 16;
 /// The game sends about a hundred messages a second when most is going on.
 const PACE: f64 = 500.0;
+/// Seconds between the times GLic is told who is here.
+const BEAT: u64 = 60;
 
 enum Event {
     Open(u32, TcpStream, IpAddr, hub::Out, Arc<AtomicBool>),
     Say(u32, Say),
     Gone(u32),
+    /// What GLic says about a ticket, and about those who are here.
+    Guest(u32, Result<Guest, Trouble>),
+    Beat(Vec<String>, Result<Option<Vec<String>>, String>),
     Order(String),
     /// The manager wants something, and waits for an answer.
     Ask(Ask, manager::Answer),
@@ -41,7 +51,8 @@ enum Event {
 /// Listens to one connection until it is over.
 fn serve(id: u32, ip: IpAddr, s: TcpStream, to: Sender<Event>, trusted: Arc<AtomicBool>) {
     let _ = s.set_nodelay(true);
-    let _ = s.set_read_timeout(Some(Duration::from_secs(12)));
+    // a stranger has a ticket to fetch before the next word
+    let _ = s.set_read_timeout(Some(Duration::from_secs(25)));
     let _ = s.set_write_timeout(Some(Duration::from_secs(8)));
     let (Ok(mut speaks), Ok(held)) = (s.try_clone(), s.try_clone()) else { return };
     let (out, queue) = sync_channel::<Arc<Vec<u8>>>(QUEUE);
@@ -136,16 +147,14 @@ fn listen(l: TcpListener, to: Sender<Event>) {
     }
 }
 fn keep(h: &Hub) {
-    if let Err(e) = h.store.write_world(&h.realm.text()) {
-        log(&format!("The world could not be saved: {e}"));
-    }
+    h.store.write_world(&h.realm.text());
 }
 /// A server that somebody has put beside this one, to take its place at the next restart.
 fn heir(me: &Path) -> PathBuf {
     let end = me.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
     me.with_file_name(format!("{}-new{end}", me.file_stem().unwrap_or_default().to_string_lossy()))
 }
-fn run(conf: Config, l: TcpListener, console: bool) -> Then {
+fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, console: bool) -> Result<Then, String> {
     let (to, events) = channel();
     let began = Instant::now();
     let me = std::env::current_exe().unwrap_or_default();
@@ -180,9 +189,15 @@ fn run(conf: Config, l: TcpListener, console: bool) -> Then {
             }
         }
     }
+    let glic = to.clone();
     std::thread::spawn(move || listen(l, to));
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
-    let mut h = Hub::new(conf, seed);
+    let mut h = Hub::new(conf, store, seed)?;
+    if let Some(g) = &guild {
+        h.known = (g.id.clone(), g.product.clone());
+    }
+    // whether GLic has been told who is here, when, and what came of it the last time
+    let (mut told, mut asking, mut well) = (None::<Instant>, false, true);
     let mut desk = Desk::default();
     keep(&h);
     let mut sockets: HashMap<u32, TcpStream> = HashMap::new();
@@ -200,11 +215,33 @@ fn run(conf: Config, l: TcpListener, console: bool) -> Then {
                 if let Some(l) = h.hear(id, m) {
                     log(&l);
                 }
+                for (id, ticket, made) in std::mem::take(&mut h.wants) {
+                    let (Some(g), to) = (guild.clone(), glic.clone()) else { break };
+                    std::thread::spawn(move || to.send(Event::Guest(id, g.redeem(&ticket, &made))));
+                }
             }
             Ok(Event::Gone(id)) => {
                 sockets.remove(&id);
                 if let Some(l) = h.close(id) {
                     log(&l);
+                }
+            }
+            Ok(Event::Guest(id, r)) => {
+                if let Some(l) = h.guest(id, r) {
+                    log(&l);
+                }
+            }
+            Ok(Event::Beat(asked, r)) => {
+                asking = false;
+                match &r {
+                    // those who are here can stay when GLic is out of reach
+                    Err(e) if well => log(&format!("GLic could not be told who is here: {e}")),
+                    Ok(_) if !well => log("GLic hears this server again"),
+                    _ => {}
+                }
+                well = r.is_ok();
+                if let Ok(Some(good)) = r {
+                    h.sift(&asked, &good).iter().for_each(|l| log(l));
                 }
             }
             Ok(Event::Order(t)) => {
@@ -221,7 +258,7 @@ fn run(conf: Config, l: TcpListener, console: bool) -> Then {
                 let _ = back.try_send(t);
             }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return Then::Stop,
+            Err(RecvTimeoutError::Disconnected) => return Ok(Then::Stop),
         }
         let now = Instant::now();
         if now < next {
@@ -231,6 +268,14 @@ fn run(conf: Config, l: TcpListener, console: bool) -> Then {
         last = now;
         next = (next + step).max(now);
         let then = desk.tick(&mut h);
+        if let Some(g) = guild.clone().filter(|_| !asking && told.is_none_or(|t| t.elapsed().as_secs() >= BEAT)) {
+            (told, asking) = (Some(now), true);
+            let (l, to) = (h.accounts(), glic.clone());
+            std::thread::spawn(move || {
+                let r = g.beat(&l);
+                to.send(Event::Beat(l, r))
+            });
+        }
         for id in h.lost() {
             // its reading thread notices and says that it is gone. What was said last gets time to arrive
             if let Some(s) = sockets.remove(&id) {
@@ -247,8 +292,11 @@ fn run(conf: Config, l: TcpListener, console: bool) -> Then {
         match then {
             Some(Then::Wait) => log("The doors are shut. Write open to let people in again, or stop to end"),
             Some(t) => {
+                if !h.store.end() {
+                    log("The database did not answer, and what was done last may not be written down");
+                }
                 std::thread::sleep(Duration::from_millis(500));
-                return t;
+                return Ok(t);
             }
             None => {}
         }
@@ -321,7 +369,7 @@ fn main() {
         std::process::exit(1)
     };
     let me = std::env::current_exe().unwrap_or_default();
-    let c = Config::read(&args).unwrap_or_else(|e| fail(e));
+    let (c, store) = Config::read(&args).unwrap_or_else(|e| fail(e));
     let mut tries = if std::env::var_os(AGAIN).is_some() { 40 } else { 1 };
     let l = loop {
         match TcpListener::bind((c.address.trim_matches(['[', ']']), c.port)) {
@@ -335,22 +383,43 @@ fn main() {
         }
     };
     log(&format!("{} is open on port {} for {} players{}{}", c.name, c.port, c.players, if c.password.is_empty() { "" } else { ", with a password" }, if c.pvp { ", who can hurt each other" } else { "" }));
-    log(&format!("This is version {}", build()));
+    log(&format!("This is version {}. Everything is kept in {}", build(), base::shown(&c.database)));
+    let guild = match Guild::load(&c) {
+        Ok(g) => {
+            log(&format!("GLic is at {}, where this server is {} for {}", g.home, g.id, g.product));
+            Some(Arc::new(g))
+        }
+        Err(e) => {
+            log(&format!("Nobody can come in yet, since GLic does not know this server: {e}"));
+            None
+        }
+    };
     println!("{ORDERS}");
-    if run(c, l, true) == Then::Restart {
-        fail(again(&me));
+    match run(c, store, guild, l, true) {
+        Ok(Then::Restart) => fail(again(&me)),
+        Ok(_) => {}
+        Err(e) => fail(e),
     }
 }
 
 #[cfg(test)]
+#[path = "../examples/glic.rs"]
+#[allow(dead_code)]
+mod small;
+#[cfg(test)]
 mod tests {
     use super::*;
     use wire::link::{Link, Pass};
-    fn open(c: Config) -> String {
+    use wire::link::No;
+    /// A server that GLic knows, or somebody who plays the part of it.
+    fn open(c: Config) -> (String, small::Glic) {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = l.local_addr().unwrap().to_string();
-        std::thread::spawn(move || { run(c, l, false); });
-        at
+        let glic = small::open("127.0.0.1:0", &c.dir, &at);
+        let store = Store::open(&c.database, &c.dir).unwrap();
+        let guild = Arc::new(Guild::load(&c).unwrap());
+        std::thread::spawn(move || run(c, store, Some(guild), l, false));
+        (at, glic)
     }
     fn card(name: &str) -> Card {
         Card { name: name.into(), class: "mage".into(), level: 5, weapon: 1, armour: 1, might: 1.0, look: "body 1".into() }
@@ -358,23 +427,32 @@ mod tests {
     fn until(l: &mut Link, f: impl Fn(&Hear) -> bool) -> Hear {
         l.wait(Duration::from_secs(5), f).unwrap_or_else(|| panic!("nothing was heard: {:?}", l.over))
     }
-    fn pass(who: &str, fresh: bool) -> Pass {
-        Pass { account: who.into(), password: "hemligt".into(), door: "p".into(), fresh }
+    fn pass(g: &small::Glic, who: &str) -> Pass {
+        let home = format!("http://{}", g.at);
+        let mail = format!("{}@example.org", who.to_lowercase());
+        let s = wire::glic::login(&home, &mail, "hemligt!").or_else(|_| wire::glic::register(&home, &mail, who, "hemligt!").map(Option::unwrap)).unwrap();
+        Pass { home, access: s.access, door: "p".into() }
+    }
+    fn why<T>(r: Result<T, No>) -> String {
+        match r { Err(No::Because(t)) => t, Err(No::Stranger) => "stranger".into(), Ok(_) => "in".into() }
     }
     #[test]
     fn two_players_meet_over_a_real_connection() {
         let dir = store::scratch("meet");
-        let at = open(Config { password: "p".into(), dir: dir.clone(), ..Default::default() });
-        assert_eq!(Link::open(&at, &Pass { door: "q".into(), ..pass("Anna", true) }).err().unwrap(), "That is not the server's password.");
-        assert!(Link::open(&at, &pass("Anna", false)).err().unwrap().contains("no such account"));
-        let (mut a, w) = Link::open(&at, &pass("Anna", true)).unwrap();
-        assert_eq!((w.account.as_str(), w.pvp, w.heroes.len()), ("anna", false, 0));
+        let (at, g) = open(Config { password: "p".into(), dir: dir.clone(), ..Default::default() });
+        let anna = pass(&g, "Anna");
+        assert_eq!(why(Link::open(&at, &Pass { door: "q".into(), ..anna.clone() })), "That is not the server's password.");
+        assert!(why(Link::open(&at, &Pass { door: String::new(), ..anna.clone() })).contains("password of its own"));
+        // whoever is not logged in at GLic gets no ticket
+        assert_eq!(why(Link::open(&at, &Pass { access: "made.up".into(), ..anna.clone() })), "stranger");
+        let (mut a, w) = Link::open(&at, &anna).map_err(|e| format!("{e:?}")).unwrap();
+        assert_eq!((w.tag.as_str(), w.pvp, w.vouched, w.heroes.len()), ("Anna", false, true, 0));
         let text = "eldoria 11\nname Mira\n".to_string() + &"# x 1\n".repeat(30_000);
         a.say(Say::Make { text: text.clone() });
         until(&mut a, |m| matches!(m, Hear::Hero { slot: 0, .. }));
         a.say(Say::Enter { slot: 0, card: card("Mira") });
         until(&mut a, |m| matches!(m, Hear::Entered { .. }));
-        let (mut b, _) = Link::open(&at, &pass("Bo", true)).unwrap();
+        let (mut b, _) = Link::open(&at, &pass(&g, "Bo")).map_err(|e| format!("{e:?}")).unwrap();
         b.say(Say::Make { text: "eldoria 11\nname Kai\n".into() });
         b.say(Say::Enter { slot: 0, card: card("Kai") });
         let Hear::Entered { you, .. } = until(&mut b, |m| matches!(m, Hear::Entered { .. })) else { panic!() };
@@ -388,19 +466,69 @@ mod tests {
         a.say(Say::Quit { text: "eldoria 11\nname Mira\n# gold 7\n# food 7\n".into() });
         until(&mut a, |m| *m == Hear::Saved { ok: true });
         drop(a);
-        let (_a, w) = Link::open(&at, &pass("ANNA", false)).unwrap();
+        let (_a, w) = Link::open(&at, &pass(&g, "Anna")).map_err(|e| format!("{e:?}")).unwrap();
         let (0, t) = &w.heroes[0] else { panic!() };
         assert!(t.contains("# food 7") && t.contains("# gold 60"), "{t}");
-        assert!(Link::open(&at, &Pass { password: "fel".into(), ..pass("anna", false) }).is_err());
+        // an account without a licence gets a ticket, but it opens nothing
+        let cid = pass(&g, "Cid");
+        let who = wire::glic::who(&wire::glic::peek(&cid.access).unwrap()).0.unwrap();
+        g.state.lock().unwrap().unlicensed.insert(who);
+        assert!(why(Link::open(&at, &cid)).contains("no licence"));
+        // every line about a player says who it is
+        let l: Vec<String> = desk::lines(0).into_iter().map(|l| l.1).collect();
+        for t in ["[Anna] has come here for the first time", "[Anna] has a new hero: Mira", "[Anna] Mira has arrived", "[Bo] <Kai> hej", "[Bo] Kai has left", "[Anna] has come in from"] {
+            assert!(l.iter().any(|l| l.contains(t)), "{t}: {l:#?}");
+        }
+    }
+    /// One logs in once, and is still logged in the next time the game starts.
+    #[test]
+    fn a_login_is_kept() {
+        let dir = store::scratch("purse");
+        let (at, g) = open(Config { dir: dir.clone(), ..Default::default() });
+        let (home, f) = (format!("http://{}", g.at), dir.join("login.txt"));
+        let game = || wire::purse::Purse::open(f.clone(), home.clone());
+        let p = game();
+        assert_eq!(p.login("a@b.se", "hemligt!").unwrap_err().http, 401);
+        assert!(p.register("a@b.se", "Åke", "kort").is_err() && p.tag().is_none());
+        assert_eq!((p.register("a@b.se", "Åke", "hemligt!"), p.tag()), (Ok(true), Some("Åke".into())));
+        drop(p);
+        let (p, q) = (game(), game());
+        assert_eq!(p.enter(&at, "").map_err(|e| format!("{e:?}")).unwrap().1.tag, "Åke");
+        // two games at once each make what the other one has worthless, but both find the new one
+        assert!(q.access(false).is_ok() && p.access(true).is_ok() && q.access(true).is_ok());
+        // GLic out of reach is no reason to forget anybody
+        let dead = wire::purse::Purse::open(dir.join("other.txt"), "http://127.0.0.1:9".into());
+        assert!(dead.access(false).is_err());
+        // but when it says no, one has to log in again
+        g.state.lock().unwrap().refresh.clear();
+        assert!(p.tag().is_some() && p.access(true).is_err() && p.tag().is_none() && !f.exists());
+        p.login("a@b.se", "hemligt!").unwrap();
+        p.logout();
+        assert!(p.tag().is_none() && game().tag().is_none() && g.state.lock().unwrap().refresh.is_empty());
+    }
+    #[test]
+    fn glic_says_who_may_stay() {
+        let dir = store::scratch("beat");
+        let c = Config { dir: dir.clone(), ..Default::default() };
+        let g = small::open("127.0.0.1:0", &dir, "x");
+        let guild = Guild::load(&c).unwrap();
+        g.state.lock().unwrap().unlicensed.insert("b".into());
+        assert_eq!(guild.beat(&["a".into(), "b".into()]), Ok(Some(vec!["a".to_string()])));
+        assert_eq!(g.state.lock().unwrap().beat, ["a", "b"]);
+        // a key that is not this server's own is worth nothing
+        small::open("127.0.0.1:0", &dir, "x");
+        let other = Guild::load(&Config { glic: format!("http://{}", g.at), ..c }).unwrap();
+        assert!(other.beat(&[]).unwrap_err().contains("recognise"));
+        assert_eq!(other.redeem("t", "0123456789abcdef").unwrap_err().code, "invalid_server_signature");
     }
     #[test]
     fn strangers_who_talk_nonsense_do_no_harm() {
-        let at = open(Config { password: "p".into(), dir: store::scratch("odd"), ..Default::default() });
+        let (at, g) = open(Config { password: "p".into(), dir: store::scratch("odd"), ..Default::default() });
         for b in [&b"GET / HTTP/1.1\r\n\r\n"[..], &[0; 4], &[255; 64], &[5, 0, 0, 0, 1, 2, 3, 4, 5]] {
             let mut s = TcpStream::connect(&at).unwrap();
             let _ = s.write_all(b);
         }
-        let (mut a, _) = Link::open(&at, &pass("anna", true)).unwrap();
+        let (mut a, _) = Link::open(&at, &pass(&g, "anna")).map_err(|e| format!("{e:?}")).unwrap();
         a.say(Say::Ping { t: 3 });
         until(&mut a, |m| *m == Hear::Pong { t: 3 });
     }

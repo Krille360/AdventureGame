@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Sender, SyncSender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wire::json::quote;
 use wire::secret;
 
 const PAGE: &str = include_str!("manager.html");
@@ -35,11 +36,7 @@ pub fn key(dir: &Path) -> std::io::Result<(String, bool)> {
         }
     }
     let k = secret::hex(&secret::chance()[..16]);
-    let mut o = std::fs::OpenOptions::new();
-    o.create(true).write(true).truncate(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    o.open(&p)?.write_all(format!("{k}\n").as_bytes())?;
+    crate::store::own(&p, &format!("{k}\n"))?;
     Ok((k, true))
 }
 pub fn open(at: &str, key: String, to: Sender<Event>) -> std::io::Result<std::net::SocketAddr> {
@@ -122,20 +119,6 @@ fn visit(mut s: TcpStream, key: &str, to: &Sender<Event>) -> std::io::Result<()>
     }
 }
 
-/// A word as it is written in JSON.
-pub fn quote(t: &str) -> String {
-    let mut o = String::from("\"");
-    for c in t.chars() {
-        match c {
-            '"' => o += "\\\"",
-            '\\' => o += "\\\\",
-            '\n' => o += "\\n",
-            c if c.is_control() || matches!(c, '<' | '\u{2028}' | '\u{2029}') => o += &format!("\\u{:04x}", c as u32),
-            c => o.push(c),
-        }
-    }
-    o + "\""
-}
 fn list(l: impl Iterator<Item = String>) -> String {
     format!("[{}]", l.collect::<Vec<_>>().join(","))
 }
@@ -145,12 +128,12 @@ pub fn state(h: &Hub, d: &Desk, after: u64, began: Instant, waiting: bool) -> St
     let plan = d.plan.as_ref().map_or("null".into(), |p| format!("{{\"in\":{},\"then\":{},\"why\":{}}}", p.at.saturating_duration_since(Instant::now()).as_secs(), quote(match p.then { Then::Wait => "close", Then::Restart => "restart", Then::Stop => "stop" }), quote(&p.why)));
     let settings = [("name", &c.name), ("motd", &c.motd), ("password", &c.password), ("download", &c.download)].map(|(k, v)| format!("{}:{}", quote(k), quote(v))).join(",");
     format!(
-        "{{\"build\":{},\"up\":{},\"port\":{},\"shut\":{},\"plan\":{plan},\"waiting\":{waiting},\"day\":{},\"clock\":{:.4},\"sky\":{},\"settings\":{{{settings},\"players\":{},\"lease\":{},\"pvp\":{},\"newcomers\":{},\"strict\":{}}},\"players\":{},\"shops\":{},\"accounts\":{},\"banned\":{},\"log\":{}}}",
-        quote(wire::build()), began.elapsed().as_secs(), c.port, h.shut.as_ref().map_or("null".into(), |w| quote(w)), h.realm.day, h.realm.clock, h.realm.sky,
+        "{{\"build\":{},\"glic\":{},\"up\":{},\"port\":{},\"shut\":{},\"plan\":{plan},\"waiting\":{waiting},\"day\":{},\"clock\":{:.4},\"sky\":{},\"settings\":{{{settings},\"players\":{},\"lease\":{},\"pvp\":{},\"newcomers\":{},\"strict\":{}}},\"players\":{},\"shops\":{},\"accounts\":{},\"banned\":{},\"log\":{}}}",
+        quote(wire::build()), quote(&h.known.0), began.elapsed().as_secs(), c.port, h.shut.as_ref().map_or("null".into(), |w| quote(w)), h.realm.day, h.realm.clock, h.realm.sky,
         c.players, c.lease, c.pvp, c.newcomers, c.strict,
         list(h.players().into_iter()), list(h.shops().into_iter()),
-        list(h.store.accounts().into_iter().map(|(n, k)| format!("[{},{k}]", quote(&n)))),
-        list(h.store.exiles().iter().map(|e| quote(e))),
+        list(h.store.players().into_iter().take(300).map(|(a, p)| format!("[{},{},{},{}]", quote(a), quote(&p.tag), p.heroes, p.seen))),
+        list(h.store.exiles().map(|e| quote(e))),
         list(lines(after).into_iter().map(|(n, t)| format!("[{n},{}]", quote(&t)))),
     )
 }
@@ -195,9 +178,5 @@ mod tests {
         assert!(ask(at, &format!("GET /state?after=4 HTTP/1.1\r\nX-Key: {k}\r\n\r\n")).ends_with("state 4"));
         assert!(ask(at, &format!("POST /do HTTP/1.1\r\nX-Key: {k}\r\nContent-Length: 4\r\n\r\nlist")).ends_with("did list"));
         assert!(ask(at, "rubbish\r\n\r\n").starts_with("HTTP/1.1 400"));
-    }
-    #[test]
-    fn words_are_written_safely() {
-        assert_eq!(quote("a\"b\\<c>\n\u{1}å"), "\"a\\\"b\\\\\\u003cc>\\n\\u0001å\"");
     }
 }

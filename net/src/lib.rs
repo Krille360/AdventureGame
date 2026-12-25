@@ -6,8 +6,13 @@
 //! what a hero has and is worth is worked out again by the server from what they say has been done.
 
 pub mod bytes;
+pub mod curve;
+pub mod glic;
+pub mod json;
 pub mod link;
+pub mod purse;
 pub mod secret;
+pub mod web;
 pub mod world;
 
 pub use bytes::{Reader, Wire};
@@ -15,7 +20,7 @@ use std::io::{self, Read, Write};
 
 /// Goes up whenever the messages change. Both sides must have the same. `Hello` and `Refused` never change, so that
 /// even the oldest game can be told what is wrong with it.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 /// Which version of the game this is, exactly: the number it was given, and one worked out from its source.
 pub fn build() -> &'static str {
     env!("ELDORIA_BUILD")
@@ -24,7 +29,7 @@ pub fn build() -> &'static str {
 pub const PORT: u16 = 4747;
 /// No message is longer than this, and none before one has been let in is longer than that.
 pub const LONGEST: usize = 1024 * 1024;
-pub const SHORT: usize = 4 * 1024;
+pub const SHORT: usize = 12 * 1024;
 /// A hero as text is no longer than this.
 pub const HERO: usize = 600 * 1024;
 /// How long a chat line can be, and a name.
@@ -242,9 +247,9 @@ message! {
     Say {
         // ---------- at the door ----------
         1 Hello { protocol: u32, account: String }
-        /// Proofs that one knows the account's password and the server's. A key makes a new account.
+        /// A ticket from GLic, and what was made up for it. `door` proves that one knows the server's own password.
         /// `build` is which version of the game this is, exactly.
-        2 Login { proof: Vec<u8>, door: Vec<u8>, key: Vec<u8>, build: String }
+        2 Login { ticket: String, nonce: String, door: Vec<u8>, build: String }
         // ---------- among one's heroes ----------
         3 Make { text: String }
         4 Drop { slot: u8 }
@@ -299,9 +304,11 @@ message! {
 message! {
     /// From the server to a player.
     Hear {
-        1 Door { nonce: Vec<u8>, salt: Vec<u8>, rounds: u32, known: bool, locked: bool, server: String, build: String }
+        /// `id` and `product` are what GLic calls this server and its game.
+        1 Door { nonce: Vec<u8>, locked: bool, server: String, id: String, product: String, build: String }
         2 Refused { why: String }
-        3 Welcome { account: String, server: String, motd: String, pvp: bool }
+        /// `tag` is the player's name at GLic, and `receipt` is GLic's word that it let them in.
+        3 Welcome { tag: String, server: String, motd: String, pvp: bool, receipt: String }
         4 Hero { slot: u8, text: String }
         5 Gone { slot: u8 }
         /// All one's heroes have been told.

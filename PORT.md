@@ -15,7 +15,7 @@ The JavaScript version (`eldoria-3`) is the reference. Everything in its list of
 - Foliage in front of the hero opens up, so that the camera always sees them.
 - Saves from the browser version cannot be read. Playing alone needs no account or password: those heroes lie in a folder on the computer.
 - Touch controls are left out.
-- Playing online is new, with accounts and heroes that are kept on the server: see [docs/server.md](docs/server.md).
+- Playing online is new, with accounts at GLic and heroes that are kept on the server: see [docs/server.md](docs/server.md).
 
 ## Known flaws
 

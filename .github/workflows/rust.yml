@@ -6,6 +6,8 @@ on:
   pull_request:
     paths: ['engine/**', 'game/**', 'lore/**', 'net/**', 'server/**', 'Cargo.*', '.github/workflows/rust.yml']
   workflow_dispatch:
+  # so that a release is built exactly like everything else
+  workflow_call:
 
 permissions:
   contents: read
@@ -19,10 +21,22 @@ jobs:
           - { os: windows-latest, file: eldoria.exe, server: eldoria-server.exe, name: Eldoria-Windows }
           - { os: ubuntu-22.04, file: eldoria, server: eldoria-server, name: Eldoria-Linux }
     runs-on: ${{ matrix.os }}
+    env:
+      # where the game looks for GLic when no launcher says it. See docs/release.md
+      GLIC_URL: ${{ vars.GLIC_URL }}
+      GLIC_PRODUCT: ${{ vars.GLIC_PRODUCT }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Start MySQL, for the server's tests
+        if: runner.os == 'Linux'
+        run: |
+          sudo systemctl start mysql.service
+          mysql -uroot -proot -e "CREATE DATABASE eldoria_test; CREATE USER 'eldoria'@'%' IDENTIFIED BY 'secret word'; GRANT ALL ON eldoria_test.* TO 'eldoria'@'%'; SELECT VERSION()"
+          echo "ELDORIA_TEST_DB=mysql://eldoria:secret%20word@127.0.0.1/eldoria_test" >> "$GITHUB_ENV"
       - run: cargo test --release --workspace
+      - name: The system's own HTTPS works
+        run: cargo test --release -p wire -- --ignored
       - run: cargo build --release --workspace
       - name: Smoke test archery and both camera directions in software OpenGL
         if: runner.os == 'Linux'
@@ -69,7 +83,8 @@ jobs:
           grep -q 'Eldoria manager' page.html
           grep -q '"accounts":\[\]' state.json
           test "$(grep -c '0 of 7 players' server.log)" = 2
-          test -s server-test/world.txt
+          grep -q 'Nobody can come in yet' server.log
+          test -s server-test/eldoria.db
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}

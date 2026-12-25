@@ -12,29 +12,40 @@ pub struct Link {
     /// What ended the connection, once something has.
     pub over: Option<String>,
 }
-/// Who one says one is, and what one knows.
+/// What one needs to be let in: an account at GLic, and what the server itself asks for.
 #[derive(Clone, Debug, Default)]
 pub struct Pass {
-    pub account: String,
-    pub password: String,
+    /// Where GLic is.
+    pub home: String,
+    /// What GLic gave when one logged in.
+    pub access: String,
     /// The server's own password, if it has one.
     pub door: String,
-    /// There is no such account yet: make it.
-    pub fresh: bool,
 }
 /// What a server says about itself when it lets somebody in.
 #[derive(Clone, Debug)]
 pub struct Welcome {
-    pub account: String,
+    /// One's name at GLic, as the server has heard it from there.
+    pub tag: String,
     pub server: String,
     pub motd: String,
     pub pvp: bool,
+    /// Whether the server could show that it was GLic who let one in.
+    pub vouched: bool,
     /// The heroes that are kept there.
     pub heroes: Vec<(u8, String)>,
 }
-/// An account under the one name everybody writes the same way.
-pub fn plain(account: &str) -> String {
-    clean(account, NAME).to_lowercase()
+/// Why one was not let in.
+#[derive(Clone, Debug, PartialEq)]
+pub enum No {
+    /// One has to log in again.
+    Stranger,
+    Because(String),
+}
+impl From<String> for No {
+    fn from(t: String) -> No {
+        No::Because(t)
+    }
 }
 /// The server's password as it is shown at the door.
 pub fn door(password: &str, nonce: &[u8]) -> secret::Key {
@@ -45,47 +56,60 @@ pub fn another(game: &str, server: &str, more: &str) -> String {
     let game = if game.is_empty() { "an old one" } else { game };
     format!("Your game is another version than this server. Yours is {game}, the server has {server}.{more}")
 }
+/// A ticket is only for the server it was made for, so nobody should be able to ask for one in another's name. When GLic
+/// says where a server lives, that is where one has to have come, unless it stands in one's own house.
+fn genuine(home: &str, id: &str, product: &str, to: &str, l: &[std::net::SocketAddr]) -> Result<(), No> {
+    if id.is_empty() {
+        return Err("This server is not known to GLic yet. Whoever runs it has to give it an identity.".to_string().into());
+    }
+    if l.iter().any(|a| web::near(a.ip())) {
+        return Ok(());
+    }
+    let Some(s) = glic::servers(home, product).ok().and_then(|l| l.into_iter().find(|s| s.id == id)) else { return Ok(()) };
+    let there = address(&s.host);
+    let same = there.eq_ignore_ascii_case(to) || there.to_socket_addrs().is_ok_and(|mut t| t.any(|t| l.contains(&t)));
+    if same { Ok(()) } else { Err(format!("This server says that it is {}, but that one lives at {there}.", s.name).into()) }
+}
 impl Link {
     /// Goes to a server and asks to be let in. This can take several seconds: call it from a thread of its own.
-    pub fn open(to: &str, pass: &Pass) -> Result<(Link, Welcome), String> {
+    pub fn open(to: &str, pass: &Pass) -> Result<(Link, Welcome), No> {
         let to = address(to);
         let l: Vec<_> = to.to_socket_addrs().map_err(|_| format!("There is no server called {to}."))?.collect();
         let s = l.iter().find_map(|a| TcpStream::connect_timeout(a, Duration::from_secs(6)).ok());
         let mut s = s.ok_or_else(|| format!("Nobody answers at {to}."))?;
-        let fail = |e: io::Error| match e.kind() {
+        let fail = |e: io::Error| No::Because(match e.kind() {
             io::ErrorKind::InvalidData => "That is not an Eldoria server, or it has another version.".to_string(),
             _ => "The server closed the door.".to_string(),
-        };
+        });
+        let riddles = || No::Because("The server speaks in riddles.".into());
         let _ = s.set_nodelay(true);
-        let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = s.set_read_timeout(Some(Duration::from_secs(20)));
         let _ = s.set_write_timeout(Some(Duration::from_secs(10)));
-        let who = plain(&pass.account);
-        write(&mut s, &Say::Hello { protocol: PROTOCOL, account: who.clone() }).map_err(fail)?;
-        let (nonce, salt, rounds, known, locked, theirs) = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
-            Hear::Door { nonce, salt, rounds, known, locked, build, .. } => (nonce, salt, rounds.min(2_000_000), known, locked, build),
-            Hear::Refused { why } => return Err(why),
-            _ => return Err("The server speaks in riddles.".into()),
+        // who one is comes later: from GLic, and not from oneself
+        write(&mut s, &Say::Hello { protocol: PROTOCOL, account: String::new() }).map_err(fail)?;
+        let (salt, locked, id, product, theirs) = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
+            Hear::Door { nonce, locked, id, product, build, .. } => (nonce, locked, id, product, build),
+            Hear::Refused { why } => return Err(why.into()),
+            _ => return Err(riddles()),
         };
-        // the server has its own words for this, and may know where the right version is
-        let same = theirs == build();
-        if same && locked && pass.door.is_empty() {
-            return Err("This server asks for a password of its own.".into());
+        let (mut ticket, nonce) = (String::new(), glic::nonce());
+        // the server has its own words for another version, and may know where the right one is
+        if theirs == build() {
+            if locked && pass.door.is_empty() {
+                return Err("This server asks for a password of its own.".to_string().into());
+            }
+            genuine(&pass.home, &id, &product, &to, &l)?;
+            ticket = glic::ticket(&pass.home, &pass.access, &id, &nonce).map_err(|e| if e.http == 401 { No::Stranger } else { No::Because(e.text) })?;
         }
-        if same && known && pass.fresh {
-            return Err("That name is taken. If it is yours, log in instead.".into());
-        }
-        if same && !known && !pass.fresh {
-            return Err("There is no such account here. Choose New account to make it.".into());
-        }
-        let rounds = if same { rounds } else { 1 };
-        let proof = secret::proof(&pass.password, &salt, rounds, &nonce, &who).to_vec();
-        let key = if pass.fresh { secret::lock(&pass.password, &salt, rounds).to_vec() } else { Vec::new() };
-        let door = if locked { door(&pass.door, &nonce).to_vec() } else { Vec::new() };
-        write(&mut s, &Say::Login { proof, door, key, build: build().into() }).map_err(fail)?;
+        let door = if locked { door(&pass.door, &salt).to_vec() } else { Vec::new() };
+        write(&mut s, &Say::Login { ticket, nonce: nonce.clone(), door, build: build().into() }).map_err(fail)?;
         let mut w = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
-            Hear::Welcome { account, server, motd, pvp } => Welcome { account, server, motd, pvp, heroes: Vec::new() },
-            Hear::Refused { why } => return Err(why),
-            _ => return Err("The server speaks in riddles.".into()),
+            Hear::Welcome { tag, server, motd, pvp, receipt } => {
+                let vouched = glic::key(&pass.home).is_ok_and(|k| glic::receipt(&receipt, &k, &id, &nonce, &product).is_ok());
+                Welcome { tag, server, motd, pvp, vouched, heroes: Vec::new() }
+            }
+            Hear::Refused { why } => return Err(why.into()),
+            _ => return Err(riddles()),
         };
         loop {
             match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
@@ -99,7 +123,7 @@ impl Link {
         let (back, hear) = channel();
         let (mut a, mut b) = match (s.try_clone(), s.try_clone()) {
             (Ok(a), Ok(b)) => (a, b),
-            _ => return Err("The connection could not be used.".into()),
+            _ => return Err("The connection could not be used.".to_string().into()),
         };
         std::thread::spawn(move || {
             let mut a = io::BufReader::new(&mut a);

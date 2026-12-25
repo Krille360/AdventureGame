@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wire::*;
 
-pub const ORDERS: &str = "list · say TEXT · kick NAME [WHY] · ban NAME · unban NAME · unlock ACCOUNT · give NAME THING N · send NAME X Z · set SETTING VALUE\n\
+pub const ORDERS: &str = "list · say TEXT · kick NAME [WHY] · ban NAME · unban NAME · move HERO GAMERTAG · give NAME THING N · send NAME X Z · set SETTING VALUE\n\
           time 0-24 · weather clear|windy|overcast|rain|storm · version\n\
           close [MINUTES] [WHY] · open · restart [MINUTES] · stop [MINUTES]";
 const UPDATE: &str = "The server is closed for an update. Come back in a while.";
@@ -60,6 +60,17 @@ fn span(s: u64) -> String {
         60..=119 => "one minute".into(),
         _ => format!("{} minutes", s / 60),
     }
+}
+/// Somebody who has been here, by gamertag, account or hero, or an address.
+fn known(h: &Hub, v: &str) -> Option<String> {
+    if v.parse::<std::net::IpAddr>().is_ok() || h.store.banned(v) {
+        return Some(v.into());
+    }
+    h.store.account(v).or_else(|| Some(h.store.owner(v)?.0.clone()))
+}
+/// An account as it is written in the log.
+fn mark(h: &Hub, account: &str) -> String {
+    h.store.player(account).map_or(account.into(), |p| format!("[{}]", p.tag))
 }
 impl Desk {
     /// Warns those who play, and closes when it is time. Gives what to do once nobody is left.
@@ -133,47 +144,55 @@ impl Desk {
             }
             "kick" => match who(h) {
                 Some((id, why)) => {
-                    let name = h.name(id);
                     h.tell(id, &Hear::Refused { why: if why.is_empty() { "You were shown the door.".into() } else { clean(&why, LINE) } });
                     h.kick(id);
-                    log(&format!("{name} was sent away"));
+                    log(&format!("{}was sent away", h.mark(id)));
                     String::new()
                 }
                 None => nobody,
             },
             "ban" => {
                 let id = h.find(v);
-                let account = id.and_then(|i| h.account(i)).unwrap_or_else(|| if v.parse::<std::net::IpAddr>().is_ok() { v.into() } else { link::plain(v) });
-                if account.is_empty() {
-                    return nobody;
-                }
+                let Some(account) = id.and_then(|i| h.account(i)).filter(|a| !a.is_empty()).or_else(|| known(h, v)) else { return nobody };
                 if let Some(id) = id {
                     h.tell(id, &Hear::Refused { why: "You are not welcome here any more.".into() });
                     h.kick(id);
                 }
                 if h.store.ban(&account, true) {
-                    log(&format!("{account} is not let in any more"));
+                    log(&format!("{} is not let in any more", mark(h, &account)));
                     String::new()
                 } else {
-                    format!("{account} was not let in before either.")
+                    format!("{} was not let in before either.", mark(h, &account))
                 }
             }
             "unban" => {
-                if h.store.ban(v, false) || h.store.ban(&link::plain(v), false) {
-                    log(&format!("{v} is let in again"));
+                let account = known(h, v).unwrap_or_else(|| v.into());
+                if h.store.ban(&account, false) {
+                    log(&format!("{} is let in again", mark(h, &account)));
                     String::new()
                 } else {
                     format!("{v} is not on the list.")
                 }
             }
-            "unlock" => if h.unlock(v) { "The password is gone. Whoever chooses New account with that name next has the heroes in it.".into() } else { "There is no such account.".into() },
+            "move" => {
+                // both can have spaces in their names
+                let two = v.match_indices(' ').map(|(i, _)| (v[..i].trim(), v[i..].trim())).find_map(|(a, b)| Some((h.store.owner(a)?.0.clone(), a.to_string(), h.store.account(b)?)));
+                let Some((from, hero, to)) = two else { return "move HERO GAMERTAG. The hero has to exist, and whoever gets it must have been here before.".into() };
+                match h.hand(&hero, &to) {
+                    Ok(()) => {
+                        log(&format!("{} has {hero} now, who was with {}", mark(h, &to), mark(h, &from)));
+                        String::new()
+                    }
+                    Err(e) => e,
+                }
+            }
             "give" => {
                 let Some((id, rest)) = who(h) else { return nobody };
                 let (what, n) = rest.split_once(' ').unwrap_or((&rest, "1"));
                 match n.trim().parse::<f64>() {
                     Ok(n) if n.is_finite() => match h.gift(id, what, n) {
                         Ok(t) => {
-                            log(&t);
+                            log(&(h.mark(id) + &t));
                             String::new()
                         }
                         Err(e) => e,
@@ -193,10 +212,16 @@ impl Desk {
             }
             "set" => {
                 let (a, b) = v.split_once(' ').unwrap_or((v, ""));
-                match h.conf.change(a, b.trim()) {
+                if a == "database" {
+                    return "Which database is used stands in server.txt.".into();
+                }
+                match h.conf.set(a, b.trim()) {
                     Ok(()) => {
+                        if let Some((_, v)) = h.conf.all().iter().find(|s| s.0 == a) {
+                            h.store.setting(a, v);
+                        }
                         log(&format!("{a} is now {}", if a == "password" { "changed" } else if b.is_empty() { "empty" } else { b }));
-                        if matches!(a, "address" | "port" | "manager") { "It counts from the next start.".into() } else { String::new() }
+                        if matches!(a, "address" | "port" | "manager" | "glic" | "product") { "It counts from the next start.".into() } else { String::new() }
                     }
                     Err(e) => e,
                 }
@@ -246,13 +271,18 @@ mod tests {
     #[test]
     fn orders_are_carried_out() {
         let dir = crate::store::scratch("desk");
-        let (mut h, mut d) = (Hub::new(Config { dir: dir.clone(), ..Default::default() }, 5), Desk::default());
+        let (mut h, mut d) = (crate::hub::trial(Config { dir: dir.clone(), ..Default::default() }), Desk::default());
         assert_eq!(d.order(&mut h, "list"), "0 of 16 players");
         assert!(d.order(&mut h, "kick nobody at all").contains("nobody") && d.order(&mut h, "dance").contains("close"));
         assert_eq!(d.order(&mut h, "set players 4"), "");
         assert!(d.order(&mut h, "set players many").contains("will not do") && d.order(&mut h, "set gravity 0").contains("gravity"));
-        assert!(h.conf.players == 4 && std::fs::read_to_string(dir.join("server.txt")).unwrap().contains("players 4"));
-        assert_eq!((d.order(&mut h, "ban Bo"), h.store.banned("bo"), d.order(&mut h, "unban Bo"), h.store.banned("bo")), (String::new(), true, String::new(), false));
+        assert!(h.conf.players == 4 && h.store.settings().unwrap().contains(&("players".into(), "4".into())));
+        h.store.greet("acc-1", "Bo Ek", "");
+        h.store.greet("acc-2", "Anna", "");
+        h.store.make("acc-1", "eldoria 11\nname Stora Mira\n").unwrap();
+        assert_eq!((d.order(&mut h, "ban bo ek"), h.store.banned("acc-1"), d.order(&mut h, "unban stora mira"), h.store.banned("acc-1")), (String::new(), true, String::new(), false));
+        assert!(d.order(&mut h, "ban Nobody").contains("nobody") && d.order(&mut h, "ban 10.0.0.7").is_empty() && h.store.banned("10.0.0.7"));
+        assert!(d.order(&mut h, "move Mira Anna").contains("HERO") && d.order(&mut h, "move stora mira anna").is_empty() && h.store.owner("Stora Mira").unwrap().0 == "acc-2");
         // a while before it closes one can still change one's mind
         assert!(d.order(&mut h, "close 5 New dragons").contains("5 minutes") && d.plan.as_ref().unwrap().why == "New dragons");
         assert_eq!((d.tick(&mut h), h.shut.clone()), (None, None));

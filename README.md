@@ -1,6 +1,6 @@
 # Eldoria in Rust
 
-The game rewritten from the ground up as an ordinary desktop program for **Windows and Linux**. No browser, no engine, and no libraries: every line that opens the window, draws, sculpts, moves cloth or makes a sound is in this repository. `Cargo.toml` has no outside dependencies.
+The game rewritten from the ground up as an ordinary desktop program for **Windows and Linux**. No browser, no engine, and no libraries: every line that opens the window, draws, sculpts, moves cloth or makes a sound is in this repository. The game has no outside dependencies. The server has three, for its database and its signatures.
 
 ![Lightholm](docs/rust-town.jpg)
 
@@ -31,13 +31,15 @@ Settings, and the heroes you play alone, are saved in `%APPDATA%\Eldoria` on Win
 
 ## Play online
 
-Start the server on a computer that the others can reach, Windows or Linux:
+Choose **Play Online** on the title page, log in with your GLic account and choose a server. The computer remembers you after that. Online heroes and the world they share are saved on the server, so you can log in on any computer. **Singleplayer** needs no server, and its heroes stay on your own computer.
+
+To run a server, on Windows or Linux, make one in GLic and put its `server-identity.json` and `server-private.pem` in the server's folder:
 
 ```sh
 cargo run --release -p eldoria-server
 ```
 
-Then choose **Play Online** on the title page, write the server's address and make an account there. Online heroes and the world they share are saved on the server, so you can log in from any computer. **Singleplayer** needs no server, and its heroes stay on your own computer. The server is run from a page in the browser, and lets in only games of its own version. [docs/server.md](docs/server.md) has the manager, updates, settings, ports, and what is shared between players.
+It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a page in the browser, and lets in only games of its own version. [docs/server.md](docs/server.md) has the manager, updates, settings, ports, and what is shared between players. [docs/release.md](docs/release.md) tells how a new version gets to the launcher.
 
 ## Controls
 

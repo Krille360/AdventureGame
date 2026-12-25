@@ -5,9 +5,10 @@
 //! everyone else is shown what happens.
 
 use crate::config::Config;
-use crate::manager::quote;
+use crate::desk::log;
+use crate::guild::Guest;
 use crate::realm::Realm;
-use crate::store::{called, Account, Store};
+use crate::store::{called, Store};
 use crate::watch::{possible, Seen, Watch};
 use lore::deeds::{judge, Fallen, No, Told};
 use lore::growth;
@@ -20,6 +21,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wire::glic::Trouble;
+use wire::json::quote;
 use wire::*;
 
 /// How far one sees what others do, and how far away somebody is only a dot on the map.
@@ -30,15 +33,18 @@ const ROAMING: u32 = 400_000;
 /// No group is larger than this, and nobody is near more groups.
 const MOST: usize = 256;
 const AROUND: usize = 2000;
-/// So many wrong passwords in ten minutes from one address, and it has to wait.
+/// So many wrong passwords or tickets in ten minutes from one address, and it has to wait.
 const TRIES: usize = 12;
 
 pub type Out = SyncSender<Arc<Vec<u8>>>;
+const OUT: &str = "You are not welcome here any more.";
 /// How far somebody has come.
 enum Stage {
     Knocking,
-    /// Has said who they are and is asked to prove it.
-    Asked { account: String, nonce: Vec<u8>, salt: Vec<u8>, rounds: u32, known: bool },
+    /// Has been told what is needed to come in.
+    Asked { nonce: Vec<u8> },
+    /// Has handed over a ticket, and GLic is asked about it.
+    Checking,
     /// Sits among their heroes.
     Home,
     World(Box<Peer>),
@@ -48,7 +54,9 @@ struct Conn {
     ip: IpAddr,
     /// Set once somebody is let in: from then on they may say long things.
     trusted: Arc<AtomicBool>,
+    /// Who it is at GLic, and what they are called there.
     account: String,
+    tag: String,
     stage: Stage,
     /// Too slow to listen, or asked to leave. Gone at the next opportunity.
     lost: bool,
@@ -95,6 +103,10 @@ pub struct Hub {
     began: Instant,
     /// Why nobody is let in just now, if nobody is.
     pub shut: Option<String>,
+    /// What GLic calls this server and its game. Empty when GLic does not know it.
+    pub known: (String, String),
+    /// Tickets GLic has to be asked about: who has come with them, and what was made up for them.
+    pub wants: Vec<(u32, String, String)>,
 }
 /// Days, as the people outside count them.
 fn today() -> f64 {
@@ -125,17 +137,17 @@ fn tidy(c: &mut Card, name: &str) {
     c.look = c.look.chars().take(4000).collect();
 }
 impl Hub {
-    pub fn new(conf: Config, seed: u64) -> Hub {
-        let store = Store::open(&conf.dir);
+    pub fn new(conf: Config, store: Store, seed: u64) -> Result<Hub, String> {
         let mut realm = Realm::new(seed);
-        if let Some(t) = store.world() {
+        let t = store.world()?;
+        if !t.is_empty() {
             realm.recall(&t);
         }
         // nobody stands in the ring when the gates open
         realm.words.remove("ring.by");
         realm.open_shops();
         realm.news = Default::default();
-        Hub { conf, store, realm, conns: BTreeMap::new(), groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, trade: 0.0, began: Instant::now(), shut: None }
+        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, trade: 0.0, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new() })
     }
 
     // ---------- telling ----------
@@ -170,14 +182,14 @@ impl Hub {
 
     // ---------- the door ----------
     pub fn open(&mut self, id: u32, ip: IpAddr, out: Out, trusted: Arc<AtomicBool>) {
-        self.conns.insert(id, Conn { out, ip, trusted, account: String::new(), stage: Stage::Knocking, lost: false });
+        self.conns.insert(id, Conn { out, ip, trusted, account: String::new(), tag: String::new(), stage: Stage::Knocking, lost: false });
     }
     fn refuse(&mut self, id: u32, why: impl Into<String>) -> Option<String> {
         self.tell(id, &Hear::Refused { why: why.into() });
         self.kick(id);
         None
     }
-    fn hello(&mut self, id: u32, protocol: u32, account: &str) -> Option<String> {
+    fn hello(&mut self, id: u32, protocol: u32) -> Option<String> {
         if protocol != PROTOCOL {
             let why = if protocol < PROTOCOL { "Your game is older than this server. Update the game." } else { "This server is older than your game. Ask for it to be updated." };
             return self.refuse(id, format!("{why}{}", self.conf.where_to()));
@@ -185,62 +197,74 @@ impl Hub {
         if let Some(why) = self.shut.clone() {
             return self.refuse(id, why);
         }
-        let account = link::plain(account);
-        if self.store.banned(&account) || self.conns.get(&id).is_some_and(|c| self.store.banned(&c.ip.to_string())) {
-            return self.refuse(id, "You are not welcome here any more.");
-        }
-        if account.chars().count() < 2 {
-            return self.refuse(id, "An account needs a name of at least two letters.");
-        }
         let c = self.conns.get(&id)?;
+        if self.store.banned(&c.ip.to_string()) {
+            return self.refuse(id, OUT);
+        }
         let now = Instant::now();
         let w = self.wrong.entry(c.ip).or_default();
         w.retain(|t| now - *t < Duration::from_secs(600));
         if w.len() >= TRIES {
             return self.refuse(id, "Too many wrong passwords. Wait a few minutes.");
         }
-        let (nonce, fresh) = (secret::chance().to_vec(), secret::chance()[..16].to_vec());
-        let a = self.store.account(&account).filter(|a| !a.lock.is_empty());
-        let known = a.is_some();
-        let a = a.unwrap_or(Account { salt: fresh, rounds: secret::ROUNDS, lock: Vec::new() });
-        let m = Hear::Door { nonce: nonce.clone(), salt: a.salt.clone(), rounds: a.rounds, known, locked: !self.conf.password.is_empty(), server: self.conf.name.clone(), build: build().into() };
-        self.conns.get_mut(&id)?.stage = Stage::Asked { account, nonce, salt: a.salt, rounds: a.rounds, known };
-        self.tell(id, &m);
+        let nonce = secret::chance().to_vec();
+        self.conns.get_mut(&id)?.stage = Stage::Asked { nonce: nonce.clone() };
+        let (name, product) = self.known.clone();
+        self.tell(id, &Hear::Door { nonce, locked: !self.conf.password.is_empty(), server: self.conf.name.clone(), id: name, product, build: build().into() });
         None
     }
-    fn login(&mut self, id: u32, proof: &[u8], door: &[u8], key: Vec<u8>, theirs: &str) -> Option<String> {
+    fn login(&mut self, id: u32, ticket: String, made: String, door: &[u8], theirs: &str) -> Option<String> {
         // everybody plays the very same game, or the sums do not come out the same
         if theirs != build() {
             return self.refuse(id, link::another(theirs, build(), &self.conf.where_to()));
         }
         let c = self.conns.get_mut(&id)?;
         let ip = c.ip;
-        let Stage::Asked { account, nonce, salt, rounds, known } = std::mem::replace(&mut c.stage, Stage::Knocking) else { return self.refuse(id, "One knocks first.") };
+        let Stage::Asked { nonce } = std::mem::replace(&mut c.stage, Stage::Checking) else { return self.refuse(id, "One knocks first.") };
         if !self.conf.password.is_empty() && !secret::same(door, &link::door(&self.conf.password, &nonce)) {
             self.wrong.entry(ip).or_default().push(Instant::now());
             return self.refuse(id, "That is not the server's password.");
         }
-        let lock = if known { self.store.account(&account).map(|a| a.lock).unwrap_or_default() } else { key.clone() };
-        if !known {
-            if key.is_empty() {
-                return self.refuse(id, "There is no such account here.");
-            }
-            if !self.conf.newcomers {
-                return self.refuse(id, "This server takes no new accounts.");
-            }
+        if self.known.0.is_empty() {
+            return self.refuse(id, "GLic does not know this server yet. Whoever runs it has to give it an identity.");
         }
-        if !secret::fits(&lock, proof, &nonce, &account) {
-            self.wrong.entry(ip).or_default().push(Instant::now());
-            return self.refuse(id, "That is not the password for this account.");
+        let plain = |t: &str| t.bytes().all(|b| b.is_ascii_graphic() && b != b'|');
+        if ticket.is_empty() || !(16..=64).contains(&made.len()) || !plain(&ticket) || !plain(&made) {
+            return self.refuse(id, "One needs a ticket from GLic.");
         }
-        if !known {
-            // somebody may have been quicker while this one was thinking of a password
-            if self.store.account(&account).is_some_and(|a| !a.lock.is_empty()) {
-                return self.refuse(id, "That name is taken.");
+        self.wants.push((id, ticket, made));
+        None
+    }
+    /// GLic has answered about somebody's ticket.
+    pub fn guest(&mut self, id: u32, r: Result<Guest, Trouble>) -> Option<String> {
+        let c = self.conns.get(&id).filter(|c| !c.lost && matches!(c.stage, Stage::Checking))?;
+        let ip = c.ip;
+        let g = match r {
+            Ok(g) => g,
+            Err(e) => {
+                if matches!(e.code.as_str(), "invalid_ticket" | "ticket_used" | "ticket_mismatch") {
+                    self.wrong.entry(ip).or_default().push(Instant::now());
+                }
+                self.refuse(id, e.text.clone());
+                return Some(format!("Somebody from {ip} was not let in: {}{}", e.text, if e.code.is_empty() { String::new() } else { format!(" ({})", e.code) }));
             }
-            if self.store.write_account(&account, &Account { salt, rounds, lock: key }).is_err() {
-                return self.refuse(id, "The server could not write the account down.");
-            }
+        };
+        let account = g.account;
+        let before = self.store.player(&account).map(|p| p.tag.clone());
+        let tag = g.tag.or(before.clone()).unwrap_or_else(|| format!("player {}", account.chars().rev().take(6).collect::<String>()));
+        // nobody can be called something that makes the log lie
+        let tag = clean(&tag.replace(['[', ']'], ""), 40);
+        let mark = format!("[{tag}] ");
+        if let Some(why) = self.shut.clone() {
+            return self.refuse(id, why);
+        }
+        if self.store.banned(&account) {
+            self.refuse(id, OUT);
+            return Some(mark + "was not let in, being banned");
+        }
+        if before.is_none() && !self.conf.newcomers {
+            self.refuse(id, "This server takes nobody new.");
+            return Some(mark + "was not let in, being new here");
         }
         // whoever is here already under this name has to make room: most often it is a line that broke
         for old in self.conns.iter().filter(|c| *c.0 != id && c.1.account == account).map(|c| *c.0).collect::<Vec<_>>() {
@@ -249,17 +273,38 @@ impl Hub {
             self.conns.get_mut(&old)?.account.clear();
             self.kick(old);
         }
+        let heroes = match self.store.heroes(&account) {
+            Ok(l) => l,
+            Err(e) => {
+                self.refuse(id, "The server cannot find its books just now. Try again in a while.");
+                return Some(format!("{mark}could not be let in: {e}"));
+            }
+        };
+        self.store.greet(&account, &tag, &ip.to_string());
         let c = self.conns.get_mut(&id)?;
-        c.account = account.clone();
-        c.stage = Stage::Home;
+        (c.account, c.tag, c.stage) = (account, tag.clone(), Stage::Home);
         c.trusted.store(true, Ordering::Relaxed);
-        let m = Hear::Welcome { account: account.clone(), server: self.conf.name.clone(), motd: self.conf.motd.clone(), pvp: self.conf.pvp };
+        let m = Hear::Welcome { tag, server: self.conf.name.clone(), motd: self.conf.motd.clone(), pvp: self.conf.pvp, receipt: g.receipt };
         self.tell(id, &m);
-        for (slot, text) in self.store.heroes(&account) {
+        for (slot, text) in heroes {
             self.tell(id, &Hear::Hero { slot, text });
         }
         self.tell(id, &Hear::Ready {});
-        Some(format!("{account} {}", if known { "has come in" } else { "has made an account" }))
+        let odd = g.odd.map_or(String::new(), |o| format!(". {o}"));
+        Some(format!("{mark}{} from {ip}{odd}", if before.is_some() { "has come in" } else { "has come here for the first time," }))
+    }
+    /// Everybody who has been let in, by their accounts.
+    pub fn accounts(&self) -> Vec<String> {
+        self.conns.values().filter(|c| !c.lost && !c.account.is_empty()).map(|c| c.account.clone()).collect()
+    }
+    /// GLic has said who may stay, of those it was asked about.
+    pub fn sift(&mut self, asked: &[String], good: &[String]) -> Vec<String> {
+        let out: Vec<u32> = self.conns.iter().filter(|(_, c)| !c.lost && asked.contains(&c.account) && !good.contains(&c.account)).map(|c| *c.0).collect();
+        out.into_iter().map(|id| {
+            self.tell(id, &Hear::Refused { why: "GLic says that you may not play this any more.".into() });
+            self.kick(id);
+            format!("{}was sent away: GLic says that they may not play this any more", self.mark(id))
+        }).collect()
     }
 
     // ---------- coming and going ----------
@@ -269,7 +314,14 @@ impl Hub {
             return None;
         }
         let account = c.account.clone();
-        let Some(hero) = self.store.heroes(&account).get(&slot).and_then(|t| Hero::read(t)) else {
+        let hero = match self.store.heroes(&account) {
+            Ok(l) => l.get(&slot).and_then(|t| Hero::read(t)),
+            Err(e) => {
+                self.sorry(id, "The server cannot find its books just now. Try again in a while.");
+                return Some(format!("could not be shown their heroes: {e}"));
+            }
+        };
+        let Some(hero) = hero else {
             self.sorry(id, "That hero is not here any more.");
             return None;
         };
@@ -331,9 +383,10 @@ impl Hub {
     }
     /// The line is cut.
     pub fn close(&mut self, id: u32) -> Option<String> {
-        let t = self.leave(id);
-        self.conns.remove(&id);
-        t
+        let (t, mark) = (self.leave(id), self.mark(id));
+        let c = self.conns.remove(&id)?;
+        // whoever had to make room for themselves has not gone
+        t.or((!c.account.is_empty()).then(|| "has gone".into())).map(|t| mark + &t)
     }
     /// Takes what the game wants written down, as far as it is the game's to say.
     fn keep(&mut self, id: u32, text: &str) -> bool {
@@ -344,7 +397,7 @@ impl Hub {
         p.new = true;
         if !numbers.is_empty() || !words.is_empty() {
             if self.conf.loud {
-                println!("  {}: other books than ours: {}", self.name(id), numbers.iter().take(12).map(|n| n.0.as_str()).collect::<Vec<_>>().join(", "));
+                log(&format!("{}{}: other books than ours: {}", self.mark(id), self.name(id), numbers.iter().take(12).map(|n| n.0.as_str()).collect::<Vec<_>>().join(", ")));
             }
             self.tell(id, &Hear::Truth { numbers, words });
         }
@@ -361,15 +414,8 @@ impl Hub {
         let t = p.watch.hero.text();
         p.wrote = Instant::now();
         let slot = p.slot;
-        if let Err(e) = self.store.save(&who, slot, &t) {
-            eprintln!("A hero of {who} could not be written down: {e}");
-            // it is tried again
-            if let Some(p) = self.conns.get_mut(&id).and_then(Conn::peer_mut) {
-                p.new = true;
-            }
-            return false;
-        }
-        true
+        // should it fail, the store goes on trying
+        self.store.save(&who, slot, &t, now).is_ok()
     }
     pub fn write_all(&mut self) {
         for id in self.conns.keys().copied().collect::<Vec<_>>() {
@@ -454,7 +500,7 @@ impl Hub {
         }
         match done {
             Ok(()) => None,
-            Err(No::Late(t)) => self.conf.loud.then(|| format!("  {}: {why}: {t}", self.name(id))),
+            Err(No::Late(t)) => self.conf.loud.then(|| format!("{}: {why}: {t}", self.name(id))),
             Err(No::Lie(t)) => self.doubt(id, 8.0, &if why.is_empty() { t } else { format!("{why}: {t}") }),
         }
     }
@@ -518,7 +564,7 @@ impl Hub {
                 for (g, n) in goods {
                     h.add(&format!("bag.{g}"), n as f64);
                 }
-                let _ = self.store.save(&account, slot, &h.text());
+                let _ = self.store.save(&account, slot, &h.text(), false);
             }
         }
         self.spread();
@@ -658,22 +704,26 @@ impl Hub {
     }
     pub fn list(&self) -> Vec<String> {
         self.conns.iter().filter(|c| !c.1.account.is_empty()).map(|(id, c)| match c.peer() {
-            Some(p) => format!("{id:>4}  {:<20} level {:<3} {:<10} {:>4} ms   {}", p.card.name, p.card.level, p.card.class, p.ms, c.account),
-            None => format!("{id:>4}  (among their heroes){:>32}{}", "", c.account),
+            Some(p) => format!("{id:>4}  {:<24} {:<20} level {:<3} {:<10} {:>4} ms", format!("[{}]", c.tag), p.card.name, p.card.level, p.card.class, p.ms),
+            None => format!("{id:>4}  {:<24} (among their heroes)", format!("[{}]", c.tag)),
         }).collect()
     }
     pub fn account(&self, id: u32) -> Option<String> {
         self.conns.get(&id).map(|c| c.account.clone())
+    }
+    /// What stands first in every line about somebody: their gamertag.
+    pub fn mark(&self, id: u32) -> String {
+        self.conns.get(&id).filter(|c| !c.tag.is_empty()).map_or(String::new(), |c| format!("[{}] ", c.tag))
     }
     /// Everybody who is there, for the manager.
     pub fn players(&self) -> Vec<String> {
         self.conns.iter().filter(|c| !c.1.account.is_empty()).map(|(id, c)| match c.peer() {
             Some(p) => {
                 let h = &p.watch.hero;
-                let at = p.at.as_ref().map_or("arriving".into(), |a| if a.place == 0 { format!("{:.0}, {:.0}", a.pos[0], a.pos[2]) } else { lore::prey::floor(a.place as usize - 1).map_or("below".into(), |(d, f)| format!("{}, floor {}", lore::tables::DUNGEONS[d].name, f + 1)) });
-                format!("{{\"id\":{id},\"name\":{},\"account\":{},\"class\":{},\"level\":{},\"gold\":{},\"ms\":{},\"at\":{},\"doubt\":{:.0},\"ip\":{}}}", quote(&p.card.name), quote(&c.account), quote(&p.card.class), p.card.level, h.get("gold"), p.ms, quote(&at), p.watch.trouble(), quote(&c.ip.to_string()))
+                let at = p.at.as_ref().map_or("arriving".into(), |a| if a.place == 0 { format!("{:.0}, {:.0}", a.pos[0].round() + 0.0, a.pos[2].round() + 0.0) } else { lore::prey::floor(a.place as usize - 1).map_or("below".into(), |(d, f)| format!("{}, floor {}", lore::tables::DUNGEONS[d].name, f + 1)) });
+                format!("{{\"id\":{id},\"name\":{},\"tag\":{},\"account\":{},\"class\":{},\"level\":{},\"gold\":{},\"ms\":{},\"at\":{},\"doubt\":{:.0},\"ip\":{}}}", quote(&p.card.name), quote(&c.tag), quote(&c.account), quote(&p.card.class), p.card.level, h.get("gold"), p.ms, quote(&at), p.watch.trouble(), quote(&c.ip.to_string()))
             }
-            None => format!("{{\"id\":{id},\"name\":null,\"account\":{},\"ip\":{}}}", quote(&c.account), quote(&c.ip.to_string())),
+            None => format!("{{\"id\":{id},\"name\":null,\"tag\":{},\"account\":{},\"ip\":{}}}", quote(&c.tag), quote(&c.account), quote(&c.ip.to_string())),
         }).collect()
     }
     /// The shops that are let.
@@ -684,10 +734,10 @@ impl Hub {
             format!("{{\"place\":{},\"id\":{},\"owner\":{},\"name\":{},\"rent\":{},\"till\":{},\"debt\":{},\"goods\":{goods}}}", quote(q.place), quote(q.id), quote(self.realm.word(&format!("{k}.owner"))), quote(self.realm.word(&format!("{k}.name"))), q.rent, self.realm.get(&format!("{k}.till")), self.realm.get(&format!("{k}.debt")))
         }).collect()
     }
-    /// Finds somebody by number, by hero or by account.
+    /// Finds somebody by number, by hero, by gamertag or by account.
     pub fn find(&self, t: &str) -> Option<u32> {
         let same = |a: &str| a.to_lowercase() == t.to_lowercase();
-        self.conns.iter().find(|(_, c)| c.peer().is_some_and(|p| same(&p.card.name)) || !t.is_empty() && same(&c.account)).map(|c| *c.0).or_else(|| t.parse().ok().filter(|i| self.conns.contains_key(i)))
+        self.conns.iter().find(|(_, c)| c.peer().is_some_and(|p| same(&p.card.name)) || !t.is_empty() && (same(&c.tag) || same(&c.account))).map(|c| *c.0).or_else(|| t.parse().ok().filter(|i| self.conns.contains_key(i)))
     }
     pub fn kick(&mut self, id: u32) {
         if let Some(c) = self.conns.get_mut(&id) {
@@ -731,12 +781,24 @@ impl Hub {
         self.tell(id, &Hear::Chat { id: 0, text: if n >= 0.0 { format!("You have been given {n} {what}.") } else { format!("{} {what} has been taken from you.", -n) } });
         Ok(format!("{name} now has {v} {what}."))
     }
-    /// Takes the password off an account. Whoever makes it anew has the heroes in it.
-    pub fn unlock(&mut self, who: &str) -> bool {
-        let who = link::plain(who);
-        let Some(mut a) = self.store.account(&who) else { return false };
-        a.lock.clear();
-        self.store.write_account(&who, &a).is_ok()
+    /// Gives a hero to another account.
+    pub fn hand(&mut self, name: &str, to: &str) -> Result<(), String> {
+        if self.peers().any(|p| p.1.card.name.to_lowercase() == name.to_lowercase()) {
+            return Err(format!("{name} is in the world just now. It has to be done while they are not."));
+        }
+        let from = self.store.owner(name).cloned();
+        self.store.hand(name, to)?;
+        // those who are choosing a hero just now see it at once
+        let (new, found) = (self.store.owner(name).cloned(), self.store.find(name));
+        for (id, account) in self.conns.iter().filter(|c| matches!(c.1.stage, Stage::Home)).map(|(i, c)| (*i, c.account.clone())).collect::<Vec<_>>() {
+            if let Some((_, slot)) = from.as_ref().filter(|f| f.0 == account) {
+                self.tell(id, &Hear::Gone { slot: *slot });
+            }
+            if let (Some((_, slot)), Some((_, _, h))) = (new.as_ref().filter(|f| f.0 == account), &found) {
+                self.tell(id, &Hear::Hero { slot: *slot, text: h.text() });
+            }
+        }
+        Ok(())
     }
     /// Those whose connection has to be closed now.
     pub fn lost(&self) -> Vec<u32> {
@@ -759,6 +821,10 @@ impl Hub {
     }
     /// Somebody says something. Gives a line for the log if it is worth one.
     pub fn hear(&mut self, id: u32, m: Say) -> Option<String> {
+        let mark = self.mark(id);
+        self.listen(id, m).map(|l| mark + &l)
+    }
+    fn listen(&mut self, id: u32, m: Say) -> Option<String> {
         let account = {
             let c = self.conns.get(&id).filter(|c| !c.lost)?;
             match (&c.stage, &m) {
@@ -773,8 +839,8 @@ impl Hub {
             c.account.clone()
         };
         match m {
-            Say::Hello { protocol, account } => return self.hello(id, protocol, &account),
-            Say::Login { proof, door, key, build } => return self.login(id, &proof, &door, key, &build),
+            Say::Hello { protocol, .. } => return self.hello(id, protocol),
+            Say::Login { ticket, nonce, door, build } => return self.login(id, ticket, nonce, &door, &build),
             Say::Make { text } => {
                 if text.len() > HERO {
                     self.sorry(id, "That hero is too much.");
@@ -797,16 +863,19 @@ impl Hub {
                 match self.store.make(&account, &text) {
                     Ok(slot) => {
                         self.tell(id, &Hear::Hero { slot, text });
+                        return Some(format!("has a new hero: {}, {cls}", new.name));
                     }
                     Err(e) => self.sorry(id, e),
                 }
             }
             Say::Drop { slot } => {
-                if let Some(n) = self.store.heroes(&account).get(&slot).and_then(|t| called(t)) {
-                    self.vacate(&n);
+                let name = self.store.heroes(&account).ok().and_then(|l| called(l.get(&slot)?));
+                if let Some(n) = &name {
+                    self.vacate(n);
                 }
                 self.store.drop_hero(&account, slot);
                 self.tell(id, &Hear::Gone { slot });
+                return name.map(|n| format!("has let go of {n}"));
             }
             Say::Enter { slot, card } => return self.enter(id, slot, card),
             Say::Save { text } | Say::Quit { text } if text.len() > HERO => {
@@ -824,7 +893,7 @@ impl Hub {
                 let l = self.leave(id);
                 if buried {
                     self.tell(id, &Hear::Gone { slot });
-                } else if let Some(text) = self.store.heroes(&account).remove(&slot) {
+                } else if let Some(text) = self.store.heroes(&account).ok().and_then(|mut l| l.remove(&slot)) {
                     self.tell(id, &Hear::Hero { slot, text });
                 }
                 self.tell(id, &Hear::Saved { ok });
@@ -838,7 +907,7 @@ impl Hub {
                 (p.buried, p.new) = (true, false);
                 let (slot, c, by) = (p.slot, p.card.clone(), clean(&by, 60));
                 self.store.drop_hero(&account, slot);
-                self.store.bury(&format!("{}\t{}\t{}\t{by}", c.name, c.level, c.class));
+                self.store.bury(&account, &c.name, c.level, &c.class, &by);
                 self.vacate(&c.name);
                 let t = if by == "a quiet retirement" { format!("{} has hung up the sword for good.", c.name) } else { format!("{} has fallen at level {}. It was {by}.", c.name, c.level) };
                 self.announce(&t);
@@ -1247,6 +1316,14 @@ impl Hub {
     }
 }
 
+/// A server to try things on.
+#[cfg(test)]
+pub fn trial(c: Config) -> Hub {
+    let s = Store::open(&c.database, &c.dir).unwrap();
+    let mut h = Hub::new(c, s, 5).unwrap();
+    h.known = ("srv".into(), "eldoria".into());
+    h
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1265,7 +1342,7 @@ mod tests {
     fn hub(n: &str, f: impl FnOnce(&mut Config)) -> Hub {
         let mut c = Config { dir: scratch(n), ..Default::default() };
         f(&mut c);
-        Hub::new(c, 5)
+        trial(c)
     }
     fn knock(h: &mut Hub, id: u32) -> Ear {
         let (a, b) = sync_channel(4000);
@@ -1275,17 +1352,19 @@ mod tests {
     fn heard(e: &Ear) -> Vec<Hear> {
         e.try_iter().map(|f| read::<Hear>(&mut &f[..], LONGEST).unwrap()).collect()
     }
-    /// Goes through the door the way the game does. Gives everything that was said.
-    fn login(h: &mut Hub, id: u32, who: &str, pass: &str, door: &str, new: bool) -> (Ear, Vec<Hear>) {
+    fn vouched(who: &str) -> Guest {
+        Guest { account: format!("acc-{}", who.to_lowercase()), tag: Some(who.into()), receipt: String::new(), odd: None }
+    }
+    /// Goes through the door the way the game does, and GLic says who it is. Gives everything that was said.
+    fn login(h: &mut Hub, id: u32, who: &str, door: &str) -> (Ear, Vec<Hear>) {
         let e = knock(h, id);
-        h.hear(id, Say::Hello { protocol: PROTOCOL, account: who.into() });
+        h.hear(id, Say::Hello { protocol: PROTOCOL, account: String::new() });
         let l = heard(&e);
-        let Some(Hear::Door { nonce, salt, .. }) = l.first() else { return (e, l) };
-        let who = link::plain(who);
-        // few rounds are enough for a test, and the proof has to be made with as many as the lock
-        let rounds = if let Some(Hear::Door { rounds, .. }) = l.first() { *rounds } else { 1 };
-        let key = if new { secret::lock(pass, salt, rounds).to_vec() } else { vec![] };
-        h.hear(id, Say::Login { proof: secret::proof(pass, salt, rounds, nonce, &who).to_vec(), door: link::door(door, nonce).to_vec(), key, build: build().into() });
+        let Some(Hear::Door { nonce, .. }) = l.first() else { return (e, l) };
+        h.hear(id, Say::Login { ticket: "a.b".into(), nonce: "0123456789abcdef".into(), door: link::door(door, nonce).to_vec(), build: build().into() });
+        for (id, ..) in std::mem::take(&mut h.wants) {
+            h.guest(id, Ok(vouched(who)));
+        }
         let l = heard(&e);
         (e, l)
     }
@@ -1293,8 +1372,8 @@ mod tests {
     fn join(h: &mut Hub, id: u32, name: &str, x: f32) -> Ear {
         let e = knock(h, id);
         let c = h.conns.get_mut(&id).unwrap();
-        (c.account, c.stage) = (name.to_lowercase(), Stage::Home);
-        let _ = h.store.make(&name.to_lowercase(), &hero(name));
+        (c.account, c.tag, c.stage) = (vouched(name).account, name.into(), Stage::Home);
+        let _ = h.store.make(&vouched(name).account, &hero(name));
         h.hear(id, Say::Enter { slot: 0, card: card("somebody else") });
         h.hear(id, at(x));
         e
@@ -1317,27 +1396,36 @@ mod tests {
         let e = knock(&mut h, 2);
         h.hear(2, Say::Chat { text: "hello?".into() });
         assert!(matches!(&heard(&e)[..], [Hear::Refused { .. }]) && h.lost().contains(&2));
-        assert!(matches!(&login(&mut h, 3, "Anna", "hemligt", "y", true).1[..], [Hear::Refused { .. }]), "the server's own password");
-        assert!(matches!(&login(&mut h, 4, "Anna", "hemligt", "x", false).1[..], [Hear::Refused { .. }]), "nobody there yet");
-        assert!(matches!(&login(&mut h, 5, "Anna", "hemligt", "x", true).1[..], [Hear::Welcome { .. }, Hear::Ready {}]));
-        assert!(matches!(&login(&mut h, 6, "anna", "gissning", "x", false).1[..], [Hear::Refused { .. }]));
-        // a new account under an old name does not open the old one
-        assert!(matches!(&login(&mut h, 7, "anna", "gissning", "x", true).1[..], [Hear::Refused { .. }]));
+        assert!(matches!(&login(&mut h, 3, "Anna", "y").1[..], [Hear::Refused { .. }]) && h.wants.is_empty(), "the server's own password");
+        assert!(matches!(&login(&mut h, 4, "Anna", "x").1[..], [Hear::Welcome { tag, .. }, Hear::Ready {}] if tag == "Anna"));
+        // without a ticket, with one that is no good, and with one for somebody who has gone
+        let e = knock(&mut h, 5);
+        h.hear(5, Say::Hello { protocol: PROTOCOL, account: String::new() });
+        let Some(Hear::Door { nonce, .. }) = heard(&e).pop() else { panic!() };
+        h.hear(5, Say::Login { ticket: String::new(), nonce: String::new(), door: link::door("x", &nonce).to_vec(), build: build().into() });
+        assert!(matches!(&heard(&e)[..], [Hear::Refused { why }] if why.contains("ticket")));
+        assert_eq!(h.guest(5, Ok(vouched("Anna"))), None);
+        let bad = |c: &str| Err(Trouble { code: c.into(), http: 0, text: "No.".into() });
+        assert!(h.guest(99, bad("invalid_ticket")).is_none());
         h.conf.newcomers = false;
-        assert!(matches!(&login(&mut h, 8, "bo", "b", "x", true).1[..], [Hear::Refused { .. }]));
-        // nothing on the disk tells the password
-        let t = std::fs::read_to_string(h.conf.dir.join("accounts/616e6e61/account.txt")).unwrap();
-        assert!(!t.contains("hemligt"));
+        assert!(matches!(&login(&mut h, 8, "Bo", "x").1[..], [Hear::Refused { .. }]));
+        assert!(matches!(&login(&mut h, 9, "Anna", "x").1[..], [Hear::Welcome { .. }, Hear::Ready {}]));
+        // a name that would make the log lie is written so that it cannot
+        h.conf.newcomers = true;
+        assert!(matches!(&login(&mut h, 10, "a] <b\n", "x").1[..], [Hear::Welcome { tag, .. }, ..] if tag == "a <b"));
+        // GLic has had second thoughts about one of them
+        let all = h.accounts();
+        assert!(all.len() == 2 && h.sift(&all, &["acc-anna".into()]).len() == 1 && h.lost().contains(&10) && !h.lost().contains(&9));
         // guessing is slow work
-        for i in 10..30 {
-            login(&mut h, i, "anna", "gissning", "y", false);
+        for i in 11..30 {
+            login(&mut h, i, "Anna", "y");
         }
-        assert!(matches!(&login(&mut h, 40, "anna", "hemligt", "x", false).1[..], [Hear::Refused { why }] if why.contains("Wait")));
+        assert!(matches!(&login(&mut h, 40, "Anna", "x").1[..], [Hear::Refused { why }] if why.contains("Wait")));
     }
     #[test]
     fn heroes_live_on_the_server() {
         let mut h = hub("heroes", |_| {});
-        let (e, _) = login(&mut h, 1, "Anna", "p", "", true);
+        let (e, _) = login(&mut h, 1, "Anna", "");
         h.hear(1, Say::Make { text: hero("Mira") });
         // what somebody new has is for the server to say
         let l = heard(&e);
@@ -1357,7 +1445,7 @@ mod tests {
         let richer = Hero::read(&richer).unwrap().text();
         // the line breaks, and the last that was heard is what counts
         h.close(1);
-        let (e, l) = login(&mut h, 2, "anna", "p", "", false);
+        let (e, l) = login(&mut h, 2, "Anna", "");
         assert!(l.contains(&Hear::Hero { slot: 0, text: richer.clone() }));
         // back among one's heroes, and out again
         h.hear(2, Say::Enter { slot: 0, card: card("") });
@@ -1371,27 +1459,27 @@ mod tests {
         h.hear(2, Say::Save { text: richer });
         h.hear(2, Say::Quit { text: hero("Mira") });
         assert!(heard(&e).ends_with(&[Hear::Gone { slot: 0 }, Hear::Saved { ok: true }]));
-        assert!(h.store.heroes("anna").is_empty());
-        assert!(std::fs::read_to_string(h.conf.dir.join("fallen.txt")).unwrap().contains("a goose"));
+        assert!(h.store.heroes("acc-anna").unwrap().is_empty());
     }
     #[test]
     fn the_second_one_in_takes_the_place_of_the_first() {
         let mut h = hub("twice", |_| {});
-        let (a, _) = login(&mut h, 1, "Anna", "p", "", true);
+        let (a, _) = login(&mut h, 1, "Anna", "");
         h.hear(1, Say::Make { text: hero("Mira") });
         h.hear(1, Say::Enter { slot: 0, card: card("") });
         h.hear(1, Say::Save { text: hero("Mira") + "# x 1\n" });
         heard(&a);
-        let (_, l) = login(&mut h, 2, "anna", "p", "", false);
+        let (e, l) = login(&mut h, 2, "Anna", "");
         assert!(l.iter().any(|m| matches!(m, Hear::Hero { text, .. } if text.contains("# x 1"))));
         assert!(heard(&a).iter().any(|m| matches!(m, Hear::Refused { .. })) && h.lost() == [1]);
         // what the first one still says is not heard
         h.hear(1, Say::Save { text: hero("Mira") + "# x 2\n" });
-        assert!(!h.store.heroes("anna")[&0].contains("# x 2"));
-        // a forgotten password
-        assert!(h.unlock("Anna") && !h.unlock("nobody"));
-        let (_, l) = login(&mut h, 3, "anna", "ny", "", true);
-        assert!(l.iter().any(|m| matches!(m, Hear::Hero { .. })));
+        assert!(!h.store.heroes("acc-anna").unwrap()[&0].contains("# x 2"));
+        // what comes in just then about somebody who is choosing reaches them
+        h.store.make("old:anna", &hero("Gamla Mira")).unwrap();
+        h.hand("gamla mira", "acc-anna").unwrap();
+        assert!(matches!(&heard(&e)[..], [Hear::Hero { slot: 1, text }] if text.contains("Gamla Mira")));
+        assert!(h.hand("Nobody", "acc-anna").is_err());
     }
     #[test]
     fn one_moves_the_monsters_and_the_rest_watch() {
@@ -1617,7 +1705,7 @@ mod tests {
         let e = knock(&mut h, 1);
         h.hear(1, Say::Hello { protocol: PROTOCOL, account: "anna".into() });
         heard(&e);
-        h.hear(1, Say::Login { proof: vec![], door: vec![], key: vec![], build: "8.0.0-old".into() });
+        h.hear(1, Say::Login { ticket: String::new(), nonce: String::new(), door: vec![], build: "8.0.0-old".into() });
         assert!(matches!(&heard(&e)[..], [Hear::Refused { why }] if why.contains("8.0.0-old") && why.contains(build()) && why.contains("example.org")));
         let a = join(&mut h, 2, "Anna", 0.);
         h.close_doors("Closed for an update.");
@@ -1628,12 +1716,12 @@ mod tests {
         h.hear(3, Say::Hello { protocol: PROTOCOL, account: "bo".into() });
         assert!(matches!(&heard(&e)[..], [Hear::Refused { why }] if why == "Closed for an update."));
         h.shut = None;
-        assert!(matches!(&login(&mut h, 4, "Bo", "p", "", true).1[..], [Hear::Welcome { .. }, Hear::Ready {}]));
+        assert!(matches!(&login(&mut h, 4, "Bo", "").1[..], [Hear::Welcome { .. }, Hear::Ready {}]));
         // and some are never let in
-        assert!(h.store.ban("bo", true) && !h.store.ban("bo", true));
-        assert!(matches!(&login(&mut h, 5, "bo", "p", "", false).1[..], [Hear::Refused { .. }]));
-        assert!(h.store.ban("bo", false));
-        assert!(matches!(&login(&mut h, 6, "bo", "p", "", false).1[..], [Hear::Welcome { .. }, Hear::Ready {}]));
+        assert!(h.store.ban("acc-bo", true) && !h.store.ban("acc-bo", true));
+        assert!(matches!(&login(&mut h, 5, "Bo", "").1[..], [Hear::Refused { .. }]));
+        assert!(h.store.ban("acc-bo", false));
+        assert!(matches!(&login(&mut h, 6, "Bo", "").1[..], [Hear::Welcome { .. }, Hear::Ready {}]));
     }
     #[test]
     fn friends_go_together_and_fight_each_other() {

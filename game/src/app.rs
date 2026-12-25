@@ -83,6 +83,7 @@ struct App {
     decor: Option<Decor>,
     /// The page where one logs in, the server one is on, and what the game needs to know of it.
     join: Option<online::Join>,
+    purse: std::sync::Arc<wire::purse::Purse>,
     host: Option<online::Host>,
     online: Option<crate::play::online::Online>,
     /// Someone has been chosen and waits for the world to be ready around them.
@@ -124,7 +125,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -292,7 +293,7 @@ impl App {
             }
             Wish::Online => {
                 self.lobby.note.clear();
-                self.join = Some(online::Join::new());
+                self.join = Some(online::Join::new(&self.purse));
             }
             Wish::Leave => self.go_home(String::new()),
             Wish::Delete(slot) => self.drop_there(slot),
@@ -312,15 +313,16 @@ impl App {
         match m.panel(&mut self.ui, &mut self.stage, input) {
             None => self.lobby.maker = Some(m),
             Some(false) => {}
-            Some(true) if self.host.is_some() => self.make_there(&m.done(0)),
+            // whoever has made a hero wants to be one, and not to look at a list
+            Some(true) if self.host.is_some() => self.make_there(m),
             Some(true) => {
                 if let Some(slot) = Save::free_slot() {
                     let mut s = m.done(slot);
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     s.set("played", now as f64);
                     s.write();
-                    // from the list one goes on alone or to a server
-                    self.lobby.heroes.insert(0, s);
+                    self.lobby.heroes.insert(0, s.clone());
+                    self.entering = Some((s, 0));
                 }
             }
         }
