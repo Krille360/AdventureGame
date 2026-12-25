@@ -170,6 +170,10 @@ pub struct Fighter {
     pub tag: super::company::Tag,
     /// Something said out loud, and how long it hangs in the air.
     pub line: Option<(&'static str, f32)>,
+    /// Another player's number on the server, for whom only the figure is here.
+    pub peer: Option<u16>,
+    /// Where they were heard to be: place, speed, which way, how high up, and how long ago.
+    pub net: Option<Box<(Vec3, Vec3, f32, f32, f32)>>,
 }
 /// What somebody of a class wears, with better armour from the smith showing in it.
 pub fn attire(l: &Look, cls: &str, tier: usize) -> Look {
@@ -209,7 +213,7 @@ impl Fighter {
             id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
             slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, rush: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
-            helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None,
+            helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None, peer: None, net: None,
         };
         if ai {
             f.slots = ["rmb", "z", "x", "c", "q"].iter().filter_map(|k| LIBRARY.iter().find(|t| t.cls == c.id && t.k == *k).map(|t| (*k, t.id))).collect();
@@ -557,8 +561,12 @@ impl Play {
         f.using = sid;
         f.casts += 1;
         f.m = m;
+        let shown = me.then(|| self.casting(sid, -1.0));
         if !self.use_skill(id, sid) {
             return;
+        }
+        if let Some(c) = shown {
+            self.show_cast(c);
         }
 
         let f = self.mm(id);
@@ -588,6 +596,9 @@ impl Play {
     }
     pub fn heal(&mut self, id: u32, n: f32, quiet: bool) {
         let f = self.mm(id);
+        if f.id != id {
+            return;
+        }
         if !f.alive || f.helper.is_some() {
             return;
         }
@@ -641,6 +652,10 @@ impl Play {
         r
     }
     fn hurt_(&mut self, id: u32, n: f32, o: Hit) -> Got {
+        // what happens to other players is worked out where they sit
+        if self.m(id).peer.is_some() || self.is_peer(o.src) && !self.duels() {
+            return Got::Miss;
+        }
         let lucky = self.rng.f() < 0.45;
         let god = self.god && id == 0;
         let from = o.at.or_else(|| self.pos_of(o.src));
@@ -771,7 +786,7 @@ impl Play {
     }
     pub fn fall(&mut self, id: u32) {
         let guard = matches!(self.m(id).last_foe, Who::Folk(i) if self.folk.iter().any(|f| f.c.id == i && f.role == folk::Role::Guard));
-        let ring = self.bout.as_ref().is_some_and(|b| b.two.contains(&id)) || self.m(id).ring;
+        let ring = self.bout.as_ref().is_some_and(|b| b.two.contains(&id)) || self.m(id).ring || self.is_peer(self.m(id).last_foe);
         self.dismount(id);
         let f = self.mm(id);
         f.life = 0.0;
@@ -804,6 +819,11 @@ impl Play {
     }
     /// Struck by another fighter. Damage is softened so that duels have time to be duels.
     pub fn take_man(&mut self, id: u32, n: f32, mut o: Hit) -> Option<f32> {
+        if self.m(id).peer.is_some() {
+            let p = self.m(id).pos;
+            self.fx.hit(p + v3(0., 1.2, 0.), 0xfff2d0, o.heavy, o.dir, None);
+            return None;
+        }
         if self.m(id).helper.is_some() {
             return (self.hurt_helper(id, n * 0.5) == Got::Hit).then_some(n);
         }
@@ -1120,7 +1140,7 @@ impl Play {
         self.stand(id, dt, true);
     }
     /// Moves the figure to where its owner is, and lets the clothes follow.
-    fn stand(&mut self, id: u32, dt: f32, up: bool) {
+    pub(super) fn stand(&mut self, id: u32, dt: f32, up: bool) {
         let quiver_empty = id==0 && self.s.arrows()==0;
         let time = self.time;
         let wind = self.wind;

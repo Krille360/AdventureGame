@@ -21,6 +21,7 @@ use ink::ui::*;
 use ink::*;
 use std::rc::Rc;
 
+mod online;
 mod settings;
 use settings::Settings;
 
@@ -80,10 +81,15 @@ struct App {
     desk: Desk,
     hud: Hud,
     decor: Option<Decor>,
+    /// The page where one chooses a server, and the server that has let one in.
+    join: Option<online::Join>,
+    online: Option<crate::play::online::Online>,
     /// Someone has been chosen and waits for the world to be ready around them.
     entering: Option<(Save, u32)>,
     /// The pointer moves freely, as when one has switched away from the window.
     free: bool,
+    /// Why one had to leave a server.
+    farewell: String,
     was: Page,
     time: f32,
     frames: u32,
@@ -117,7 +123,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -141,7 +147,9 @@ impl App {
         }
         self.save_note = "";
         self.stage.forget(&mut self.ui, "card.");
-        self.play = Some(Box::new(Play::new(s, w, self.assets.clone())));
+        let mut p = Box::new(Play::new(s, w, self.assets.clone()));
+        p.net = self.online.take().map(Box::new);
+        self.play = Some(p);
         self.hud = Hud::default();
         self.desk = Desk::new();
         self.was = Page::None;
@@ -158,6 +166,7 @@ impl App {
             self.stage.forget(&mut self.ui, k);
         }
         self.lobby = Lobby::new();
+        self.lobby.note = std::mem::take(&mut self.farewell);
     }
     fn frame(&mut self, dt: f32, input: &Input) {
         self.time += dt;
@@ -265,11 +274,19 @@ impl App {
             }
             return;
         }
+        if let Some(j) = self.join.take() {
+            self.join = self.join(j, input);
+            return;
+        }
         match self.lobby.roster(&mut self.ui, &mut self.stage) {
             Wish::Play(slot) => {
                 if let Some(s) = self.lobby.heroes.iter().find(|s| s.slot == slot) {
                     self.entering = Some((s.clone(), 0));
                 }
+            }
+            Wish::Online(slot) => {
+                self.lobby.note.clear();
+                self.join = self.lobby.heroes.iter().find(|s| s.slot == slot).map(|s| online::Join::new(s.clone()));
             }
             Wish::Settings => self.setting = true,
             Wish::Quit => self.quit = true,
@@ -293,8 +310,8 @@ impl App {
                     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                     s.set("played", now as f64);
                     s.write();
-                    self.lobby.heroes.insert(0, s.clone());
-                    self.entering = Some((s, 0));
+                    // from the list one goes on alone or to a server
+                    self.lobby.heroes.insert(0, s);
                 }
             }
         }
@@ -320,12 +337,30 @@ impl App {
         } else {
             input
         };
+        // while one writes to the others, the keys are only letters
+        let may = p.open == Page::None && self.decor.is_none() && p.fallen == 0.0;
+        let quiet;
+        let input = if p.net.as_mut().is_some_and(|n| n.write(input, may)) {
+            quiet = Input { pointer: input.pointer, ..Default::default() };
+            &quiet
+        } else {
+            input
+        };
         if self.decor.is_none() {
             p.control(&p.bindings.map(input), dt);
         }
         let halt = matches!(p.open, Page::Menu | Page::Settings | Page::Exit | Page::Retire | Page::Crystal(_) | Page::Legend(_));
-        if !halt {
+        // nobody can stop the time for everybody else
+        if !halt || p.net.is_some() {
             p.update(dt);
+        }
+        if let Some(why) = p.net.as_ref().and_then(|n| n.link.over.clone()) {
+            if p.fallen > 0.0 || p.retired {
+                p.net = None;
+            } else {
+                self.farewell = why;
+                p.quit = true;
+            }
         }
         p.look(dt);
         p.aim();
@@ -411,6 +446,9 @@ impl App {
             }
             Push::Lock => self.free = false,
             Push::Nothing => {}
+        }
+        if let Some(n) = p.net.as_ref().filter(|_| p.open == Page::None) {
+            n.draw(&mut self.ui, input.held.contains(&key::TAB), self.time);
         }
         if p.open == Page::None {
             if self.was != Page::None {
@@ -631,7 +669,7 @@ pub fn demo(script: &str) {
         "W" => key::W, "A" => key::A, "S" => key::S, "D" => key::D, "E" => key::E, "F" => key::F, "Z" => key::Z, "X" => key::X, "C" => key::C, "M" => key::M,
         "R" => key::R, "G" => key::G, "V" => key::V, "T" => key::T, "Q" => key::Q, "Y" => key::Y, "U" => key::U, "O" => key::O, "I" => key::I, "K" => key::K, "B" => key::B, "J" => key::J, "P" => key::P,
         "1" => key::N1, "5" => key::N5, "6" => key::N6, "7" => key::N7, "9" => key::N9,
-        "SPACE" => key::SPACE, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "UP" => key::UP, "DOWN" => key::DOWN, "L" => key::L, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE,
+        "SPACE" => key::SPACE, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "UP" => key::UP, "DOWN" => key::DOWN, "L" => key::L, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE, "TAB" => key::TAB,
         _ => panic!("no key {s}"),
     };
     let text = std::fs::read_to_string(script).unwrap();
@@ -677,6 +715,32 @@ pub fn demo(script: &str) {
                     a.frame(0.02, &input);
                     std::thread::sleep(std::time::Duration::from_millis(3));
                 }
+            }
+            "online" => {
+                // where, and as whom: the next one who is made goes there
+                let c = crate::play::online::card(&Save::fresh(w[2], w[3], "human"));
+                let (link, hello) = wire::link::Link::open(w[1], w.get(4).unwrap_or(&""), c).unwrap();
+                a.online = Some(crate::play::online::Online::new(link, hello));
+            }
+            "chat" => {
+                let n = a.play.as_ref().unwrap().net.as_ref().unwrap();
+                n.link.say(wire::Say::Chat { text: w[1..].join(" ") });
+            }
+            "sync" => {
+                // plays on in real time for so many seconds, without pictures
+                a.blind = true;
+                let t = std::time::Instant::now();
+                while t.elapsed().as_secs_f32() < n(1) {
+                    input.take(&std::mem::take(&mut fire));
+                    a.frame(1.0 / 30.0, &input);
+                    std::thread::sleep(std::time::Duration::from_millis(33));
+                }
+                a.blind = false;
+                continue;
+            }
+            "others" => {
+                println!("{}", a.play.as_ref().unwrap().summary());
+                continue;
             }
             "new" => {
                 // class, people, name
@@ -990,6 +1054,10 @@ pub fn demo(script: &str) {
                     k += 1;
                     input.take(&e);
                     a.frame(1.0 / 30.0, &input);
+                    if a.play.as_ref().is_some_and(|p| p.net.is_some()) {
+                        // others live in real time
+                        std::thread::sleep(std::time::Duration::from_millis(28));
+                    }
                 }
                 a.blind = false;
                 held.push(Event::Key(key::W, false));

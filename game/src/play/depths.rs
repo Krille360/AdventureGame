@@ -100,6 +100,8 @@ pub struct Deep {
     pub seen: Vec<Vec<bool>>,
     pub boss: u32,
     pub clear: bool,
+    /// Who lives here and where, the guardian last.
+    pub mobs: Vec<(String, f32, f32)>,
     met: bool,
     t: f32,
 }
@@ -245,13 +247,17 @@ impl Play {
         self.w.ways.forget();
         let boss_kill = format!("killed.{}.{f}", def.id);
         let up = !self.s.on(&boss_kill) || day >= self.s.get(&boss_kill) - 1.0 + 3.0;
-        let mut deep = Deep { d, f, still: r.still, lamps: r.lamps.iter().map(|l| v3(l[0], l[1], l[2])).collect(), nodes, chests, up: r.at[0], spawn: r.at[1], down: r.at[2], seal: r.at[3], hall: r.hall, seen: vec![vec![false; SIDE]; SIDE], grid, boss: 0, clear: !up, met: false, t: 0.0 };
+        let mut deep = Deep { d, f, still: r.still, lamps: r.lamps.iter().map(|l| v3(l[0], l[1], l[2])).collect(), nodes, chests, up: r.at[0], spawn: r.at[1], down: r.at[2], seal: r.at[3], hall: r.hall, mobs: Vec::new(), seen: vec![vec![false; SIDE]; SIDE], grid, boss: 0, clear: !up, met: false, t: 0.0 };
         self.dismount(0);
         self.place(0, deep.spawn.x, deep.spawn.z);
         self.men[0].yaw = PI;
         self.view.yaw = PI;
         self.view.pitch = -0.2;
-        for (kind, x, z) in &r.mobs {
+        deep.mobs = r.mobs.clone();
+        deep.mobs.push((fl.boss.into(), (r.hall[0] + r.hall[1]) / 2.0, r.hall[2] + 11.0));
+        // online the server says who lives here, once it knows that one has come
+        let alone = self.net.is_none();
+        for (kind, x, z) in r.mobs.iter().filter(|_| alone) {
             let i = self.spawn(kind, *x, *z, fl.k);
             let e = &mut self.foes[i];
             e.deep = true;
@@ -259,7 +265,7 @@ impl Play {
                 e.c.name = e.kind().unwrap().name.into();
             }
         }
-        if up {
+        if up && alone {
             let i = self.spawn(fl.boss, (r.hall[0] + r.hall[1]) / 2.0, r.hall[2] + 11.0, 0);
             let e = &mut self.foes[i];
             (e.deep, e.guardian, e.c.yaw) = (true, true, 0.0);

@@ -96,6 +96,10 @@ impl Play {
     fn mates(&self, id: u32, r: f32) -> Vec<Who> {
         let p = self.m(id).pos;
         let mut l: Vec<Who> = self.men.iter().filter(|a| a.alive && a.rogue == Who::None && a.helper.is_none() && (a.id == id || (a.pos - p).flat() < r)).map(|a| a.who()).collect();
+        // where players fight each other, a blessing is for oneself
+        if self.duels() {
+            l.retain(|w| *w == Who::Man(id) || !self.is_peer(*w) && !self.is_peer(Who::Man(id)));
+        }
         l.extend(self.folk.iter().filter(|a| a.c.active && !a.c.dead && a.c.hp < a.c.max && a.foe == Who::None && (a.c.pos - p).flat() < r).map(|a| a.who()));
         l
     }
@@ -1017,6 +1021,11 @@ impl Play {
         if !f.alive || f.stun > 0.0 {
             return;
         }
+        if id == 0 && self.s.arrows() > 0 {
+            let c = self.casting("hunter.lmb", h);
+            self.show_cast(c);
+        }
+        let f = self.mm(id);
         let k = ease(0.34,0.64,h.max(0.42));
         if let Some(a)=f.action.as_mut().filter(|a| a.skill=="hunter.lmb") {
             let when=0.42*a.dur/DRAW.dur;

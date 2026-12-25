@@ -209,7 +209,7 @@ impl Hud {
         }
         // those who came along
         let mut y = 164.0 + h + 16.0;
-        for f in p.men.iter().filter(|f| f.id > 0 && f.rogue == Who::None && f.helper.is_none() && !f.in_bout && (f.rival.is_none() || f.follow > p.time)) {
+        for f in p.men.iter().filter(|f| f.id > 0 && f.rogue == Who::None && f.helper.is_none() && (f.peer.is_none() || (f.pos - p.men[0].pos).flat() < 90.0) && !f.in_bout && (f.rival.is_none() || f.follow > p.time)) {
             ui.label(22.0, y + 11.0, BODY, 13.0, Align::Left, tint(PAPER, 1.0), &f.name);
             bar(ui, rect(22.0, y + 17.0, 170.0, 5.0), f.life / f.max, GREEN, None, 0x4a3f55);
             y += 30.0;
@@ -629,7 +629,7 @@ impl Hud {
         }
         for m in p.men.iter().filter(|m| m.id > 0 && m.alive && !m.gone && m.helper != Some(Helper::Mirage)) {
             let d = (m.pos - me).flat();
-            if d > 34.0 {
+            if d > if m.peer.is_some() { 110.0 } else { 34.0 } {
                 continue;
             }
             let Some([x, y]) = lens.at(m.pos + v3(0., m.height + if m.mount.is_some() { 1.4 } else { 0.3 }, 0.)) else { continue };
@@ -642,10 +642,10 @@ impl Hud {
                 life(ui, x, y - 2.0, m.life / m.max);
             }
             // how far an adventurer has come shows beside the name
-            if m.rival.is_some() && d < 16.0 {
+            if (m.rival.is_some() || m.peer.is_some()) && d < 16.0 {
                 ui.label(x, y - if foe { 26.0 } else { 18.0 }, BODY, 12.0, Align::Mid, tint(0xf0d9a0, 1.0), &format!("{} · level {}", m.cls.name, m.level));
             }
-            ui.label(x, y - if foe { 13.0 } else { 5.0 }, BOLD, 13.0, Align::Mid, tint(if foe { 0xff9b7d } else { 0xdfeaf0 }, 1.0), &m.name);
+            ui.label(x, y - if foe { 13.0 } else { 5.0 }, BOLD, 13.0, Align::Mid, tint(if foe { 0xff9b7d } else if m.peer.is_some() { 0xf3dfa8 } else { 0xdfeaf0 }, 1.0), &m.name);
         }
         if let Some(g) = goal {
             let d = (g - me).flat();

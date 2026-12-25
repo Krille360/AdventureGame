@@ -107,12 +107,17 @@ pub struct Foe {
     /// An alarm that has not reached it yet.
     news: Option<(f32, Who)>,
     pub gone: bool,
+    /// Its number and its group on a server, or nought if it lives only here.
+    pub key: u32,
+    pub group: u32,
+    /// Another player's program moves it. This is what was heard last.
+    pub ghost: Option<Box<online::Ghost>>,
 }
 impl Foe {
     pub fn bare(c: Creature, sort: Sort) -> Foe {
         Foe {
             c, vel: Vec3::ZERO, sort, form: Form::None, look: None, scale: 1.0, holds: "", state: State::Idle, t: 0.0, cds: vec![], wait: 0.0, side: 1.0, arc: 0.6, los: true, eye: 0.0, wit: 0, nerve: 1.0, force: 1.0, tier: 0, camp: "", post: "", facing: 0.0, goal: None, lost: 0.0, blind: 0.0, last: Vec3::ZERO, focus: Who::None, atk: None, fly: None,
-            nimble: 1.0, saw: 0, cried: false, drank: false, sipping: 0.0, tired: 0.0, mend: 0.0, respawn: 95.0, born: 0, deep: false, guardian: false, prowler: false, grudge: false, rally_t: 14.0, rallied: false, leader: false, nav: Nav::default(), step_t: 0.0, scare: Who::None, howl: 0.0, revel: 0.0, prey: 0, hunger: 0.0, turn: 6.0, lair: None, news: None, gone: false,
+            nimble: 1.0, saw: 0, cried: false, drank: false, sipping: 0.0, tired: 0.0, mend: 0.0, respawn: 95.0, born: 0, deep: false, guardian: false, prowler: false, grudge: false, rally_t: 14.0, rallied: false, leader: false, nav: Nav::default(), step_t: 0.0, scare: Who::None, howl: 0.0, revel: 0.0, prey: 0, hunger: 0.0, turn: 6.0, lair: None, news: None, gone: false, key: 0, group: 0, ghost: None,
         }
     }
     pub fn who(&self) -> Who {
@@ -346,7 +351,7 @@ impl Play {
     }
     pub fn rouse(&mut self, i: usize, by: Who, quiet: bool) {
         let f = &self.foes[i];
-        if f.c.dead || f.kind().is_none() || matches!(f.state, State::Fight | State::Flee) || f.state == State::Return && !quiet && f.camp.is_empty() {
+        if f.ghost.is_some() || f.c.dead || f.kind().is_none() || matches!(f.state, State::Fight | State::Flee) || f.state == State::Return && !quiet && f.camp.is_empty() {
             return;
         }
         if self.pos_of(by).is_some_and(|p| self.safe(p)) {
@@ -526,6 +531,9 @@ impl Play {
                 f.c.corpse = if f.c.boss { 90.0 } else { 50.0 };
                 f.respawn = if !f.camp.is_empty() || f.deep || f.born > 0 { 1e9 } else { 95.0 };
                 let (camp, leader, deep) = (f.camp, f.leader, f.deep);
+                if self.net.is_some() && self.foes[i].key != 0 {
+                    self.slain(i, o.src);
+                }
                 if deep {
                     self.deep_death(id);
                 }
@@ -544,7 +552,11 @@ impl Play {
                 }
             }
         }
-        self.on_kill(id, o);
+        // online everyone who did their part has the whole reward, and nobody else has any
+        let c = &self.foes[i].c;
+        if self.net.is_none() || self.foes[i].key == 0 || c.by_me > c.max * 0.05 {
+            self.on_kill(id, Hit { src: if self.is_peer(o.src) { Who::Man(0) } else { o.src }, ..o });
+        }
     }
 
     // ---------- the whole crowd ----------
@@ -624,6 +636,9 @@ impl Play {
         self.fx.pop(p, t, k);
     }
     fn monster(&mut self, i: usize, dt: f32) {
+        if self.foes[i].ghost.is_some() {
+            return self.haunt(i, dt);
+        }
         let hero = self.men[0].pos;
         let far = (self.foes[i].c.pos - hero).flat();
         if self.foes[i].c.dead {
@@ -1142,7 +1157,11 @@ impl Play {
             _ => 0.0,
         }
     }
-    fn begin(&mut self, i: usize, j: usize, m: Mark) {
+    pub(super) fn begin(&mut self, i: usize, j: usize, m: Mark) {
+        // for a ghost it is another program that decides
+        if self.foes[i].ghost.is_some() && !self.wired {
+            return;
+        }
         let k = self.foes[i].kind().unwrap();
         let a = &k.attacks[j];
         let dodges = self.s.f("habit.dodge");
@@ -1175,9 +1194,10 @@ impl Play {
         } else if a.warn {
             self.warn(p, a.reach, t.hit);
         }
+        self.show_attack(i, &t);
         self.foes[i].atk = Some(t);
     }
-    fn attacking(&mut self, i: usize, dt: f32, m: Mark) -> (Vec3, f32) {
+    pub(super) fn attacking(&mut self, i: usize, dt: f32, m: Mark) -> (Vec3, f32) {
         let k = self.foes[i].kind().unwrap();
         let f = &mut self.foes[i];
         let mut t = f.atk.take().unwrap();
@@ -1326,6 +1346,10 @@ impl Play {
         let (p, y, src, r, id, tier, deep, dmg, h) = (f.c.pos, f.c.yaw, f.who(), f.c.r, f.c.id, f.tier, f.deep, a.dmg * f.force, f.c.height);
         let blood = f.kind().unwrap().blood;
         if a.ranged == "summon" {
+            if self.foes[i].ghost.is_some() {
+                return;
+            }
+            let group = self.foes[i].group;
             let (kind, n) = a.brood;
             let kin = self.foes.iter().filter(|e| e.born == id && !e.c.dead).count() as u32;
             self.snd("horn", Some(p), 0.6);
@@ -1347,6 +1371,10 @@ impl Play {
                 e.c.xp /= 4;
                 e.c.gold = 0;
                 e.c.active = true;
+                e.group = group;
+                if group != 0 {
+                    e.key = online::BROOD | (self.net.as_ref().map_or(0, |n| n.me as u32) << 14) | (e.c.id & 0x3fff);
+                }
                 let q = e.c.pos;
                 self.fx.pillar(q, 0.8, 4.0, 0xb48aff, 0.7);
                 self.rouse(j, m.who, true);
@@ -1452,6 +1480,7 @@ impl Play {
     pub fn revive(&mut self, i: usize) {
         let f = &mut self.foes[i];
         f.c.dead = false;
+        f.c.by_me = 0.0;
         f.c.carved = false;
         f.c.hp = f.c.max;
         f.state = State::Idle;
@@ -1615,7 +1644,7 @@ impl Play {
         // those left behind are put away again
         for i in 0..self.foes.len() {
             let f = &self.foes[i];
-            let Some(l) = f.lair else { continue };
+            let Some(l) = f.lair.filter(|l| self.net.is_none() || *l >= LAIRS.len()) else { continue };
             let far = if !f.camp.is_empty() { 235.0 } else if l >= LAIRS.len() { 130.0 } else { 185.0 };
             if (f.c.pos - p).flat() > far && (f.state != State::Fight || f.c.dead) {
                 let d = &mut self.dens[l];
@@ -1634,7 +1663,7 @@ impl Play {
             return;
         }
         let mut near: Vec<(f32, usize)> = Vec::new();
-        for (i, l) in LAIRS.iter().enumerate() {
+        for (i, l) in LAIRS.iter().enumerate().filter(|_| self.net.is_none()) {
             let d = (l.x - p.x).hypot(l.z - p.z);
             if d < if l.camp.is_empty() { 135.0 } else { 175.0 } && !self.dens[i].out && !self.dens[i].gone && self.dens[i].until <= time {
                 near.push((d, i));
@@ -1657,17 +1686,7 @@ impl Play {
             }
             let l = &LAIRS[i];
             let j = self.spawn(l.kind, l.x, l.z, l.tier);
-            let f = &mut self.foes[j];
-            f.lair = Some(i);
-            if !l.camp.is_empty() {
-                f.camp = l.camp;
-                f.post = l.post;
-                f.facing = l.facing;
-                f.c.yaw = l.yaw;
-                if !l.name.is_empty() {
-                    f.c.name = l.name.into();
-                }
-            }
+            self.foes[j].settle(i);
         }
         // camps fill up again when one has been away long enough
         let age = self.s.get("age");
@@ -1690,6 +1709,27 @@ impl Play {
     }
 }
 impl Foe {
+    /// It lives here, with whatever belongs to the place.
+    pub(super) fn settle(&mut self, i: usize) {
+        let l = &LAIRS[i];
+        self.lair = Some(i);
+        if !l.camp.is_empty() {
+            self.camp = l.camp;
+            self.post = l.post;
+            self.facing = l.facing;
+            self.c.yaw = l.yaw;
+            if !l.name.is_empty() {
+                self.c.name = l.name.into();
+            }
+        }
+    }
+    /// Another program moves it from now on, or this one does again.
+    pub(super) fn haunted(&mut self, g: Option<online::Ghost>) {
+        self.atk = None;
+        self.fly = None;
+        self.news = None;
+        self.ghost = g.map(Box::new);
+    }
     fn squash_down(&mut self, dt: f32) {
         self.sipping = self.sipping.max(0.0);
         let _ = dt;

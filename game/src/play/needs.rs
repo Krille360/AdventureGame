@@ -118,7 +118,7 @@ pub fn hue(rank: &str) -> u32 {
 }
 
 impl Play {
-    fn weather_turns(&mut self, kind: usize, quiet: bool) {
+    pub(super) fn weather_turns(&mut self, kind: usize, quiet: bool) {
         let left = self.rng.range(SKIES[kind].t[0], SKIES[kind].t[1]);
         let k = &mut self.sky;
         (k.kind, k.left) = (kind, left);
@@ -144,6 +144,10 @@ impl Play {
         self.sky.inside = deep || hall_at(p.x, p.z).is_some();
         self.sky.snow = !deep && (b == Biome::Snow || p.y > 34.0);
         self.sky.left -= dt;
+        if self.net.is_some() {
+            // the server decides when the weather turns
+            self.sky.left = self.sky.left.max(1.0);
+        }
         if self.sky.left < 0.0 {
             let next = SKIES[self.sky.kind].next;
             let mut r = self.rng.f() * next.iter().map(|n| n.1).sum::<f32>();

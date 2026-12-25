@@ -369,7 +369,7 @@ impl Play {
         }
         let Sort::Dragon(d) = &f.sort else { return None };
         let mut best = (-1e9, Who::None);
-        for m in self.men.iter().filter(|m| m.alive && m.hidden <= 0.0) {
+        for m in self.men.iter().filter(|m| m.alive && m.hidden <= 0.0 && m.peer.is_none()) {
             let w = m.who();
             let v = d.threat.get(&w).copied().unwrap_or(0.0) / f.c.max * 60.0 - (m.pos - f.c.pos).flat() * 0.5 + if m.life < m.max * 0.35 { 6.0 } else { 0.0 } + if m.playing(&EAT) { 14.0 } else { 0.0 } + if f.focus == w { 3.0 } else { 0.0 };
             if v > best.0 {
@@ -429,7 +429,7 @@ impl Play {
         let mut speed = 0.0;
         let m = self.wyrm_target(i);
         let near = m.is_some_and(|m| self.in_reach(i, m.pos));
-        let any = self.men.iter().filter(|m| m.alive).map(|m| m.pos).collect::<Vec<_>>().into_iter().any(|p| self.in_reach(i, p));
+        let any = self.men.iter().filter(|m| m.alive && m.peer.is_none()).map(|m| m.pos).collect::<Vec<_>>().into_iter().any(|p| self.in_reach(i, p));
         let r = [self.rng.f(), self.rng.f(), self.rng.f()];
         let p = self.foes[i].c.pos;
         let d = self.d(i);

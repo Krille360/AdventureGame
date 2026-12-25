@@ -15,6 +15,7 @@ The JavaScript version (`eldoria-3`) is the reference. Everything in its list of
 - Foliage in front of the hero opens up, so that the camera always sees them.
 - Saves from the browser version cannot be read. There are no accounts or passwords: heroes lie in a folder on the computer.
 - Touch controls are left out.
+- Playing online is new: see [docs/server.md](docs/server.md).
 
 ## Known flaws
 

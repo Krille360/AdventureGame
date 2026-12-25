@@ -232,6 +232,9 @@ impl Play {
             self.men.retain(|f| f.id != id);
             return;
         }
+        if self.net.is_some() {
+            return self.tell("Sora stays at home while you play online.");
+        }
         let level = self.s.level();
         let id = self.recruit("Sora", cls, level, 0.0, 0.0);
         let p = self.men[0].pos;
@@ -525,6 +528,10 @@ impl Play {
         }
         for id in self.men.iter().skip(1).map(|f| f.id).collect::<Vec<_>>() {
             if !self.men.iter().any(|f| f.id == id) {
+                continue;
+            }
+            if self.m(id).peer.is_some() {
+                self.remote(id, dt);
                 continue;
             }
             let f = self.mm(id);

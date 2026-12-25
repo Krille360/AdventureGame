@@ -1,5 +1,7 @@
 [workspace]
-members = ["engine", "game"]
+members = ["engine", "game", "net", "server"]
+# so that `cargo run` starts the game
+default-members = ["game"]
 resolver = "2"
 
 [workspace.package]

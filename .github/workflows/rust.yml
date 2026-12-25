@@ -2,9 +2,9 @@ name: Eldoria in Rust
 
 on:
   push:
-    branches: [rust]
+    branches: [rust, server]
   pull_request:
-    paths: ['engine/**', 'game/**', 'Cargo.*', '.github/workflows/rust.yml']
+    paths: ['engine/**', 'game/**', 'net/**', 'server/**', 'Cargo.*', '.github/workflows/rust.yml']
   workflow_dispatch:
 
 permissions:
@@ -16,14 +16,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, file: eldoria.exe, name: Eldoria-Windows }
-          - { os: ubuntu-22.04, file: eldoria, name: Eldoria-Linux }
+          - { os: windows-latest, file: eldoria.exe, server: eldoria-server.exe, name: Eldoria-Windows }
+          - { os: ubuntu-22.04, file: eldoria, server: eldoria-server, name: Eldoria-Linux }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo test --release
-      - run: cargo build --release
+      - run: cargo test --release --workspace
+      - run: cargo build --release --workspace
       - name: Smoke test archery and both camera directions in software OpenGL
         if: runner.os == 'Linux'
         env:
@@ -59,10 +59,20 @@ jobs:
           say Release
           END
           timeout 240 xvfb-run -a -s '-screen 0 1024x768x24' target/release/eldoria --demo smoke.txt
+      - name: The server starts, answers and stops
+        shell: bash
+        run: |
+          (sleep 3; echo list; echo stop) | target/release/${{ matrix.server }} --dir server-test --port 4811 | tee server.log
+          grep -q '0 of 16 players' server.log
+          test -s server-test/world.txt
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}
           path: target/release/${{ matrix.file }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}-Server
+          path: target/release/${{ matrix.server }}
 
   release:
     if: github.event_name == 'push' && github.ref == 'refs/heads/rust'

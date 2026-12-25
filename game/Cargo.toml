@@ -7,3 +7,4 @@ rust-version.workspace = true
 
 [dependencies]
 ink = { path = "../engine" }
+wire = { path = "../net" }

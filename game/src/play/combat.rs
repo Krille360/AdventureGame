@@ -289,6 +289,9 @@ impl Play {
         if f.owner == a.id && f.helper.is_some() || a.owner == f.id && a.helper.is_some() {
             return true;
         }
+        if self.duels() && (f.peer.is_some() && (a.id == 0 || a.peer.is_some()) || a.peer.is_some() && f.id == 0) {
+            return false;
+        }
         a.rogue == Who::None && f.rogue == Who::None
     }
     /// Walk each collection once. Aim and projectiles need positions as well
@@ -313,7 +316,7 @@ impl Play {
             let hostile = !normal || !self.friends(f,a);
             let valid = match f.rogue {
                 Who::None => hostile || fair && a.helper.is_none() &&
-                    (f.target == a.who() || a.rival.is_some() && quiet),
+                    a.peer.is_none() && (f.target == a.who() || a.rival.is_some() && quiet),
                 Who::Man(t) => a.id == t || a.helper.is_some() && a.owner == t ||
                     a.rogue == Who::None && a.rival.is_none() && t == 0 && self.bout.is_none(),
                 _ => false,
@@ -503,9 +506,14 @@ impl Play {
     pub fn stagger(&mut self, w: Who, t: f32) {
         match w {
             Who::Foe(i) => {
+                let mut far = None;
                 if let Some(f) = self.foes.iter_mut().find(|f| f.c.id == i) {
                     f.c.st.stun = f.c.st.stun.max(t * if f.c.boss { 0.4 } else { 1.0 });
                     f.interrupt();
+                    far = f.ghost.is_some().then_some((f.key, f.group));
+                }
+                if let Some((key, group)) = far {
+                    self.outbox.push(wire::Say::Stagger { key, group, secs: t });
                 }
             }
             Who::Folk(_) => {
@@ -525,8 +533,17 @@ impl Play {
     }
     /// Damage reaches anyone. Gives how much it did.
     pub fn take(&mut self, w: Who, n: f32, o: Hit) -> Option<f32> {
+        // what another player's skills do here is only for show: the damage comes over the wire
+        if self.is_peer(o.src) && !self.wired && !(self.duels() && w == Who::Man(0)) {
+            return None;
+        }
         if let Who::Man(i) = w {
             return self.take_man(i, n, o);
+        }
+        if let Who::Foe(i) = w {
+            if self.foe(i).is_some_and(|f| f.ghost.is_some()) {
+                return self.hit_ghost(i, n, o);
+            }
         }
         let mut n = n;
         // the ones who can fence meet some blows from the front
@@ -534,6 +551,8 @@ impl Play {
         n *= guard;
         let committed = matches!(w, Who::Foe(id) if self.foes.iter().any(|f| f.c.id == id && f.atk.is_some()));
         let resist = guard < 1.0 || (committed && !o.heavy && o.stun < 0.4);
+        // online, what companions do counts as the hero's part
+        let mine = self.net.is_some() && matches!(o.src, Who::Man(i) if self.m(i).mate.is_some());
         let power = self.power_of(0);
         let time = self.time;
         let c = self.creature(w)?;
@@ -555,7 +574,7 @@ impl Play {
         let n = (n * (1.0 - c.armor)).round().max(1.0);
         c.hp -= n;
         c.last_hit = time;
-        if o.src == Who::Man(0) {
+        if o.src == Who::Man(0) || mine {
             c.by_me += n;
         }
         let _ = power;
@@ -636,6 +655,7 @@ impl Play {
     }
     /// The slow damage of fire and acid, and stars around a dazed head.
     pub fn smoulder(&mut self, w: Who, dt: f32) {
+        let ghost = matches!(w, Who::Foe(i) if self.foe(i).is_some_and(|f| f.ghost.is_some()));
         let power = self.power_of(0);
         let r = self.rng.f();
         let Some(c) = self.creature(w) else { return };
@@ -653,7 +673,7 @@ impl Play {
             if r < dt * 9.0 {
                 self.fx.puff(p + v3(0., h * 0.5, 0.), colours, Cloud { n: 1, size: 0.22 + wide * 0.1, spread: wide * 0.6, rise: 2.0, ..Default::default() });
             }
-            if due {
+            if due && !ghost {
                 self.take(w, (max * k * 0.3).min(7.0 * power), Hit { dot: true, src: Who::Man(0), ..Default::default() });
                 if self.creature(w).is_none_or(|c| c.dead) {
                     return;

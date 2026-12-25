@@ -1,0 +1,6 @@
+[package]
+name = "wire"
+description = "What Eldoria and its server say to each other. No dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true

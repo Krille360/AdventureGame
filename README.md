@@ -29,6 +29,16 @@ The finished program is a single file, `target/release/eldoria` or `eldoria.exe`
 
 Heroes and settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. If the game stops with an error, the reason is in `crash.txt` in the same folder.
 
+## Play online
+
+Start the server on a computer that the others can reach, Windows or Linux:
+
+```sh
+cargo run --release -p eldoria-server
+```
+
+Then choose **Play Online** beside a hero on the title page and write the server's address. **Singleplayer** starts the same hero alone, without any server. [docs/server.md](docs/server.md) has the settings, ports, and what is shared between players.
+
 ## Controls
 
 | Key | |
@@ -44,6 +54,7 @@ Heroes and settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/sh
 | `I` `K` `B` `J` `P` `M` | stats, skills, bag, journal, party, map |
 | Wheel | camera distance |
 | `F11` / `Esc` | full screen / menu |
+| `Enter` / `Tab` | online: chat / who is here |
 
 Two can play at one keyboard: open Party and choose a class for Sora, who uses the arrow keys, `K`, `L`, `O`, `U` and `I`. `O` moves to `8` for the first player, and the screen divides when you part ways.
 
@@ -64,6 +75,7 @@ If the game runs slowly, lower **Sharpness** in the menu: it draws the picture i
   - `sculpt.rs` turns distance formulas into triangles. A body is one formula. A garment is the same formula a little farther out, cut where the cloth ends, so there are no seams between body parts and clothes follow the body exactly.
   - `render.rs` and `shaders/` draw shadows, light in two tones, sky and water, and lay the ink lines from depth, direction and part.
   - `paint.rs`, `font.rs`, `ui.rs` and `audio.rs` draw faces and letters, read TrueType, build menus and mix sound.
+- `net/` (`wire`) is what the game and the server say to each other, and `server/` is the server.
 - `game/` is Eldoria.
   - `actors/` holds bones, bodies, faces, hair, outfits, movements, and the cloth and hair that hang by their own weight.
   - `world/` holds the continent and everything built on it. `assets/*.bin`, `world/data.rs`, `play/data.rs` and `actors/clips.rs` were written from the JavaScript original by the scripts in `tools/`, so houses, monsters and numbers are the same.
@@ -71,7 +83,7 @@ If the game runs slowly, lower **Sharpness** in the menu: it draws the picture i
   - `lobby.rs` is the title page and the creator, `app.rs` holds it all together.
 
 ```sh
-cargo test                                           # maths, shapes, saves, and that the ground is where it was
+cargo test --workspace                               # maths, shapes, saves, and that the ground is where it was
 cargo run --release -- --view out.ppm 0 40 3.14 11   # a picture of a place: x z direction hour
 cargo run --release -- --lab out.ppm o=0,1,2 view=bust yaw=0.4   # figures on a workbench
 cargo run --release -- --demo script.txt             # play by itself from a list of instructions

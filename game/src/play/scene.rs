@@ -392,7 +392,7 @@ impl Play {
                 s.fixed.push(still(self.a.mesh(&name, 0), grip, p.pos, 2.5));
             }
         }
-        let tier = if f.id == 0 { self.s.gear(f.cls.id, 'w') } else { (f.level as usize / 5).min(13) };
+        let tier = if f.id == 0 { self.s.gear(f.cls.id, 'w') } else if f.peer.is_some() { f.tiers[0] } else { (f.level as usize / 5).min(13) };
         let riding = f.mount.is_some();
         let busy = !f.tool.is_empty() || !f.eats.is_empty();
         arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: !busy && !riding && (f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0), held: !riding && !busy });

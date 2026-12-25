@@ -99,10 +99,10 @@ impl Settings {
     }
 }
 
-fn label(ui: &mut Ui, x: f32, y: f32, t: &str, col: u32) {
+pub(super) fn label(ui: &mut Ui, x: f32, y: f32, t: &str, col: u32) {
     ui.text(x, y, BOLD, 15., Align::Left, tint(col, 1.), t);
 }
-fn button(ui: &mut Ui, r: Rect, name: &str, selected: bool, primary: bool) -> bool {
+pub(super) fn button(ui: &mut Ui, r: Rect, name: &str, selected: bool, primary: bool) -> bool {
     let over = ui.over(r);
     let bg = if primary { if over { 0x852838 } else { RED } } else if selected { INK } else if over { 0xf9dca4 } else { PAPER2 };
     let fg = if selected || primary { PAPER } else { INK };
@@ -125,7 +125,7 @@ fn adjust(ui: &mut Ui, r: Rect, id: u64, title: &str, v: &mut f32, value: &str) 
     ui.text(r.x + r.w, r.y + 23., BOLD, 14., Align::Right, tint(MUTED, 1.), value);
     ui.slider(id, rect(r.x + 201., r.y + 8., r.w - 278., 20.), v, tint(RED, 1.), tint(0xcbbd9f, 1.))
 }
-fn panel(ui: &mut Ui, w: f32, h: f32, title: &str) -> Rect {
+pub(super) fn panel(ui: &mut Ui, w: f32, h: f32, title: &str) -> Rect {
     let r = rect((ui.w - w) * 0.5, (ui.h - h) * 0.5, w, h);
     ui.fill(rect(0., 0., ui.w, ui.h), tint(0x161426, 0.56));
     card(ui, r);
@@ -168,7 +168,7 @@ impl App {
             if cancel || button(ui, rect(r.x, r.y + 252., r.w, 44.), "Cancel", true, false) { p.back(); }
             return;
         }
-        let r = panel(ui, 438., 550., "Paused");
+        let r = panel(ui, 438., 550., if p.net.is_some() { "Online" } else { "Paused" });
         ui.text(r.x, r.y + 87., HEAD_F, 20., Align::Left, tint(INK, 1.), &p.s.name);
         ui.text(r.x + r.w, r.y + 85., BOLD, 14., Align::Right, tint(MUTED, 1.), &format!("Level {}", p.s.level()));
         let row = |i: f32| rect(r.x, r.y + 111. + i * 64., r.w, 54.);
@@ -186,7 +186,7 @@ impl App {
             if Self::save_game(p) { p.quit = true; } else { self.save_note = "Unable to save right now"; }
         }
         if button(ui, rect(r.x + half + 8., r.y + 382., half, 40.), "Retire hero", false, false) { p.go(Page::Retire); }
-        let note = if self.save_note.is_empty() { "Esc   /   Resume game" } else { self.save_note };
+        let note = if self.save_note.is_empty() && p.net.is_some() { "The world goes on while you are here" } else if self.save_note.is_empty() { "Esc   /   Resume game" } else { self.save_note };
         ui.text(r.x + r.w * 0.5, r.y + 466., BOLD, 15., Align::Mid, tint(MUTED, 1.), note);
     }
 pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>) -> bool {

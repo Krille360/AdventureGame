@@ -1,0 +1,9 @@
+[package]
+name = "eldoria-server"
+description = "The place where players of Eldoria meet"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+wire = { path = "../net" }

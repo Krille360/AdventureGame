@@ -917,6 +917,10 @@ impl Play {
     }
     fn assault_by(&mut self, src: Who, victim: Who, n: f32) {
         let Who::Man(by) = src else { return };
+        // what other players do is judged where they sit
+        if self.is_peer(src) || self.is_peer(victim) {
+            return;
+        }
         let time = self.time;
         match victim {
             Who::Folk(id) => {
