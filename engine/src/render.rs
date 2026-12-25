@@ -282,10 +282,9 @@ fn seen(pl: &[[f32; 4]; 6], c: Vec3, r: f32) -> bool {
 impl Renderer {
     pub fn new(w: u32, h: u32) -> Renderer {
         let vs = include_str!("shaders/scene.vert");
-        let fs = format!("{COMMON}{}", include_str!("shaders/scene.frag"));
         let full = include_str!("shaders/full.vert");
         let kinds = ["", "#define SKIN\n", "#define INST\n"];
-        let [fixed, figure, crowd] = kinds.map(|d| Program::new("scene", &format!("{d}{vs}"), &fs));
+        let [fixed, figure, crowd] = Self::surfaces(Graphics::default());
         let dark = kinds.map(|d| Program::new("shadow", &format!("{d}{vs}"), include_str!("shaders/shadow.frag")));
         let quad = [v3(-1., -1., 0.), v3(1., -1., 0.), v3(1., 1., 0.), v3(-1., 1., 0.)];
         let (scene, mid) = Self::targets(w, h);
@@ -318,12 +317,23 @@ impl Renderer {
             count: Default::default(),
         }
     }
+    /// The shaders for everything solid, with only what this level of quality needs in them. What is left out costs nothing.
+    fn surfaces(g: Graphics) -> [Program; 3] {
+        let vs = include_str!("shaders/scene.vert");
+        let level = format!("const float uLighting={}., uSurfaces={}., uWater={}.;\n", g.lighting, g.surfaces, g.water);
+        let fs = format!("{COMMON}{level}{}", include_str!("shaders/scene.frag"));
+        ["", "#define SKIN\n", "#define INST\n"].map(|d| Program::new("scene", &format!("{d}{vs}"), &fs))
+    }
     fn shadow_map(size: u32) -> Target {
         Target::new(vec![], Some(Texture::new(size, size, Kind::Depth, None, true, false).compare()))
     }
     pub fn configure(&mut self, graphics: Graphics) {
         if self.shadow.w != graphics.shadow_size() {
             self.shadow = Self::shadow_map(graphics.shadow_size());
+        }
+        let level = |g: Graphics| (g.lighting, g.surfaces, g.water);
+        if level(self.graphics) != level(graphics) {
+            [self.fixed, self.figure, self.crowd] = Self::surfaces(graphics);
         }
         self.graphics = graphics;
     }
@@ -475,8 +485,10 @@ impl Renderer {
         self.shadow.depth.as_ref().unwrap().bind(0);
         for p in [&self.fixed, &self.figure, &self.crowd] {
             Self::light(p, e, cam.eye);
-            p.float("uLighting", gfx.lighting as f32).float("uShadows", shadows as f32)
-                .float("uSurfaces", gfx.surfaces as f32).float("uWater", gfx.water as f32);
+            p.float("uShadows", shadows as f32);
+            if std::ptr::eq(p, &self.figure) {
+                p.float("uSurfaces", gfx.surfaces as f32);
+            }
             p.int("uShadow", 0).int("uFace", 1).mat("uShadowMat", &sv).float("uWet", e.wet).float("uRain", e.rain);
             let mut l = [[0f32; 4]; 8];
             l.iter_mut().zip(&e.lamps).for_each(|(a, b)| *a = *b);

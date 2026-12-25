@@ -34,7 +34,7 @@ fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f3
         let c = v3(q[0], q[1], q[2]);
         // a darker core, so that no sky shows through
         let core = if fine { 0.74 } else { 0.80 };
-        b.ball(c, v3(q[3] * core, q[3] * core * flat, q[3] * core), hex(if fine { 0x565656 } else { 0x6a6a6a }), mat::LEAVES, if fine { 9 } else { 5 });
+        b.ball(c, v3(q[3] * core, q[3] * core * flat, q[3] * core), hex(if fine { 0x565656 } else { 0x6a6a6a }), mat::LEAVES, if fine { 9 } else if leaves < 300 { 3 } else { 5 });
         for _ in 0..(leaves as f32 * q[3] * q[3] / total) as usize {
             let (u, a) = (r.range(-0.75, 1.0), r.f() * TAU);
             let k = (1.0 - u * u).sqrt();

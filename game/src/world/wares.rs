@@ -78,7 +78,7 @@ fn leaf(b: &mut Builder, at: Vec3, yaw: f32, l: f32, w: f32, c: Rgb, care: Care)
 }
 /// One fruit of a sort, resting on its lower side, about as large as `r`.
 pub fn fruit(b: &mut Builder, sort: usize, r: f32, seed: f32, care: Care) {
-    let (n, sides) = (pick(care, [4, 9, 16]), pick(care, [5, 12, 24]));
+    let (n, sides) = (pick(care, [4, 8, 16]), pick(care, [5, 11, 24]));
     let own = 0.94 + 0.10 * (seed * 7.3).sin();
     let blush = seed * 5.0;
     match sort {
@@ -129,7 +129,7 @@ pub fn fruit(b: &mut Builder, sort: usize, r: f32, seed: f32, care: Care) {
         }
         // a bunch of grapes, lying down
         _ => {
-            let (n, k) = (pick(care, [7, 24, 34]), pick(care, [3, 6, 10]));
+            let (n, k) = (pick(care, [6, 16, 32]), pick(care, [3, 4, 8]));
             let c = if (seed * 3.0).sin() > 0.0 { hex(0x6a2f5a) } else { hex(0x9aae4a) };
             for i in 0..n {
                 let t = i as f32 / n as f32;
@@ -171,7 +171,7 @@ pub fn vegetable(b: &mut Builder, sort: usize, r: f32, seed: f32, care: Care) {
             for i in 0..pick(care, [0, 6, 9]) {
                 // outer leaves, open at the top and curling away from the head
                 let a = i as f32 * 2.39996 + seed;
-                let k = pick(care, [2, 5, 10]);
+                let k = pick(care, [2, 4, 10]);
                 let f = |u: f32, v: f32| {
                     let (x, up) = ((u - 0.5) * 1.9 * (v * PI * 0.62 + 0.35).sin(), -1.25 + v * 2.05);
                     let out = r * (1.03 + 0.30 * v * v * v + 0.07 * (u * 21.0 + i as f32).sin() * v);
@@ -491,13 +491,13 @@ pub fn flask(b: &mut Builder, r: f32, c: Rgb, care: Care) {
 pub fn blossoms(b: &mut Builder, c: Rgb, seed: f32, care: Care) {
     let green = hex(0x5f8f45);
     if care == 0 {
-        b.next().ball(v3(0., 0.02, 0.), v3(0.15, 0.12, 0.15), green, mat::PLAIN, 4);
-        b.next().ball(v3(0.02, 0.09, 0.02), v3(0.11, 0.075, 0.11), c, mat::PLAIN, 4);
+        b.next().ball(v3(0., 0.02, 0.), v3(0.15, 0.12, 0.15), green, mat::PLAIN, 3);
+        b.next().ball(v3(0.02, 0.09, 0.02), v3(0.11, 0.075, 0.11), c, mat::PLAIN, 3);
         return;
     }
     let mut r = Rng::new((seed.abs() * 977.0) as u32 | 1);
     b.next().ball(v3(0., -0.025, 0.), v3(0.092, 0.070, 0.092), green.lit(0.42), mat::PLAIN, pick(care, [4, 6, 8]));
-    for i in 0..pick(care, [0, 30, 64]) {
+    for i in 0..pick(care, [0, 20, 64]) {
         let a = i as f32 * 2.39996;
         let u = -0.55 + 1.50 * r.f();
         let d = v3(a.sin() * (1.0 - u * u).sqrt(), u, a.cos() * (1.0 - u * u).sqrt());
@@ -567,11 +567,13 @@ pub fn stall(trade: Trade, seed: u32, care: Care) -> Builder {
             let x = (k as f32 - 2.0) * 0.61;
             b.push(Mat4::trs(v3(x, 0.10, 0.02), Quat::axis(v3(1., 0., 0.), 0.17), Vec3::ONE));
             crate_(b, 0.56, 0.78, 0.13);
+            // bunches are larger than single fruit
+            let (across, deep) = if trade == Trade::Fruit && k == 4 { (3, 3) } else { (across, deep) };
             for layer in 0..2 {
                 let (nx, nz) = (across - layer, deep - layer);
                 for i in 0..nx {
                     for j in 0..nz {
-                        if care == 0 && layer == 0 && i > 0 && j > 0 && i < nx - 1 && j < nz - 1 {
+                        if care < 2 && layer == 0 && i > 0 && j > 0 && i < nx - 1 && j < nz - 1 {
                             continue;
                         }
                         let (px, pz) = ((i as f32 - (nx - 1) as f32 * 0.5) * 0.49 / across as f32, (j as f32 - (nz - 1) as f32 * 0.5) * 0.70 / deep as f32);
@@ -925,4 +927,30 @@ pub fn held(name: &str, care: Care) -> Option<Held> {
         _ => return None,
     };
     Some(Held { mesh: b, handle, top, rim })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A stall is one of many things in sight. Nobody should have to pay for grapes with their frame rate.
+    #[test]
+    fn stalls_and_flowers_stay_affordable() {
+        for trade in [Trade::Fruit, Trade::Greens, Trade::Fish, Trade::Bread, Trade::Cheese, Trade::Cloth, Trade::Pots, Trade::Flasks, Trade::Leather, Trade::Flowers, Trade::Stew] {
+            let n = [0, 1, 2].map(|care| stall(trade, 7, care).idx.len() / 3);
+            println!("{trade:?} {n:?}");
+            assert!(n[0] < 13_000 && n[1] < 48_000 && n[2] < 260_000, "{trade:?} has {n:?} triangles");
+        }
+        let n = [0, 1, 2].map(|care| {
+            let mut b = Builder::new();
+            blossoms(&mut b, hex(0xd9737c), 1.0, care);
+            b.idx.len() / 3
+        });
+        println!("blossoms {n:?}");
+        assert!(n[0] < 90 && n[1] < 900);
+        for name in ["apple", "pear", "orange", "plum", "grapes", "carrot", "cabbage", "onion", "bread", "cheese", "slice", "fish", "meat", "skewer", "egg", "dumpling", "riceball", "leaf", "bowl", "mug", "jug", "mushroom", "waterskin", "bottle"] {
+            let h = held(name, 1).unwrap_or_else(|| panic!("nothing to hold for {name}"));
+            assert!(h.handle > 0.005 && h.handle < 0.05 && h.top > 0.0 && h.top < 0.25, "{name}");
+            assert!(h.mesh.verts.iter().all(|v| v.pos.len().is_finite() && v.pos.len() < 0.4), "{name} has corners far away");
+        }
+    }
 }

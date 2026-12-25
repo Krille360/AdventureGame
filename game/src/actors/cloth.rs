@@ -114,6 +114,29 @@ impl Shell {
     }
 }
 
+/// Directions around a skirt that are told apart.
+const COVER: usize = 72;
+/// Heights and reach of a skirt in every direction, from its waist down.
+pub struct Cover {
+    rows: Vec<Vec<(f32, f32)>>,
+}
+impl Cover {
+    /// How far down the skirt a place under it lies, from 0 at the waist to 1 at the hem. `p` is seen from the hips.
+    pub fn over(&self, p: Vec3) -> Option<f32> {
+        let any = &self.rows[0];
+        if p.y > any[0].0 + 0.03 || p.y < any[any.len() - 1].0 - 0.03 {
+            return None;
+        }
+        let l = &self.rows[(((p.x.atan2(p.z) + PI) / TAU * COVER as f32) as usize).min(COVER - 1)];
+        let r = (1..l.len()).find(|&r| l[r].0 <= p.y)?;
+        if p.y > l[0].0 {
+            return None;
+        }
+        let ((y0, r0), (y1, r1)) = (l[r - 1], l[r]);
+        let t = (y0 - p.y) / (y0 - y1).max(1e-5);
+        (p.flat() < lerp(r0, r1, t) - 0.002).then(|| (r as f32 - 1.0 + t) / (l.len() - 1) as f32)
+    }
+}
 /// A skirt, a cape or a scarf: columns of points hanging from a line on the body.
 pub struct Drape {
     cols: usize,
@@ -203,28 +226,20 @@ impl Drape {
         }
         if all < 0.05 { p } else { p + back * (sum / all + gap).clamp(0.0, 0.16) }
     }
-    /// How far below its waist and inside its cloth a place on the body lies when nothing moves: from 0 at the waist
-    /// to 1 at the hem, or nothing if the skirt does not cover it.
-    pub fn covers(&self, p: Vec3, hip: f32) -> Option<f32> {
+    /// The skirt as it hangs at rest, for finding out what it covers.
+    pub fn cover(&self) -> Option<Cover> {
         if self.kind != Kind::Skirt || !self.closed {
             return None;
         }
         let (w, h) = (self.cols, self.rows);
-        let y = p.y - hip;
-        let a = p.x.atan2(p.z);
-        // the column that hangs in that direction
-        let c = (0..w).min_by(|a_, b_| {
-            let f = |c: usize| { let q = self.rest[(h - 1) * w + c]; let d = (q.x.atan2(q.z) - a).abs(); d.min(TAU - d) };
-            f(*a_).total_cmp(&f(*b_))
-        })?;
-        let at = |r: usize| self.rest[r * w + c];
-        let r = (1..h).find(|&r| at(r).y <= y)?;
-        if y > at(0).y {
-            return None;
-        }
-        let t = (at(r - 1).y - y) / (at(r - 1).y - at(r).y).max(1e-5);
-        let out = at(r - 1).lerp(at(r), t).flat();
-        (p.flat() < out - 0.002).then(|| (r as f32 - 1.0 + t) / (h - 1) as f32)
+        let hem = |c: usize| { let q = self.rest[(h - 1) * w + c]; q.x.atan2(q.z) };
+        let rows = (0..COVER).map(|i| {
+            let a = (i as f32 + 0.5) / COVER as f32 * TAU - PI;
+            let off = |c: usize| { let d = (hem(c) - a).abs(); d.min(TAU - d) };
+            let c = (0..w).min_by(|p, q| off(*p).total_cmp(&off(*q))).unwrap_or(0);
+            (0..h).map(|r| { let q = self.rest[r * w + c]; (q.y, q.flat()) }).collect()
+        }).collect();
+        Some(Cover { rows })
     }
     pub fn tail_opening(&mut self, radius: f32) {
         // Cut both faces in the rest pose. Keep the same opening while the cloth moves.

@@ -1,5 +1,5 @@
 in vec3 vPos, vNorm, vLocal;
-uniform float uLighting, uShadows, uSurfaces, uWater;
+uniform float uShadows; // uLighting, uSurfaces and uWater are constants: each level of quality has shaders of its own
 in vec4 vCol;
 in vec2 vUv, vAt;
 flat in float vMat, vPart;
@@ -94,9 +94,9 @@ void main(){
   float range=length(vPos-uEye);
   float quality=min(uSurfaces/3.,1.);
   float detail=quality*(1.-smoothstep(12.,56.+14.*uSurfaces,range));
-  // Ultra and Extreme: what is close by has hollows, grain and wear of its own.
+  // From High up, what is close by has grain and wear of its own. Ultra and Extreme look further, and into the hollows.
   float fine=clamp(uSurfaces-4.,0.,2.);
-  float close=fine>0.?1.-smoothstep(5.+6.*fine,12.+9.*fine,range):0.;
+  float close=uSurfaces>3.5?1.-smoothstep(5.+6.*fine,12.+9.*fine,range):0.;
   float inset=1.,wax=0.,polish=60.;
   bool own=vAt.x>-127.;
   vec2 wall=projectPlane(vPos,n);
@@ -195,7 +195,7 @@ void main(){
         n=normalize(n+detail*vec3(bevel.x,0.,bevel.y)*.65*(1.-grout));
         c*=1.+detail*(.12*((noise(p*16.)-.5)*visible(p*16.))+.07*dot(bevel,uSun.xz));
       }
-      if(close>0.&&up0>.7){
+      if(close>0.&&fine>0.&&up0>.7){
         // Follow the look down between the stones until it meets something.
         vec3 flat_=c; vec3 whole=normalize(vNorm);
         vec2 q0=p*1.25+bw*.25; float deep=(.040+.014*fine)*close;
@@ -335,21 +335,23 @@ void main(){
     vec3 w=mod(vPos,64.); float near=1.-smoothstep(4.,14.,range),more=near*step(2.5,uSurfaces);
     if(vMat==29.){ // waxed skin, with a bloom on it and small pale dots
       wax=.42; polish=70.;
-      if(more>0.){ c*=1.+more*.16*(noise3(w*34.)-.5);
+      if(uSurfaces>2.5&&more>0.){ c*=1.+more*.16*(noise3(w*34.)-.5);
         if(fine>0.) c=mix(c,c*1.18+.05,close*.55*smoothstep(.74,.84,noise3(w*330.))*visible(w.xy*200.)); }
     } else if(vMat==30.){ // pores
       wax=.10; polish=18.;
-      if(more>0.){ float h=noise3(w*260.),a=visible(w.xy*170.); c*=1.+more*(.16*(h-.5)*a+.14*(noise3(w*41.)-.5)); if(fine>0.) n=dent(n,h*.0011,close*a); }
+      if(uSurfaces>2.5&&more>0.){ float h=noise3(w*260.),a=visible(w.xy*170.); c*=1.+more*(.16*(h-.5)*a+.14*(noise3(w*41.)-.5)); if(fine>0.) n=dent(n,h*.0011,close*a); }
     } else if(vMat==31.){ // wet scales
       wax=.80; polish=44.;
-      if(more>0.){ float h=noise3(w*210.),a=visible(w.xy*140.); c*=1.+more*.20*(h-.5)*a; if(fine>0.){ c+=close*.05*sin(h*9.+vec3(0.,2.1,4.2)); n=dent(n,h*.0010,close*a); } }
+      if(uSurfaces>2.5&&more>0.){ float h=noise3(w*210.),a=visible(w.xy*140.); c*=1.+more*.20*(h-.5)*a; if(fine>0.){ c+=close*.05*sin(h*9.+vec3(0.,2.1,4.2)); n=dent(n,h*.0010,close*a); } }
     } else if(vMat==32.){ // crust, with flour left on it
-      if(more>0.){ float h=noise3(w*46.),m=noise3(w*120.); c*=1.+more*(.26*(h-.5)+.14*(m-.5));
+      if(uSurfaces>2.5&&more>0.){ float h=noise3(w*46.),m=noise3(w*120.); c*=1.+more*(.26*(h-.5)+.14*(m-.5));
         if(fine>0.){ c=mix(c,vec3(.93,.88,.78),close*.34*smoothstep(.56,.78,noise3(w*27.+5.))*smoothstep(-.1,.7,n.y)); n=dent(n,h*.0050+m*.0014,close); } }
       wax=.05; polish=9.;
     } else if(vMat==33.){ // glaze that ran a little
-      wax=.70; polish=90.; if(more>0.) c*=1.+more*.16*(noise3(w*vec3(29.,9.,29.))-.5);
-    } else if(vMat==34.){ // bark
+      wax=.70; polish=90.; if(uSurfaces>2.5&&more>0.) c*=1.+more*.16*(noise3(w*vec3(29.,9.,29.))-.5);
+    } else if(vMat==34.&&uSurfaces<2.5) c*=.90+.20*noise(vec2((w.x+w.z)*9.,w.y*1.7));
+    else if(vMat==35.&&uSurfaces<2.5) c*=.92+.16*noise(w.xz*1.7+w.y);
+    else if(vMat==34.){ // bark
       vec2 a=abs(vNorm.xz); a/=max(a.x+a.y,1e-4); float weight=smoothstep(.35,.65,a.x);
       vec2 px=vec2(w.x+.6*w.z,w.y),pz=vec2(w.z-.6*w.x,w.y);
       float birch=smoothstep(.62,.78,min(c.r,min(c.g,c.b)));
