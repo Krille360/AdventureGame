@@ -99,7 +99,9 @@ pub struct Drape {
     old: Vec<Vec3>,
     stiff: f32,
     pub kind: Kind,
-    pub mesh: gl::Mesh,
+    /// Made when it is first moved, on the thread that draws. The shape can be asked for before that.
+    pub mesh: Option<gl::Mesh>,
+    idx: Vec<u32>,
     verts: Vec<Vert>,
     colour: Rgb,
     trim: Option<Rgb>,
@@ -141,13 +143,43 @@ impl Drape {
         let across = if c.closed { c.cols } else { c.cols - 1 };
         let rest: Vec<Vec3> = (0..c.rows).flat_map(|r| (0..c.cols).map(move |q| (q, r))).map(|(q, r)| f(q as f32 / across as f32, r as f32 / (c.rows - 1) as f32)).collect();
         // front, back and hem, with a finer weave than the threads
-        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: gl::Mesh::new::<Vert>(&[], &[], &STATIC), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, part: c.part };
-        let idx = d.indices();
+        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: None, idx: Vec::new(), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, part: c.part };
+        d.idx = d.indices();
         d.weave();
-        let v = std::mem::take(&mut d.verts);
-        d.mesh.refill(&v, Some(&idx));
-        d.verts = v;
         d
+    }
+    fn put(&mut self) {
+        match &mut self.mesh {
+            Some(m) => m.refill(&self.verts, None),
+            None => {
+                let mut m = gl::Mesh::new::<Vert>(&[], &[], &STATIC);
+                m.refill(&self.verts, Some(&self.idx));
+                self.mesh = Some(m);
+            }
+        }
+    }
+    /// How far below its waist and inside its cloth a place on the body lies when nothing moves: from 0 at the waist
+    /// to 1 at the hem, or nothing if the skirt does not cover it.
+    pub fn covers(&self, p: Vec3, hip: f32) -> Option<f32> {
+        if self.kind != Kind::Skirt || !self.closed {
+            return None;
+        }
+        let (w, h) = (self.cols, self.rows);
+        let y = p.y - hip;
+        let a = p.x.atan2(p.z);
+        // the column that hangs in that direction
+        let c = (0..w).min_by(|a_, b_| {
+            let f = |c: usize| { let q = self.rest[(h - 1) * w + c]; let d = (q.x.atan2(q.z) - a).abs(); d.min(TAU - d) };
+            f(*a_).total_cmp(&f(*b_))
+        })?;
+        let at = |r: usize| self.rest[r * w + c];
+        let r = (1..h).find(|&r| at(r).y <= y)?;
+        if y > at(0).y {
+            return None;
+        }
+        let t = (at(r - 1).y - y) / (at(r - 1).y - at(r).y).max(1e-5);
+        let out = at(r - 1).lerp(at(r), t).flat();
+        (p.flat() < out - 0.002).then(|| (r as f32 - 1.0 + t) / (h - 1) as f32)
     }
     pub fn tail_opening(&mut self, radius: f32) {
         // Cut both faces in the rest pose. Keep the same opening while the cloth moves.
@@ -156,7 +188,7 @@ impl Drape {
             let p = (self.verts[tri[0] as usize].pos + self.verts[tri[1] as usize].pos + self.verts[tri[2] as usize].pos) * (1./3.);
             if p.z >= -0.04 || p.x.hypot(p.y - 0.045) > radius + 0.004 { idx.extend_from_slice(tri); }
         }
-        self.mesh.refill(&self.verts,Some(&idx));
+        self.idx = idx;
     }
     pub fn check(mut self, c: Rgb) -> Drape {
         self.check = Some(c);
@@ -250,6 +282,7 @@ impl Drape {
         let sd = (dt / steps as f32).min(0.012);
         let centre = m.point(Vec3::ZERO);
         let up = m.dir(Vec3::Y);
+        let lifted = [solid[0], solid[3]].map(|s| (s, ease(0.90, 0.60, (s.a - s.b).norm().dot(up))));
         for _ in 0..steps {
             for i in w..w * h {
                 let r = i / w;
@@ -315,12 +348,21 @@ impl Drape {
                         // The fitted yoke already follows the sculpted waist. A round
                         // pelvis proxy here used to force it away from the stomach.
                         let free = ease(0.075, -0.035, self.rest[i].y);
-                        let gap = 0.006 + self.pleats * ease(0.0, 0.55, (i / w) as f32 / (h - 1) as f32);
+                        let gap = 0.008 + 0.006 * (i / w) as f32 / (h - 1) as f32 + self.pleats * ease(0.0, 0.55, (i / w) as f32 / (h - 1) as f32);
                         for s in &solid[..6] {
                             reach = reach.max(exit(axis + side * 0.6, to, s, gap));
                         }
                         p += to * (reach - r);
                         p = home.lerp(p, free);
+                        // the yoke keeps its fit until a thigh comes up under it
+                        if free < 1.0 {
+                            for (s, k) in lifted {
+                                if k > 0.0 {
+                                    let now = (p - axis).dot(to);
+                                    p += to * ((exit(axis, to, &s, 0.012) - now).max(0.0) * k);
+                                }
+                            }
+                        }
                     } else if self.kind == Kind::Scarf {
                         let front = m.dir(v3(0.,0.,1.));
                         let home = m.point(self.rest[i]);
@@ -343,17 +385,28 @@ impl Drape {
             }
         }
         self.weave();
-        self.mesh.refill(&self.verts, None);
+        self.put();
     }
     /// Follows the bone without moving on its own, for people far away.
-    pub fn settle(&mut self, bones: &[Mat4; LOOSE]) {
+    pub fn settle(&mut self, bones: &[Mat4; LOOSE], solid: &[Limb]) {
         let m = &bones[self.bone];
         for (p, r) in self.p.iter_mut().zip(&self.rest) {
             *p = m.point(*r);
         }
+        if self.kind == Kind::Skirt {
+            // no weight and no wind, but the knees still go in front
+            let (centre, up) = (m.point(Vec3::ZERO), m.dir(Vec3::Y));
+            for p in &mut self.p[self.cols * 2..] {
+                let axis = centre + up * (*p - centre).dot(up);
+                let r = *p - axis;
+                let to = r.norm();
+                let reach = [0, 1, 3, 4].iter().fold(r.len(), |a, &i| a.max(exit(axis, to, &solid[i], 0.012)));
+                *p = axis + to * reach;
+            }
+        }
         self.old.copy_from_slice(&self.p);
         self.weave();
-        self.mesh.refill(&self.verts, None);
+        self.put();
     }
     /// Draws smooth cloth between the points.
     fn weave(&mut self) {

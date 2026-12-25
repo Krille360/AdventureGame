@@ -200,6 +200,19 @@ impl Draft {
         let skin = Skin { fur: look.extra.kin > 0 && look.extra.full && !look.extra.shaved, colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
         let d = garments(&body, &look);
         let mut model = sculpt(&body, &skin, &d, fine);
+        // under a skirt the legs are a finger slimmer than they look, so that no step brings skin through the cloth
+        let hip = body.at.hip.y;
+        for skirt in dress(&body, &look).drapes.iter().filter(|d| d.kind == Kind::Skirt) {
+            for v in &mut model.verts {
+                if !matches!(v.bones[0] as usize, HIPS | LEG_L | LEG_R | SHIN_L | SHIN_R | SEAT_L | SEAT_R) {
+                    continue;
+                }
+                if let Some(t) = skirt.covers(v.v.pos, hip) {
+                    let n = v3(v.v.normal[0] as f32, 0., v.v.normal[2] as f32) * (1.0 / 127.0);
+                    v.v.pos -= n * (0.017 * ease(0.02, 0.16, t) * ease(0.80, 0.45, t));
+                }
+            }
+        }
         if std::env::var("COUNT").is_ok() {
             eprintln!("without hair {} after {:?}", model.idx.len() / 3, time.elapsed());
         }
@@ -516,7 +529,7 @@ impl Person {
             self.loose.fill(m[HEAD]);
             // stiff cloth follows the hips
             for d in &mut self.drapes {
-                d.settle(&m);
+                d.settle(&m, &body);
             }
         }
     }
@@ -671,8 +684,8 @@ impl Person {
             }
             s.fixed.push(Fixed { mesh, model: k * m, centre, radius: 2.5, shadow: true, two_sided: false, flash: self.flash });
         }
-        for d in &self.drapes {
-            s.fixed.push(Fixed { mesh: &d.mesh, model: k, centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
+        for mesh in self.drapes.iter().filter_map(|d| d.mesh.as_ref()) {
+            s.fixed.push(Fixed { mesh, model: k, centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
         }
     }
 }
