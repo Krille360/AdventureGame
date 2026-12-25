@@ -1,0 +1,77 @@
+# For anybody who changes this repository, people and AI alike
+
+Read this before you change anything about accounts, servers or releases. Two rules come before all others:
+
+1. **Everybody who plays online is logged in through GLic.** There is no other way in, and nobody makes one.
+2. **A release is made by a tag, in the form GLic's launcher can read.** Nothing is uploaded by hand under other names.
+
+The details are in [docs/glic.md](docs/glic.md) (what is said between the game, the server and GLic), [docs/release.md](docs/release.md) (releases) and [docs/server.md](docs/server.md) (running a server). When you change something that is described there, change the description in the same commit.
+
+## What is where
+
+| | |
+| --- | --- |
+| `engine/` | window, drawing, sound. Knows nothing about the game |
+| `lore/` | tables and rules. Both the game and the server go by them, and the server uses them to check the game |
+| `net/` | the messages between game and server, GLic, HTTPS, signatures, who is logged in |
+| `server/` | the server, its database, its manager and its console |
+| `game/` | the game |
+| `pelican/` | the egg that runs the server in Pelican |
+
+`src/`, `index.html` and everything about Node are the old JavaScript version. `PORT.md` tells how the two differ.
+
+## GLic
+
+- **Must:** log in, make accounts, get tickets and list servers through GLic only (`net/src/glic.rs`, `net/src/purse.rs`). The server lets somebody in only after GLic has said yes to their ticket (`server/src/guild.rs`, `Hub::guest`).
+- **Must:** know a player by their account's number at GLic. The gamertag is for people to read and can change.
+- **Must:** send the names of fields and sign the texts exactly as in [docs/glic.md](docs/glic.md). One sign too many, and GLic refuses everything.
+- **Must:** send away those who are missing from `licensedAccounts` when a heartbeat is answered with `ok`. If GLic does not answer, those who are inside stay and nobody new gets in.
+- **Never:** accounts or passwords of the server's own, a way in for guests, a switch that turns GLic off, or a "test mode" in the program itself. To test, use the small GLic in `server/examples/glic.rs`, and keep it in step with the real one.
+- **Never:** let the server see or store a password or an e-mail address, or write a token, a ticket, a key or a password in a log.
+- **Never:** put `server-private.pem`, `server-identity.json`, `login.txt`, `manager.txt`, `server.txt` or a database in the repository, a release or a test. The repository is public.
+- **Never:** speak plain `http` to anything but a private network. `net/src/web.rs` sees to that; do not work around it.
+- What one logs in again with (`refreshToken`) is good once. Write the new one down before anything else is done.
+- Singleplayer needs no account and no network, and it stays that way.
+
+## Releases
+
+- The number is `version` in `Cargo.toml`. Raise it in the same change that is released. It has to be higher than every earlier release, **including the old ones with a `v` in front**: look at the list of releases, not only at the file.
+- The tag is `client-alpha-X.Y.Z`, `client-beta-X.Y.Z` or `client-X.Y.Z`, with the same number. Nothing else starts a release. Do not make tags or releases called `v…` any more: the launcher does not see them.
+- `.github/workflows/release.yml` makes everything else: the release of the game under that tag, the release of the server under `server-…` with the same number, from the same source. Never make the `server-…` tag yourself.
+- These names and forms are read by GLic, the launcher and the egg. Do not change one of them without changing all that read it:
+  - `Eldoria-Client-win-x64.zip`, `Eldoria-Client-linux-x64.zip`, with `eldoria.exe` or `eldoria` at the top of the zip
+  - `Eldoria-Server-win-x64.zip`, `Eldoria-Server-linux-x64.zip`, with `eldoria-server.exe` or `eldoria-server` at the top
+  - alpha is marked as a prerelease, beta and stable are not
+  - the text is short, in English and for players, and ends with `### SHA-256` and one line for each file: ``- `NAME.zip`: `64 hexadecimal digits` ``
+- Both systems are always built. A release with only one of them is not finished.
+- **Ask the owner before you publish, delete or change a release.** They are public, and the launcher hands them out at once.
+
+## What has to stay true
+
+- **Same source, same version.** A game and a server only work together when `wire::build()` is the same in both, and it changes with every change in `engine`, `game`, `lore` or `net`. A change in `server/` alone does not lock anybody out.
+- When the messages in `net/src/lib.rs` change, raise `PROTOCOL`. `Hello` and `Refused` never change.
+- **The server does not believe the game.** Everything that gives gold, experience, goods or progress goes through a deed that the server works out again (`lore/src/deeds.rs`). A new way to get something needs a rule there, and a test that a made-up one is refused.
+- **Two kinds of database.** Every line of SQL has to work in SQLite and in MySQL and MariaDB. Tables that exist are not changed by `CREATE TABLE IF NOT EXISTS`: a new column needs a step that adds it to old databases.
+- **The console.** Every line about a player or one of their heroes begins with their gamertag: `[Krille] Mira has arrived (1 of 16)`. The manager and the server's owner go by it.
+- **The game has no outside dependencies**, and gets HTTPS from the operating system. The server has a few well-known ones. Ask before you add another.
+- What an older server has left behind is taken in, not thrown away.
+
+## Before you push
+
+```sh
+cargo test --release --workspace
+cargo test --release -p wire -- --ignored                                   # the system's HTTPS, needs a network
+ELDORIA_TEST_DB=mysql://USER:PASSWORD@HOST/DATABASE cargo test -p eldoria-server   # empties that database's tables
+```
+
+To play against yourself, with the game and the server built from the same source:
+
+```sh
+cargo run --release -p eldoria-server --example glic -- 8099 my-server 127.0.0.1:4747
+cargo run --release -p eldoria-server -- --dir my-server
+ELDORIA_GLIC=http://127.0.0.1:8099 cargo run --release -p eldoria
+```
+
+The first is the small GLic. It writes an identity in `my-server/`, keeps nothing and protects nothing. Never let it be reached from outside.
+
+GitHub Actions has to be green on both Windows and Linux before anything is released. Code for Windows can seldom be tried anywhere else.

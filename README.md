@@ -41,6 +41,8 @@ cargo run --release -p eldoria-server
 
 It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a page in the browser, and lets in only games of its own version. [docs/server.md](docs/server.md) has the manager, updates, settings, ports, and what is shared between players. [docs/release.md](docs/release.md) tells how a new version gets to the launcher.
 
+**If you change the code, or have an AI do it, read [AGENTS.md](AGENTS.md) first.** It says what has to stay true about GLic, releases and the server.
+
 ## Controls
 
 | Key | |
