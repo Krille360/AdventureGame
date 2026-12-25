@@ -84,7 +84,9 @@ impl Play {
             bull = pts == 10;
             if o.arrow && self.men[0].is("hunter") && (self.men[0].pos-p).flat() >= 5. {
                 let progress = (self.s.f("archery.range") + if bull { 2. } else { 1. }).min(120.);
+                self.s.why("practice");
                 self.s.set("archery.range", progress as f64);
+                self.s.why("");
             }
         } else if id == "crystal" {
             pts = if o.elem != Elem::None { 5 } else { 2 };
@@ -191,8 +193,10 @@ impl Play {
             self.s.set("drill", now as f64);
         }
         let gold = (now as f64 * 0.6).round();
+        self.s.why(format!("drill {now}"));
         self.s.add("gold", gold);
         self.earn(now * 2);
+        self.s.why("");
         self.snd("quest", None, 1.0);
         self.notice("Target drill", &[format!("{now} points, {bulls} bullseyes. {}", if now > best { "A new record!".into() } else { format!("Record: {best}.") }), format!("{gold} gold and {} XP.", now * 2)]);
     }

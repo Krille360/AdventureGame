@@ -1,6 +1,7 @@
 //! What one eats, drinks, brews, cooks and forges.
 
 use super::combat::*;
+pub use lore::trade::{forge_level, forge_need, is_food, is_potion};
 use super::fighter::*;
 use super::fx::*;
 use super::kinds::*;
@@ -39,31 +40,6 @@ pub fn buff_name(k: &str) -> &'static str {
         "luck" => "Lucky",
         _ => "",
     }
-}
-pub fn is_food(id: &str) -> bool {
-    gear_of(id).is_none() && item(id).is_some_and(|i| i.kind != "potion" && (i.heal > 0.0 || matches!(i.id, "potato" | "egg" | "flour" | "rice" | "spice")))
-}
-pub fn is_potion(id: &str) -> bool {
-    item(id).is_some_and(|i| i.kind == "potion")
-}
-pub fn is_metal(id: &str) -> bool {
-    gear_of(id).is_some() || item(id).is_some_and(|i| i.kind == "ore" || matches!(i.id, "gem" | "scale"))
-}
-/// Ore, coal, and hides or logs. Grows with the tier.
-pub fn forge_need(t: usize, slot: char) -> Vec<(&'static str, u32)> {
-    let u = t as u32;
-    let mut n = vec![(ORE[t], 3 + (t as f32 * 1.1) as u32 + if slot == 'a' { 2 } else { 0 }), ("coal", 2 + u / 2)];
-    n.push(if slot == 'a' { ("hide", 2 + u / 3) } else { ("log", 1 + u / 4) });
-    if t == 6 || t > 11 {
-        n.push(("scale", if t == 13 { 12 } else if t == 12 { 6 } else { 3 }));
-    }
-    if t > 7 {
-        n.push(("gem", u - 6));
-    }
-    n
-}
-pub fn forge_level(t: usize) -> u32 {
-    ((t as f32 - 1.0) * 1.7).round().clamp(0.0, 20.0) as u32
 }
 
 impl Play {
@@ -112,6 +88,7 @@ impl Play {
         if !self.stocked(d.need) {
             return false;
         }
+        self.s.why(format!("cook {}", d.id));
         self.spend(d.need);
         self.supply(d.id, d.n as i32);
         if self.men[0].is("hunter") {
@@ -133,6 +110,7 @@ impl Play {
     pub fn cook(&mut self, id: &str) {
         let n = self.s.have(id);
         if let (Some(i), true) = (item(id), n > 0) {
+            self.s.why(format!("roast {id}"));
             self.give(id, -(n as i32));
             self.supply(i.cook, n as i32);
             self.snd("sizzle", None, 1.0);
@@ -157,8 +135,9 @@ impl Play {
         if !self.stocked(b.need) || self.skill_for(true) < b.lv as i32 {
             return None;
         }
-        self.spend(b.need);
         let g = if b.id == "phoenix" { 1 } else { self.grade(b.lv, bench) };
+        self.s.why(format!("brew {} {g}", b.id));
+        self.spend(b.need);
         let id = if g == 1 { b.id.to_string() } else { format!("{}~{g}", b.id) };
         self.give(&id, b.n as i32);
         self.hone("alchemist", 1.2 + b.lv as f32 * 0.35);
@@ -173,6 +152,7 @@ impl Play {
         if !self.stocked(&need) || self.skill_for(false) < forge_level(t) as i32 {
             return None;
         }
+        self.s.why(format!("forge {cls} {t} {slot}"));
         self.spend(&need);
         let id = format!("{slot}.{cls}.{t}");
         self.give(&id, 1);
@@ -195,6 +175,7 @@ impl Play {
         if c.id != self.men[0].cls.id || self.s.gear(c.id, slot) >= t || self.s.level() < LEVEL[t] || self.s.have(id) == 0 {
             return false;
         }
+        self.s.why(format!("wear {id}"));
         self.give(id, -1);
         self.s.set(&format!("gear.{}.{slot}", c.id), t as f64);
         let k = self.men[0].life / self.men[0].max;
@@ -350,6 +331,7 @@ impl Play {
                 let Some(f) = self.foes.iter_mut().find(|f| f.c.id == q && f.c.dead && !f.c.carved) else { return };
                 f.c.carved = true;
                 f.c.corpse = 1.2;
+                self.s.why(format!("carve {}", f.key));
                 let (l, at) = (f.c.yields.clone(), f.c.pos);
                 for (k, lo, hi) in l {
                     let n = lo + self.rng.below((hi - lo + 1) as usize) as u32;
@@ -386,6 +368,7 @@ impl Play {
                 self.work = None;
                 let Some(it) = item(&k).filter(|i| !i.raw && self.portions(&k) > 0 && self.slotted(&k)) else { return };
                 self.s.add(&format!("ready.{k}"), -1.0);
+                self.s.why(if k == "dragon_c" { "feast" } else { "" });
                 self.give(&k, -1);
                 self.snd("munch", Some(p), 1.0);
                 let n = max * it.heal * if self.men[0].is("alchemist") { 1.25 } else { 1.0 };

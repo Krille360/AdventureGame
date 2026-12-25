@@ -1,6 +1,7 @@
 //! The world itself, as far as the server knows it: the hour, the weather, and what everybody shares.
 
-use std::collections::BTreeMap;
+use lore::Books;
+use std::collections::{BTreeMap, BTreeSet};
 use wire::*;
 
 struct Sky {
@@ -27,11 +28,47 @@ pub struct Realm {
     seed: u64,
     pub numbers: BTreeMap<String, f64>,
     pub words: BTreeMap<String, String>,
+    /// Names of what has changed since everybody was last told.
+    pub news: (BTreeSet<String>, BTreeSet<String>),
+}
+/// The same books the game keeps when somebody plays alone.
+impl Books for Realm {
+    fn get(&self, k: &str) -> f64 {
+        if k == "day" { self.day } else { self.numbers.get(k).copied().unwrap_or(0.0) }
+    }
+    fn set(&mut self, k: &str, v: f64) {
+        let v = if world::counted(k) { v.max(0.0) } else { v };
+        if v == self.get(k) || !v.is_finite() || !world::number(k) || !self.numbers.contains_key(k) && self.numbers.len() >= MOST {
+            return;
+        }
+        if v == 0.0 { self.numbers.remove(k) } else { self.numbers.insert(k.into(), v) };
+        self.news.0.insert(k.into());
+    }
+    fn word(&self, k: &str) -> &str {
+        self.words.get(k).map_or("", |v| v)
+    }
+    fn say(&mut self, k: &str, v: &str) {
+        if v == self.word(k) || !world::word(k) || v.len() > 40_000 || !self.words.contains_key(k) && self.words.len() >= 1000 {
+            return;
+        }
+        let v = v.replace(['\n', '\r'], " ");
+        if v.is_empty() { self.words.remove(k) } else { self.words.insert(k.into(), v) };
+        self.news.1.insert(k.into());
+    }
+    fn list(&self, start: &str) -> Vec<(String, f64)> {
+        self.numbers.range(start.to_string()..).take_while(|k| k.0.starts_with(start)).map(|(k, v)| (k[start.len()..].to_string(), *v)).collect()
+    }
+    fn forget(&mut self, start: &str) {
+        let l: Vec<String> = self.list(start).into_iter().map(|k| format!("{start}{}", k.0)).collect();
+        l.iter().for_each(|k| self.set(k, 0.0));
+        let l: Vec<String> = self.words.keys().filter(|k| k.starts_with(start)).cloned().collect();
+        l.iter().for_each(|k| self.say(k, ""));
+    }
 }
 impl Realm {
     pub fn new(seed: u64) -> Realm {
         // four hundred years ago a king and a dragon swore to leave each other in peace
-        Realm { clock: 0.08, day: 0.0, sky: 0, left: 240.0, seed: seed | 1, numbers: BTreeMap::from([("pact".into(), 1.0)]), words: BTreeMap::new() }
+        Realm { clock: 0.08, day: 0.0, sky: 0, left: 240.0, seed: seed | 1, numbers: BTreeMap::from([("pact".into(), 1.0)]), words: BTreeMap::new(), news: Default::default() }
     }
     fn random(&mut self) -> f64 {
         self.seed ^= self.seed << 13;
@@ -77,39 +114,29 @@ impl Realm {
             }
         }
     }
-    /// Changes a number. Gives what it has become, or nothing if that is not allowed.
-    pub fn set(&mut self, k: &str, v: f64, more: bool) -> Option<f64> {
-        if !world::number(k) || !world::free(k) || !self.numbers.contains_key(k) && self.numbers.len() >= MOST {
-            return None;
+    /// Every shop there is has something on its shelves from the first day.
+    pub fn open_shops(&mut self) {
+        for city in ["empire"].iter().chain(&lore::places::SHOPS_OF) {
+            for kind in ["kitchen", "apothecary", "smithy", "fruit", "greens", "fishery", "bakery", "dairy", "pots", "flowers", "stewpot"] {
+                lore::trade::open_books(self, kind, city);
+            }
         }
-        let v = v + if more { self.numbers.get(k).copied().unwrap_or(0.0) } else { 0.0 };
-        let v = if world::counted(k) { v.max(0.0) } else { v };
-        if !v.is_finite() {
-            return None;
-        }
-        if v == 0.0 { self.numbers.remove(k) } else { self.numbers.insert(k.into(), v) };
-        Some(v)
+        lore::trade::open_books(self, "guild", "empire");
     }
-    pub fn say(&mut self, k: &str, t: &str) -> Option<String> {
-        if !world::word(k) || !world::free(k) || t.len() > 40_000 || !self.words.contains_key(k) && self.words.len() >= 1000 {
-            return None;
+    /// An hour of trade, in the towns and in the shops of those who are there.
+    pub fn trade(&mut self, level: u32, open: &[usize]) {
+        let mut seed = Realm::new(self.random().to_bits());
+        let mut roll = || (seed.random() as f32).min(0.999_999);
+        lore::trade::trade_hour(self, level, &mut roll);
+        let dark = (0.66..0.93).contains(&self.clock);
+        for l in open {
+            let items = lore::rooms::read_items(self.word(&format!("{}.items", lore::trade::lot_key(*l))));
+            lore::trade::customers(self, *l, &items, dark, &mut roll);
         }
-        let t = t.replace(['\n', '\r'], " ");
-        if t.is_empty() { self.words.remove(k) } else { self.words.insert(k.into(), t.clone()) };
-        Some(t)
     }
-    /// The shops somebody rented stand empty again. Gives the names of everything that is gone.
-    pub fn vacate(&mut self, who: &str) -> (Vec<String>, Vec<String>) {
-        let lots: Vec<String> = self.words.iter().filter(|(k, v)| k.ends_with(".owner") && *v == who).filter_map(|(k, _)| k.strip_prefix("lot.")?.strip_suffix(".owner").map(String::from)).collect();
-        let hers = |k: &str| lots.iter().any(|l| {
-            let of = |t: &str| k.strip_prefix(t).and_then(|k| k.strip_prefix(l.as_str())).is_some_and(|r| r.is_empty() || r.starts_with('.'));
-            of("lot.") || of("goods.")
-        });
-        let n: Vec<String> = self.numbers.keys().filter(|k| hers(k)).cloned().collect();
-        let w: Vec<String> = self.words.keys().filter(|k| hers(k)).cloned().collect();
-        n.iter().for_each(|k| { self.numbers.remove(k); });
-        w.iter().for_each(|k| { self.words.remove(k); });
-        (n, w)
+    /// A fresh number between nought and one.
+    pub fn roll(&mut self) -> f64 {
+        self.random()
     }
     /// Time passes. Gives whether the weather has turned, and what is over since the sun came up.
     pub fn tick(&mut self, dt: f64) -> (bool, Vec<String>) {
@@ -144,9 +171,9 @@ mod tests {
     #[test]
     fn time_goes_round_and_everything_is_remembered() {
         let mut r = Realm::new(5);
-        r.set("felled.1,1.4", 1.0, false).unwrap();
-        r.set("stock.empire.kitchen.bread", 4.0, true).unwrap();
-        r.say("lot.mill.name", "The Crooked\nSpoon").unwrap();
+        r.set("felled.1,1.4", 1.0);
+        r.add("stock.empire.kitchen.bread", 4.0);
+        r.say("lot.mill.name", "The Crooked\nSpoon");
         let mut gone = vec![];
         for _ in 0..40_000 {
             gone.extend(r.tick(0.05).1);
@@ -166,22 +193,27 @@ mod tests {
     #[test]
     fn only_what_is_shared_can_be_changed() {
         let mut r = Realm::new(5);
-        assert_eq!(r.set("gold", 5.0, false), None);
-        assert_eq!(r.set("day", 5.0, false), None);
-        assert_eq!(r.set("stock.a.b", -3.0, true), Some(0.0), "a shelf cannot be emptier than empty");
-        assert_eq!(r.set("rival.1.elo", f64::MAX, true).and_then(|_| r.set("rival.1.elo", f64::MAX, true)), None);
-        assert_eq!(r.say("cls", "mage"), None);
+        r.set("gold", 5.0);
+        r.set("rival.1.elo", f64::NAN);
+        r.say("cls", "mage");
+        assert!(r.numbers.len() == 1 && r.words.is_empty() && r.news.0.is_empty());
+        r.add("stock.a.b", -3.0);
+        assert_eq!(r.get("stock.a.b"), 0.0, "a shelf cannot be emptier than empty");
+        r.add("stock.a.b", 3.0);
+        r.say("lot.lot1.owner", "Bo");
+        assert_eq!((r.news.0.len(), r.news.1.len()), (1, 1));
+        r.forget("stock.a");
+        assert!(r.numbers.len() == 1 && r.news.0.contains("stock.a.b"));
     }
     #[test]
-    fn a_shop_is_let_again() {
+    fn the_shops_are_open_and_trade_goes_on() {
         let mut r = Realm::new(5);
-        for (l, o) in [("mill", "Mira"), ("mill2", "Bo")] {
-            r.set(&format!("lot.{l}"), 1.0, false);
-            r.set(&format!("goods.{l}.bread"), 3.0, false);
-            r.say(&format!("lot.{l}.owner"), o);
+        r.open_shops();
+        assert!(r.get("stock.empire.kitchen.bread") > 0.0 && r.get("store.empire.guild") > 1000.0);
+        for _ in 0..200 {
+            r.trade(20, &[]);
         }
-        let (n, w) = r.vacate("Mira");
-        assert_eq!((n, w), (vec!["goods.mill.bread".to_string(), "lot.mill".into()], vec!["lot.mill.owner".to_string()]));
-        assert!(r.numbers.contains_key("goods.mill2.bread"));
+        assert!(r.numbers.iter().all(|(k, v)| v.is_finite() && *v >= 0.0 && world::number(k)));
+        assert!(r.list("stock.empire.fruit.").len() > 3);
     }
 }

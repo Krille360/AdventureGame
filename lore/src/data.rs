@@ -1,5 +1,5 @@
 // Written by tools/tables.mjs. Change the numbers there, not here.
-use super::kinds::*;
+use crate::kinds::*;
 
 pub static TYPES: [Kind; 31] = [
     Kind { id: "slime", name: "Crowned Slime", rank: "F", stance: "", max: 62., r: 0.8, speed: 2.7, sight: 12., xp: 12, gold: 6, voice: "slime", size: 1., blood: 0x6fb2d6, yields: &[("jelly", 1, 2)], weight: 0.8, armor: 0., circle: 0., keep: 0., stride: 1., blade: [0., 0.], boss: false, leader: false, wit: 0, attacks: &[Attack { clip: "", id: "leap", speed: 1., range: 4.6, min: 0., reach: 1.7, half: 4., dmg: 10., dur: 1.15, hit: 0.82, cd: 1.6, kb: 5., lunge: 1., shock: 0., ranged: "", chain: "", fan: 1, brood: ("", 0), leap: false, whirl: false, warn: false, jumpable: false }] },

@@ -115,6 +115,7 @@ impl Play {
     }
     pub fn buy_map(&mut self, i: usize) {
         let Some((_, name, x, z, price)) = road_maps().nth(i) else { return };
+        self.s.why(format!("own roadmap.{i}"));
         if !self.pay(price) {
             return;
         }

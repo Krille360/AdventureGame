@@ -5,8 +5,15 @@
 //! everyone else is shown what happens.
 
 use crate::config::Config;
+use crate::manager::quote;
 use crate::realm::Realm;
 use crate::store::{called, Account, Store};
+use crate::watch::{possible, Seen, Watch};
+use lore::deeds::{judge, Fallen, No, Told};
+use lore::growth;
+use lore::prey::{fill_board, prey, Sort, BROOD};
+use lore::trade::{lot_key, rent_day, vacate, Rent};
+use lore::{Books, Hero};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,8 +59,10 @@ struct Peer {
     at: Option<Move>,
     ms: u16,
     camp: (Vec<f32>, Vec<f32>),
-    /// What has not been written down yet, and when something last was.
-    text: Option<String>,
+    /// The hero as the server knows it, and what it has seen of them lately.
+    watch: Watch,
+    /// Whether something has not been written down yet, and when something last was.
+    new: bool,
     wrote: Instant,
     buried: bool,
 }
@@ -63,6 +72,8 @@ struct Group {
     near: Vec<u32>,
     at: [f32; 2],
     dead: HashMap<u32, Instant>,
+    /// Monsters that are hurt or angry.
+    seen: HashMap<u32, Seen>,
 }
 struct Duel {
     two: [u32; 2],
@@ -78,8 +89,16 @@ pub struct Hub {
     duels: Vec<Duel>,
     invites: HashSet<(u32, u32, bool)>,
     wrong: HashMap<IpAddr, Vec<Instant>>,
-    steward: Option<u32>,
     beat: u64,
+    /// Seconds since the shops were last filled.
+    trade: f64,
+    began: Instant,
+    /// Why nobody is let in just now, if nobody is.
+    pub shut: Option<String>,
+}
+/// Days, as the people outside count them.
+fn today() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1.0, |t| (t.as_secs() / 86400) as f64)
 }
 fn far(a: &Move, b: &Move) -> f32 {
     if a.place == b.place { (a.pos[0] - b.pos[0]).hypot(a.pos[2] - b.pos[2]) } else { f32::MAX }
@@ -114,7 +133,9 @@ impl Hub {
         }
         // nobody stands in the ring when the gates open
         realm.words.remove("ring.by");
-        Hub { conf, store, realm, conns: BTreeMap::new(), groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), steward: None, beat: 0 }
+        realm.open_shops();
+        realm.news = Default::default();
+        Hub { conf, store, realm, conns: BTreeMap::new(), groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, trade: 0.0, began: Instant::now(), shut: None }
     }
 
     // ---------- telling ----------
@@ -140,9 +161,6 @@ impl Hub {
         let f = Arc::new(frame(m));
         self.conns.iter_mut().filter(|(i, c)| **i != id && c.peer().and_then(|p| p.at.as_ref()).is_some_and(|q| far(&at, q) < SIGHT)).for_each(|(_, c)| send(c, &f));
     }
-    pub fn tell_everybody(&mut self, m: &Hear) {
-        self.tell_all(0, m);
-    }
     pub fn announce(&mut self, t: &str) {
         self.tell_all(0, &Hear::Chat { id: 0, text: clean(t, LINE) });
     }
@@ -161,9 +179,16 @@ impl Hub {
     }
     fn hello(&mut self, id: u32, protocol: u32, account: &str) -> Option<String> {
         if protocol != PROTOCOL {
-            return self.refuse(id, if protocol < PROTOCOL { "Your game is older than this server. Update the game." } else { "This server is older than your game. Ask for it to be updated." });
+            let why = if protocol < PROTOCOL { "Your game is older than this server. Update the game." } else { "This server is older than your game. Ask for it to be updated." };
+            return self.refuse(id, format!("{why}{}", self.conf.where_to()));
+        }
+        if let Some(why) = self.shut.clone() {
+            return self.refuse(id, why);
         }
         let account = link::plain(account);
+        if self.store.banned(&account) || self.conns.get(&id).is_some_and(|c| self.store.banned(&c.ip.to_string())) {
+            return self.refuse(id, "You are not welcome here any more.");
+        }
         if account.chars().count() < 2 {
             return self.refuse(id, "An account needs a name of at least two letters.");
         }
@@ -178,12 +203,16 @@ impl Hub {
         let a = self.store.account(&account).filter(|a| !a.lock.is_empty());
         let known = a.is_some();
         let a = a.unwrap_or(Account { salt: fresh, rounds: secret::ROUNDS, lock: Vec::new() });
-        let m = Hear::Door { nonce: nonce.clone(), salt: a.salt.clone(), rounds: a.rounds, known, locked: !self.conf.password.is_empty(), server: self.conf.name.clone() };
+        let m = Hear::Door { nonce: nonce.clone(), salt: a.salt.clone(), rounds: a.rounds, known, locked: !self.conf.password.is_empty(), server: self.conf.name.clone(), build: build().into() };
         self.conns.get_mut(&id)?.stage = Stage::Asked { account, nonce, salt: a.salt, rounds: a.rounds, known };
         self.tell(id, &m);
         None
     }
-    fn login(&mut self, id: u32, proof: &[u8], door: &[u8], key: Vec<u8>) -> Option<String> {
+    fn login(&mut self, id: u32, proof: &[u8], door: &[u8], key: Vec<u8>, theirs: &str) -> Option<String> {
+        // everybody plays the very same game, or the sums do not come out the same
+        if theirs != build() {
+            return self.refuse(id, link::another(theirs, build(), &self.conf.where_to()));
+        }
         let c = self.conns.get_mut(&id)?;
         let ip = c.ip;
         let Stage::Asked { account, nonce, salt, rounds, known } = std::mem::replace(&mut c.stage, Stage::Knocking) else { return self.refuse(id, "One knocks first.") };
@@ -240,15 +269,18 @@ impl Hub {
             return None;
         }
         let account = c.account.clone();
-        let Some(name) = self.store.heroes(&account).get(&slot).and_then(|t| called(t)) else {
+        let Some(hero) = self.store.heroes(&account).get(&slot).and_then(|t| Hero::read(t)) else {
             self.sorry(id, "That hero is not here any more.");
             return None;
         };
+        let name = hero.name.clone();
+        let watch = Watch::new(hero);
         if self.count() >= self.conf.players {
             self.sorry(id, "The world is full just now.");
             return None;
         }
         tidy(&mut card, &name);
+        watch.card(&mut card);
         // first the world, and then who is in it
         let l: Vec<(String, f64)> = self.realm.numbers.iter().map(|(k, v)| (k.clone(), *v)).collect();
         for l in l.chunks(2000) {
@@ -266,12 +298,19 @@ impl Hub {
             }
         }
         self.tell_all(id, &Hear::Join { id, card: card.clone() });
-        self.conns.get_mut(&id)?.stage = Stage::World(Box::new(Peer { slot, card, at: None, ms: 0, camp: Default::default(), text: None, wrote: Instant::now(), buried: false }));
-        self.appoint();
+        self.conns.get_mut(&id)?.stage = Stage::World(Box::new(Peer { slot, card, at: None, ms: 0, camp: Default::default(), watch, new: false, wrote: Instant::now(), buried: false }));
+        self.landlords(id);
+        self.board(id);
+        self.spread();
         Some(format!("{name} has arrived ({} of {})", self.count(), self.conf.players))
     }
     /// Somebody leaves the world, for their heroes or for good.
     fn leave(&mut self, id: u32) -> Option<String> {
+        self.landlords(id);
+        if let Some(p) = self.conns.get_mut(&id).and_then(Conn::peer_mut).filter(|p| !p.buried) {
+            p.watch.settle();
+            p.new = true;
+        }
         self.write_down(id, true);
         let name = self.peer(id)?.card.name.clone();
         self.part(id);
@@ -288,7 +327,6 @@ impl Hub {
             self.tell_all(0, &Hear::Words { list: vec![("ring.by".into(), String::new())] });
         }
         self.tell_all(id, &Hear::Leave { id });
-        self.appoint();
         Some(format!("{name} has left"))
     }
     /// The line is cut.
@@ -297,19 +335,37 @@ impl Hub {
         self.conns.remove(&id);
         t
     }
+    /// Takes what the game wants written down, as far as it is the game's to say.
+    fn keep(&mut self, id: u32, text: &str) -> bool {
+        let Some(p) = self.conns.get_mut(&id).and_then(Conn::peer_mut) else { return false };
+        // a hero cannot turn into another one
+        let Some(h) = Hero::read(text).filter(|h| !p.buried && h.name == p.card.name) else { return false };
+        let (numbers, words) = p.watch.save(h);
+        p.new = true;
+        if !numbers.is_empty() || !words.is_empty() {
+            if self.conf.loud {
+                println!("  {}: other books than ours: {}", self.name(id), numbers.iter().take(12).map(|n| n.0.as_str()).collect::<Vec<_>>().join(", "));
+            }
+            self.tell(id, &Hear::Truth { numbers, words });
+        }
+        true
+    }
     /// Writes down what a hero has sent. Not more than once a second, unless it is the last time.
     fn write_down(&mut self, id: u32, now: bool) -> bool {
         let Some(c) = self.conns.get_mut(&id) else { return false };
         let who = c.account.clone();
         let Some(p) = c.peer_mut().filter(|p| now || p.wrote.elapsed().as_millis() > 900) else { return true };
-        let Some(t) = p.text.take() else { return true };
+        if p.buried || !std::mem::take(&mut p.new) {
+            return true;
+        }
+        let t = p.watch.hero.text();
         p.wrote = Instant::now();
         let slot = p.slot;
         if let Err(e) = self.store.save(&who, slot, &t) {
             eprintln!("A hero of {who} could not be written down: {e}");
             // it is tried again
             if let Some(p) = self.conns.get_mut(&id).and_then(Conn::peer_mut) {
-                p.text.get_or_insert(t);
+                p.new = true;
             }
             return false;
         }
@@ -320,26 +376,278 @@ impl Hub {
             self.write_down(id, true);
         }
     }
+    /// The shops somebody rented stand empty again.
     fn vacate(&mut self, who: &str) {
-        let (n, w) = self.realm.vacate(who);
-        if !n.is_empty() {
-            self.tell_all(0, &Hear::Numbers { list: n.into_iter().map(|k| (k, 0.0)).collect() });
+        for l in self.leases(who) {
+            vacate(&mut self.realm, l);
         }
-        if !w.is_empty() {
-            self.tell_all(0, &Hear::Words { list: w.into_iter().map(|k| (k, String::new())).collect() });
+        self.spread();
+    }
+    fn leases(&self, who: &str) -> Vec<usize> {
+        (0..lore::rooms::LOTS.len()).filter(|l| self.realm.on(&lot_key(*l)) && self.realm.word(&format!("{}.owner", lot_key(*l))) == who).collect()
+    }
+    /// Tells everybody what has changed in the world's books.
+    fn spread(&mut self) {
+        let (n, w) = std::mem::take(&mut self.realm.news);
+        let n: Vec<(String, f64)> = n.into_iter().map(|k| { let v = self.realm.get(&k); (k, v) }).collect();
+        for l in n.chunks(2000) {
+            self.tell_all(0, &Hear::Numbers { list: l.to_vec() });
+        }
+        for k in w {
+            let v = self.realm.word(&k).to_string();
+            self.tell_all(0, &Hear::Words { list: vec![(k, v)] });
         }
     }
-    /// One of those who are there keeps the shops going.
-    fn appoint(&mut self) {
-        let now = self.peers().map(|p| p.0).next();
-        if now != self.steward {
-            if let Some(old) = self.steward {
-                self.tell(old, &Hear::Steward { on: false });
+
+    // ---------- what everybody has ----------
+    fn watch(&mut self, id: u32) -> Option<&mut Watch> {
+        self.conns.get_mut(&id)?.peer_mut().map(|p| &mut p.watch)
+    }
+    /// Something cannot have been so. Whoever says such things all the time has to leave.
+    fn doubt(&mut self, id: u32, n: f32, what: &str) -> Option<String> {
+        let enough = self.watch(id)?.suspect(n);
+        let t = format!("? {}: {what}", self.name(id));
+        if enough && self.conf.strict {
+            self.tell(id, &Hear::Refused { why: "The server does not believe what your game says. Is it the same version, and unchanged?".into() });
+            self.kick(id);
+            return Some(format!("{t}. That was enough: sent away"));
+        }
+        Some(t)
+    }
+    /// Somebody has done something that is worth something.
+    fn deed(&mut self, id: u32, why: &str, list: &[(String, f64)], words: &[(String, String)]) -> Option<String> {
+        if why.len() > 200 || list.len() > 200 || words.len() > 8 {
+            return self.doubt(id, 20.0, "a deed that is too long to tell");
+        }
+        let now = self.began.elapsed().as_secs_f64();
+        let p = self.conns.get_mut(&id)?.peer_mut()?;
+        if p.buried {
+            return None;
+        }
+        let (h, m) = (&mut p.watch.hero, &mut p.watch.mind);
+        m.now = now;
+        let want: Vec<(String, f64)> = list.iter().map(|(k, v)| (k.clone(), h.get(k) + v)).collect();
+        let done = judge(h, &mut self.realm, m, &Told { why, list, words });
+        p.new = true;
+        // what did not come out as the game thought is put right
+        let numbers: Vec<(String, f64)> = want.into_iter().filter(|(k, v)| (h.get(k) - v.max(0.0)).abs() > 0.02).map(|(k, _)| { let v = h.get(&k); (k, v) }).collect();
+        let wrong = !numbers.is_empty();
+        if wrong || done.is_err() {
+            self.tell(id, &Hear::Truth { numbers, words: vec![] });
+        }
+        if done.is_err() {
+            // the world stands as it stood
+            for (k, _) in words {
+                let v = self.realm.word(k).to_string();
+                self.tell(id, &Hear::Words { list: vec![(k.clone(), v)] });
             }
-            if let Some(id) = now {
-                self.tell(id, &Hear::Steward { on: true });
+            let shop = why.split(' ').nth(1).unwrap_or("");
+            let l: Vec<(String, f64)> = self.realm.numbers.iter().filter(|k| !shop.is_empty() && matches!(why.split(' ').next(), Some("buy" | "sell")) && k.0.contains(&format!(".{shop}")) || !shop.is_empty() && k.0.contains(shop) && k.0.starts_with("goods.")).map(|(k, v)| (k.clone(), *v)).take(400).collect();
+            if !l.is_empty() {
+                self.tell(id, &Hear::Numbers { list: l });
             }
-            self.steward = now;
+        }
+        self.spread();
+        if matches!(why.split(' ').next(), Some("accept" | "claim" | "promote")) {
+            self.board(id);
+            self.spread();
+        }
+        match done {
+            Ok(()) => None,
+            Err(No::Late(t)) => self.conf.loud.then(|| format!("  {}: {why}: {t}", self.name(id))),
+            Err(No::Lie(t)) => self.doubt(id, 8.0, &if why.is_empty() { t } else { format!("{why}: {t}") }),
+        }
+    }
+    /// There is something for everybody on the board.
+    fn board(&mut self, id: u32) {
+        let Some(h) = self.peer(id).map(|p| &p.watch.hero) else { return };
+        let (level, rank) = (growth::level(h), h.u("rank") as usize);
+        let mut l: Vec<f32> = (0..200).map(|_| (self.realm.roll() as f32).min(0.999_999)).collect();
+        fill_board(&mut self.realm, level, rank, true, &mut || l.pop().unwrap_or(0.5));
+    }
+    /// The landlords come to everybody who has rented a shop, once for every day on which they are in the world.
+    fn landlords(&mut self, id: u32) {
+        let Some(who) = self.peer(id).filter(|p| !p.buried).map(|p| p.card.name.clone()) else { return };
+        for l in self.leases(&who) {
+            self.realm.set(&format!("{}.seen", lot_key(l)), today());
+            let Some(purse) = self.watch(id).map(|w| w.hero.get("gold")) else { return };
+            let Some(r) = rent_day(&mut self.realm, l, purse) else { continue };
+            let (own, left) = match r {
+                Rent::Paid(own) => (own, 255),
+                Rent::Owing(own, left) => (own, left as u8),
+                Rent::Out(own) => (own, 0),
+            };
+            let back = if left == 0 { vacate(&mut self.realm, l) } else { Default::default() };
+            let Some(p) = self.conns.get_mut(&id).and_then(Conn::peer_mut) else { return };
+            p.new = true;
+            let h = &mut p.watch.hero;
+            h.add("gold", back.1 - own);
+            let mut numbers = Vec::new();
+            for (g, n) in back.0 {
+                let k = format!("bag.{g}");
+                h.add(&k, n as f64);
+                numbers.push((k.clone(), h.get(&k)));
+            }
+            numbers.push(("gold".into(), h.get("gold")));
+            self.tell(id, &Hear::Truth { numbers, words: vec![] });
+            self.tell(id, &Hear::Rent { lot: l as u8, own, left });
+        }
+    }
+    /// Shops whose tenants have not been here for a long time are let again. What was in them waits for the tenant.
+    fn empty_shops(&mut self) {
+        for l in 0..lore::rooms::LOTS.len() {
+            let k = lot_key(l);
+            let seen = self.realm.get(&format!("{k}.seen"));
+            if !self.realm.on(&k) || seen == 0.0 {
+                // from before anybody wrote that down
+                if self.realm.on(&k) {
+                    self.realm.set(&format!("{k}.seen"), today());
+                }
+                continue;
+            }
+            if self.conf.lease == 0 || today() - seen <= self.conf.lease as f64 {
+                continue;
+            }
+            let who = self.realm.word(&format!("{k}.owner")).to_string();
+            if self.peers().any(|p| p.1.card.name == who) {
+                continue;
+            }
+            let (goods, till) = vacate(&mut self.realm, l);
+            if let Some((account, slot, mut h)) = self.store.find(&who) {
+                h.add("gold", till);
+                for (g, n) in goods {
+                    h.add(&format!("bag.{g}"), n as f64);
+                }
+                let _ = self.store.save(&account, slot, &h.text());
+            }
+        }
+        self.spread();
+    }
+    /// What a player may change in the world without a deed.
+    fn may(&mut self, id: u32, k: &str, v: f64, more: bool) -> bool {
+        let day = self.realm.day;
+        let was = self.realm.get(k);
+        let to = if more { was + v } else { v };
+        let mine = |h: &Hub, k: &str| h.realm.word(&format!("{}.owner", &k[..k.rfind('.').unwrap_or(0)])) == h.name(id);
+        if !world::number(k) || !world::free(k) {
+            return false;
+        }
+        if k.ends_with(".markup") {
+            return mine(self, k) && (0.6..=2.0).contains(&to);
+        }
+        let now = self.began.elapsed().as_secs_f64();
+        let Some(m) = self.watch(id).map(|w| &mut w.mind) else { return false };
+        m.now = now;
+        if k.starts_with("grave.") {
+            return (if k.ends_with(".n") { to == was + 1.0 } else { to <= day + 4.0 }) && m.pail("graves", 1.0, 40.0, 0.5);
+        }
+        if let Some(r) = k.strip_prefix("rival.") {
+            let ok = match r.rsplit('.').next().unwrap_or("") {
+                "elo" => (100.0..=4000.0).contains(&to) && ((to - was).abs() <= 40.0 || was == 0.0),
+                "xp" => (0.0..=30_000.0).contains(&to),
+                "up" => to == was + 1.0 && to <= 45.0,
+                "w" | "l" => to == was + 1.0,
+                _ => false,
+            };
+            return ok && m.pail("rivals", 1.0, 80.0, 1.0);
+        }
+        // anybody can break an old promise, but it takes gold to mend it
+        match k {
+            "pact" => to == 0.0,
+            "oathbroken" => to == 1.0 && self.realm.get("pact") == 0.0,
+            _ => false,
+        }
+    }
+    fn may_say(&mut self, id: u32, k: &str, t: &str) -> bool {
+        let name = self.name(id);
+        if k == "ring.by" {
+            let by = self.realm.word(k).to_string();
+            let now = self.began.elapsed().as_secs_f64();
+            let near = self.peer(id).and_then(|p| p.at.as_ref()).is_some_and(|a| a.place == 0 && (a.pos[0] - lore::places::ARENA[0]).hypot(a.pos[2] - lore::places::ARENA[1]) < 60.0);
+            if t.is_empty() {
+                return by == name;
+            }
+            if t != name || !by.is_empty() && by != name || !near {
+                return false;
+            }
+            if let Some(w) = self.watch(id) {
+                w.mind.ring = Some(now);
+            }
+            return true;
+        }
+        k.ends_with(".name") && k.starts_with("lot.") && t.chars().count() <= 40 && self.realm.word(&format!("{}.owner", &k[..k.len() - 5])) == name
+    }
+    /// Somebody has died among those a player moves. Everybody near sees it, and those who did their part get what it
+    /// is worth, if it can have been done at all.
+    fn fallen(&mut self, id: u32, key: u32, group: u32, by: u32, secs: f32) -> Option<String> {
+        let now = self.began.elapsed().as_secs_f64();
+        let g = self.groups.get_mut(&group);
+        if g.as_ref().is_some_and(|g| g.dead.get(&key).is_some_and(|t| *t > Instant::now())) {
+            return None;
+        }
+        let seen = match g {
+            Some(g) => g.seen.remove(&key),
+            None => self.watch(id).and_then(|w| w.stray.remove(&key)),
+        }.unwrap_or_default();
+        let who = prey(key, seen.kind, seen.tier);
+        let secs = who.as_ref().map_or(secs, |q| secs.max(q.back * 0.97));
+        let bury = |h: &mut Hub| {
+            if let Some(g) = h.groups.get_mut(&group).filter(|g| g.dead.len() < MOST) {
+                g.dead.insert(key, Instant::now() + Duration::from_secs_f32(secs.clamp(0.0, 7200.0)));
+            }
+            h.tell_near(id, &Hear::Slain { key, by });
+        };
+        let Some(q) = who else {
+            bury(self);
+            return None;
+        };
+        let at = self.peer(id)?.at.clone()?;
+        let party = self.party(by).map(|n| self.parties[n].clone()).unwrap_or_default();
+        let others: f32 = seen.hits.values().sum();
+        // everybody who stands near, and whether they had a part in it
+        let near: Vec<(u32, bool)> = self.peers().filter_map(|(i, p)| {
+            let d = match (p.at.as_ref()?, seen.since) {
+                // from where it fell, if that is known, and otherwise from whoever moved it
+                (a, Some(_)) if a.place == at.place => (a.pos[0] - seen.at[0]).hypot(a.pos[2] - seen.at[1]),
+                (a, _) => far(&at, a),
+            };
+            let did = if i == id { by == id || others < q.max * 0.93 } else { seen.hits.get(&i).is_some_and(|n| *n > q.max * 0.04) };
+            (d < SIGHT).then_some((i, did || by != 0 && party.contains(&i) && d < 100.0))
+        }).collect();
+        let far_off = q.home.is_some_and(|h| at.place != 0 || (h[0] - at.pos[0]).hypot(h[1] - at.pos[2]) > if matches!(q.sort, Sort::Dragon(_)) { 5000.0 } else { 260.0 });
+        let hunted = key & BROOD == 0 || self.watch(id).is_some_and(|w| { w.mind.now = now; w.mind.pail("brood", 1.0, 14.0, 0.2) });
+        let ok = !far_off && hunted && possible(&q, near.iter().filter(|n| n.1).filter_map(|n| self.peer(n.0)).map(|p| &p.watch.hero), seen.since.map_or(0.0, |t| now - t));
+        // guards and adventurers can have done what the heroes could not
+        if !ok && by != 0 {
+            // it lives on for everybody else, and somebody else looks after it
+            if let Some(n) = self.groups.get(&group).and_then(|g| g.near.iter().copied().find(|i| *i != id)) {
+                self.hand_over(group, n);
+            }
+            return self.doubt(id, 20.0, &format!("{:?} was beaten too fast or from too far away", q.sort));
+        }
+        bury(self);
+        for (i, part) in near {
+            if let Some(w) = self.watch(i) {
+                w.mind.now = now;
+                w.mind.witness(Fallen { key, prey: q.clone(), at: now, due: part && ok, carved: false });
+            }
+        }
+        None
+    }
+    /// What somebody who moves a monster says about it.
+    fn note_beast(&mut self, id: u32, b: &Beast) {
+        let now = self.began.elapsed().as_secs_f64();
+        let list = match self.groups.get_mut(&b.group) {
+            Some(g) => &mut g.seen,
+            None => match self.watch(id) { Some(w) => &mut w.stray, None => return },
+        };
+        let hurt = b.hp < b.max - 0.5 || b.flags & mood::FIGHT != 0;
+        if !hurt {
+            list.remove(&b.key);
+        } else if list.len() < MOST || list.contains_key(&b.key) {
+            let s = list.entry(b.key).or_default();
+            (s.kind, s.tier, s.at) = (b.kind, b.tier, [b.pos[0], b.pos[2]]);
+            s.since.get_or_insert(now);
         }
     }
     pub fn count(&self) -> usize {
@@ -354,6 +662,28 @@ impl Hub {
             None => format!("{id:>4}  (among their heroes){:>32}{}", "", c.account),
         }).collect()
     }
+    pub fn account(&self, id: u32) -> Option<String> {
+        self.conns.get(&id).map(|c| c.account.clone())
+    }
+    /// Everybody who is there, for the manager.
+    pub fn players(&self) -> Vec<String> {
+        self.conns.iter().filter(|c| !c.1.account.is_empty()).map(|(id, c)| match c.peer() {
+            Some(p) => {
+                let h = &p.watch.hero;
+                let at = p.at.as_ref().map_or("arriving".into(), |a| if a.place == 0 { format!("{:.0}, {:.0}", a.pos[0], a.pos[2]) } else { lore::prey::floor(a.place as usize - 1).map_or("below".into(), |(d, f)| format!("{}, floor {}", lore::tables::DUNGEONS[d].name, f + 1)) });
+                format!("{{\"id\":{id},\"name\":{},\"account\":{},\"class\":{},\"level\":{},\"gold\":{},\"ms\":{},\"at\":{},\"doubt\":{:.0},\"ip\":{}}}", quote(&p.card.name), quote(&c.account), quote(&p.card.class), p.card.level, h.get("gold"), p.ms, quote(&at), p.watch.trouble(), quote(&c.ip.to_string()))
+            }
+            None => format!("{{\"id\":{id},\"name\":null,\"account\":{},\"ip\":{}}}", quote(&c.account), quote(&c.ip.to_string())),
+        }).collect()
+    }
+    /// The shops that are let.
+    pub fn shops(&self) -> Vec<String> {
+        (0..lore::rooms::LOTS.len()).filter(|l| self.realm.on(&lot_key(*l))).map(|l| {
+            let (k, q) = (lot_key(l), &lore::rooms::LOTS[l]);
+            let goods: u32 = lore::trade::shelves(&self.realm, l).iter().map(|g| g.1).sum();
+            format!("{{\"place\":{},\"id\":{},\"owner\":{},\"name\":{},\"rent\":{},\"till\":{},\"debt\":{},\"goods\":{goods}}}", quote(q.place), quote(q.id), quote(self.realm.word(&format!("{k}.owner"))), quote(self.realm.word(&format!("{k}.name"))), q.rent, self.realm.get(&format!("{k}.till")), self.realm.get(&format!("{k}.debt")))
+        }).collect()
+    }
     /// Finds somebody by number, by hero or by account.
     pub fn find(&self, t: &str) -> Option<u32> {
         let same = |a: &str| a.to_lowercase() == t.to_lowercase();
@@ -363,6 +693,43 @@ impl Hub {
         if let Some(c) = self.conns.get_mut(&id) {
             c.lost = true;
         }
+    }
+    /// The doors are shut and everybody inside is asked to save. `empty_house` sends them away a moment later.
+    pub fn close_doors(&mut self, why: &str) {
+        self.shut = Some(why.into());
+        self.announce(why);
+        self.tell_all(0, &Hear::Closing {});
+    }
+    pub fn empty_house(&mut self) {
+        let why = self.shut.clone().unwrap_or_else(|| "The server has closed.".into());
+        self.write_all();
+        for id in self.conns.keys().copied().collect::<Vec<_>>() {
+            self.tell(id, &Hear::Refused { why: why.clone() });
+            self.kick(id);
+        }
+    }
+    /// Puts somebody somewhere else.
+    pub fn send(&mut self, id: u32, x: f32, z: f32) {
+        if let Some(w) = self.watch(id) {
+            w.sent([x, 0.0, z]);
+            self.tell(id, &Hear::Back { pos: [x, 0.0, z] });
+        }
+    }
+    /// Gives somebody something, or takes it away: gold, experience or anything one can carry.
+    pub fn gift(&mut self, id: u32, what: &str, n: f64) -> Result<String, String> {
+        let k = match what {
+            "gold" | "exp" => what.to_string(),
+            w if lore::kinds::item(w).is_some() || lore::kinds::gear_of(w).is_some_and(|g| g.2 < 14) => format!("bag.{w}"),
+            w => return Err(format!("There is nothing called {w:?}.")),
+        };
+        let name = self.name(id);
+        let Some(p) = self.conns.get_mut(&id).and_then(Conn::peer_mut) else { return Err("They have to be in the world.".into()) };
+        let v = (p.watch.hero.get(&k) + n).max(0.0);
+        p.watch.hero.set(&k, v);
+        p.new = true;
+        self.tell(id, &Hear::Truth { numbers: vec![(k, v)], words: vec![] });
+        self.tell(id, &Hear::Chat { id: 0, text: if n >= 0.0 { format!("You have been given {n} {what}.") } else { format!("{} {what} has been taken from you.", -n) } });
+        Ok(format!("{name} now has {v} {what}."))
     }
     /// Takes the password off an account. Whoever makes it anew has the heroes in it.
     pub fn unlock(&mut self, who: &str) -> bool {
@@ -407,12 +774,26 @@ impl Hub {
         };
         match m {
             Say::Hello { protocol, account } => return self.hello(id, protocol, &account),
-            Say::Login { proof, door, key } => return self.login(id, &proof, &door, key),
+            Say::Login { proof, door, key, build } => return self.login(id, &proof, &door, key, &build),
             Say::Make { text } => {
                 if text.len() > HERO {
                     self.sorry(id, "That hero is too much.");
                     return None;
                 }
+                // only how somebody looks is taken from the game. What they have and what they can is given here
+                let Some(h) = Hero::read(&text) else {
+                    self.sorry(id, "That hero makes no sense.");
+                    return None;
+                };
+                let cls = growth::cls(&h).id;
+                let people = clean(h.word("people"), 20);
+                let mut new = Hero::fresh(&h.name, cls, &people);
+                new.look = h.look;
+                // the hour and the old promise belong to the world
+                new.n.retain(|k, _| !world::number(k));
+                let fate = lore::deeds::fate(cls, &mut || self.realm.roll());
+                new.say("fate", &fate.iter().map(|f| format!("{}:{}", f.0, f.1)).collect::<Vec<_>>().join(","));
+                let text = new.text();
                 match self.store.make(&account, &text) {
                     Ok(slot) => {
                         self.tell(id, &Hear::Hero { slot, text });
@@ -433,23 +814,13 @@ impl Hub {
                 self.tell(id, &Hear::Saved { ok: false });
             }
             Say::Save { text } => {
-                let p = self.conns.get_mut(&id)?.peer_mut()?;
-                // a hero cannot turn into another one
-                let ok = !p.buried && called(&text).as_ref() == Some(&p.card.name);
-                if ok {
-                    p.text = Some(text);
-                }
-                let ok = ok && self.write_down(id, false);
+                let ok = self.keep(id, &text) && self.write_down(id, false);
                 self.tell(id, &Hear::Saved { ok });
             }
             Say::Quit { text } => {
                 let p = self.conns.get_mut(&id)?.peer_mut()?;
                 let (slot, buried) = (p.slot, p.buried);
-                let fits = called(&text).as_ref() == Some(&p.card.name);
-                if fits && !buried {
-                    p.text = Some(text);
-                }
-                let ok = buried || fits && self.write_down(id, true);
+                let ok = buried || self.keep(id, &text);
                 let l = self.leave(id);
                 if buried {
                     self.tell(id, &Hear::Gone { slot });
@@ -464,7 +835,7 @@ impl Hub {
                 if p.buried {
                     return None;
                 }
-                (p.buried, p.text) = (true, None);
+                (p.buried, p.new) = (true, false);
                 let (slot, c, by) = (p.slot, p.card.clone(), clean(&by, 60));
                 self.store.drop_hero(&account, slot);
                 self.store.bury(&format!("{}\t{}\t{}\t{by}", c.name, c.level, c.class));
@@ -477,13 +848,19 @@ impl Hub {
                 let p = self.conns.get_mut(&id)?.peer_mut()?;
                 let name = p.card.name.clone();
                 tidy(&mut card, &name);
+                p.watch.card(&mut card);
                 p.card = card.clone();
                 self.tell_all(id, &Hear::Join { id, card });
             }
             Say::Move { mut at } => {
                 at.tool = clean(&at.tool, 24);
                 at.eats = clean(&at.eats, 24);
-                self.conns.get_mut(&id)?.peer_mut()?.at = Some(at);
+                let p = self.conns.get_mut(&id)?.peer_mut()?;
+                if let Err(pos) = p.watch.moves(&mut at) {
+                    self.tell(id, &Hear::Back { pos });
+                    return self.doubt(id, 6.0, &format!("{:.0} {:.0} is too far from {:.0} {:.0}", at.pos[0], at.pos[2], pos[0], pos[2]));
+                }
+                p.at = Some(at);
             }
             Say::Cast { cast } if cast.key == 0 || self.owns(id, cast.group) => self.tell_near(id, &Hear::Cast { id, cast }),
             Say::Gesture { key, group, clip, rate } if key == 0 || self.owns(id, group) => self.tell_near(id, &Hear::Gesture { id, key, clip, rate }),
@@ -498,8 +875,12 @@ impl Hub {
             Say::Beasts { mut beasts } => {
                 beasts.truncate(MOST);
                 beasts.retain(|b| self.owns(id, b.group) && b.act.len() <= 48);
+                // nobody rises from the dead before it is time
+                let now = Instant::now();
+                beasts.retain(|b| !self.groups.get(&b.group).is_some_and(|g| g.dead.get(&b.key).is_some_and(|t| *t > now)));
                 for b in &beasts {
                     self.seen(b.group, b.pos);
+                    self.note_beast(id, b);
                 }
                 if !beasts.is_empty() {
                     self.tell_near(id, &Hear::Beasts { beasts });
@@ -533,14 +914,24 @@ impl Hub {
                 self.tell_all(id, &Hear::Lives { lives });
             }
             Say::Assault { what } if self.owns(id, what.group) => self.tell_near(id, &Hear::Assault { what }),
-            Say::Slain { key, group, by, secs } if self.owns(id, group) => {
-                if let Some(g) = self.groups.get_mut(&group).filter(|g| g.dead.len() < MOST) {
-                    g.dead.insert(key, Instant::now() + Duration::from_secs_f32(secs.clamp(0.0, 7200.0)));
-                }
-                self.tell_near(id, &Hear::Slain { key, by });
-            }
-            Say::Blow { blow } => {
+            Say::Slain { key, group, by, secs } if self.owns(id, group) => return self.fallen(id, key, group, by, secs),
+            Say::Blow { mut blow } => {
                 let to = self.owner(blow.group).filter(|o| *o != id)?;
+                let now = self.began.elapsed().as_secs_f64();
+                let w = self.watch(id)?;
+                let (most, second) = growth::force(&w.hero);
+                w.mind.now = now;
+                // no harder than one can, and not more than one can in the long run, even against a whole crowd
+                blow.n = blow.n.clamp(0.0, most * 1.5);
+                if !w.mind.pail("blows", blow.n as f64, (most * 8.0 + second * 10.0) as f64, second as f64 * 6.0) {
+                    return self.doubt(id, 3.0, "too many blows, and too hard");
+                }
+                let at = w.mind.pos;
+                if let Some(g) = self.groups.get_mut(&blow.group).filter(|g| g.seen.len() < MOST || g.seen.contains_key(&blow.key)) {
+                    let s = g.seen.entry(blow.key).or_insert_with(|| Seen { at, ..Default::default() });
+                    s.since.get_or_insert(now);
+                    *s.hits.entry(id).or_default() += blow.n;
+                }
                 self.tell(to, &Hear::Blow { id, blow });
             }
             Say::Stagger { key, group, secs } => {
@@ -567,19 +958,39 @@ impl Hub {
             Say::Set { key, v } | Say::Add { key, v } if !v.is_finite() => {
                 let _ = key;
             }
-            Say::Set { key, v } => {
-                let v = self.realm.set(&key, v, false)?;
-                self.tell_all(0, &Hear::Numbers { list: vec![(key, v)] });
-            }
-            Say::Add { key, v } => {
-                let v = self.realm.set(&key, v, true)?;
-                self.tell_all(0, &Hear::Numbers { list: vec![(key, v)] });
+            Say::Set { .. } | Say::Add { .. } => {
+                let (key, v, more) = match m { Say::Set { key, v } => (key, v, false), Say::Add { key, v } => (key, v, true), _ => return None };
+                if self.may(id, &key, v, more) {
+                    if more { self.realm.add(&key, v); } else { self.realm.set(&key, v); }
+                    self.spread();
+                } else if world::number(&key) {
+                    let v = self.realm.get(&key);
+                    self.tell(id, &Hear::Numbers { list: vec![(key, v)] });
+                }
             }
             Say::Word { key, text } => {
-                let t = self.realm.say(&key, &text)?;
-                self.tell_all(0, &Hear::Words { list: vec![(key, t)] });
+                if self.may_say(id, &key, &text) {
+                    self.realm.say(&key, &text);
+                    self.spread();
+                } else if world::word(&key) {
+                    let v = self.realm.word(&key).to_string();
+                    self.tell(id, &Hear::Words { list: vec![(key, v)] });
+                }
             }
-            Say::Open { what } => self.tell_near(id, &Hear::Open { id, what: clean(&what, 40) }),
+            Say::Deed { why, list, words } => return self.deed(id, &why, &list, &words),
+            Say::Open { what } => {
+                let what = clean(&what, 40);
+                let now = self.began.elapsed().as_secs_f64();
+                let at = self.peer(id)?.at.clone()?;
+                for c in self.conns.values_mut() {
+                    if let Some(p) = c.peer_mut().filter(|p| p.at.as_ref().is_some_and(|q| far(&at, q) < lore::deeds::SHARE + 10.0)) {
+                        if p.watch.mind.opened.len() < 40 {
+                            p.watch.mind.opened.push((what.clone(), now));
+                        }
+                    }
+                }
+                self.tell_near(id, &Hear::Open { id, what });
+            }
             Say::Camp { mut fire, mut tent } => {
                 fire.truncate(4);
                 tent.truncate(4);
@@ -612,7 +1023,17 @@ impl Hub {
             Say::Yield {} => self.end_duel(id),
             Say::Offer { quest } => {
                 let n = self.party(id)?;
+                // only a note that somebody has, or that hangs on the board
+                let h = &self.peer(id)?.watch.hero;
+                let has = |b: &dyn Fn(&str) -> f64, k: &str| [("h", quest.hunt), ("n", quest.n), ("g", quest.gold)].iter().all(|(w, v)| b(&format!("{k}.{}.{w}", quest.id)) == *v as f64);
+                let job = lore::data::JOBS.iter().any(|j| j.id == quest.id);
+                if !(job || has(&|k| h.get(k), "taken") || has(&|k| self.realm.get(k), "bounty")) {
+                    return None;
+                }
                 for i in self.parties[n].clone().into_iter().filter(|i| *i != id) {
+                    if let Some(w) = self.watch(i).filter(|w| !job && w.mind.notes.len() < 40) {
+                        w.mind.notes.push([quest.id, quest.hunt, quest.n, quest.gold]);
+                    }
                     self.tell(i, &Hear::Offer { from: id, quest: quest.clone() });
                 }
             }
@@ -735,8 +1156,7 @@ impl Hub {
         }
         let now = Instant::now();
         let g = &self.groups[&group];
-        // an empty dungeon forgets its dead
-        if g.near.is_empty() && ((FLOORS..ABOVE).contains(&group) || g.dead.values().all(|t| *t <= now)) {
+        if g.near.is_empty() && g.dead.values().all(|t| *t <= now) {
             self.groups.remove(&group);
         }
     }
@@ -772,6 +1192,26 @@ impl Hub {
         }
         for l in gone.chunks(2000) {
             self.tell_all(0, &Hear::Numbers { list: l.iter().map(|k| (k.clone(), 0.0)).collect() });
+        }
+        if self.realm.day != day {
+            for id in self.peers().map(|p| p.0).collect::<Vec<_>>() {
+                self.landlords(id);
+            }
+            self.empty_shops();
+        }
+        // trade goes on as long as somebody is there to see it
+        if self.count() > 0 {
+            self.trade += dt;
+            if self.trade > lore::trade::HOUR {
+                self.trade = 0.0;
+                let level = self.peers().map(|p| p.1.card.level as u32).max().unwrap_or(1);
+                let open: Vec<usize> = self.peers().map(|p| p.1.card.name.clone()).collect::<Vec<_>>().iter().flat_map(|n| self.leases(n)).collect();
+                self.realm.trade(level, &open);
+                for id in self.peers().map(|p| p.0).collect::<Vec<_>>() {
+                    self.board(id);
+                }
+                self.spread();
+            }
         }
         let slow = self.beat.is_multiple_of(20);
         if slow {
@@ -845,7 +1285,7 @@ mod tests {
         // few rounds are enough for a test, and the proof has to be made with as many as the lock
         let rounds = if let Some(Hear::Door { rounds, .. }) = l.first() { *rounds } else { 1 };
         let key = if new { secret::lock(pass, salt, rounds).to_vec() } else { vec![] };
-        h.hear(id, Say::Login { proof: secret::proof(pass, salt, rounds, nonce, &who).to_vec(), door: link::door(door, nonce).to_vec(), key });
+        h.hear(id, Say::Login { proof: secret::proof(pass, salt, rounds, nonce, &who).to_vec(), door: link::door(door, nonce).to_vec(), key, build: build().into() });
         let l = heard(&e);
         (e, l)
     }
@@ -899,16 +1339,22 @@ mod tests {
         let mut h = hub("heroes", |_| {});
         let (e, _) = login(&mut h, 1, "Anna", "p", "", true);
         h.hear(1, Say::Make { text: hero("Mira") });
-        assert_eq!(heard(&e), [Hear::Hero { slot: 0, text: hero("Mira") }]);
+        // what somebody new has is for the server to say
+        let l = heard(&e);
+        let [Hear::Hero { slot: 0, text }] = &l[..] else { panic!("{l:?}") };
+        let made = Hero::read(text).unwrap();
+        assert!(made.name == "Mira" && made.get("gold") == 60.0 && !text.contains("# gold 5"));
+        let hero = |n: &str| if n == "Mira" { made.text() } else { hero(n) };
         h.hear(1, Say::Make { text: hero("mira") });
         assert!(matches!(&heard(&e)[..], [Hear::Sorry { .. }]));
         h.hear(1, Say::Enter { slot: 0, card: card("The King") });
         assert!(heard(&e).iter().any(|m| matches!(m, Hear::Entered { name, .. } if name == "Mira")));
-        let richer = hero("Mira") + "# bag.potion 3\n";
+        let richer = hero("Mira") + "# age 3\n";
         h.hear(1, Say::Save { text: hero("Kai") });
         assert_eq!(heard(&e).last(), Some(&Hear::Saved { ok: false }), "nobody turns into somebody else");
         h.hear(1, Say::Save { text: richer.clone() });
         assert_eq!(heard(&e).last(), Some(&Hear::Saved { ok: true }));
+        let richer = Hero::read(&richer).unwrap().text();
         // the line breaks, and the last that was heard is what counts
         h.close(1);
         let (e, l) = login(&mut h, 2, "anna", "p", "", false);
@@ -917,7 +1363,7 @@ mod tests {
         h.hear(2, Say::Enter { slot: 0, card: card("") });
         heard(&e);
         h.hear(2, Say::Quit { text: hero("Mira") });
-        assert_eq!(heard(&e)[1..], [Hear::Hero { slot: 0, text: hero("Mira") }, Hear::Saved { ok: true }]);
+        assert!(heard(&e).ends_with(&[Hear::Hero { slot: 0, text: hero("Mira") }, Hear::Saved { ok: true }]));
         assert_eq!(h.count(), 0);
         // death is final
         h.hear(2, Say::Enter { slot: 0, card: card("") });
@@ -968,6 +1414,9 @@ mod tests {
         // what is dead stays dead for whoever takes over
         h.hear(1, Say::Slain { key: 4, group: 4, by: 2, secs: 90. });
         assert_eq!(heard(&eb), [Hear::Slain { key: 4, by: 2 }]);
+        // and nobody makes it live again before it is time
+        h.hear(1, Say::Beasts { beasts: vec![beast(4)] });
+        assert!(heard(&eb).is_empty());
         h.close(1);
         assert_eq!(yours(&heard(&eb), 4), Some(1));
         // one's own companions need no asking
@@ -992,7 +1441,10 @@ mod tests {
         assert!(heard(&ea).is_empty());
         h.hear(2, Say::Claim { group: 420_003 });
         assert!(others(&heard(&ea), 420_003) && yours(&heard(&eb), 420_003).is_some());
-        h.hear(1, at(100.));
+        for x in [40., 70., 100.] {
+            std::thread::sleep(Duration::from_millis(1500));
+            h.hear(1, at(x));
+        }
         h.balance();
         assert!(others(&heard(&ea), 4) && yours(&heard(&eb), 4).is_some());
         // somebody who walks takes the measure along
@@ -1000,29 +1452,188 @@ mod tests {
         h.balance();
         assert!(yours(&heard(&ea), 420_003).is_some());
     }
+    fn purse(h: &mut Hub, id: u32, k: &str) -> f64 {
+        h.watch(id).unwrap().hero.get(k)
+    }
+    fn did(h: &mut Hub, id: u32, why: &str, list: &[(&str, f64)]) -> Option<String> {
+        h.hear(id, Say::Deed { why: why.into(), list: list.iter().map(|(k, v)| (k.to_string(), *v)).collect(), words: vec![] })
+    }
     #[test]
     fn the_shops_are_the_same_for_everybody() {
         let mut h = hub("shops", |_| {});
         let ea = join(&mut h, 1, "Anna", 0.);
-        assert!(heard(&ea).contains(&Hear::Steward { on: true }));
-        h.hear(1, Say::Set { key: "stock.empire.kitchen.bread".into(), v: 3. });
-        h.hear(1, Say::Set { key: "gold".into(), v: 3. });
-        let eb = join(&mut h, 2, "Bo", 9000.);
-        assert!(heard(&eb).iter().any(|m| matches!(m, Hear::Numbers { list } if list.iter().any(|n| n.0 == "stock.empire.kitchen.bread" && n.1 == 3.) && !list.iter().any(|n| n.0 == "gold"))));
-        heard(&ea);
-        h.hear(1, Say::Add { key: "stock.empire.kitchen.bread".into(), v: -1. });
-        h.hear(2, Say::Add { key: "stock.empire.kitchen.bread".into(), v: -1. });
-        let last = Hear::Numbers { list: vec![("stock.empire.kitchen.bread".into(), 1.)] };
-        assert_eq!((heard(&ea).last(), heard(&eb).last()), (Some(&last), Some(&last)));
-        // somebody else keeps shop when the first one leaves, and a dead hero's shop is let again
-        h.hear(1, Say::Word { key: "lot.mill.owner".into(), text: "Anna".into() });
-        h.hear(1, Say::Word { key: "ring.by".into(), text: "Anna".into() });
+        let bread = h.realm.get("stock.empire.kitchen.bread");
+        assert!(bread > 3.0 && heard(&ea).iter().any(|m| matches!(m, Hear::Numbers { list } if list.iter().any(|n| n.0 == "stock.empire.kitchen.bread" && n.1 == bread))));
+        // nobody fills the shelves by saying so
+        h.hear(1, Say::Set { key: "stock.empire.kitchen.bread".into(), v: 300. });
+        assert_eq!(heard(&ea), [Hear::Numbers { list: vec![("stock.empire.kitchen.bread".into(), bread)] }]);
+        h.watch(1).unwrap().hero.set("gold", 100.0);
+        let c = lore::trade::buy_price(&h.realm, "empire.kitchen", "bread") as f64;
+        let eb = join(&mut h, 2, "Bo", 90.);
+        heard(&eb);
+        did(&mut h, 1, "buy kitchen empire bread", &[("gold", -c), ("bag.bread", 1.0)]);
+        assert_eq!((purse(&mut h, 1, "gold"), purse(&mut h, 1, "bag.bread"), h.realm.get("stock.empire.kitchen.bread")), (100.0 - c, 1.0, bread - 1.0));
+        assert!(heard(&ea).iter().all(|m| !matches!(m, Hear::Truth { .. })) && heard(&eb).iter().any(|m| matches!(m, Hear::Numbers { .. })));
+        // for less than it costs, or from the other end of the world, or without the money
+        did(&mut h, 1, "buy kitchen empire bread", &[("gold", -1.0), ("bag.bread", 1.0)]);
+        assert!(heard(&ea).iter().any(|m| matches!(m, Hear::Truth { numbers, .. } if numbers.iter().any(|n| n.0 == "gold" && n.1 < 100.0 - c))));
+        did(&mut h, 1, "buy kitchen elf bread", &[("gold", -c), ("bag.bread", 1.0)]);
+        h.watch(1).unwrap().hero.set("gold", 0.0);
+        did(&mut h, 1, "buy kitchen empire bread", &[("gold", -c), ("bag.bread", 1.0)]);
+        assert_eq!((purse(&mut h, 1, "gold"), purse(&mut h, 1, "bag.bread")), (0.0, 2.0));
+        // a dead hero's shop is let again, and the ring is free
+        for (k, v) in [("lot.lot1", 1.0), ("goods.lot1.bread", 3.0)] {
+            h.realm.set(k, v);
+        }
+        h.realm.say("lot.lot1.owner", "Anna");
+        h.realm.say("ring.by", "Anna");
+        h.spread();
         heard(&eb);
         h.hear(1, Say::Bury { by: "a goose".into() });
         h.close(1);
         let l = heard(&eb);
-        assert!(l.contains(&Hear::Steward { on: true }));
-        assert!(["lot.mill.owner", "ring.by"].iter().all(|k| l.contains(&Hear::Words { list: vec![(k.to_string(), String::new())] })));
+        assert!(["lot.lot1.owner", "ring.by"].iter().all(|k| l.contains(&Hear::Words { list: vec![(k.to_string(), String::new())] })));
+        assert_eq!(h.realm.get("goods.lot1.bread"), 0.0);
+    }
+    #[test]
+    fn nobody_gets_rich_by_saying_so() {
+        let mut h = hub("rich", |_| {});
+        let e = join(&mut h, 1, "Anna", 0.);
+        heard(&e);
+        for why in ["", "kill 5", "chest 9999", "claim 1", "till lot1", "bet won", "nonsense", "own gear.knight.w", "coffer 0 0 0", "crown", "birth"] {
+            did(&mut h, 1, why, &[("gold", 1e6), ("exp", 1e6), ("gear.knight.w", 13.0)]);
+            assert_eq!((purse(&mut h, 1, "gold"), purse(&mut h, 1, "exp"), purse(&mut h, 1, "gear.knight.w")), (5.0, 0.0, 0.0), "{why}");
+        }
+        assert!(heard(&e).iter().filter(|m| matches!(m, Hear::Truth { numbers, .. } if numbers.contains(&("gold".into(), 5.0)))).count() > 8);
+        // and whoever goes on like that has to leave
+        assert!(h.lost().is_empty());
+        for _ in 0..12 {
+            did(&mut h, 1, "", &[("gold", 1e6)]);
+        }
+        assert_eq!(h.lost(), [1]);
+        assert!(matches!(heard(&e).last(), Some(Hear::Refused { .. })));
+    }
+    #[test]
+    fn a_kill_is_paid_once_and_only_if_it_can_have_been_done() {
+        let mut h = hub("kill", |_| {});
+        // somewhere lives a slime of its own
+        let i = lore::data::LAIRS.iter().position(|l| l.kind == "slime" && l.camp.is_empty()).unwrap();
+        let l = &lore::data::LAIRS[i];
+        let (key, group) = (i as u32 + 1, i as u32);
+        let place = |h: &mut Hub, id: u32, x: f32, z: f32| {
+            let w = h.watch(id).unwrap();
+            *w = Watch::new(w.hero.clone());
+            let Say::Move { mut at } = at(x) else { unreachable!() };
+            at.pos[2] = z;
+            h.hear(id, Say::Move { at });
+        };
+        let e = join(&mut h, 1, "Anna", 0.);
+        let eb = join(&mut h, 2, "Bo", 0.);
+        place(&mut h, 1, l.x + 3.0, l.z);
+        place(&mut h, 2, l.x + 9.0, l.z);
+        h.hear(1, Say::Near { list: vec![(group, [l.x, l.z])] });
+        heard(&e);
+        let q = prey(key, 0, 0).unwrap();
+        let pay = [("gold", q.gold as f64), ("exp", q.xp as f64), ("total.slime", 1.0), ("kills", 1.0)];
+        did(&mut h, 1, &format!("kill {key}"), &pay);
+        assert_eq!(purse(&mut h, 1, "exp"), 0.0, "it lives");
+        h.hear(1, Say::Slain { key, group, by: 1, secs: 95. });
+        for _ in 0..3 {
+            did(&mut h, 1, &format!("kill {key}"), &pay);
+            did(&mut h, 2, &format!("kill {key}"), &pay);
+        }
+        assert_eq!((purse(&mut h, 1, "exp"), purse(&mut h, 1, "gold"), purse(&mut h, 1, "kills")), (q.xp as f64, 5.0 + q.gold as f64, 1.0));
+        assert_eq!(purse(&mut h, 2, "exp"), 0.0, "Bo only watched");
+        did(&mut h, 1, &format!("carve {key}"), &[("bag.jelly", 50.0)]);
+        assert_eq!(purse(&mut h, 1, "bag.jelly"), 2.0);
+        // it cannot die again before it has come back
+        h.hear(1, Say::Slain { key, group, by: 1, secs: 0. });
+        did(&mut h, 1, &format!("kill {key}"), &pay);
+        assert_eq!(purse(&mut h, 1, "kills"), 1.0);
+        // a dragon does not fall to a beginner in a moment
+        let wyrm = lore::prey::WYRM;
+        let p = &lore::lands::PEAKS[0];
+        place(&mut h, 1, p.x as f32, p.z as f32);
+        h.hear(1, Say::Near { list: vec![(wyrm, [p.x as f32, p.z as f32])] });
+        assert!(h.hear(1, Say::Slain { key: wyrm, group: wyrm, by: 1, secs: 1. }).unwrap().contains("too fast"));
+        did(&mut h, 1, &format!("kill {wyrm}"), &[("gold", 24667.0)]);
+        assert!(purse(&mut h, 1, "gold") < 100.0);
+        drop(eb);
+    }
+    #[test]
+    fn the_landlord_comes_every_day() {
+        let mut h = hub("rent", |_| {});
+        let e = join(&mut h, 1, "Anna", 60.);
+        let lot = &lore::rooms::LOTS[0];
+        assert!(lot.x < 90.0 && lot.id == "lot1");
+        h.watch(1).unwrap().hero.set("gold", 3000.0);
+        let Say::Move { mut at } = at(62.) else { unreachable!() };
+        at.pos[2] = -30.;
+        h.hear(1, Say::Move { at });
+        did(&mut h, 1, "rent lot1", &[("gold", -(lot.deposit as f64))]);
+        let left = 3000.0 - lot.deposit as f64;
+        assert_eq!((purse(&mut h, 1, "gold"), h.realm.word("lot.lot1.owner")), (left, "Anna"));
+        h.watch(1).unwrap().hero.set("bag.bread", 9.0);
+        did(&mut h, 1, "furnish lot1", &[("gold", -160.0)]);
+        h.hear(1, Say::Deed { why: "furnish lot1".into(), list: vec![("gold".into(), -160.0)], words: vec![("lot.lot1.items".into(), "shelf,0,0,0,0,0,0".into())] });
+        assert_eq!(purse(&mut h, 1, "gold"), left - 160.0, "a shelf costs what a shelf costs");
+        did(&mut h, 1, "shelve lot1 bread 9", &[("bag.bread", -9.0)]);
+        assert_eq!((purse(&mut h, 1, "bag.bread"), h.realm.get("goods.lot1.bread")), (0.0, 9.0));
+        heard(&e);
+        // the first day is paid. After that it is so much every day, first from the till and then from the purse
+        h.realm.set("lot.lot1.till", 100.0);
+        let morning = |h: &mut Hub| { h.realm.clock = 0.99999; h.tick(1.0); };
+        morning(&mut h);
+        assert_eq!((purse(&mut h, 1, "gold"), h.realm.get("lot.lot1.till")), (left - 160.0 - (lot.rent as f64 - 100.0), 0.0));
+        assert!(heard(&e).contains(&Hear::Rent { lot: 0, own: lot.rent as f64 - 100.0, left: 255 }));
+        h.landlords(1);
+        assert!(!heard(&e).iter().any(|m| matches!(m, Hear::Rent { .. })), "nobody pays twice");
+        // three days without money, and the locks are changed. The goods are the tenant's
+        h.watch(1).unwrap().hero.set("gold", 10.0);
+        for n in [2, 1, 0] {
+            morning(&mut h);
+            assert!(heard(&e).iter().any(|m| matches!(m, Hear::Rent { left, .. } if *left == n)), "{n}");
+        }
+        assert_eq!((purse(&mut h, 1, "gold"), purse(&mut h, 1, "bag.bread"), h.realm.word("lot.lot1.owner")), (0.0, 9.0, ""));
+    }
+    #[test]
+    fn a_shop_does_not_wait_for_ever() {
+        let mut h = hub("lease", |c| c.lease = 5);
+        h.store.make("anna", &hero("Anna")).unwrap();
+        for (k, v) in [("lot.lot1", 1.0), ("lot.lot1.till", 40.0), ("goods.lot1.bread", 3.0), ("lot.lot1.seen", today() - 3.0)] {
+            h.realm.set(k, v);
+        }
+        h.realm.say("lot.lot1.owner", "Anna");
+        h.empty_shops();
+        assert_eq!(h.realm.word("lot.lot1.owner"), "Anna");
+        h.realm.set("lot.lot1.seen", today() - 6.0);
+        h.empty_shops();
+        let a = h.store.find("anna").unwrap().2;
+        assert_eq!((h.realm.word("lot.lot1.owner"), a.get("gold"), a.get("bag.bread")), ("", 45.0, 3.0));
+    }
+    #[test]
+    fn only_the_same_version_and_an_open_door() {
+        let mut h = hub("version", |c| c.download = "https://example.org/eldoria".into());
+        let e = knock(&mut h, 1);
+        h.hear(1, Say::Hello { protocol: PROTOCOL, account: "anna".into() });
+        heard(&e);
+        h.hear(1, Say::Login { proof: vec![], door: vec![], key: vec![], build: "8.0.0-old".into() });
+        assert!(matches!(&heard(&e)[..], [Hear::Refused { why }] if why.contains("8.0.0-old") && why.contains(build()) && why.contains("example.org")));
+        let a = join(&mut h, 2, "Anna", 0.);
+        h.close_doors("Closed for an update.");
+        assert!(heard(&a).contains(&Hear::Closing {}));
+        h.empty_house();
+        assert!(matches!(heard(&a).last(), Some(Hear::Refused { why }) if why == "Closed for an update.") && h.lost().contains(&2));
+        let e = knock(&mut h, 3);
+        h.hear(3, Say::Hello { protocol: PROTOCOL, account: "bo".into() });
+        assert!(matches!(&heard(&e)[..], [Hear::Refused { why }] if why == "Closed for an update."));
+        h.shut = None;
+        assert!(matches!(&login(&mut h, 4, "Bo", "p", "", true).1[..], [Hear::Welcome { .. }, Hear::Ready {}]));
+        // and some are never let in
+        assert!(h.store.ban("bo", true) && !h.store.ban("bo", true));
+        assert!(matches!(&login(&mut h, 5, "bo", "p", "", false).1[..], [Hear::Refused { .. }]));
+        assert!(h.store.ban("bo", false));
+        assert!(matches!(&login(&mut h, 6, "bo", "p", "", false).1[..], [Hear::Welcome { .. }, Hear::Ready {}]));
     }
     #[test]
     fn friends_go_together_and_fight_each_other() {
@@ -1031,6 +1642,9 @@ mod tests {
         e.iter().for_each(|e| { heard(e); });
         h.hear(2, Say::Answer { to: 1, duel: false, yes: true });
         assert!(h.parties.is_empty(), "nobody asked");
+        for (k, v) in [("h", 2.), ("n", 5.), ("g", 90.)] {
+            h.watch(1).unwrap().hero.set(&format!("taken.104.{k}"), v);
+        }
         h.hear(1, Say::Invite { to: 2, duel: false });
         assert_eq!(heard(&e[1]), [Hear::Invite { from: 1, duel: false }]);
         h.hear(2, Say::Answer { to: 1, duel: false, yes: true });

@@ -5,26 +5,8 @@ use super::furniture::*;
 use super::kinds::*;
 use super::*;
 use ink::paint::*;
+pub use lore::trade::Rent;
 
-/// One piece in a room, in the room's own measure.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Piece {
-    pub k: usize,
-    pub x: f32,
-    pub z: f32,
-    pub r: f32,
-    pub y: f32,
-    pub w: usize,
-    pub c: usize,
-}
-impl Piece {
-    pub fn def(&self) -> &'static Furniture {
-        &FURNITURE[self.k]
-    }
-}
-pub fn furniture(id: &str) -> Option<usize> {
-    FURNITURE.iter().position(|f| f.id == id)
-}
 /// What one has done with a room.
 pub struct Room {
     pub lot: usize,
@@ -33,38 +15,6 @@ pub struct Room {
     /// Goods to be seen on the shelves, worked out anew when the stock changes.
     pub goods: Vec<(Vec3, f32, u32, u8)>,
     paper: Option<gl::Mesh>,
-}
-pub fn write_items(l: &[Piece]) -> String {
-    l.iter().map(|p| format!("{},{:.3},{:.3},{:.4},{:.3},{},{}", p.def().id, p.x, p.z, p.r, p.y, p.w, p.c)).collect::<Vec<_>>().join(";")
-}
-pub fn read_items(t: &str) -> Vec<Piece> {
-    let one = |t: &str| {
-        let p: Vec<&str> = t.split(',').collect();
-        let n = |i: usize| p.get(i).and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite());
-        Some(Piece { k: furniture(p[0])?, x: n(1)?, z: n(2)?, r: n(3)?, y: n(4)?, w: (n(5)? as usize).min(WOODS.len() - 1), c: (n(6)? as usize).min(CLOTHS.len() - 1) })
-    };
-    t.split(';').filter_map(one).collect()
-}
-impl Lot {
-    pub fn at(&self, x: f32, z: f32) -> (f32, f32) {
-        let (s, c) = self.ry.sin_cos();
-        (self.x + x * c + z * s, self.z - x * s + z * c)
-    }
-    pub fn local(&self, x: f32, z: f32) -> (f32, f32) {
-        let (s, c) = self.ry.sin_cos();
-        let (u, w) = (x - self.x, z - self.z);
-        (u * c - w * s, u * s + w * c)
-    }
-    pub fn ground(&self) -> f32 {
-        self.y + if self.hall { 0.1 } else { 0.17 }
-    }
-    pub fn ceiling(&self) -> f32 {
-        if self.hall { 4.35 } else { 3.62 }
-    }
-    pub fn has(&self, p: Vec3, m: f32) -> bool {
-        let (u, w) = self.local(p.x, p.z);
-        u.abs() < self.a + m && w.abs() < self.b + m
-    }
 }
 /// Where goods stand on a shelf.
 fn slot(id: &str, i: usize) -> Option<Vec3> {
@@ -96,7 +46,7 @@ fn cross(a: (f32, f32, f32, [f32; 2]), b: (f32, f32, f32, [f32; 2])) -> bool {
 
 impl Play {
     pub fn lot_key(l: usize) -> String {
-        format!("lot.{}", LOTS[l].id)
+        lore::trade::lot_key(l)
     }
     /// Whether a shop is let, to oneself or to somebody else.
     pub fn taken(&self, l: usize) -> bool {
@@ -113,7 +63,7 @@ impl Play {
         if !n.is_empty() { n.into() } else if self.rents(l) { "your shop".into() } else { format!("{}’s shop", self.tenant(l)) }
     }
     pub fn lot_at(&self, p: Vec3, m: f32) -> Option<usize> {
-        LOTS.iter().position(|l| l.has(p, m))
+        LOTS.iter().position(|l| l.has(p.x, p.z, m))
     }
     pub fn load_rooms(&mut self) {
         self.rooms = (0..LOTS.len()).filter(|l| self.taken(*l)).map(|l| Room { lot: l, items: read_items(self.s.word(&format!("{}.items", Play::lot_key(l)))), near: false, goods: Vec::new(), paper: None }).collect();
@@ -132,22 +82,14 @@ impl Play {
     }
     /// How inviting it is: every further piece of the same kind counts a little less.
     pub fn charm(&self, l: usize) -> f32 {
-        let Some(r) = self.room(l) else { return 0.0 };
-        let k = Play::lot_key(l);
-        let of = |t: &[(&str, &str, u32, f32)], w: &str| t.iter().find(|f| f.0 == w).map_or(0.0, |f| f.3);
-        let mut seen = [0u32; FURNITURE.len()];
-        let mut sum = of(&FLOORS, self.s.word(&format!("{k}.floor"))) + of(&WALLS, self.s.word(&format!("{k}.wall")));
-        for i in &r.items {
-            seen[i.k] += 1;
-            sum += i.def().charm / (1.0 + seen[i.k] as f32 * 0.35);
-        }
-        sum
+        self.room(l).map_or(0.0, |r| lore::trade::charm(&self.s, l, &r.items))
     }
     pub fn rent(&mut self, l: usize) -> bool {
         let c = LOTS[l].deposit as f64;
         if self.s.get("gold") < c || self.taken(l) {
             return false;
         }
+        self.s.why(format!("rent {}", LOTS[l].id));
         self.s.add("gold", -c);
         let k = Play::lot_key(l);
         if self.net.is_some() {
@@ -156,6 +98,9 @@ impl Play {
         }
         self.s.set(&k, 1.0);
         self.s.set(&format!("{k}.markup"), 1.2);
+        // the deposit covers the first day
+        let day = self.s.get("day");
+        self.s.set(&format!("{k}.paid"), day);
         self.rooms.push(Room { lot: l, items: Vec::new(), near: false, goods: Vec::new(), paper: None });
         self.snd("coin", None, 1.0);
         self.snd("quest", None, 1.0);
@@ -164,6 +109,7 @@ impl Play {
     }
     pub fn leave_shop(&mut self, l: usize) {
         self.lift_blocks(l);
+        self.s.why(format!("leave {}", LOTS[l].id));
         for (id, n) in self.shelf_stock(l) {
             self.give(&id, n as i32);
         }
@@ -198,22 +144,15 @@ impl Play {
     pub fn buy_in(&mut self, l: usize, id: &str) {
         let k = format!("goods.{}.{id}", LOTS[l].id);
         let c = self.shelf_price(l, id);
+        self.s.why(format!("visit {} {id}", LOTS[l].id));
         if !self.s.on(&k) || !self.pay(c) {
             return;
         }
         self.s.add(&k, -1.0);
         self.supply(id, 1);
-        self.sold(l, id, c);
+        lore::trade::sold(&mut self.s, l, id, c);
         self.restock(l);
         self.store();
-    }
-    /// Money in the till, and a line in the book.
-    fn sold(&mut self, l: usize, id: &str, c: u32) {
-        let k = Play::lot_key(l);
-        self.s.add(&format!("{k}.till"), c as f64);
-        let log = format!("{k}.log");
-        let new = std::iter::once(format!("{}|{c}", item_name(id))).chain(self.s.word(&log).split(';').filter(|t| !t.is_empty()).map(String::from)).take(8).collect::<Vec<_>>().join(";");
-        self.s.say(&log, &new);
     }
     fn solid(i: &Piece) -> bool {
         let f = i.def();
@@ -234,6 +173,7 @@ impl Play {
         let Some(r) = self.rooms.iter_mut().find(|r| r.lot == l) else { return };
         change(&mut r.items);
         let t = write_items(&r.items);
+        self.s.fits(LOTS[l].id);
         self.s.say(&format!("{}.items", Play::lot_key(l)), &t);
     }
     pub fn repaint(&mut self, l: usize) {
@@ -276,12 +216,12 @@ impl Play {
         None
     }
     pub fn shelf_price(&self, l: usize, id: &str) -> u32 {
-        let base = if price(id) > 0 { price(id) as f32 * 0.85 } else { worth(id) as f32 * 1.3 };
-        ((base * self.s.f(&format!("{}.markup", Play::lot_key(l)))).round() as u32).max(1)
+        lore::trade::shelf_price(&self.s, l, id)
     }
     pub fn shelve(&mut self, l: usize, id: &str, n: u32) -> u32 {
         let q = n.min(self.s.have(id)).min(self.room_in(l).saturating_sub(self.shelved(l)));
         if q > 0 {
+            self.s.why(format!("shelve {} {id} {q}", LOTS[l].id));
             self.give(id, -(q as i32));
             self.s.add(&format!("goods.{}.{id}", LOTS[l].id), q as f64);
             self.restock(l);
@@ -292,6 +232,7 @@ impl Play {
     pub fn unshelve(&mut self, l: usize, id: &str) {
         let k = format!("goods.{}.{id}", LOTS[l].id);
         let n = self.s.u(&k);
+        self.s.why(format!("unshelve {} {id}", LOTS[l].id));
         self.s.set(&k, 0.0);
         self.give(id, n as i32);
         self.restock(l);
@@ -328,40 +269,12 @@ impl Play {
             }
         }
     }
-    /// Customers look in. How inviting it is decides how many, and the prices how many buy.
+    /// Customers look in at every shop one has.
     pub fn shops_hour(&mut self) {
         for l in 0..LOTS.len() {
-            let k = Play::lot_key(l);
-            if !self.taken(l) || !self.room(l).is_some_and(|r| r.items.iter().any(|i| matches!(i.def().id, "counter" | "corner"))) {
-                continue;
-            }
-            let kinds = self.shelf_stock(l).len();
-            if kinds == 0 {
-                continue;
-            }
-            let guests = if LOTS[l].city == "empire" { 1.6 } else { 0.9 } + self.charm(l) * 0.07 + (kinds as f32 * 0.22).min(2.0) - if self.night > 0.6 { 1.2 } else { 0.0 };
-            let markup = self.s.f(&format!("{k}.markup"));
-            let (mut sum, mut n, mut i) = (0, 0, 0.0);
-            while i < guests {
-                if self.rng.f() > guests - i {
-                    break;
-                }
-                i += 1.0;
-                let have = self.shelf_stock(l);
-                if have.is_empty() {
-                    break;
-                }
-                let id = have[self.rng.below(have.len())].0.clone();
-                let c = self.shelf_price(l, &id);
-                let rich = if c > 20000 { 0.12 } else if c > 2000 { 0.35 } else { 1.0 };
-                if self.rng.f() > (1.55 - markup * 0.62).clamp(0.06, 0.95) * rich {
-                    continue;
-                }
-                self.s.add(&format!("goods.{}.{id}", LOTS[l].id), -1.0);
-                self.sold(l, &id, c);
-                sum += c;
-                n += 1;
-            }
+            let Some(items) = self.room(l).map(|r| r.items.clone()) else { continue };
+            let (dark, rng) = (self.night > 0.6, &mut self.rng);
+            let (n, sum) = lore::trade::customers(&mut self.s, l, &items, dark, &mut || rng.f());
             if n > 0 {
                 self.restock(l);
                 if self.lot_at(self.men[0].pos, 0.4) == Some(l) {
@@ -371,32 +284,31 @@ impl Play {
             }
         }
     }
-    /// Rent is due every day, from the till first. Three days in debt and the locks are changed.
+    /// The landlords come round, once every day.
     pub fn shops_day(&mut self) {
-        for l in 0..LOTS.len() {
-            if !self.rents(l) {
-                continue;
+        for l in (0..LOTS.len()).filter(|l| self.rents(*l)).collect::<Vec<_>>() {
+            let purse = self.s.get("gold");
+            if let Some(r) = lore::trade::rent_day(&mut self.s, l, purse) {
+                let name = self.shop_title(l);
+                let (Rent::Paid(own) | Rent::Owing(own, _) | Rent::Out(own)) = r;
+                self.s.add("gold", -own);
+                if let Rent::Out(_) = r {
+                    self.leave_shop(l);
+                }
+                self.landlord(&name, LOTS[l].rent, r);
             }
-            let k = Play::lot_key(l);
-            let mut r = LOTS[l].rent as f64;
-            for from in [format!("{k}.till"), "gold".into()] {
-                let a = self.s.get(&from).min(r).max(0.0);
-                self.s.add(&from, -a);
-                r -= a;
+        }
+    }
+    /// What the landlord has to say about it.
+    pub fn landlord(&mut self, name: &str, rent: u32, r: Rent) {
+        match r {
+            Rent::Paid(own) if own > 0.0 => {
+                self.snd("coin", None, 1.0);
+                self.tell(if own >= rent as f64 { format!("Rent for {name}: {} gold from your purse.", thousands(own)) } else { format!("Rent for {name}: {} gold, {} of it from your purse.", thousands(rent as f64), thousands(own)) });
             }
-            if r <= 0.0 {
-                self.s.set(&format!("{k}.debt"), 0.0);
-                continue;
-            }
-            let d = self.s.add(&format!("{k}.debt"), 1.0);
-            let name = self.shop_title(l);
-            if d >= 3.0 {
-                self.s.set(&format!("{k}.till"), 0.0);
-                self.leave_shop(l);
-                self.notice("Evicted", &[format!("The landlord has changed the locks on {name}."), "Your goods were left on the steps.".into()]);
-            } else {
-                self.tell(format!("You could not pay the rent for {name}. {} days left.", 3 - d as i32));
-            }
+            Rent::Paid(_) => self.tell(format!("Rent for {name}: {} gold from the till.", thousands(rent as f64))),
+            Rent::Owing(_, left) => self.notice("The rent is due", &[format!("You could not pay the {} gold for {name}.", thousands(rent as f64)), format!("{} left before the landlord changes the locks.", if left == 1 { "One day is".into() } else { format!("{left} days are") })]),
+            Rent::Out(_) => self.notice("Evicted", &[format!("The landlord has changed the locks on {name}."), "Your goods were left on the steps, and you have picked them up.".into()]),
         }
     }
     pub fn shops_update(&mut self) {

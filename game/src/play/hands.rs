@@ -308,7 +308,7 @@ impl Play {
                 if (lot.x - p.x).abs() > 16.0 || (lot.z - p.z).abs() > 16.0 {
                     continue;
                 }
-                let within = lot.has(p, 0.4);
+                let within = lot.has(p.x, p.z, 0.4);
                 if self.taken(i) && !self.rents(i) {
                     let name = self.shop_title(i);
                     offer(v3(lot.out[0], 0., lot.out[1]), 3.4, &format!("See what {name} sells"), Deed::Visit(i), false);
@@ -522,8 +522,10 @@ impl Play {
             Deed::Study(id) => {
                 let Some(f) = self.foe(id) else { return };
                 let name = f.c.name.clone();
+                self.s.why(format!("sketch {}", name.to_lowercase()));
                 self.s.set(&format!("sketch.{}", name.to_lowercase()), 1.0);
                 self.earn(25u32);
+                self.s.why("");
                 self.snd("quest", None, 1.0);
                 self.tell(format!("Sketched: {name}"));
             }
@@ -562,6 +564,7 @@ impl Play {
     }
     pub fn open_chest(&mut self, i: usize) {
         self.show_open(format!("chest.{i}"));
+        self.s.why(format!("chest {i}"));
         if self.net.is_some() && !self.wired {
             let day = self.s.get("day");
             self.s.set(&format!("lid.{i}"), day + 1.0);

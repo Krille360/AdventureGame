@@ -6,4 +6,5 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+lore = { path = "../lore" }
 wire = { path = "../net" }

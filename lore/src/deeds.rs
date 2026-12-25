@@ -1,0 +1,1023 @@
+//! The server's own book-keeping. A game says what its hero has done and what came of it, and here it is worked out
+//! again from what the server knows: what the hero had before, what is left in the shops, who has died and where
+//! everybody stands. Nothing that is worth anything changes in any other way.
+
+use crate::books::{Books, Hero};
+use crate::data::*;
+use crate::growth::*;
+use crate::kinds::*;
+use crate::lands::{CHESTS, PEAKS, SEATS, SHRINES};
+use crate::places::{in_city, ARENA, SHOPS_OF, YARD};
+use crate::prey::{count, number, quest_xp, tally, Prey, Sort, BELOWS};
+use crate::rooms::*;
+use crate::tables::*;
+use crate::trade::*;
+use std::collections::{HashMap, HashSet};
+
+/// What Aurelion wants before she forgives.
+pub const TRIBUTE: u32 = 750_000;
+/// What the Quiet Charm costs.
+pub const CHARM: u32 = 400;
+/// How close one has to stand to have a share in a chest somebody opens.
+pub const SHARE: f32 = 25.0;
+/// Squares of land that grow by themselves.
+const TILE: f32 = 96.0;
+
+/// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
+const KEPT: [&str; 47] = [
+    "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "contract.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
+    "conquered.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "sketch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
+    // whole names
+    "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.ss", "kills", "run", "win", "quest", "arena", "cups", "relic.dew", "rod",
+];
+const ALSO: [&str; 7] = ["skins", "vigor", "boots", "spell.skywalk", "quiver.spent", "duels.w", "born"];
+/// Whether a number is one of those the server keeps itself.
+pub fn kept(k: &str) -> bool {
+    KEPT.iter().any(|p| if p.ends_with(['.', ':']) { k.starts_with(p) } else { k == *p }) || ALSO.contains(&k) || k.starts_with("wyrm.") && (k.ends_with(".riddle") || k.ends_with(".scale"))
+}
+pub fn kept_word(k: &str) -> bool {
+    k.starts_with("gift.") || matches!(k, "cls" | "people" | "fate")
+}
+/// These are burdens: more of them can always be taken on, but less is worth something.
+fn burden(k: &str) -> bool {
+    k.starts_with("debts.") || k == "quiver.spent"
+}
+/// What belongs to somebody's shop and goes with a deed.
+pub fn fitting(k: &str) -> bool {
+    k.starts_with("lot.") && (k.ends_with(".items") || k.ends_with(".floor") || k.ends_with(".wall"))
+}
+
+/// Somebody who has died where a hero was near.
+#[derive(Clone, Debug)]
+pub struct Fallen {
+    pub key: u32,
+    pub prey: Prey,
+    pub at: f64,
+    /// Whether the hero had a part in it, and has not had the reward yet.
+    pub due: bool,
+    pub carved: bool,
+}
+/// What the server has seen of a hero lately. Forgotten when they leave.
+#[derive(Default)]
+pub struct Mind {
+    /// Seconds, counted from any time.
+    pub now: f64,
+    pub pos: [f32; 2],
+    /// 0 for the open world, otherwise a floor below ground, counted from 1.
+    pub place: u16,
+    pub kills: Vec<Fallen>,
+    /// Chests that others have opened close by, and when.
+    pub opened: Vec<(String, f64)>,
+    /// Notes that others in the party have shown: number, hunt, how many, gold.
+    pub notes: Vec<[u32; 4]>,
+    /// When the hero stepped into the ring.
+    pub ring: Option<f64>,
+    bet: Option<(f64, f64)>,
+    cup: Option<usize>,
+    took: HashSet<String>,
+    pails: HashMap<&'static str, (f64, f64)>,
+}
+impl Mind {
+    fn near(&self, x: f32, z: f32, r: f32) -> bool {
+        self.place == 0 && (self.pos[0] - x).hypot(self.pos[1] - z) < r
+    }
+    /// So much of something at a time, and so much more of it every second.
+    pub fn pail(&mut self, what: &'static str, n: f64, most: f64, rate: f64) -> bool {
+        let now = self.now;
+        let p = self.pails.entry(what).or_insert((most, now));
+        *p = ((p.0 + (now - p.1).max(0.0) * rate).min(most), now);
+        if p.0 + 1e-6 < n {
+            return false;
+        }
+        p.0 -= n;
+        true
+    }
+    fn recall(&mut self) {
+        let now = self.now;
+        self.kills.retain(|k| now - k.at < 420.0);
+        self.opened.retain(|k| now - k.1 < 20.0);
+        if self.kills.len() > 200 {
+            self.kills.drain(..100);
+        }
+    }
+    /// Somebody has died near by.
+    pub fn witness(&mut self, f: Fallen) {
+        self.kills.retain(|k| k.key != f.key);
+        self.kills.push(f);
+        self.recall();
+    }
+    /// The town one is in, or as good as.
+    fn town(&self) -> Option<&'static str> {
+        let [x, z] = self.pos;
+        let here = self.place == 0 && (in_city(x, z, 30.0) || SEATS.iter().any(|c| (x - c.x as f32).hypot(z - c.z as f32) < c.r as f32 + 30.0));
+        here.then(|| town_id(x, z, 30.0))
+    }
+}
+
+/// Why something does not count.
+#[derive(Clone, Debug, PartialEq)]
+pub enum No {
+    /// It could have been so, but somebody was quicker, or the news had not arrived yet.
+    Late(&'static str),
+    /// It cannot have been so.
+    Lie(String),
+}
+type Done = Result<(), No>;
+fn lie<T>(t: impl Into<String>) -> Result<T, No> {
+    Err(No::Lie(t.into()))
+}
+fn late<T>(t: &'static str) -> Result<T, No> {
+    Err(No::Late(t))
+}
+fn need(ok: bool, t: &str) -> Done {
+    if ok { Ok(()) } else { lie(t) }
+}
+
+/// A deed as it was told: why, and which numbers and words it has changed, by how much.
+pub struct Told<'a> {
+    pub why: &'a str,
+    pub list: &'a [(String, f64)],
+    pub words: &'a [(String, String)],
+}
+impl Told<'_> {
+    fn n(&self, k: &str) -> f64 {
+        self.list.iter().filter(|l| l.0 == k).map(|l| l.1).sum()
+    }
+    /// So much of what was told, and no more than there can be.
+    fn upto(&self, k: &str, most: f64) -> f64 {
+        self.n(k).clamp(0.0, most.max(0.0)).floor()
+    }
+    fn word(&self, k: &str) -> Option<&str> {
+        self.words.iter().rev().find(|w| w.0 == k).map(|w| &*w.1)
+    }
+}
+fn give(h: &mut Hero, id: &str, n: f64) {
+    let k = format!("bag.{id}");
+    let v = (h.get(&k) + n).max(0.0);
+    h.set(&k, v);
+}
+fn pay_for(h: &mut Hero, n: f64) -> Done {
+    if h.get("gold") < n {
+        return late("not enough gold");
+    }
+    h.add("gold", -n);
+    Ok(())
+}
+fn hone(h: &mut Hero, id: &str, n: f32) {
+    let l = craft(h, id);
+    if l < 20 && n > 0.0 {
+        h.add(&format!("craft.{id}"), n as f64);
+    }
+}
+/// Meat or fish of any sort, the cheapest first.
+fn larder(h: &Hero, k: &str) -> Vec<String> {
+    let mut l: Vec<(String, u32)> = h.list("bag.").into_iter().filter_map(|(id, _)| item(&id).map(|i| (id, i))).filter(|(id, i)| i.raw && if k == "@fish" { i.fish && !i.cook.is_empty() } else { i.kind == "meat" && id != "dragon" }).map(|(id, i)| (id, i.sell)).collect();
+    l.sort_by_key(|q| q.1);
+    l.into_iter().map(|q| q.0).collect()
+}
+fn spend(h: &mut Hero, l: &[(&str, u32)]) -> Done {
+    let have = |k: &str| if k.starts_with('@') { larder(h, k).iter().map(|id| h.u(&format!("bag.{id}"))).sum() } else { h.u(&format!("bag.{k}")) };
+    if !l.iter().all(|(k, n)| have(k) >= *n) {
+        return late("not enough to make it of");
+    }
+    for (k, n) in l {
+        if !k.starts_with('@') {
+            give(h, k, -(*n as f64));
+            continue;
+        }
+        let mut left = *n;
+        for id in larder(h, k) {
+            let u = left.min(h.u(&format!("bag.{id}")));
+            give(h, &id, -(u as f64));
+            left -= u;
+            if left == 0 {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+/// What something costs that is only bought once.
+fn once(h: &Hero, k: &str, to: f64) -> Result<(f64, f64), No> {
+    let no = || No::Lie(format!("{k} is not for sale"));
+    let (a, b) = k.split_once('.').unwrap_or((k, ""));
+    let c = cls(h).id;
+    Ok(match a {
+        "tools" if b == "glamour" => (CHARM as f64, 1.0),
+        "tools" => (TOOLS.iter().find(|t| t.0 == b && b != "waterskin").ok_or_else(no)?.2 as f64, 1.0),
+        "skins" if h.get("skins") < 4.0 => (TOOLS.iter().find(|t| t.0 == "waterskin").ok_or_else(no)?.2 as f64, h.get("skins") + 1.0),
+        "horses" => (HORSES.iter().find(|q| q.id == b).ok_or_else(no)?.price as f64, 1.0),
+        "parasol" => (UMBRELLAS.iter().find(|q| q.0 == b).ok_or_else(no)?.2 as f64, 1.0),
+        "rod" => (RODS.get((to as usize).wrapping_sub(1)).filter(|_| to > h.get("rod")).ok_or_else(no)?.1 as f64, to),
+        "roadmap" => {
+            let s = b.parse::<usize>().ok().and_then(|i| SEATS.get(i)).ok_or_else(no)?;
+            (((s.x as f32).hypot(s.z as f32) * 0.16 / 10.0).round() as f64 * 10.0, 1.0)
+        }
+        "learned" => {
+            let t = tome(b).filter(|t| t.cls == c && level(h) >= t.lv && mastery(h, basic(c)) >= t.prac).ok_or_else(no)?;
+            (t.gold as f64, 1.0)
+        }
+        "gear" => {
+            let (g, slot) = b.split_once('.').ok_or_else(no)?;
+            let t = to as usize;
+            if g != c || !matches!(slot, "w" | "a") || t >= COST.len() || t as f64 <= h.get(k) || LEVEL[t] > level(h) || h.u("bag.scale") < SCALES[t] {
+                return Err(no());
+            }
+            (COST[t] as f64, to)
+        }
+        _ => return Err(no()),
+    })
+}
+/// A bounty as it stands on the board, or on the copy somebody has in their pocket.
+fn note(b: &impl Books, k: &str) -> Option<[u32; 3]> {
+    let l = ["h", "n", "g"].map(|w| b.u(&format!("{k}.{w}")));
+    ((1..=HUNTS.len() as u32).contains(&l[0])).then_some(l)
+}
+struct Task {
+    key: &'static str,
+    n: u32,
+    gold: u32,
+    rank: &'static str,
+    k: f32,
+    bounty: bool,
+}
+fn task(h: &Hero, id: u32) -> Option<Task> {
+    if let Some(j) = JOBS.iter().find(|j| j.id == id) {
+        return Some(Task { key: j.key, n: j.n, gold: j.gold, rank: j.rank, k: j.k, bounty: false });
+    }
+    let [t, n, gold] = note(h, &format!("taken.{id}"))?;
+    let q = &HUNTS[t as usize - 1];
+    Some(Task { key: q.0, n, gold, rank: q.3, k: 0.3, bounty: true })
+}
+fn allowed(h: &Hero, rank: &str) -> bool {
+    let r = h.u("rank") as usize;
+    if step(rank) <= 5 { step(rank) <= r + 1 } else { r >= 5 }
+}
+/// What everything that stands in a shop and hangs on its walls is worth.
+fn fittings(items: &[Piece], floor: &str, wall: &str) -> f64 {
+    items.iter().map(|i| i.def().price as f64).sum::<f64>() + finish(&FLOORS, floor).0 + finish(&WALLS, wall).0
+}
+/// Something that has grown or lies about: its name is the square it stands on and its number there.
+fn plot(m: &Mind, w: &impl Books, what: &str, k: &str) -> Done {
+    let at = k.split_once('.').and_then(|(a, n)| Some((a.split_once(',')?, n.parse::<u32>().ok()?))).and_then(|((x, z), n)| Some((x.parse::<i32>().ok()?, z.parse::<i32>().ok()?, n)));
+    let Some((x, z, n)) = at else { return lie("nothing grows there") };
+    let (cx, cz) = ((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
+    need(n < 4000 && m.near(cx, cz, TILE * 0.71 + 24.0), "nothing one can reach grows there")?;
+    if w.on(&format!("{what}.{k}")) { late("somebody has been there already") } else { Ok(()) }
+}
+/// Somebody's level in the ranking of adventurers.
+fn rival(w: &impl Books, r: usize) -> Result<u32, No> {
+    Ok(RIVALS.get(r).ok_or(No::Lie("nobody by that number".into()))?.lv + w.u(&format!("rival.{r}.up")).min(45))
+}
+
+/// Goes through one deed and enters what came of it. What cannot have been so changes nothing.
+pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
+    let p: Vec<&str> = t.why.split(' ').collect();
+    let num = |i: usize| p.get(i).and_then(|v| v.parse::<usize>().ok());
+    let int = |i: usize| num(i).ok_or(No::Lie(format!("{:?} makes no sense", t.why)));
+    let arg = |i: usize| p.get(i).copied().unwrap_or("");
+    let day = w.get("day");
+    let lucky = |h: &Hero, n: f32| (n * luck(h) + 1.0).floor() as f64;
+    m.recall();
+    match p[0] {
+        // ---------- fighting ----------
+        "kill" => {
+            let key = int(1)? as u32;
+            let Some(f) = m.kills.iter_mut().find(|f| f.key == key && f.due) else { return late("nobody has died there") };
+            f.due = false;
+            let q = f.prey.clone();
+            // a golden touch doubles it
+            h.add("gold", t.upto("gold", q.gold as f64 * 2.0));
+            h.add("exp", t.upto("exp", q.xp as f64));
+            match q.sort {
+                Sort::Monster(k) => {
+                    h.add(&format!("total.{k}"), 1.0);
+                    if k == "slime" {
+                        h.add("kills", 1.0);
+                    }
+                    if k == "golem" {
+                        h.add("run", 1.0);
+                    }
+                }
+                Sort::Animal => {
+                    h.add("total.animal", 1.0);
+                }
+                Sort::Dragon(i) => {
+                    h.add("total.dragon", 1.0);
+                    h.add(&format!("slain.{i}"), 1.0);
+                    if i == 3 {
+                        give(h, "dragon", 2.0);
+                        give(h, "scale", 3.0);
+                        h.set("win", 1.0);
+                    }
+                    if i == 4 {
+                        w.set("oathbroken", 0.0);
+                        w.set("pact", 0.0);
+                    }
+                }
+            }
+            if !q.camp.is_empty() {
+                h.add(&format!("camps.{}", q.camp), 1.0);
+            }
+            if let Some((d, f)) = q.floor {
+                let def = &DUNGEONS[d];
+                let k = format!("killed.{}.{f}", def.id);
+                let gold = if h.on(&k) { def.floors[f].gold / 4 } else { def.floors[f].gold };
+                h.set(&k, day + 1.0);
+                h.add(&format!("deed.boss:{}.{f}", def.id), 1.0);
+                let far = format!("reach.{}", def.id);
+                h.set(&far, h.get(&far).max((f + 1).min(def.floors.len() - 1) as f64));
+                if f + 1 == def.floors.len() {
+                    h.set(&format!("conquered.{}", def.id), 1.0);
+                }
+                h.add("gold", gold as f64);
+            }
+        }
+        "carve" => {
+            let key = int(1)? as u32;
+            let Some(f) = m.kills.iter_mut().find(|f| f.key == key && !f.carved) else { return late("nothing is left to carve") };
+            f.carved = true;
+            let hunter = cls(h).id == "hunter";
+            for (k, _, hi) in f.prey.yields.clone() {
+                let two = hunter && item(k).is_some_and(|i| matches!(i.kind, "meat" | "jelly"));
+                give(h, k, t.upto(&format!("bag.{k}"), hi as f64 * if two { 2.0 } else { 1.0 }));
+            }
+        }
+        // the hand learns with every blow, but only so fast
+        "practice" => {
+            let mine = cls(h).id;
+            for (k, v) in t.list {
+                let (a, b) = k.split_once('.').unwrap_or((k, ""));
+                let ok = match a {
+                    "mastery" => (tome(b).is_some_and(|q| q.cls == mine) || b == basic(mine) || b == dodge(mine)) && mastery(h, b) < 10 && m.pail("mastery", *v, 4.0, 0.5),
+                    "craft" => (b == mine || b == "defence") && craft(h, b) < 20 && m.pail("craft", *v, 4.0, 0.5),
+                    // for every step in a craft one grows a little stronger and quicker
+                    "trained" => {
+                        let steps: u32 = CLASSES.iter().map(|c| c.id).chain(["defence"]).map(|c| craft(h, c)).sum();
+                        matches!(b, "str" | "agi") && (*v - 2.0).abs() < 0.01 && h.get(k) + v <= steps as f64 * 2.0 + 2.0
+                    }
+                    "handling" => b == mine && m.pail("handling", *v, 30.0, 6.0),
+                    "archery" => h.get(k) + v <= 120.0 && m.near(YARD[0], YARD[1], 40.0) && m.pail("archery", *v, 20.0, 3.0),
+                    _ => false,
+                };
+                if !ok || *v < 0.0 {
+                    return late("nobody learns that fast");
+                }
+                h.add(k, *v);
+            }
+        }
+        "wake" => {
+            let i = int(1)?;
+            let Some(s) = SHRINES.get(i) else { return lie("there is no such waystone") };
+            need(m.near(s.1, s.2, 30.0), "that waystone is somewhere else")?;
+            h.set(&format!("found.{i}"), 1.0);
+        }
+
+        // ---------- what lies about ----------
+        "chest" => {
+            let i = int(1)?;
+            let Some(c) = CHESTS.get(i) else { return lie("there is no such chest") };
+            need(m.near(c[0], c[1], SHARE + 12.0), "that chest is somewhere else")?;
+            let k = format!("chest.{i}");
+            if h.on(&k) {
+                return late("the chest is empty");
+            }
+            h.set(&k, 1.0);
+            w.set(&format!("lid.{i}"), day + 1.0);
+            h.add("gold", 45.0);
+            h.add("exp", 40.0);
+            if i % 4 == 1 {
+                give(h, "potion", 1.0);
+            }
+        }
+        "coffer" => {
+            let (d, f, i) = (int(1)?, int(2)?, int(3)?);
+            let Some(fl) = DUNGEONS.get(d).and_then(|q| q.floors.get(f)) else { return lie("there is no such floor") };
+            need(m.place as usize == number(d, f) + 1 && i < BELOWS[number(d, f)].coffers as usize, "that coffer is somewhere else")?;
+            let k = format!("loot.{}.{f}.{i}", DUNGEONS[d].id);
+            // whoever stands by when somebody else opens it has a share
+            if w.get(&k) > day && !m.opened.iter().any(|o| o.0 == k) || !m.took.insert(format!("{k} {day}")) {
+                return late("the coffer is empty");
+            }
+            w.set(&k, day + 4.0);
+            h.add("gold", t.upto("gold", (fl.gold as f64 * 0.24).round()));
+            let dew = format!("dew.{}", DUNGEONS[d].id);
+            if !h.on(&dew) {
+                h.set(&dew, 1.0);
+                h.add("relic.dew", 1.0);
+            }
+            if let Some(o) = fl.ore.iter().find(|o| t.n(&format!("bag.{o}")) > 0.0) {
+                give(h, o, t.upto(&format!("bag.{o}"), 3.0));
+            }
+            let mut l = ["potion", "mana", "potion2", "mana2", "might"].into_iter().flat_map(|id| [id.to_string(), format!("{id}~2")]);
+            if let Some(id) = l.find(|id| t.n(&format!("bag.{id}")) > 0.0) {
+                give(h, &id, 1.0);
+            }
+        }
+        "dig" => {
+            let k = arg(1);
+            let l: Vec<&str> = k.split('.').collect();
+            let ["mined", id, f, o] = l[..] else { return lie("nothing to dig there") };
+            let (Some(d), Ok(f)) = (DUNGEONS.iter().position(|q| q.id == id), f.parse::<usize>()) else { return lie("nothing to dig there") };
+            need(f < DUNGEONS[d].floors.len() && m.place as usize == number(d, f) + 1, "that ore is somewhere else")?;
+            let kind = o.trim_end_matches(|c: char| c.is_ascii_digit());
+            let n: u32 = o[kind.len()..].parse().unwrap_or(u32::MAX);
+            need(BELOWS[number(d, f)].nodes.iter().any(|q| q.0 == kind && n < q.1), "no such ore is there")?;
+            need(h.on("tools.pickaxe"), "nobody digs with bare hands")?;
+            if w.get(k) > day {
+                return late("somebody has been there already");
+            }
+            w.set(k, day + 2.0);
+            let most = lucky(h, if cls(h).id == "smith" { 3.0 } else { 2.0 });
+            give(h, kind, t.upto(&format!("bag.{kind}"), most));
+            if kind != "gem" {
+                give(h, "gem", t.upto("bag.gem", 1.0));
+            }
+            h.add("exp", ore_xp(kind) as f64);
+        }
+        "pick" => {
+            let k = arg(2);
+            plot(m, w, "picked", k)?;
+            if !m.pail("hands", 1.0, 5.0, 1.4) {
+                return late("nobody is that quick");
+            }
+            let l: Vec<(&str, f64)> = match arg(1) {
+                "bush" => vec![("herb", lucky(h, 2.0)), ("berries", 3.0), ("leaf", 2.0), ("button", 2.0), ("shroom", 1.0)],
+                "glowcap" => vec![("shroom", lucky(h, 1.0)), ("button", lucky(h, 2.0))],
+                "stone" => vec![("stone", lucky(h, 2.0))],
+                "tree" => vec![("leaf", lucky(h, 3.0)), ("stick", 1.0), ("bark", lucky(h, 2.0))],
+                _ => return lie("nothing to pick there"),
+            };
+            w.set(&format!("picked.{k}"), day + 1.0);
+            for (id, n) in l {
+                give(h, id, t.upto(&format!("bag.{id}"), n));
+            }
+        }
+        "fell" => {
+            let k = arg(1);
+            plot(m, w, "felled", k)?;
+            need(h.on("tools.axe") || h.on("tools.saw"), "nobody fells a tree with bare hands")?;
+            if !m.pail("fell", 1.0, 3.0, 0.5) {
+                return late("nobody is that quick");
+            }
+            w.set(&format!("felled.{k}"), day + 3.0);
+            for (id, n) in [("log", lucky(h, if h.on("tools.saw") { 3.0 } else { 2.0 })), ("stick", lucky(h, 4.0)), ("bark", lucky(h, 2.0)), ("leaf", 3.0)] {
+                give(h, id, t.upto(&format!("bag.{id}"), n));
+            }
+        }
+        "quarry" => {
+            let k = arg(1);
+            plot(m, w, "felled", k)?;
+            need(h.on("tools.pickaxe"), "nobody breaks stone with bare hands")?;
+            if !m.pail("fell", 1.0, 3.0, 0.5) {
+                return late("nobody is that quick");
+            }
+            w.set(&format!("felled.{k}"), day + 3.0);
+            // no boulder is larger than four metres
+            give(h, "stone", t.upto("bag.stone", lucky(h, 8.8)));
+            if let Some(o) = ["coal", "copper", "iron"].into_iter().find(|o| t.n(&format!("bag.{o}")) > 0.0) {
+                give(h, o, 1.0);
+            }
+            h.add("exp", t.upto("exp", 16.0));
+        }
+        "fish" => {
+            let id = arg(1);
+            let rod = h.get("rod") - 1.0;
+            let l: Vec<_> = FISH.iter().filter(|f| f.3 as f64 <= rod).collect();
+            let Some(f) = l.iter().find(|f| f.0 == id) else { return lie("that does not bite here") };
+            let of = |f: &(&str, f32, f32, u32)| f.1.powf(1.0 / (1.0 + rod as f32 * 0.12)) * if f.1 < 10.0 { luck(h) } else { 1.0 };
+            let share = of(f) / l.iter().map(|f| of(f)).sum::<f32>();
+            // luck evens out in the long run
+            let all: f64 = h.list("catch.").iter().map(|c| c.1).sum();
+            let k = format!("catch.{id}");
+            if h.get(&k) > 2.0 + (all + 1.0) * share as f64 * 3.0 || !m.pail("fish", 1.0, 3.0, 0.2) {
+                return late("nobody is that lucky");
+            }
+            give(h, id, 1.0);
+            h.add(&k, 1.0);
+            h.add("exp", (6 + ((item(id).map_or(0, |i| i.sell) as f32).sqrt() * 4.0) as u32) as f64);
+        }
+        "tent" => {
+            spend(h, &[("hide", 3), ("stick", 5)])?;
+            for k in ["tent.x", "tent.z", "tent.r"] {
+                h.set(k, h.get(k) + t.n(k));
+            }
+        }
+        "strike" => {
+            if h.list("tent.").is_empty() {
+                return late("there is no tent");
+            }
+            h.forget("tent.");
+            give(h, "hide", 3.0);
+            give(h, "stick", 4.0);
+        }
+
+        // ---------- making things ----------
+        "cook" => {
+            let Some(d) = DISHES.iter().find(|d| d.id == arg(1)) else { return lie("no such dish") };
+            spend(h, d.need)?;
+            give(h, d.id, d.n as f64);
+            if cls(h).id == "hunter" {
+                hone(h, "hunter", 0.8);
+            }
+            h.add("exp", (6 + (item(d.id).map_or(0, |i| i.sell) as f32 * 0.25) as u32) as f64);
+        }
+        "roast" => {
+            let id = arg(1);
+            let Some(i) = item(id).filter(|i| !i.cook.is_empty()) else { return lie("that cannot be roasted") };
+            let n = h.u(&format!("bag.{id}")) as f64;
+            give(h, id, -n);
+            give(h, i.cook, n);
+        }
+        "brew" => {
+            let Some(b) = BREWS.iter().find(|b| b.id == arg(1)) else { return lie("no such brew") };
+            let g = int(2)?;
+            need(g < GRADES.len() && cls(h).id == "alchemist" && craft(h, "alchemist") >= b.lv, "that takes more skill")?;
+            spend(h, b.need)?;
+            give(h, &if g == 1 { b.id.to_string() } else { format!("{}~{g}", b.id) }, b.n as f64);
+            hone(h, "alchemist", 1.2 + b.lv as f32 * 0.35);
+            h.add("exp", (8 + b.lv * 14) as f64);
+        }
+        "forge" => {
+            let (c, g, slot) = (arg(1), int(2)?, arg(3));
+            need(g < COST.len() && matches!(slot, "w" | "a") && CLASSES.iter().any(|k| k.id == c), "no such thing can be forged")?;
+            need(cls(h).id == "smith" && craft(h, "smith") >= forge_level(g), "that takes more skill")?;
+            spend(h, &forge_need(g, slot.chars().next().unwrap()))?;
+            give(h, &format!("{slot}.{c}.{g}"), 1.0);
+            hone(h, "smith", 2.0 + g as f32 * 1.1);
+            h.add("exp", (20 + g * g * 26) as f64);
+        }
+        "wear" => {
+            let id = arg(1);
+            let Some((slot, c, g)) = gear_of(id) else { return lie("nobody can wear that") };
+            need(g < COST.len() && c.id == cls(h).id && matches!(slot, 'w' | 'a') && gear(h, c.id, slot) < g && level(h) >= LEVEL[g], "that does not fit")?;
+            if h.u(&format!("bag.{id}")) == 0 {
+                return late("it is not in the bag");
+            }
+            give(h, id, -1.0);
+            h.set(&format!("gear.{}.{slot}", c.id), g as f64);
+        }
+        "feast" => {
+            if h.u("bag.dragon_c") == 0 {
+                return late("it is not in the bag");
+            }
+            give(h, "dragon_c", -1.0);
+            h.add("vigor", 15.0);
+        }
+        "sew" => {
+            need(h.get("skins") < 4.0, "four are enough")?;
+            spend(h, &[("hide", 2)])?;
+            h.add("skins", 1.0);
+        }
+        "arrows" => {
+            let n = h.u("quiver.spent").min(10);
+            if arg(1) == "make" {
+                need(n == 10, "the quiver is full")?;
+                spend(h, &[("stick", 2), ("iron", 1)])?;
+            } else {
+                pay_for(h, n as f64)?;
+            }
+            h.add("quiver.spent", -(n as f64));
+        }
+
+        // ---------- trade ----------
+        "buy" | "sell" => {
+            let (kind, city, id) = (arg(1), arg(2), arg(3));
+            need(matches!(kind, "kitchen" | "apothecary" | "smithy" | "guild") || goods(kind).is_some(), "there is no such shop")?;
+            need(m.town() == Some(city) || kind == "guild" && m.town().is_some(), "that shop is somewhere else")?;
+            need(gear_of(id).is_some_and(|g| g.2 < COST.len()) || item(id).is_some(), "there is no such thing")?;
+            let k = open_books(w, kind, city);
+            if p[0] == "buy" {
+                if stock(w, &k, id) < 1.0 {
+                    return late("it is sold out");
+                }
+                need(item(id).is_none_or(|i| i.lv <= level(h)), "that is not sold to beginners")?;
+                let c = buy_price(w, &k, id) as f64;
+                pay_for(h, c)?;
+                w.add(&format!("store.{k}"), c);
+                w.add(&format!("stock.{k}.{id}"), -1.0);
+                give(h, id, 1.0);
+            } else {
+                need(takes(kind, id), "they do not buy that")?;
+                let c = sell_price(w, &k, kind, id, cls(h).id) as f64;
+                if h.u(&format!("bag.{id}")) == 0 || w.get(&format!("store.{k}")) < c {
+                    return late("they cannot pay for it");
+                }
+                w.add(&format!("store.{k}"), -c);
+                w.add(&format!("stock.{k}.{id}"), 1.0);
+                give(h, id, -1.0);
+                h.add("gold", c);
+            }
+        }
+        "own" => {
+            let k = arg(1);
+            let to = h.get(k) + t.n(k);
+            if to <= h.get(k) {
+                return late("that is one's own already");
+            }
+            let (c, v) = once(h, k, to)?;
+            pay_for(h, c)?;
+            if k.starts_with("gear.") {
+                give(h, "scale", -(SCALES[to as usize] as f64));
+            }
+            h.set(k, v);
+        }
+        "refine" => {
+            let k = format!("gift.{}", arg(1));
+            let Some(q) = tome(arg(1)).filter(|_| matches!(h.word(&k), "F" | "E")) else { return lie("nothing to refine") };
+            pay_for(h, (q.gold as f32 * 0.6).round() as f64)?;
+            h.say(&k, "D");
+        }
+        "stew" => {
+            pay_for(h, 6.0)?;
+            give(h, "stew", 1.0);
+        }
+        "mend" => {
+            need(!w.on("pact") && w.on("oathbroken"), "there is nothing to forgive")?;
+            pay_for(h, TRIBUTE as f64)?;
+            w.set("pact", 1.0);
+            w.set("oathbroken", 0.0);
+        }
+
+        // ---------- a shop of one's own ----------
+        "rent" | "leave" | "shelve" | "unshelve" | "till" | "visit" | "furnish" => {
+            let Some(l) = lot(arg(1)) else { return lie("there is no such shop") };
+            let (k, lot) = (lot_key(l), &LOTS[l]);
+            let mine = w.on(&k) && w.word(&format!("{k}.owner")) == h.name;
+            let id = arg(2);
+            let shelf = format!("goods.{}.{id}", lot.id);
+            let here = m.near(lot.x, lot.z, 60.0);
+            if p[0] == "rent" {
+                need(here, "that shop is somewhere else")?;
+                if w.on(&k) {
+                    return late("somebody else has rented it");
+                }
+                pay_for(h, lot.deposit as f64)?;
+                w.set(&k, 1.0);
+                w.say(&format!("{k}.owner"), &h.name);
+                w.set(&format!("{k}.markup"), 1.2);
+                w.set(&format!("{k}.paid"), day);
+                return Ok(());
+            }
+            if p[0] == "visit" {
+                need(here, "that shop is somewhere else")?;
+                if !w.on(&k) || mine || w.u(&shelf) == 0 {
+                    return late("it is sold out");
+                }
+                let c = shelf_price(w, l, id);
+                pay_for(h, c as f64)?;
+                w.add(&shelf, -1.0);
+                sold(w, l, id, c);
+                give(h, id, 1.0);
+                return Ok(());
+            }
+            if !mine {
+                return late("the shop is somebody else's");
+            }
+            match p[0] {
+                "leave" => {
+                    let (goods, till) = vacate(w, l);
+                    for (id, n) in goods {
+                        give(h, &id, n as f64);
+                    }
+                    h.add("gold", till);
+                }
+                "shelve" => {
+                    let full: u32 = shelves(w, l).iter().map(|s| s.1).sum();
+                    let most = room(&read_items(w.word(&format!("{k}.items")))).saturating_sub(full);
+                    let n = (int(3)? as u32).min(h.u(&format!("bag.{id}"))).min(most);
+                    need(worth(id) > 0, "nobody would buy that")?;
+                    if n == 0 {
+                        return late("there is no room");
+                    }
+                    give(h, id, -(n as f64));
+                    w.add(&shelf, n as f64);
+                }
+                "unshelve" => {
+                    give(h, id, w.u(&shelf) as f64);
+                    w.set(&shelf, 0.0);
+                }
+                "till" => {
+                    let v = w.get(&format!("{k}.till")).max(0.0);
+                    w.set(&format!("{k}.till"), 0.0);
+                    h.add("gold", v);
+                }
+                _ => {
+                    let was = |what: &str| w.word(&format!("{k}.{what}")).to_string();
+                    let new = |what: &str| t.word(&format!("{k}.{what}")).map_or_else(|| was(what), String::from);
+                    let (a, b) = (read_items(&was("items")), read_items(&new("items")));
+                    let (floor, wall) = (new("floor"), new("wall"));
+                    let known = |t: &[(&str, &str, u32, f32)], id: &str| id.is_empty() || t.iter().any(|f| f.0 == id);
+                    need(b.len() <= 300 && known(&FLOORS, &floor) && known(&WALLS, &wall), "no such furniture")?;
+                    need(b.iter().all(|i| i.x.abs() < lot.a + 1.0 && i.z.abs() < lot.b + 1.0 && (-0.5..6.0).contains(&i.y)), "it does not fit inside")?;
+                    if room(&b) < shelves(w, l).iter().map(|s| s.1).sum() {
+                        return late("the shelves are not empty");
+                    }
+                    let c = fittings(&b, &floor, &wall) - fittings(&a, &was("floor"), &was("wall"));
+                    pay_for(h, c)?;
+                    w.say(&format!("{k}.items"), &write_items(&b));
+                    w.say(&format!("{k}.floor"), &floor);
+                    w.say(&format!("{k}.wall"), &wall);
+                }
+            }
+        }
+
+        // ---------- quests ----------
+        "accept" => {
+            let id = int(1)? as u32;
+            let k = format!("job.{id}");
+            need(h.list("job.").len() < 5, "five are enough")?;
+            if let Some(j) = JOBS.iter().find(|j| j.id == id) {
+                need(allowed(h, j.rank) && !h.on(&format!("contract.{id}")), "that note is not for everybody")?;
+            } else {
+                let shown = || m.notes.iter().find(|n| n[0] == id).map(|n| [n[1], n[2], n[3]]);
+                let Some(n) = note(w, &format!("bounty.{id}")).or_else(shown) else { return late("the note is gone") };
+                need(allowed(h, HUNTS[n[0] as usize - 1].3), "that note is not for everybody")?;
+                for (q, v) in ["h", "n", "g"].iter().zip(n) {
+                    h.set(&format!("taken.{id}.{q}"), v as f64);
+                }
+            }
+            let key = task(h, id).unwrap().key;
+            h.set(&k, tally(h, key) + 1.0);
+        }
+        "claim" => {
+            let id = int(1)? as u32;
+            let Some(q) = task(h, id).filter(|_| h.on(&format!("job.{id}"))) else { return late("that is paid already") };
+            if count(h, id, q.key, q.n) < q.n {
+                return late("that is not done yet");
+            }
+            h.set(&format!("job.{id}"), 0.0);
+            if q.bounty {
+                h.forget(&format!("taken.{id}."));
+                w.forget(&format!("bounty.{id}."));
+            } else {
+                h.set(&format!("contract.{id}"), 1.0);
+            }
+            if let Some(o) = q.key.strip_prefix("ore:") {
+                give(h, o, -(q.n as f64));
+            }
+            h.add("done", 1.0);
+            h.add("standing", STANDING[step(q.rank)] as f64);
+            if step(q.rank) >= 5 {
+                h.add("deed.high", 1.0);
+            }
+            if step(q.rank) >= 7 {
+                h.add("deed.ss", 1.0);
+            }
+            h.add("gold", q.gold as f64);
+            h.add("exp", quest_xp(q.rank, q.k) as f64);
+        }
+        "promote" => {
+            let r = h.u("rank") as usize;
+            need(NEED.get(r).is_some_and(|n| h.u("standing") >= n.0 && level(h) >= n.1), "that rank has to be earned")?;
+            h.add("rank", 1.0);
+        }
+        "crown" => {
+            let bottoms = DUNGEONS.iter().filter(|d| h.on(&format!("conquered.{}", d.id))).count();
+            let dragons = (0..8).filter(|i| h.on(&format!("slain.{i}")) || h.get(&format!("wyrm.{i}.r")) > 28.0).count();
+            need(h.u("rank") == 5 && level(h) >= 45 && h.u("done") >= 50 && h.u("deed.high") >= 8 && h.u("deed.ss") >= 2 && bottoms >= 3 && dragons >= 3 && h.u("arena") >= 6, "that rank has to be earned")?;
+            h.set("rank", 6.0);
+        }
+        "story" => {
+            let q = int(1)?;
+            let (from, ok, gold) = match q {
+                1 => (0, true, 0),
+                2 => (1, h.u("kills") >= 3, 50),
+                3 => (2, h.on("run"), 70),
+                4 => (3, h.on("win"), 2500),
+                _ => return lie("there is no such chapter"),
+            };
+            need(h.u("quest") == from && ok, "that chapter has not come yet")?;
+            h.set("quest", q as f64);
+            if q == 1 {
+                h.set("kills", 0.0);
+            }
+            h.add("gold", gold as f64);
+        }
+        "oath" => {
+            need(h.u("quest") == 3 && m.near(PEAKS[3].x as f32, PEAKS[3].z as f32, 160.0), "Vesper has not heard that")?;
+            h.set("win", 1.0);
+        }
+        "meet" => {
+            let r = arg(1);
+            need(r == "empire" || SHOPS_OF.contains(&r), "there is no such ruler")?;
+            need(m.town().is_some(), "they are somewhere else")?;
+            let k = format!("met.{r}");
+            if h.on(&k) {
+                return late("they have met before");
+            }
+            h.set(&k, 1.0);
+            h.add("gold", 250.0);
+            h.add("exp", 300.0);
+        }
+        "sketch" => {
+            let k = arg(1);
+            need(BREEDS.iter().any(|b| b.name.eq_ignore_ascii_case(k)) && k == k.to_lowercase(), "there is no such animal")?;
+            if h.on(&format!("sketch.{k}")) {
+                return late("it is in the book already");
+            }
+            h.set(&format!("sketch.{k}"), 1.0);
+            h.add("exp", 25.0);
+        }
+        "riddle" | "scale" | "spar" => {
+            let i = int(1)?;
+            let Some(q) = PEAKS.get(i) else { return lie("there is no such dragon") };
+            need(m.near(q.x as f32, q.z as f32, 160.0), "that dragon is somewhere else")?;
+            if p[0] == "spar" {
+                if !m.pail("spar", 1.0, 1.0, 1.0 / 60.0) {
+                    return late("again tomorrow");
+                }
+                h.add("exp", 1800.0);
+                return Ok(());
+            }
+            let k = format!("wyrm.{i}.{}", p[0]);
+            if h.get(&k) == day + 1.0 {
+                return late("once a day");
+            }
+            h.set(&k, day + 1.0);
+            if p[0] == "scale" {
+                need(h.get(&format!("wyrm.{i}.r")) > 60.0, "that dragon is no friend")?;
+                give(h, "scale", 1.0);
+            } else {
+                h.add("exp", t.upto("exp", 400.0));
+            }
+        }
+        "skywalk" => {
+            need(h.on("conquered.abyss"), "that is learned at the bottom of the Labyrinth")?;
+            h.set("spell.skywalk", 1.0);
+        }
+
+        // ---------- the arena and the yard ----------
+        "champion" | "duel" | "cup" => {
+            let i = int(1)?;
+            let won = p.contains(&"won");
+            let fought = m.ring.is_some_and(|r| m.now - r > if won { 5.0 } else { 0.5 });
+            if !m.near(ARENA[0], ARENA[1], 60.0) || !fought || !m.pail("bouts", 1.0, 2.0, 0.1) {
+                return late("nobody has seen that bout");
+            }
+            if p[0] == "champion" {
+                let Some(c) = CHAMPIONS.get(i).filter(|_| won && i <= h.u("arena") as usize) else { return lie("that champion is not next") };
+                let first = h.u("arena") as usize <= i;
+                if first {
+                    h.set("arena", (i + 1) as f64);
+                }
+                h.add("gold", if first { c.prize } else { (c.prize as f32 * 0.3).round() as u32 } as f64);
+                h.add("exp", (c.prize as f32 * if first { 0.8 } else { 0.3 }).round() as f64);
+                return Ok(());
+            }
+            let lv = rival(w, i)?;
+            if won {
+                h.add("duels.w", 1.0);
+                h.add("gold", (40 + lv * 14) as f64);
+            }
+            h.add("exp", if won { 60 + lv * 22 } else { 25 } as f64);
+            if p[0] == "cup" {
+                let s = int(2)?;
+                if m.cup != Some(s) {
+                    return late("nobody has seen that cup");
+                }
+                m.cup = if won && s < 2 { Some(s + 1) } else { None };
+                if !won {
+                    h.add("gold", [0.0, 60.0, 200.0][s.min(2)]);
+                } else if s == 2 {
+                    let lv = level(h);
+                    h.add("gold", (500 + lv * 45) as f64);
+                    h.add("cups", 1.0);
+                    h.add("exp", (700 + lv * 60) as f64);
+                }
+            }
+        }
+        "enter" => {
+            need(m.near(ARENA[0], ARENA[1], 60.0), "the arena is somewhere else")?;
+            pay_for(h, 50.0)?;
+            m.cup = Some(0);
+        }
+        "wager" => {
+            need(m.near(ARENA[0], ARENA[1], 60.0), "the arena is somewhere else")?;
+            pay_for(h, 50.0)?;
+            m.bet = Some((50.0, m.now));
+        }
+        "bet" => {
+            let Some((n, at)) = m.bet.take() else { return late("nobody has seen that bet") };
+            let won = arg(1) == "won";
+            if won && m.now - at < 5.0 {
+                return late("that bout was too short");
+            }
+            h.add("gold", if won { n * 2.0 } else { n });
+        }
+        "partner" => {
+            let i = int(1)?;
+            let won = arg(2) == "won";
+            let Some(c) = PARTNERS.get(i) else { return lie("nobody by that number") };
+            if !m.near(YARD[0], YARD[1], 60.0) || !m.pail("partner", 1.0, 2.0, 0.12) {
+                return late("nobody has seen that bout");
+            }
+            let lv = (level(h) as i32 + c.gap).max(1) as u32;
+            h.add("exp", if won { 40 + lv * 9 } else { 20 + lv * 4 } as f64);
+            if won {
+                h.add(&format!("spars.{i}"), 1.0);
+            }
+        }
+        "drill" => {
+            let n = int(1)?.min(600) as f64;
+            if !m.near(YARD[0], YARD[1], 60.0) || !m.pail("drill", 1.0, 1.0, 0.03) {
+                return late("nobody has seen that drill");
+            }
+            h.add("gold", (n * 0.6).round());
+            h.add("exp", n * 2.0);
+        }
+
+        // ---------- the law, and growing up ----------
+        "fine" | "gaol" => {
+            let k = format!("debts.{}", arg(1));
+            let owed = h.get(&k).max(0.0);
+            if p[0] == "fine" {
+                pay_for(h, owed)?;
+            } else {
+                h.add("gold", -h.get("gold").min(owed));
+            }
+            h.set(&k, 0.0);
+        }
+        "raise" => {
+            let l: Vec<&(String, f64)> = t.list.iter().filter(|l| l.0.starts_with("stats.")).collect();
+            need(l.iter().all(|l| l.1 >= 0.0 && l.1.fract() == 0.0 && STATS.contains(&&l.0[6..])), "there is no such trait")?;
+            if l.iter().map(|l| l.1).sum::<f64>() as i32 > free_points(h) {
+                return late("no points are left");
+            }
+            for (k, v) in l {
+                h.add(k, *v);
+            }
+        }
+        // what the crystal says was decided when the hero was made
+        "birth" => {
+            need(!h.on("born"), "nobody is born twice")?;
+            h.set("born", 1.0);
+            let fate = h.word("fate").to_string();
+            for (id, rank) in fate.split(',').filter_map(|f| f.split_once(':')) {
+                h.say(&format!("gift.{id}"), rank);
+                h.set(&format!("learned.{id}"), 1.0);
+            }
+            h.say("fate", "");
+        }
+        // everything else can only cost something
+        _ => {
+            let mut bad = None;
+            for (k, v) in t.list {
+                let gone = |a: &str| k.starts_with(a) && h.get(k) + v <= 0.0;
+                if k.starts_with("tent.") && (h.get(k) + v).abs() < 1e-3 {
+                    h.set(k, 0.0);
+                    continue;
+                }
+                let ok = if burden(k) { *v >= 0.0 } else if k.starts_with("job.") || k.starts_with("taken.") { gone("job.") || gone("taken.") } else { *v <= 0.0 && (k == "gold" || k.starts_with("bag.")) };
+                if ok {
+                    let n = (h.get(k) + v).max(0.0);
+                    h.set(k, n);
+                } else if bad.is_none() {
+                    bad = Some(format!("{k} {v:+} for no reason"));
+                }
+            }
+            if let Some(b) = bad {
+                return lie(b);
+            }
+        }
+    }
+    Ok(())
+}
+pub fn ore_xp(kind: &str) -> u32 {
+    match kind {
+        "coal" => 6,
+        "copper" => 10,
+        "iron" => 22,
+        "silver" => 60,
+        "mythril" => 180,
+        "adamant" => 460,
+        "orichalcum" => 1100,
+        "gem" => 90,
+        _ => 20,
+    }
+}
+/// The crystal reads somebody new. Most have one gift, some none, and very few two or three.
+pub fn fate(cls: &str, roll: &mut dyn FnMut() -> f64) -> Vec<(&'static str, &'static str)> {
+    let mut r = roll();
+    let mut n = 0;
+    for c in [0.04, 0.9489, 0.01] {
+        r -= c;
+        if r < 0.0 {
+            break;
+        }
+        n += 1;
+    }
+    let mut pool: Vec<&'static str> = LIBRARY.iter().filter(|t| t.cls == cls).map(|t| t.id).collect();
+    let mut out = Vec::new();
+    for _ in 0..n {
+        if pool.is_empty() {
+            break;
+        }
+        let id = pool.swap_remove(((roll() * pool.len() as f64) as usize).min(pool.len() - 1));
+        let r = roll() * 0.999;
+        let mut sum = 0.0;
+        let rank = RANKS[..6].iter().find(|k| { sum += k.1; r < sum }).map_or("F", |k| k.0);
+        out.push((id, rank));
+    }
+    out
+}

@@ -1,6 +1,7 @@
 //! Dragons, rank S to SSS. They sleep on their peaks and never leave the mountain. They fight with their heads:
 //! they foresee where you run, change their minds when an attack does not bite, and punish whoever drinks.
 
+pub use lore::tables::WYRMS;
 use super::combat::*;
 use super::fighter::*;
 use super::foes::*;
@@ -10,27 +11,6 @@ use super::words::*;
 use super::*;
 use crate::actors::clips::*;
 
-pub struct Wyrm {
-    pub kind: &'static str,
-    pub name: &'static str,
-    pub elem: Elem,
-    pub mud: bool,
-    pub rank: &'static str,
-    pub max: f32,
-    pub fury: f32,
-    pub scale: f32,
-    pub fx: [u32; 4],
-}
-pub static WYRMS: [Wyrm; 8] = [
-    Wyrm { kind: "frost", name: "Isryn, the Frostwing", elem: Elem::Ice, mud: false, rank: "SS", max: 74000., fury: 1.3, scale: 0.96, fx: [0xeef7f7, 0xbfe3ec, 0x86b9cf, 0x5c7f9b] },
-    Wyrm { kind: "fire", name: "Rauk, the Emberfang", elem: Elem::Fire, mud: false, rank: "SS", max: 82000., fury: 1.4, scale: 1., fx: [0xfff0b0, 0xf2a03d, 0xd2553a, 0x5b3a40] },
-    Wyrm { kind: "moon", name: "Lumi, the Moonwarden", elem: Elem::None, mud: false, rank: "S", max: 52000., fury: 1.1, scale: 0.88, fx: [0xfffbe0, 0xf3dc8f, 0xc9b36a, 0x686a88] },
-    Wyrm { kind: "ash", name: "Vesper, the Ash Dragon", elem: Elem::Fire, mud: false, rank: "SSS", max: 78000., fury: 1.35, scale: 1., fx: [0xf7dcfb, 0xd478e8, 0x79457f, 0x322a40] },
-    Wyrm { kind: "gold", name: "Aurelion, the First Oath", elem: Elem::Fire, mud: false, rank: "SSS", max: 210000., fury: 2.1, scale: 1.32, fx: [0xfffbe0, 0xffe27a, 0xe0a03a, 0x7a5424] },
-    Wyrm { kind: "sea", name: "Thalassa, the Saltscale", elem: Elem::Ice, mud: false, rank: "S", max: 34000., fury: 0.95, scale: 0.8, fx: [0xeafff8, 0x8ff0e0, 0x4fa8b0, 0x2f5f6a] },
-    Wyrm { kind: "mire", name: "Brack, the Mudmaw", elem: Elem::None, mud: true, rank: "S", max: 28000., fury: 0.85, scale: 0.74, fx: [0xf0ffd0, 0xc6f05a, 0x8fa83a, 0x4f5a2a] },
-    Wyrm { kind: "storm", name: "Zephyrine, the Stormhorn", elem: Elem::None, mud: false, rank: "SS", max: 68000., fury: 1.45, scale: 0.94, fx: [0xffffff, 0xb8d4ff, 0x8f9ce0, 0x454f86] },
-];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Way {
     Sleep,
@@ -368,7 +348,9 @@ impl Play {
         (p.burn, p.sick, p.slow) = (0.0, 0.0, 0.0);
         if won {
             self.please(k, 10.0);
+            self.s.why(format!("spar {k}"));
             self.earn(1800);
+            self.s.why("");
             self.tell("You held your own against a dragon. +1800 XP");
             self.snd("quest", None, 1.0);
         }
@@ -1583,7 +1565,6 @@ impl Play {
             }
             self.popup(p, "VESPER YIELDS", "gold");
         }
-        self.store();
     }
     fn dragon_corpse(&mut self, i: usize, dt: f32, far: f32) {
         let time = self.time;

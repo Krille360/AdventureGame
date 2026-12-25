@@ -11,8 +11,7 @@ const ANIMAL: u8 = 100;
 const DRAGON: u8 = 200;
 const WAYS: [Way; 5] = [Way::Sleep, Way::Wake, Way::Parley, Way::Retreat, Way::Fight];
 /// Seconds until a dragon that has fallen is back on its peak. Vesper only needs to lick her wounds.
-const ABSENT: f32 = 2400.0;
-const SULKING: f32 = 1200.0;
+use lore::prey::{ABSENT, SULKING};
 
 /// Everything a dragon does with its body, in a row, and the other way round.
 fn posture(d: &Drake) -> [f32; 24] {
@@ -46,13 +45,14 @@ fn beast(f: &Foe) -> Option<wire::Beast> {
 
 impl Play {
     // ---------- what is told ----------
-    pub(super) fn tell_beasts(&mut self) -> Vec<Say> {
+    /// What one's monsters do. With nobody near only the server listens, and it wants to know who is fighting.
+    pub(super) fn tell_beasts(&mut self, near: bool) -> Vec<Say> {
         // whatever came out of the night belongs to whoever it hunts
         let n = self.net.as_ref().unwrap();
         for f in self.foes.iter_mut().filter(|f| f.key == 0 && f.prowler) {
             (f.key, f.group) = n.own_key(f.c.id);
         }
-        let all: Vec<wire::Beast> = self.foes.iter().filter(|f| f.key != 0 && f.ghost.is_none() && f.c.active && !f.c.dead).filter_map(beast).collect();
+        let all: Vec<wire::Beast> = self.foes.iter().filter(|f| f.key != 0 && f.ghost.is_none() && f.c.active && !f.c.dead && (near || f.state == State::Fight || f.c.hp < f.c.max)).filter_map(beast).collect();
         all.chunks(100).map(|b| Say::Beasts { beasts: b.to_vec() }).collect()
     }
     /// One's own monster begins an attack.
@@ -87,7 +87,12 @@ impl Play {
             _ => 95.0,
         };
         f.respawn = 1e9;
+        // it may have died before anybody was told that it was there
+        let last = beast(f).filter(|_| f.key & BROOD != 0);
         let (key, group) = (f.key, f.group);
+        if let Some(b) = last {
+            self.outbox.push(Say::Beasts { beasts: vec![wire::Beast { hp: 0.0, ..b }] });
+        }
         self.tell_death(key, group, by, secs);
         if let Some(n) = &mut self.net {
             n.until.insert(key, time + secs);

@@ -7,6 +7,7 @@ name = "eldoria"
 version = "9.0.0"
 dependencies = [
  "ink",
+ "lore",
  "wire",
 ]
 
@@ -14,11 +15,16 @@ dependencies = [
 name = "eldoria-server"
 version = "9.0.0"
 dependencies = [
+ "lore",
  "wire",
 ]
 
 [[package]]
 name = "ink"
+version = "9.0.0"
+
+[[package]]
+name = "lore"
 version = "9.0.0"
 
 [[package]]

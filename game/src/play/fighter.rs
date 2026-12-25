@@ -651,7 +651,10 @@ impl Play {
         if id == 0 && o.src != Who::None && (r == Got::Parry || r == Got::Block || r == Got::Miss && rolling && !self.god) && self.time - self.lesson_t > 0.5 {
             self.lesson_t = self.time;
             let k = if r == Got::Parry { 1.4 } else { 1.0 } * if matches!(o.src, Who::Man(_)) { 3.0 } else { 0.7 };
-            if let Some(h) = self.s.hone("defence", k / 30.0, 20) {
+            self.s.why("practice");
+            let h = self.s.hone("defence", k / 30.0, 20);
+            self.s.why("");
+            if let Some(h) = h {
                 self.snd("level", None, 0.8);
                 self.tell(format!("Defence is now {h}. You take {:.0} % less damage.", h as f32 * 0.8));
             }
@@ -1349,12 +1352,7 @@ impl Play {
         }
     }
 }
-pub fn basic(cls: &str) -> &'static str {
-    ["swordsman.lmb", "knight.lmb", "hunter.lmb", "mage.lmb", "alchemist.lmb", "smith.lmb"].into_iter().find(|b| b.starts_with(cls)).unwrap_or("swordsman.lmb")
-}
-pub fn dodge(cls: &str) -> &'static str {
-    ["swordsman.dodge", "knight.dodge", "hunter.dodge", "mage.dodge", "alchemist.dodge", "smith.dodge"].into_iter().find(|b| b.starts_with(cls)).unwrap_or("swordsman.dodge")
-}
+pub use lore::growth::{basic, dodge};
 
 #[cfg(test)]
 mod mana_tests {

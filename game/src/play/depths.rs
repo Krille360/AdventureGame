@@ -1,37 +1,12 @@
 //! The dungeons. Every floor is laid out when one steps into it: rooms, passages, torches, ore, coffers, monsters and
 //! a guardian in front of the stairs. Only the floor one stands on exists, far to the east where nobody else goes.
 
+pub use lore::tables::{Dungeon, Floor, DUNGEONS};
 use super::kinds::*;
 use super::*;
 use crate::world::built::{read_parts, Still};
 use ink::bin::Bin;
 
-pub struct Floor {
-    pub boss: &'static str,
-    pub k: i32,
-    pub gold: u32,
-    pub ore: &'static [&'static str],
-    pub mobs: &'static [&'static str],
-}
-pub struct Dungeon {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub lv: u32,
-    pub line: &'static str,
-    pub light: u32,
-    pub fog: u32,
-    pub floors: &'static [Floor],
-}
-macro_rules! f {
-    ($b:expr, $k:expr, $g:expr, $o:expr, $m:expr) => {
-        Floor { boss: $b, k: $k, gold: $g, ore: &$o, mobs: &$m }
-    };
-}
-pub static DUNGEONS: [Dungeon; 3] = [
-    Dungeon { id: "hollow", name: "The Hollow Cellars", lv: 2, line: "Somebody dug these. Nobody remembers who, or what for.", light: 0xffb25e, fog: 0x2a1f1a, floors: &[f!("slimeking", 0, 120, ["coal", "copper"], ["slime"]), f!("broodqueen", 0, 420, ["copper", "iron", "coal"], ["spider", "goblin"]), f!("crystaltitan", 0, 1600, ["iron", "silver", "gem"], ["crystal", "spider"])] },
-    Dungeon { id: "crypt", name: "The Sleepless Crypt", lv: 12, line: "The dead here were buried properly. They have complaints anyway.", light: 0x9fc8ff, fog: 0x161b2a, floors: &[f!("bonelord", 0, 2200, ["iron", "silver"], ["skeleton"]), f!("cantor", 1, 5200, ["silver", "gem"], ["skeleton", "wraith"]), f!("weeper", 1, 11000, ["silver", "mythril", "gem"], ["wraith", "skeleton"]), f!("lich", 2, 32000, ["mythril", "gem"], ["wraith", "skeleton", "demon"])] },
-    Dungeon { id: "abyss", name: "The Sunken Labyrinth", lv: 24, line: "It was built to keep something in. Then somebody lost the key, and the map, and the architect.", light: 0xff8a4a, fog: 0x1a0f18, floors: &[f!("gorehorn", 2, 14000, ["mythril", "silver", "gem"], ["crystal", "spider"]), f!("asterion", 2, 30000, ["mythril", "gem"], ["minotaur"]), f!("obsidian", 3, 60000, ["mythril", "adamant", "gem"], ["crystal", "demon"]), f!("malgrath", 3, 110000, ["adamant", "orichalcum"], ["demon", "wraith"]), f!("heart", 4, 260000, ["orichalcum", "adamant", "gem"], ["demon", "minotaur"])] },
-];
 pub const FLOOR: f32 = 4.0;
 pub const TILE: f32 = 4.0;
 pub const SIDE: usize = 27;
@@ -188,9 +163,7 @@ fn read(n: usize) -> Raw {
         i += 1;
     }
 }
-pub(super) fn number(d: usize, f: usize) -> usize {
-    DUNGEONS[..d].iter().map(|d| d.floors.len()).sum::<usize>() + f
-}
+pub(super) use lore::prey::number;
 
 impl Play {
     /// Where a dungeon opens: the door, and where one comes out again, and which way it faces.
@@ -295,7 +268,7 @@ impl Play {
         self.store();
     }
     /// The guardian is beaten: the stairs open, and the first time counts for good.
-    pub fn deep_death(&mut self, id: u32) {
+    pub fn deep_death(&mut self, id: u32, earned: bool) {
         let Some(l) = &mut self.deep else { return };
         if l.boss != id {
             return;
@@ -303,6 +276,10 @@ impl Play {
         l.clear = true;
         let (def, f, down) = (l.def(), l.f, l.down);
         let last = f + 1 == def.floors.len();
+        if !earned {
+            self.snd("quest", None, 1.0);
+            return self.notice("The seal breaks", &["Somebody else has beaten the guardian. The stairs are open.".into()]);
+        }
         let k = format!("killed.{}.{f}", def.id);
         let first = !self.s.on(&k);
         let day = self.s.get("day");
@@ -321,7 +298,6 @@ impl Play {
         let name = self.foe(id).map_or(String::new(), |e| e.c.name.clone());
         let title = if last { format!("{} is conquered", def.name) } else { "The seal breaks".into() };
         self.notice(&title, &[format!("{name} falls. {g} gold lies among the bones."), if def.id == "abyss" && last { "Find the floating star where the Heart fell to learn Skywalk.".into() } else if last { "There is nothing below this. Probably.".into() } else { "The stairs down are open.".into() }]);
-        self.store();
     }
     /// One stroke of the pickaxe. Gives what came loose.
     pub fn mine_at(&mut self, i: usize) -> Option<&'static str> {
@@ -340,6 +316,7 @@ impl Play {
         let n = self.deep.as_mut()?.nodes.remove(i);
         self.w.solids.unblock(n.pos.x, n.pos.z);
         self.w.ways.forget();
+        self.s.why(format!("dig {}", n.key));
         self.s.set(&n.key, day + 2.0);
         Some(kind)
     }
@@ -352,7 +329,9 @@ impl Play {
         c.2 = true;
         let p = c.0;
         let k = format!("loot.{}.{f}.{i}", def.id);
+        let d = l.d;
         self.show_open(k.clone());
+        self.s.why(format!("coffer {d} {f} {i}"));
         self.s.set(&k, day + 4.0);
         let g = (def.floors[f].gold as f32 * self.rng.range(0.12, 0.24)).round();
         self.s.add("gold", g as f64);
@@ -403,6 +382,7 @@ impl Play {
         if let Some(l) = &self.deep {
             if let Some(at) = l.relic().filter(|_| !self.s.on("spell.skywalk")) {
                 if (p - at).len() < 1.9 && hero.alive {
+                    self.s.why("skywalk");
                     self.s.set("spell.skywalk", 1.0);
                     self.notice("Skywalk learned", &["Shift + Space toggles Skywalk. Space raises you. Cast again to land.".into()]);
                     self.store();
@@ -487,5 +467,20 @@ impl Play {
             return Some(l.nodes.iter().filter(|n| n.kind == what).min_by(|a, b| (a.pos - p).flat().total_cmp(&(b.pos - p).flat())).map_or(l.down, |n| n.pos));
         }
         DUNGEONS.iter().position(|d| d.floors.iter().any(has)).map(|d| self.gate(d).0)
+    }
+}
+#[cfg(test)]
+mod told {
+    use super::*;
+    /// The server has no floors to look at, only a list of what there is on them.
+    #[test]
+    fn the_list_of_floors_is_right() {
+        for (n, l) in lore::prey::BELOWS.iter().enumerate() {
+            let r = read(n);
+            assert_eq!(l.coffers as usize, r.chests.len());
+            assert_eq!(l.mobs.to_vec(), r.mobs.iter().map(|m| &*m.0).collect::<Vec<_>>());
+            let count = |k: &str| r.nodes.iter().filter(|q| q.0 == k).count() as u32;
+            assert!(l.nodes.iter().all(|k| count(k.0) == k.1) && l.nodes.iter().map(|k| k.1).sum::<u32>() as usize == r.nodes.len());
+        }
     }
 }

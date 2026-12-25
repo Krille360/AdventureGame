@@ -37,7 +37,7 @@ Start the server on a computer that the others can reach, Windows or Linux:
 cargo run --release -p eldoria-server
 ```
 
-Then choose **Play Online** on the title page, write the server's address and make an account there. Online heroes and the world they share are saved on the server, so you can log in from any computer. **Singleplayer** needs no server, and its heroes stay on your own computer. [docs/server.md](docs/server.md) has the settings, ports, and what is shared between players.
+Then choose **Play Online** on the title page, write the server's address and make an account there. Online heroes and the world they share are saved on the server, so you can log in from any computer. **Singleplayer** needs no server, and its heroes stay on your own computer. The server is run from a page in the browser, and lets in only games of its own version. [docs/server.md](docs/server.md) has the manager, updates, settings, ports, and what is shared between players.
 
 ## Controls
 
@@ -75,10 +75,11 @@ If the game runs slowly, lower **Sharpness** in the menu: it draws the picture i
   - `sculpt.rs` turns distance formulas into triangles. A body is one formula. A garment is the same formula a little farther out, cut where the cloth ends, so there are no seams between body parts and clothes follow the body exactly.
   - `render.rs` and `shaders/` draw shadows, light in two tones, sky and water, and lay the ink lines from depth, direction and part.
   - `paint.rs`, `font.rs`, `ui.rs` and `audio.rs` draw faces and letters, read TrueType, build menus and mix sound.
-- `net/` (`wire`) is what the game and the server say to each other, and `server/` is the server.
+- `lore/` holds the tables and the rules: what things cost, what monsters are worth, and what a hero can have done. The game plays by them and the server checks by them.
+- `net/` (`wire`) is what the game and the server say to each other, and `server/` is the server with its manager.
 - `game/` is Eldoria.
   - `actors/` holds bones, bodies, faces, hair, outfits, movements, and the cloth and hair that hang by their own weight.
-  - `world/` holds the continent and everything built on it. `assets/*.bin`, `world/data.rs`, `play/data.rs` and `actors/clips.rs` were written from the JavaScript original by the scripts in `tools/`, so houses, monsters and numbers are the same.
+  - `world/` holds the continent and everything built on it. `assets/*.bin`, `lore/src/lands.rs`, `lore/src/data.rs` and `actors/clips.rs` were written from the JavaScript original by the scripts in `tools/`, so houses, monsters and numbers are the same.
   - `play/` holds the rules: fighters and their skills, monsters, dragons, townsfolk, law, party, trade, crafts, dungeons, and the pages and HUD on top.
   - `lobby.rs` is the title page and the creator, `app.rs` holds it all together.
 

@@ -1,6 +1,6 @@
 // Written by tools/export.mjs. Change the numbers there, not here.
-use super::map::{Camp, Hall, Hill, Seat, Stop};
-use crate::world::map::Realm::*;
+use crate::places::{Camp, Hall, Hill, Seat, Stop};
+use crate::places::Realm::*;
 
 pub static PEAKS: [Hill; 8] = [
     Hill { x: -420., z: -1540., h: 82., flat: 26., slope: 112. },

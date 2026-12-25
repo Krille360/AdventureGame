@@ -1,6 +1,6 @@
 //! What monsters, classes, skills, goods and quests are made of. The numbers are in `data`.
 
-pub use super::data::*;
+pub use crate::data::*;
 
 #[derive(Debug)]
 pub struct Attack {

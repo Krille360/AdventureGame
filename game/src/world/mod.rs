@@ -1,5 +1,5 @@
 pub mod built;
-pub mod data;
+pub use lore::lands as data;
 pub mod flora;
 pub mod ground;
 pub mod map;

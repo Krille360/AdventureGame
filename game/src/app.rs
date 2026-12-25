@@ -263,7 +263,7 @@ impl App {
             return self.mirror(dt, input);
         }
         let ready = self.world.is_some();
-        self.painting(if ready { concat!("Version ", env!("CARGO_PKG_VERSION")) } else { "Inking the mountains…" });
+        self.painting(&if ready { format!("Version {}", wire::build()) } else { "Inking the mountains…".into() });
         self.bank.update(&self.audio, dt, "town", self.set.music, None);
         if !ready {
             // one picture is shown before the slow part begins
@@ -1082,7 +1082,12 @@ pub fn demo(script: &str) {
                     }
                     k += 1;
                     input.take(&e);
+                    let began = std::time::Instant::now();
                     a.frame(1.0 / 30.0, &input);
+                    // a server sees to it that nobody is quicker than time
+                    if a.play.as_ref().is_some_and(|p| p.net.is_some()) {
+                        std::thread::sleep(std::time::Duration::from_secs_f32(1.0 / 30.0).saturating_sub(began.elapsed()));
+                    }
                     if a.play.as_ref().is_some_and(|p| p.net.is_some()) {
                         // others live in real time
                         std::thread::sleep(std::time::Duration::from_millis(28));

@@ -420,6 +420,7 @@ impl Play {
             let casts = f.casts;
             let class = f.cls.id;
             self.mm(0).practised = casts;
+            self.s.why("practice");
             if class != "mage" {
                 self.s.add(&format!("handling.{class}"), 1.);
                 self.men[0].handling = self.s.handling(class);
@@ -439,12 +440,14 @@ impl Play {
         let (using, cls) = (self.m(0).using, self.m(0).cls);
         let name = self.skill_name(using);
         let k = k / 30.0;
+        self.s.why("practice");
         let l = self.s.practise(using, n * k, cap);
         let h = self.s.hone(cls.id, c * k, top);
         if h.is_some() {
             self.s.add("trained.str", 2.0);
             self.s.add("trained.agi", 2.0);
         }
+        self.s.why("");
         if let Some(l) = l {
             self.snd("level", None, 0.6);
             self.tell(format!("{name}: practice level {l}"));

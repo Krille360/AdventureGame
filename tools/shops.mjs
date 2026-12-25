@@ -1,5 +1,5 @@
 /** Carries the shops one can rent, everything to put in them, and the small pictures of goods over to Rust.
- *  Writes game/src/play/furniture.rs and game/src/play/icons.rs.
+ *  Writes lore/src/furniture.rs and game/src/play/icons.rs.
  *
  *    JS=/path/to/a/checkout/of/eldoria-3 CHROME=/path/to/chrome node tools/shops.mjs */
 import { createRequire } from 'node:module'
@@ -82,7 +82,7 @@ o += `/// What to lay on the floor: id, name, price, charm.\n` + table('FLOORS',
 o += table('CLOTHS', '(&str, u32)', D.CLOTHS.map(c => `(${q(c.name)}, ${hex(c.c)})`)) + table('WOODS', '(&str, u32)', D.WOODS.map(c => `(${q(c.name)}, ${hex(c.b)})`)) + table('KINDS', '(&str, &str)', D.KINDS.map(k => `(${q(k[0])}, ${q(k[1])})`))
 o += table('PLANS', 'Plan', Object.entries(D.plans).map(([k, p]) => `Plan { id: ${q(k)}, name: ${q(p.name)}, wood: ${p.wood}, cloth: ${p.cloth}, floor: ${q(p.floor)}, wall: ${q(p.wall)}, list: &[${p.list.map(s => `(${f(s.a)}, ${f(s.b)}, &[${s.l.map(i => `(${q(i[0])}, ${f(i[1])}, ${f(i[2])}, ${f(i[3] ?? 0)}, ${f(i[4] ?? -1)})`).join(', ')}])`).join(', ')}] }`))
 o += table('LOTS', 'Lot', D.lots.map(L => `Lot { id: ${q(L.id)}, city: ${q(L.city)}, place: ${q(L.name)}, hall: ${L.hall}, x: ${f(L.x)}, z: ${f(L.z)}, ry: ${f(L.ry)}, a: ${f(L.a)}, b: ${f(L.b)}, y: ${f(L.y)}, rent: ${L.rent}, deposit: ${L.deposit}, door: [${L.door.map(f)}], out: [${L.out.map(f)}] }`))
-writeFileSync('game/src/play/furniture.rs', o)
+writeFileSync('lore/src/furniture.rs', o)
 const row = ([k, v]) => `    (${q(k)}, ${q(v)}),`
 writeFileSync('game/src/play/icons.rs', `//! Small pictures. Made by tools/shops.mjs from the first game's icons.
 

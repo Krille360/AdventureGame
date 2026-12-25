@@ -153,17 +153,21 @@ impl Lobby {
         let free = if there { n < 12 } else { Save::free_slot().is_some() };
         let rows = (n + free as usize) as f32;
         let w = 600.0;
-        let h = (90.0 + rows * 102.0 + 44.0).min(ui.h * 0.92);
+        // bad news can take a few lines
+        let news = if self.note.is_empty() { 0.0 } else { ui.wrap(BOLD, 13.0, w - 52.0, &self.note).len().clamp(1, 4) as f32 * 17.0 - 17.0 };
+        let h = (90.0 + news + rows * 102.0 + 44.0).min(ui.h * 0.92);
         let r = rect(ui.w - ui.w * 0.06 - w, (ui.h - h) * 0.5, w, h);
         card(ui, r);
         ui.text(r.x + 26.0, r.y + 44.0, HEAD_F, 25.0, Align::Left, tint(INK, 1.0), self.server.as_deref().unwrap_or(if n > 0 { "Welcome back" } else { "Welcome" }));
         let (small, c) = if !self.note.is_empty() { (self.note.as_str(), RED) } else if there { ("Your heroes on this server", FINE) } else { ("Heroes on this computer play alone", FINE) };
         let l = ui.wrap(BOLD, 13.0, w - 52.0, small);
-        ui.text(r.x + 26.0, r.y + 68.0, BOLD, 13.0, Align::Left, tint(c, 1.0), l.first().map_or("", |l| l));
+        for (i, l) in l.iter().take(4).enumerate() {
+            ui.text(r.x + 26.0, r.y + 68.0 + i as f32 * 17.0, BOLD, 13.0, Align::Left, tint(c, 1.0), l);
+        }
         if text_button(ui, rect(r.x + w - 26.0 - 160.0, r.y + 16.0, 160.0, 40.0), if there { "Leave server" } else { "Play Online" }, !there, 1.0) {
             wish = if there { Wish::Leave } else { Wish::Online };
         }
-        let view = rect(r.x + 3.0, r.y + 80.0, w - 6.0, h - 80.0 - 50.0);
+        let view = rect(r.x + 3.0, r.y + 80.0 + news, w - 6.0, h - 80.0 - news - 50.0);
         let most = (rows * 102.0 - view.h).max(0.0);
         if view.has(ui.mouse.pos) {
             self.scroll = (self.scroll - ui.mouse.wheel * 60.0).clamp(0.0, most);

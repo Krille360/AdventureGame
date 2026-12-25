@@ -1,5 +1,6 @@
 //! Hunger, thirst, cold, the weather, the hours of the day, and the gifts one is born with.
 
+pub use lore::tables::{RANKS};
 use super::*;
 use crate::world::map::{biome, city_at, haven, Biome};
 
@@ -111,8 +112,6 @@ impl Weather {
         if self.rain > 0.1 && self.snow { if self.kind == 4 { "Snowstorm" } else { "Snow" } } else { SKIES[self.kind].name }
     }
 }
-/// What rank a gift has, how rare it is, how strong, and its colour.
-pub const RANKS: [(&str, f64, u32); 7] = [("S", 1e-7, 0xf0c25a), ("A", 1e-5, 0xe2493c), ("B", 1e-3, 0xe0683c), ("C", 1e-1, 0x8a62b0), ("D", 0.2, 0x5b9ec4), ("E", 0.3, 0x8fae62), ("F", 1.0, 0x9a94a0)];
 pub fn hue(rank: &str) -> u32 {
     RANKS.iter().find(|r| r.0 == rank).map_or(0x9a94a0, |r| r.2)
 }
@@ -326,41 +325,24 @@ impl Play {
     }
     pub fn dawn(&mut self) {
         self.s.add("day", 1.0);
+        self.shops_day();
     }
 
     // ---------- gifts ----------
-    fn roll_rank(&mut self) -> &'static str {
-        let r = self.rng.f() as f64 * 0.999 + self.rng.f() as f64 * 1e-6;
-        let mut sum = 0.0;
-        for (k, odds, _) in &RANKS[..6] {
-            sum += odds;
-            if r < sum {
-                return k;
-            }
-        }
-        "F"
-    }
-    /// The crystal reads somebody new. Most have one gift, some none, and very few two or three.
+    /// The crystal reads somebody new. On a server it says what was decided there when the hero was made.
     pub fn birth(&mut self) -> Vec<(&'static str, &'static str)> {
-        self.s.set("born", 1.0);
-        let mut r = self.rng.f();
-        let mut n = 0;
-        for c in [0.04, 0.9489, 0.01] {
-            r -= c;
-            if r < 0.0 {
-                break;
-            }
-            n += 1;
-        }
         let cls = self.men[0].cls.id;
-        let mut pool: Vec<&'static str> = data::LIBRARY.iter().filter(|t| t.cls == cls).map(|t| t.id).collect();
-        let mut out = Vec::new();
-        for _ in 0..n {
-            if pool.is_empty() {
-                break;
-            }
-            let id = pool.swap_remove(self.rng.below(pool.len()));
-            let rank = self.roll_rank();
+        let out: Vec<(&'static str, &'static str)> = if self.s.away.is_some() {
+            let known = |f: (&str, &str)| Some((tome(f.0)?.id, RANKS.iter().find(|r| r.0 == f.1)?.0));
+            self.s.word("fate").split(',').filter_map(|f| f.split_once(':')).filter_map(known).collect()
+        } else {
+            let rng = &mut self.rng;
+            lore::deeds::fate(cls, &mut || rng.f() as f64 + rng.f() as f64 * 1e-6)
+        };
+        self.s.why("birth");
+        self.s.set("born", 1.0);
+        self.s.say("fate", "");
+        for &(id, rank) in &out {
             self.s.say(&format!("gift.{id}"), rank);
             self.s.set(&format!("learned.{id}"), 1.0);
             if let Some(t) = data::LIBRARY.iter().find(|t| t.id == id) {
@@ -368,7 +350,6 @@ impl Play {
                     self.s.say(&format!("slot.{cls}.{k}"), id);
                 }
             }
-            out.push((id, rank));
         }
         self.refit();
         self.store();

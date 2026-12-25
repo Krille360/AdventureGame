@@ -13,12 +13,22 @@ pub struct Config {
     pub pvp: bool,
     /// Whether somebody without an account can make one.
     pub newcomers: bool,
+    /// Whether somebody whose game says what cannot be so is sent away, or only written about.
+    pub strict: bool,
+    /// Whether the log tells of everything the server did not agree with.
+    pub loud: bool,
+    /// How many days, as people outside count them, a shop waits for a tenant who does not come. 0 is for ever.
+    pub lease: u32,
+    /// Where the right version of the game can be found, for those who have another.
+    pub download: String,
+    /// Where the manager answers, or nothing when there is none.
+    pub manager: String,
     /// Where `server.txt`, `world.txt` and the accounts lie.
     pub dir: PathBuf,
 }
 impl Default for Config {
     fn default() -> Config {
-        Config { name: "Eldoria".into(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, newcomers: true, dir: ".".into() }
+        Config { name: "Eldoria".into(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, newcomers: true, strict: true, loud: false, lease: 14, download: String::new(), manager: "127.0.0.1:4748".into(), dir: ".".into() }
     }
 }
 pub const HELP: &str = "\
@@ -32,6 +42,11 @@ eldoria-server [options]
   --players N       how many there is room for, 1 to 64 (16)
   --pvp             players can hurt each other everywhere (off)
   --newcomers on|off  whether new accounts can be made (on)
+  --strict on|off   whether games that cheat are sent away, or only written about (on)
+  --loud on|off     whether the log tells of everything that did not add up (off)
+  --lease DAYS      how long a rented shop waits for a tenant who does not come, 0 for ever (14)
+  --download TEXT   where to find the right version, for those who have another
+  --manager A:PORT  where the manager answers, or off (127.0.0.1:4748)
   --dir PATH        where server.txt, world.txt and all heroes are kept (here)
 
 The same names without the dashes work in server.txt, one on each line:
@@ -47,14 +62,22 @@ impl Config {
             "address" => self.address = v.into(),
             "port" => self.port = v.parse().map_err(|_| bad())?,
             "password" => self.password = v.into(),
+            "download" => self.download = wire::clean(v, wire::LINE),
+            "manager" => self.manager = if matches!(v, "off" | "no" | "") { String::new() } else if v.contains(':') { v.into() } else { format!("127.0.0.1:{}", v.parse::<u16>().map_err(|_| bad())?) },
+            "lease" => self.lease = v.parse().map_err(|_| bad())?,
             "players" => self.players = v.parse().ok().filter(|n| (1..=64).contains(n)).ok_or_else(bad)?,
-            "pvp" | "newcomers" => {
+            "pvp" | "newcomers" | "strict" | "loud" => {
                 let on = match v {
                     "" | "on" | "yes" | "true" | "1" => true,
                     "off" | "no" | "false" | "0" => false,
                     _ => return Err(bad()),
                 };
-                if k == "pvp" { self.pvp = on } else { self.newcomers = on }
+                match k {
+                    "pvp" => self.pvp = on,
+                    "newcomers" => self.newcomers = on,
+                    "strict" => self.strict = on,
+                    _ => self.loud = on,
+                }
             }
             _ => return Err(format!("nobody here knows what {k:?} means")),
         }
@@ -68,10 +91,20 @@ impl Config {
         }
         Ok(())
     }
+    /// Changes one setting while the server runs, and writes them all down.
+    pub fn change(&mut self, k: &str, v: &str) -> Result<(), String> {
+        self.set(k, v)?;
+        std::fs::write(self.dir.join("server.txt"), self.text()).map_err(|e| format!("server.txt could not be written: {e}"))
+    }
+    /// What to add when somebody has the wrong version.
+    pub fn where_to(&self) -> String {
+        if self.download.is_empty() { " Get the same version as everybody else here.".into() } else { format!(" Get the right one here: {}", self.download) }
+    }
     pub fn text(&self) -> String {
+        let on = |b: bool| if b { "on" } else { "off" };
         format!(
-            "# The settings of an Eldoria server. They are read when it starts.\nname {}\nmotd {}\naddress {}\nport {}\n# what one has to know to be let in; nothing lets everybody in\npassword {}\nplayers {}\n# whether players can hurt each other everywhere; duels are always possible\npvp {}\n# whether somebody without an account can make one\nnewcomers {}\n",
-            self.name, self.motd, self.address, self.port, self.password, self.players, if self.pvp { "on" } else { "off" }, if self.newcomers { "on" } else { "off" }
+            "# The settings of an Eldoria server. They are read when it starts.\nname {}\nmotd {}\naddress {}\nport {}\n# what one has to know to be let in; nothing lets everybody in\npassword {}\nplayers {}\n# whether players can hurt each other everywhere; duels are always possible\npvp {}\n# whether somebody without an account can make one\nnewcomers {}\n# whether games that say what cannot be so are sent away, or only written about\nstrict {}\n# whether the log tells of everything that did not add up\nloud {}\n# days a rented shop waits for a tenant who does not come, 0 for ever\nlease {}\n# where the right version of the game can be found, for those who have another\ndownload {}\n# where the manager answers, or off\nmanager {}\n",
+            self.name, self.motd, self.address, self.port, self.password, self.players, on(self.pvp), on(self.newcomers), on(self.strict), on(self.loud), self.lease, self.download, if self.manager.is_empty() { "off" } else { &self.manager }
         )
     }
     pub fn read(args: &[String]) -> Result<Config, String> {

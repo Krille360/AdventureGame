@@ -1,0 +1,141 @@
+//! Numbers and words under names: a saved hero, the world's memory, or both in one when somebody plays alone.
+
+use std::collections::BTreeMap;
+
+pub trait Books {
+    fn get(&self, k: &str) -> f64;
+    fn set(&mut self, k: &str, v: f64);
+    fn word(&self, k: &str) -> &str;
+    fn say(&mut self, k: &str, v: &str);
+    /// All numbers whose names begin so, with the rest of the name.
+    fn list(&self, start: &str) -> Vec<(String, f64)>;
+    /// Forgets every number and word whose name begins so.
+    fn forget(&mut self, start: &str);
+
+    fn add(&mut self, k: &str, v: f64) -> f64 {
+        let n = self.get(k) + v;
+        self.set(k, n);
+        n
+    }
+    fn on(&self, k: &str) -> bool {
+        self.get(k) > 0.0
+    }
+    fn u(&self, k: &str) -> u32 {
+        self.get(k).max(0.0) as u32
+    }
+}
+
+/// A saved game as the server reads it: how somebody looks, line by line, and what is remembered about them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Hero {
+    pub name: String,
+    pub look: Vec<String>,
+    pub n: BTreeMap<String, f64>,
+    pub t: BTreeMap<String, String>,
+}
+/// The lines a figure is written in.
+const LOOK: [&str; 10] = ["body", "bust", "shape", "face", "extra", "marks", "dress", "tailoring", "wear", "colours"];
+/// More names than this no hero has ever had.
+const MOST: usize = 40_000;
+
+impl Books for Hero {
+    fn get(&self, k: &str) -> f64 {
+        self.n.get(k).copied().unwrap_or(0.0)
+    }
+    fn set(&mut self, k: &str, v: f64) {
+        if v == 0.0 || !v.is_finite() {
+            self.n.remove(k);
+        } else {
+            self.n.insert(k.into(), v);
+        }
+    }
+    fn word(&self, k: &str) -> &str {
+        self.t.get(k).map_or("", |v| v)
+    }
+    fn say(&mut self, k: &str, v: &str) {
+        if v.is_empty() {
+            self.t.remove(k);
+        } else {
+            self.t.insert(k.into(), v.into());
+        }
+    }
+    fn list(&self, start: &str) -> Vec<(String, f64)> {
+        self.n.range(start.to_string()..).take_while(|k| k.0.starts_with(start)).map(|(k, v)| (k[start.len()..].to_string(), *v)).collect()
+    }
+    fn forget(&mut self, start: &str) {
+        self.n.retain(|k, _| !k.starts_with(start));
+        self.t.retain(|k, _| !k.starts_with(start));
+    }
+}
+impl Hero {
+    /// Somebody who has just been thought of.
+    pub fn fresh(name: &str, cls: &str, people: &str) -> Hero {
+        let mut h = Hero { name: name.into(), ..Default::default() };
+        for (k, v) in [("gold", 60.), ("bag.potion", 3.), ("food", 100.), ("water", 100.), ("warmth", 100.), ("clock", 0.08), ("found.0", 1.), ("pact", 1.), ("pvp", 1.)] {
+            h.set(k, v);
+        }
+        for (k, v) in [("cls", cls), ("people", people), ("rank", "F"), ("quick.0", "potion"), ("quick.1", "mana")] {
+            h.say(k, v);
+        }
+        h
+    }
+    pub fn read(t: &str) -> Option<Hero> {
+        let mut h = Hero::default();
+        let mut l = t.lines();
+        l.next()?.strip_prefix("eldoria ")?.parse::<u32>().ok()?;
+        for line in l {
+            let (k, v) = line.split_once(' ').unwrap_or((line, ""));
+            match k {
+                "name" if h.name.is_empty() => h.name = v.into(),
+                "#" => {
+                    if let Some((k, v)) = v.split_once(' ') {
+                        if let Some(v) = v.parse::<f64>().ok().filter(|v| v.is_finite()) {
+                            h.set(k, v);
+                        }
+                    }
+                }
+                "=" => {
+                    if let Some((k, v)) = v.split_once(' ') {
+                        h.say(k, v);
+                    }
+                }
+                k if LOOK.contains(&k) && h.look.len() < 24 && line.len() < 600 => h.look.push(line.into()),
+                _ => {}
+            }
+            if h.n.len() + h.t.len() > MOST {
+                return None;
+            }
+        }
+        (!h.name.is_empty()).then_some(h)
+    }
+    pub fn text(&self) -> String {
+        let mut o = format!("eldoria 11\nname {}\n", self.name.replace('\n', " "));
+        for l in &self.look {
+            o += l;
+            o.push('\n');
+        }
+        for (k, v) in &self.n {
+            o += &format!("# {k} {v}\n");
+        }
+        for (k, v) in &self.t {
+            o += &format!("= {k} {}\n", v.replace('\n', " "));
+        }
+        o
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn a_hero_is_written_as_it_was_read() {
+        let mut h = Hero::fresh("Åsa", "mage", "elf");
+        h.look = vec!["body 1 2 3".into(), "wear 4 5".into()];
+        h.say("slot.mage.z", "mage.lance");
+        assert_eq!(Hero::read(&h.text()), Some(h.clone()));
+        assert_eq!(h.list("bag."), [("potion".to_string(), 3.0)]);
+        assert!(Hero::read("rubbish").is_none() && Hero::read("eldoria 11\n# gold 5").is_none());
+        // what is no number, and lines nobody knows, are left out
+        assert_eq!(Hero::read("eldoria 11\nname A\n# gold NaN\nevil 1\n# x inf").unwrap(), Hero { name: "A".into(), ..Default::default() });
+    }
+}

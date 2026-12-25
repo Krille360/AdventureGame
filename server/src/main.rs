@@ -1,15 +1,21 @@
 //! A server for Eldoria. Start it, let others in through the port, and they can meet.
 
 mod config;
+mod desk;
 mod hub;
+mod manager;
 mod realm;
 mod store;
+mod watch;
 
 use config::Config;
+use desk::{log, Desk, Then, ORDERS};
 use hub::Hub;
+use manager::Ask;
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
-use std::net::{IpAddr, Shutdown, TcpListener, TcpStream};
+use std::io::{BufRead, BufReader, IsTerminal, Write};
+use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::*;
 use std::sync::{Arc, Mutex};
@@ -29,10 +35,8 @@ enum Event {
     Say(u32, Say),
     Gone(u32),
     Order(String),
-}
-fn log(t: &str) {
-    let s = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    println!("{:02}:{:02}:{:02}  {t}", s / 3600 % 24, s / 60 % 60, s % 60);
+    /// The manager wants something, and waits for an answer.
+    Ask(Ask, manager::Answer),
 }
 /// Listens to one connection until it is over.
 fn serve(id: u32, ip: IpAddr, s: TcpStream, to: Sender<Event>, trusted: Arc<AtomicBool>) {
@@ -70,11 +74,36 @@ fn serve(id: u32, ip: IpAddr, s: TcpStream, to: Sender<Event>, trusted: Arc<Atom
     let _ = s.shutdown(Shutdown::Both);
     let _ = to.send(Event::Gone(id));
 }
+/// Where this program listens. Once it has shut for good, somebody else has to be able to listen there.
+static DOORS: Mutex<Vec<SocketAddr>> = Mutex::new(Vec::new());
+static SHUT: AtomicBool = AtomicBool::new(false);
+pub fn door(l: &TcpListener) {
+    DOORS.lock().unwrap_or_else(|e| e.into_inner()).extend(l.local_addr());
+}
+/// Whether the program has stopped listening. Asked whenever somebody has knocked.
+pub fn shut() -> bool {
+    SHUT.load(Ordering::Relaxed)
+}
+/// Lets go of the ports. Whoever listens only notices when somebody knocks.
+#[cfg_attr(unix, allow(dead_code))]
+fn let_go() {
+    SHUT.store(true, Ordering::Relaxed);
+    for mut a in std::mem::take(&mut *DOORS.lock().unwrap_or_else(|e| e.into_inner())) {
+        if a.ip().is_unspecified() {
+            a.set_ip(if a.is_ipv4() { std::net::Ipv4Addr::LOCALHOST.into() } else { std::net::Ipv6Addr::LOCALHOST.into() });
+        }
+        let _ = TcpStream::connect_timeout(&a, Duration::from_secs(1));
+    }
+}
 /// Opens the door, and keeps count of who stands in it.
 fn listen(l: TcpListener, to: Sender<Event>) {
+    door(&l);
     let from: Arc<Mutex<HashMap<IpAddr, Vec<Arc<AtomicBool>>>>> = Default::default();
     let mut id = 0;
     for s in l.incoming() {
+        if shut() {
+            return;
+        }
         let Ok(s) = s else {
             // too many open files, most likely: wait for some to close
             std::thread::sleep(Duration::from_millis(100));
@@ -106,76 +135,61 @@ fn listen(l: TcpListener, to: Sender<Event>) {
         });
     }
 }
-const ORDERS: &str = "list · say TEXT · kick NAME · unlock ACCOUNT · time 0-24 · weather clear|windy|overcast|rain|storm · stop";
-/// What is typed where the server runs. Gives false when it should stop.
-fn order(h: &mut Hub, t: &str) -> bool {
-    let (k, v) = t.trim().split_once(' ').unwrap_or((t.trim(), ""));
-    let v = v.trim();
-    match k {
-        "" => {}
-        "list" => {
-            println!("{} of {} players", h.count(), h.conf.players);
-            h.list().iter().for_each(|l| println!("{l}"));
-        }
-        "say" if !v.is_empty() => h.announce(v),
-        "kick" => match h.find(v) {
-            Some(id) => {
-                h.tell(id, &Hear::Refused { why: "You were shown the door.".into() });
-                h.kick(id);
-            }
-            None => println!("There is nobody called {v:?}."),
-        },
-        "unlock" => println!("{}", if h.unlock(v) { "The password is gone. Whoever chooses New account with that name next has the heroes in it." } else { "There is no such account." }),
-        "time" => match v.parse::<f64>().ok().filter(|v| (0.0..=24.0).contains(v)) {
-            // the day is counted from seven in the morning
-            Some(v) => {
-                h.realm.clock = ((v - 7.0) / 24.0).rem_euclid(1.0);
-                h.tell_world();
-            }
-            None => println!("An hour from 0 to 24."),
-        },
-        "weather" => match realm::NAMES.iter().position(|n| *n == v) {
-            Some(i) => {
-                h.realm.weather(i as u8);
-                h.tell_world();
-            }
-            None => println!("One of {}.", realm::NAMES.join(", ")),
-        },
-        "stop" | "quit" | "exit" => return false,
-        _ => println!("{ORDERS}"),
-    }
-    true
-}
 fn keep(h: &Hub) {
     if let Err(e) = h.store.write_world(&h.realm.text()) {
         log(&format!("The world could not be saved: {e}"));
     }
 }
-fn run(conf: Config, l: TcpListener, console: bool) {
+/// A server that somebody has put beside this one, to take its place at the next restart.
+fn heir(me: &Path) -> PathBuf {
+    let end = me.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
+    me.with_file_name(format!("{}-new{end}", me.file_stem().unwrap_or_default().to_string_lossy()))
+}
+fn run(conf: Config, l: TcpListener, console: bool) -> Then {
     let (to, events) = channel();
+    let began = Instant::now();
+    let me = std::env::current_exe().unwrap_or_default();
     if console {
-        let to = to.clone();
+        let keys = to.clone();
         std::thread::spawn(move || {
             // without a keyboard, as a service for instance, there is simply nothing to read
             for l in std::io::stdin().lock().lines() {
-                let Ok(l) = l else { return };
-                if to.send(Event::Order(l)).is_err() {
-                    return;
+                let Ok(l) = l else { break };
+                // once this server has stopped, whoever has taken over has the word
+                if let Err(SendError(Event::Order(l))) = keys.send(Event::Order(l)) {
+                    pass_on(&l);
                 }
             }
+            HEARS.lock().unwrap_or_else(|e| e.into_inner()).take();
         });
+        if !conf.manager.is_empty() {
+            match manager::key(&conf.dir).and_then(|(k, new)| Ok((manager::open(&conf.manager, k.clone(), to.clone())?, k, new))) {
+                Ok((at, k, new)) => {
+                    let at = if at.ip().is_unspecified() { format!("127.0.0.1:{}", at.port()) } else { at.to_string() };
+                    let url = format!("http://{at}/#{k}");
+                    // the key is not for the log of a service, where others may read it
+                    if !std::io::stdout().is_terminal() {
+                        log(&format!("The manager answers at http://{at}/ and its key is in {}", conf.dir.join("manager.txt").display()));
+                    } else if new {
+                        manager::show(&url);
+                    } else {
+                        println!("The manager: {url}");
+                    }
+                }
+                Err(e) => log(&format!("There is no manager at {}: {e}", conf.manager)),
+            }
+        }
     }
     std::thread::spawn(move || listen(l, to));
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
     let mut h = Hub::new(conf, seed);
+    let mut desk = Desk::default();
     keep(&h);
     let mut sockets: HashMap<u32, TcpStream> = HashMap::new();
     let step = Duration::from_millis(50);
     let mut next = Instant::now() + step;
     let mut last = Instant::now();
     let mut saved = Instant::now();
-    // when the server is about to stop
-    let mut end: Option<Instant> = None;
     loop {
         match events.recv_timeout(next.saturating_duration_since(Instant::now())) {
             Ok(Event::Open(id, s, ip, out, trusted)) => {
@@ -194,15 +208,20 @@ fn run(conf: Config, l: TcpListener, console: bool) {
                 }
             }
             Ok(Event::Order(t)) => {
-                if !order(&mut h, &t) && end.is_none() {
-                    // everybody has a moment to send their heroes home
-                    h.announce("The server is closing.");
-                    h.tell_everybody(&Hear::Closing {});
-                    end = Some(Instant::now() + Duration::from_millis(1500));
+                let a = desk.order(&mut h, &t);
+                if !a.is_empty() {
+                    println!("{a}");
                 }
             }
+            Ok(Event::Ask(a, back)) => {
+                let t = match a {
+                    Ask::State(after) => manager::state(&h, &desk, after, began, heir(&me).is_file()),
+                    Ask::Order(t) => desk.order(&mut h, &t),
+                };
+                let _ = back.try_send(t);
+            }
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Disconnected) => return Then::Stop,
         }
         let now = Instant::now();
         if now < next {
@@ -211,6 +230,7 @@ fn run(conf: Config, l: TcpListener, console: bool) {
         h.tick((now - last).as_secs_f64());
         last = now;
         next = (next + step).max(now);
+        let then = desk.tick(&mut h);
         for id in h.lost() {
             // its reading thread notices and says that it is gone. What was said last gets time to arrive
             if let Some(s) = sockets.remove(&id) {
@@ -220,36 +240,106 @@ fn run(conf: Config, l: TcpListener, console: bool) {
                 });
             }
         }
-        if saved.elapsed().as_secs() >= 20 {
+        if saved.elapsed().as_secs() >= 20 || then.is_some() {
             saved = now;
             keep(&h);
         }
-        if end.is_some_and(|e| now > e) {
-            h.write_all();
-            keep(&h);
-            h.tell_everybody(&Hear::Refused { why: "The server has closed.".into() });
-            std::thread::sleep(Duration::from_millis(300));
-            break;
+        match then {
+            Some(Then::Wait) => log("The doors are shut. Write open to let people in again, or stop to end"),
+            Some(t) => {
+                std::thread::sleep(Duration::from_millis(500));
+                return t;
+            }
+            None => {}
         }
     }
 }
+/// Starts again with the same words as the first time. If a newer server lies beside this one, it takes its place.
+fn again(me: &Path) -> String {
+    let new = heir(me);
+    if new.is_file() {
+        let (stem, end) = (me.file_stem().unwrap_or_default().to_string_lossy(), me.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy())));
+        // the one before the last may still be waiting, and then its file cannot be touched
+        let old = (1..100).map(|n| me.with_file_name(format!("{stem}-old{}{end}", if n == 1 { String::new() } else { format!("-{n}") }))).find(|p| {
+            let _ = std::fs::remove_file(p);
+            !p.exists()
+        }).unwrap_or_else(|| me.with_extension("old"));
+        // a program that runs can be given another name, on Windows too
+        if let Err(e) = std::fs::rename(me, &old).and_then(|_| std::fs::rename(&new, me).inspect_err(|_| { let _ = std::fs::rename(&old, me); })) {
+            log(&format!("The new server could not take the old one's place: {e}"));
+        } else {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(me, std::fs::Permissions::from_mode(0o755));
+            }
+            log("The new server takes over");
+        }
+    }
+    let mut c = std::process::Command::new(me);
+    c.args(std::env::args_os().skip(1)).env(AGAIN, "1");
+    #[cfg(unix)]
+    return format!("The server could not start again: {}", std::os::unix::process::CommandExt::exec(&mut c));
+    #[cfg(not(unix))]
+    hand_down(c)
+}
+/// What is typed is passed on to the server that has taken over, where one program cannot turn into another.
+static HEARS: Mutex<Option<std::process::ChildStdin>> = Mutex::new(None);
+fn pass_on(l: &str) {
+    for _ in 0..100 {
+        if let Some(c) = HEARS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            let _ = writeln!(c, "{l}").and_then(|_| c.flush());
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+#[cfg_attr(unix, allow(dead_code))]
+fn hand_down(mut c: std::process::Command) -> String {
+    let_go();
+    match c.stdin(std::process::Stdio::piped()).spawn() {
+        // whoever waits for this program goes on waiting for the next one
+        Ok(mut c) => {
+            *HEARS.lock().unwrap_or_else(|e| e.into_inner()) = c.stdin.take();
+            let _ = c.wait();
+            std::process::exit(0)
+        }
+        Err(e) => format!("The server could not start again: {e}"),
+    }
+}
+const AGAIN: &str = "ELDORIA_SERVER_AGAIN";
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
         return print!("{}", config::HELP);
     }
     if args.iter().any(|a| matches!(a.as_str(), "-V" | "--version")) {
-        return println!("eldoria-server {} (protocol {PROTOCOL})", env!("CARGO_PKG_VERSION"));
+        return println!("eldoria-server {} (protocol {PROTOCOL})", build());
     }
     let fail = |t: String| -> ! {
         eprintln!("{t}");
         std::process::exit(1)
     };
+    let me = std::env::current_exe().unwrap_or_default();
     let c = Config::read(&args).unwrap_or_else(|e| fail(e));
-    let l = TcpListener::bind((c.address.trim_matches(['[', ']']), c.port)).unwrap_or_else(|e| fail(format!("Port {} on {} could not be opened: {e}", c.port, c.address)));
+    let mut tries = if std::env::var_os(AGAIN).is_some() { 40 } else { 1 };
+    let l = loop {
+        match TcpListener::bind((c.address.trim_matches(['[', ']']), c.port)) {
+            Ok(l) => break l,
+            // the one before may need a moment to let go of it
+            Err(_) if tries > 1 => {
+                tries -= 1;
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            Err(e) => fail(format!("Port {} on {} could not be opened: {e}", c.port, c.address)),
+        }
+    };
     log(&format!("{} is open on port {} for {} players{}{}", c.name, c.port, c.players, if c.password.is_empty() { "" } else { ", with a password" }, if c.pvp { ", who can hurt each other" } else { "" }));
-    log(ORDERS);
-    run(c, l, true);
+    log(&format!("This is version {}", build()));
+    println!("{ORDERS}");
+    if run(c, l, true) == Then::Restart {
+        fail(again(&me));
+    }
 }
 
 #[cfg(test)]
@@ -259,7 +349,7 @@ mod tests {
     fn open(c: Config) -> String {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let at = l.local_addr().unwrap().to_string();
-        std::thread::spawn(move || run(c, l, false));
+        std::thread::spawn(move || { run(c, l, false); });
         at
     }
     fn card(name: &str) -> Card {
@@ -295,11 +385,12 @@ mod tests {
         drop(b);
         until(&mut a, |m| *m == Hear::Leave { id: you });
         // the hero is there when one comes back, from another computer or the same
-        a.say(Say::Quit { text: "eldoria 11\nname Mira\n# gold 7\n".into() });
+        a.say(Say::Quit { text: "eldoria 11\nname Mira\n# gold 7\n# food 7\n".into() });
         until(&mut a, |m| *m == Hear::Saved { ok: true });
         drop(a);
         let (_a, w) = Link::open(&at, &pass("ANNA", false)).unwrap();
-        assert_eq!(w.heroes, [(0, "eldoria 11\nname Mira\n# gold 7\n".to_string())]);
+        let (0, t) = &w.heroes[0] else { panic!() };
+        assert!(t.contains("# food 7") && t.contains("# gold 60"), "{t}");
         assert!(Link::open(&at, &Pass { password: "fel".into(), ..pass("anna", false) }).is_err());
     }
     #[test]

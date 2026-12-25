@@ -1,5 +1,6 @@
 //! Companions, the other adventurers of the Guild, and every match in the ring.
 
+pub use lore::tables::{CHAMPIONS, HORSES, PARTNERS, RIVALS};
 use super::combat::*;
 use super::fighter::*;
 use super::foes::*;
@@ -18,65 +19,6 @@ pub const ROSTER: [Mate; 3] = [
     Mate { name: "Yuna", cls: "hunter", role: "Hunter", desc: "Keeps her distance and never misses twice." },
     Mate { name: "Iris", cls: "mage", role: "Healer", desc: "Mends the party and throws a little lightning when bored." },
     Mate { name: "Bryn", cls: "knight", role: "Guardian", desc: "Draws the enemy’s anger. You take a quarter less damage." },
-];
-pub struct Champion {
-    pub name: &'static str,
-    pub cls: &'static str,
-    pub lv: u32,
-    pub prize: u32,
-    pub line: &'static str,
-    pub rank: &'static str,
-    skill: f32,
-}
-pub const CHAMPIONS: [Champion; 6] = [
-    Champion { name: "Pip the Persistent", cls: "swordsman", lv: 2, prize: 80, line: "“This is my ninth try. I have a good feeling!”", rank: "F", skill: 0.5 },
-    Champion { name: "Odette the Kettle", cls: "knight", lv: 6, prize: 220, line: "“I cook in this helmet.”", rank: "D", skill: 0.62 },
-    Champion { name: "Silent Wren", cls: "hunter", lv: 10, prize: 520, line: "“…”", rank: "C", skill: 0.74 },
-    Champion { name: "Doctor Verdigris", cls: "alchemist", lv: 15, prize: 1100, line: "“Please sign this waiver. And this one.”", rank: "B", skill: 0.82 },
-    Champion { name: "Seraphine", cls: "mage", lv: 21, prize: 2300, line: "“I shall try to leave the hat intact.”", rank: "A", skill: 0.9 },
-    Champion { name: "The Undefeated", cls: "swordsman", lv: 29, prize: 6000, line: "“Rank zero. At last, someone interesting.”", rank: "S", skill: 0.97 },
-];
-pub struct Rival {
-    pub name: &'static str,
-    pub cls: &'static str,
-    pub lv: u32,
-    pub line: &'static str,
-}
-pub const RIVALS: [Rival; 8] = [
-    Rival { name: "Kestrel", cls: "hunter", lv: 3, line: "I do not miss. I choose other things to hit." },
-    Rival { name: "Aldous Vane", cls: "mage", lv: 5, line: "You may have heard of me. If not, stand by." },
-    Rival { name: "Brunhild", cls: "knight", lv: 7, line: "HAH! You there! Do you lift?" },
-    Rival { name: "Ren", cls: "swordsman", lv: 9, line: "I train at dawn. You are welcome to lose there." },
-    Rival { name: "Pocket", cls: "alchemist", lv: 4, line: "Smell this. No? Your loss. Your gain, really." },
-    Rival { name: "Ithrael", cls: "hunter", lv: 14, line: "Your bow arm drops. You are welcome." },
-    Rival { name: "Orso", cls: "knight", lv: 12, line: "Friend! Sit! I have a whole pig and no plan." },
-    Rival { name: "Nyx", cls: "swordsman", lv: 18, line: "I have watched you fight. Three habits. I will let you guess." },
-];
-pub struct Partner {
-    pub name: &'static str,
-    pub cls: &'static str,
-    pub gap: i32,
-    skill: f32,
-}
-pub const PARTNERS: [Partner; 5] = [
-    Partner { name: "Tim, Recruit", cls: "swordsman", gap: -3, skill: 0.45 },
-    Partner { name: "Sister Ash", cls: "knight", gap: 0, skill: 0.7 },
-    Partner { name: "Fletcher Moss", cls: "hunter", gap: 0, skill: 0.75 },
-    Partner { name: "Adept Nima", cls: "mage", gap: 1, skill: 0.8 },
-    Partner { name: "Captain Hild", cls: "swordsman", gap: 4, skill: 0.95 },
-];
-pub struct Horse {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub colour: usize,
-    pub price: u32,
-    pub desc: &'static str,
-}
-pub const HORSES: [Horse; 4] = [
-    Horse { id: "bay", name: "Biscuit", colour: 0, price: 450, desc: "Steady. Afraid of nothing except ducks." },
-    Horse { id: "grey", name: "Thunder", colour: 1, price: 900, desc: "Fast, and knows it." },
-    Horse { id: "black", name: "Midnight", colour: 2, price: 1600, desc: "Looks excellent on a hill." },
-    Horse { id: "white", name: "Duchess", colour: 3, price: 2400, desc: "Will not walk through mud. Do not ask her." },
 ];
 /// How those with a name look when they fight.
 pub fn look_of(name: &str) -> Look {
@@ -718,7 +660,9 @@ impl Play {
     pub fn watch(&mut self, a: usize, b: usize, bet: Option<(usize, u32)>) {
         if self.ring_taken() || self.engaged(a) || self.engaged(b) {
             // the stake goes back into the pocket it came from
+            self.s.why("bet back");
             self.s.add("gold", bet.map_or(0.0, |b| b.1 as f64));
+            self.s.why("");
             return;
         }
         let (x, y) = (self.hold(a), self.hold(b));
@@ -816,7 +760,7 @@ impl Play {
         }
         self.settle_bout(kind, won, lost, away, two);
     }
-    fn settle_bout(&mut self, kind: Match, won: u32, lost: u32, away: bool, two: [u32; 2]) {
+    pub(super) fn settle_bout(&mut self, kind: Match, won: u32, lost: u32, away: bool, two: [u32; 2]) {
         let mine = won == 0;
         let other = if two[0] == 0 { two[1] } else { two[0] };
         match kind {
@@ -837,6 +781,7 @@ impl Play {
                 if !mine {
                     return self.tell(if away { "You left the ring. The duel is over.".into() } else { format!("{} wins. No shame, and no fee.", c.name) });
                 }
+                self.s.why(format!("champion {i} won"));
                 let first = self.s.u("arena") <= i as u32;
                 if first {
                     self.s.set("arena", (i + 1) as f64);
@@ -852,6 +797,7 @@ impl Play {
             Match::Spar(i) => {
                 self.mm(other).leave = 1.6;
                 let c = &PARTNERS[i];
+                self.s.why(format!("partner {i} {}", if mine { "won" } else { "lost" }));
                 let lv = (self.s.level() as i32 + c.gap).max(1) as u32;
                 self.earn(if mine { 40 + lv * 9 } else { 20 + lv * 4 });
                 let what = self.pick(&["footwork", "humility", "timing", "the ground"]);
@@ -866,6 +812,8 @@ impl Play {
                 let cup = matches!(kind, Match::Cup(_));
                 let r = if cup { self.cup_foe.unwrap_or(i) } else { i };
                 let d = if mine { self.settle_match(None, Some(r)) } else { self.settle_match(Some(r), None) };
+                let end = if mine { "won" } else { "lost" };
+                self.s.why(if cup { format!("cup {r} {i} {end}") } else { format!("duel {r} {end}") });
                 self.s.add(if mine { "duels.w" } else { "duels.l" }, 1.0);
                 let lv = self.rival_level(r);
                 let gold = if mine { 40 + lv * 14 } else { 0 };
@@ -910,6 +858,7 @@ impl Play {
                 if let Some((on, g)) = bet {
                     let hit = on == r;
                     if hit {
+                        self.s.why("bet won");
                         self.s.add("gold", g as f64 * 2.0);
                     }
                     self.snd(if hit { "coin" } else { "deny" }, None, 1.0);

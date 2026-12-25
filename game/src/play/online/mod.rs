@@ -32,18 +32,7 @@ pub use men::card;
 pub use souls::Told;
 pub use world::plant;
 
-/// Numbers of groups: lone monsters have that of their lair, then come camps, then the floors of dungeons.
-const CAMP: u32 = 100_000;
-const FLOOR: u32 = wire::FLOORS;
-/// These go about by themselves, and are their own group each: animals, dragons, people, adventurers.
-const HERD: u32 = 400_000;
-const WYRM: u32 = 410_000;
-const SOUL: u32 = 420_000;
-const RIVAL: u32 = 440_000;
-/// Numbers of monsters: lairs again, those below ground, and whatever was called up while one played.
-const BELOW: u32 = 300_000;
-const EACH: u32 = 1000;
-const BROOD: u32 = 1 << 31;
+use lore::prey::{group_of, BELOW, BROOD, EACH, FLOOR, HERD, RIVAL, SOUL, WYRM};
 /// How far away others still have to see what one's monsters do, and one's townsfolk.
 const SIGHT: f32 = 300.0;
 const CLOSE: f32 = 120.0;
@@ -97,7 +86,6 @@ pub struct Online {
     /// Quests the others in the party have shown.
     offers: Vec<(u32, wire::Quest)>,
     /// Whether one keeps the shops going.
-    steward: bool,
     /// Everything that was ever said by somebody else's townsfolk, once.
     lines: HashMap<String, &'static str>,
     age: f32,
@@ -156,7 +144,7 @@ impl Arrival {
 }
 impl Online {
     pub fn new(link: Link, w: &Welcome, a: &Arrival) -> Online {
-        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), steward: false, lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 5.0, pinged: None, ms: 0, card: None, camp: None };
+        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 5.0, pinged: None, ms: 0, card: None, camp: None };
         n.note("", format!("You are on {}. Enter to write, Tab to see who is here.", w.server));
         if !w.motd.is_empty() {
             n.note(&w.server, w.motd.clone());
@@ -188,11 +176,6 @@ fn a3(v: Vec3) -> [f32; 3] {
 }
 fn vec(v: [f32; 3]) -> Vec3 {
     v3(v[0], v[1], v[2])
-}
-/// Which group a lair belongs to: a camp stands together.
-fn group_of(i: usize) -> u32 {
-    let l = &LAIRS[i];
-    if l.camp.is_empty() { i as u32 } else { CAMP + CAMPS.iter().position(|c| c.id == l.camp).unwrap_or(0) as u32 }
 }
 
 impl Play {
@@ -332,6 +315,8 @@ impl Play {
         if let Some(a) = &mut self.s.away {
             l.append(&mut a.news);
         }
+        // whatever was being done is over with the moment
+        self.s.why("");
         let n = self.net.as_mut().unwrap();
         n.age += dt;
         n.chat.iter_mut().for_each(|c| c.age += dt);
@@ -368,12 +353,12 @@ impl Play {
         if ping {
             l.extend(self.tell_camp());
         }
+        if beasts {
+            l.extend(self.tell_beasts(near));
+        }
         if near {
             if figs {
                 l.extend(self.tell_figs(place));
-            }
-            if beasts {
-                l.extend(self.tell_beasts());
             }
             if souls {
                 l.extend(self.tell_souls());
@@ -542,10 +527,20 @@ impl Play {
             Hear::Words { list } => list.into_iter().for_each(|(k, v)| self.word_is(&k, &v)),
             Hear::Open { id, what } => self.opened(id, &what),
             Hear::Camp { id, fire, tent } => self.camp_of(id, &fire, &tent),
-            Hear::Steward { on } => {
-                if let Some(n) = &mut self.net {
-                    n.steward = on;
-                }
+            Hear::Truth { numbers, words } => self.truth(numbers, words),
+            Hear::Back { pos } => {
+                self.place(0, pos[0], pos[2]);
+                self.arrive();
+            }
+            Hear::Rent { lot, own, left } => {
+                let Some(q) = furniture::LOTS.get(lot as usize) else { return };
+                // it may be gone from the books already
+                let name = format!("your shop in {}", q.place);
+                self.landlord(&name, q.rent, match left {
+                    255 => shop::Rent::Paid(own),
+                    0 => shop::Rent::Out(own),
+                    n => shop::Rent::Owing(own, n as u32),
+                });
             }
             Hear::Pong { t } => {
                 let Some(n) = &mut self.net else { return };
@@ -575,6 +570,22 @@ impl Play {
             Hear::Door { .. } | Hear::Refused { .. } | Hear::Welcome { .. } | Hear::Hero { .. } | Hear::Gone { .. } | Hear::Ready {} | Hear::Entered { .. } => {}
         }
     }
+    /// The server has other numbers in its books than the game, and the server is right.
+    fn truth(&mut self, numbers: Vec<(String, f64)>, words: Vec<(String, String)>) {
+        let level = self.s.level();
+        for (k, v) in numbers.into_iter().filter(|k| lore::deeds::kept(&k.0) && k.1.is_finite()) {
+            self.s.put(&k, v);
+        }
+        for (k, v) in words.into_iter().filter(|k| lore::deeds::kept_word(&k.0)) {
+            self.s.say_quietly(&k, &v);
+        }
+        self.men[0].level = self.s.level();
+        if self.s.level() != level {
+            self.men[0].life = self.men[0].life.min(self.men[0].max);
+        }
+        self.refit();
+        self.s.write();
+    }
     /// The hour and the weather are the same for everybody.
     fn world_is(&mut self, clock: f64, day: f64, sky: u8) {
         self.s.put("clock", clock.clamp(0.0, 0.99999));
@@ -600,7 +611,7 @@ mod tests {
     use super::people::PEOPLE;
     #[test]
     fn numbers_do_not_run_into_each_other() {
-        assert!((LAIRS.len() as u32) < CAMP && CAMP + (CAMPS.len() as u32) < FLOOR);
+        assert!((LAIRS.len() as u32) < lore::prey::CAMP && lore::prey::CAMP + (CAMPS.len() as u32) < FLOOR);
         let floors: usize = DUNGEONS.iter().map(|d| d.floors.len()).sum();
         assert!(FLOOR + (floors as u32) < BELOW && BELOW + floors as u32 * EACH < HERD);
         assert!(HERD + (HERDS.len() as u32) < WYRM && SOUL + (PEOPLE.len() as u32) < RIVAL && RIVAL + (party::RIVALS.len() as u32) < wire::PERSONAL);
@@ -621,14 +632,35 @@ mod tests {
         assert!(a.hears(Hear::Entered { you: 3, name: "Åsa".into(), clock: 0.5, day: 12.0, sky: 1 }));
         let mut s = a.hero(&home.text());
         assert_eq!((s.u("gold"), s.get("stock.empire.kitchen.bread"), s.get("lot.mill"), s.get("day"), s.word("lot.forge.owner")), (60, 2.0, 0.0, 12.0, "Bo"));
-        // what is one's own is written down, and what is everybody's is told
-        s.add("gold", 5.0);
-        s.add("stock.empire.kitchen.bread", -1.0);
+        // what is worth something is told with a reason, and every deed by itself. The rest of the world is not one's own
+        // to change, but for a few things
+        for c in [4.0, 5.0] {
+            s.why("buy kitchen empire bread");
+            s.add("gold", -c);
+            s.add("stock.empire.kitchen.bread", -1.0);
+            s.add("bag.bread", 1.0);
+        }
+        s.why("");
+        s.add("gold", 14.0);
         s.set("pact", 1.0);
         s.set("clock", 0.6);
         s.say("lot.forge.owner", "");
+        s.set("food", 40.0);
+        s.fits("lot1");
+        s.add("gold", -160.0);
+        s.say("lot.lot1.items", "shelf,0,0,0,0,0,0");
+        s.fits("lot1");
+        s.say("lot.lot1.items", "shelf,1,0,0,0,0,0");
         let news = std::mem::take(&mut s.away.as_mut().unwrap().news);
-        assert_eq!(news, [Say::Add { key: "stock.empire.kitchen.bread".into(), v: -1.0 }, Say::Set { key: "pact".into(), v: 1.0 }, Say::Word { key: "lot.forge.owner".into(), text: String::new() }]);
+        let deed = |why: &str, list: &[(&str, f64)], words: &[(&str, &str)]| Say::Deed { why: why.into(), list: list.iter().map(|(k, v)| (k.to_string(), *v)).collect(), words: words.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() };
+        assert_eq!(news, [
+            deed("buy kitchen empire bread", &[("gold", -4.0), ("bag.bread", 1.0)], &[]),
+            deed("buy kitchen empire bread", &[("gold", -5.0), ("bag.bread", 1.0)], &[]),
+            deed("", &[("gold", 14.0)], &[]),
+            Say::Set { key: "pact".into(), v: 1.0 },
+            deed("furnish lot1", &[("gold", -160.0)], &[("lot.lot1.items", "shelf,1,0,0,0,0,0")]),
+        ]);
+        s.set("gold", 65.0);
         let t = Save::parse(&s.text());
         assert_eq!((t.u("gold"), t.get("stock.empire.kitchen.bread"), t.get("day")), (65, 0.0, 0.0));
         assert!(s.write() && s.away.as_ref().unwrap().due.get());

@@ -1,0 +1,346 @@
+//! What shops have, what they pay and what they ask, and what it takes to make things oneself.
+
+use crate::kinds::*;
+use crate::lands::SEATS;
+use crate::places::{in_city, SHOPS_OF};
+
+pub fn is_food(id: &str) -> bool {
+    gear_of(id).is_none() && item(id).is_some_and(|i| i.kind != "potion" && (i.heal > 0.0 || matches!(i.id, "potato" | "egg" | "flour" | "rice" | "spice")))
+}
+pub fn is_potion(id: &str) -> bool {
+    item(id).is_some_and(|i| i.kind == "potion")
+}
+pub fn is_metal(id: &str) -> bool {
+    gear_of(id).is_some() || item(id).is_some_and(|i| i.kind == "ore" || matches!(i.id, "gem" | "scale"))
+}
+/// Ore, coal, and hides or logs. Grows with the tier.
+pub fn forge_need(t: usize, slot: char) -> Vec<(&'static str, u32)> {
+    let u = t as u32;
+    let mut n = vec![(ORE[t], 3 + (t as f32 * 1.1) as u32 + if slot == 'a' { 2 } else { 0 }), ("coal", 2 + u / 2)];
+    n.push(if slot == 'a' { ("hide", 2 + u / 3) } else { ("log", 1 + u / 4) });
+    if t == 6 || t > 11 {
+        n.push(("scale", if t == 13 { 12 } else if t == 12 { 6 } else { 3 }));
+    }
+    if t > 7 {
+        n.push(("gem", u - 6));
+    }
+    n
+}
+pub fn forge_level(t: usize) -> u32 {
+    ((t as f32 - 1.0) * 1.7).round().clamp(0.0, 20.0) as u32
+}
+/// Seconds in one hour of trade.
+pub const HOUR: f64 = 45.0;
+/// Purse at the start, income each hour, and the most it holds.
+pub fn purse_of(kind: &str) -> (f64, f64, f64) {
+    match kind {
+        "kitchen" => (700.0, 46.0, 3500.0),
+        "apothecary" => (1500.0, 85.0, 9000.0),
+        k if goods(k).is_some() => (260.0, 24.0, 1200.0),
+        "smithy" => (4000.0, 160.0, 60000.0),
+        _ => (6000.0, 0.0, 1e9),
+    }
+}
+pub fn takes(kind: &str, id: &str) -> bool {
+    match kind {
+        "kitchen" => is_food(id),
+        "apothecary" => is_potion(id) || matches!(id, "herb" | "shroom" | "jelly" | "rune"),
+        "smithy" => is_metal(id),
+        // a fish seller buys fish
+        "fishery" => item(id).is_some_and(|i| i.kind == "fish"),
+        k => goods(k).is_none_or(|l| l.iter().any(|g| g.0 == id)),
+    }
+}
+/// A stall on the market sells what lies on its table, and nothing else: what it has, and how many when it is full.
+pub fn goods(kind: &str) -> Option<&'static [(&'static str, u32)]> {
+    Some(match kind {
+        "fruit" => &[("apple", 14), ("pear", 10), ("orange", 8), ("plum", 10), ("grapes", 6), ("berries", 5)],
+        "greens" => &[("carrot", 12), ("potato", 14), ("cabbage", 8), ("onion", 10), ("button", 8), ("spice", 3)],
+        "fishery" => &[("roach", 7), ("perch", 5), ("trout", 4), ("pike", 2), ("salmon", 1), ("fish_h", 2)],
+        "bakery" => &[("bread", 12), ("tart", 3), ("pie", 2), ("pancakes", 2), ("toast", 3), ("flour", 8)],
+        "dairy" => &[("cheese", 9), ("milk", 8), ("egg", 14), ("honey", 6)],
+        "pots" => &[("water", 10), ("cider", 6), ("honey", 3), ("milk", 3)],
+        "flowers" => &[("posy", 8), ("herb", 6), ("tea", 4), ("honey", 3)],
+        "stewpot" => &[("stew", 8), ("broth", 4), ("bread", 6), ("ale", 9), ("onion", 5), ("potato", 6)],
+        _ => return None,
+    })
+}
+/// Which town one is in, by the name its shops go under.
+pub fn town_id(x: f32, z: f32, m: f32) -> &'static str {
+    if in_city(x, z, m) {
+        return "empire";
+    }
+    SEATS.iter().position(|c| (x - c.x as f32).hypot(z - c.z as f32) < c.r as f32 + m).map_or("empire", |i| SHOPS_OF[i])
+}
+pub fn size(city: &str) -> f64 {
+    match city {
+        "empire" => 2.4,
+        "elf" | "beast" | "human" => 1.5,
+        _ => 1.0,
+    }
+}
+/// What the kitchen of a town is known for.
+pub fn specials(city: &str) -> &'static [&'static str] {
+    match city {
+        "elf" | "lunareth" => &["salad", "tea", "sorbet", "dumplings"],
+        "beast" => &["curry", "noodles", "shroom_s", "fish_h"],
+        "human" => &["chowder", "riceballs", "tea", "potato_b"],
+        _ => &["pie", "pancakes", "tart", "broth", "omelette"],
+    }
+}
+pub const PANTRY: [&str; 10] = ["potato", "carrot", "egg", "flour", "milk", "cheese", "button", "honey", "spice", "rice"];
+pub const COOKED: [&str; 5] = ["small_c", "game_c", "small_c", "wolf_c", "fish_c"];
+pub const BREWED: [&str; 24] = ["potion", "energy", "mana", "mana", "antidote", "might", "swift", "ember", "iron_p", "potion2", "mana2", "mystery", "mystery", "giggle", "fizz", "charm", "cloud", "tiny_p", "float", "mischief", "thunder", "giant_p", "honey_p", "hiccup"];
+
+// ---------- the books of the shops ----------
+use crate::books::Books;
+use crate::rooms::*;
+
+/// The key of a buyer's books, opened with some goods the first time.
+pub fn open_books(b: &mut impl Books, kind: &str, city: &str) -> String {
+    let city = if kind == "guild" { "empire" } else { city };
+    let k = format!("{city}.{kind}");
+    if kind == "apothecary" && !b.on(&format!("energy.stock.{k}")) {
+        b.set(&format!("stock.{k}.energy"), 6.);
+        b.set(&format!("energy.stock.{k}"), 1.);
+    }
+    if b.on(&format!("open.{k}")) {
+        return k;
+    }
+    b.set(&format!("open.{k}"), 1.0);
+    b.set(&format!("store.{k}"), (purse_of(kind).0 * size(city)).round());
+    let rice = matches!(city, "beast" | "human");
+    let l: Vec<(&str, u32)> = match kind {
+        "kitchen" => {
+            let mut l = vec![("bread", 9), ("apple", 10), ("ale", 10), ("stew", 4), ("small_c", 3), ("potato", 8), ("carrot", 8), ("egg", 8), ("flour", 5), ("milk", 5), ("cheese", 4), ("button", 6), ("honey", 3), ("spice", if city == "beast" { 8 } else { 2 }), ("rice", if rice { 7 } else { 2 }), ("toast", 2)];
+            l.extend(specials(city).iter().map(|s| (*s, 2)));
+            l
+        }
+        "apothecary" => vec![("potion~0", 4), ("potion", 3), ("mana~0", 3), ("mana", 2), ("antidote", 3), ("might~0", 2), ("ember", 2), ("swift", 1), ("mystery", 3), ("giggle", 2), ("fizz", 2), ("charm", 1), ("cloud", 1), ("tiny_p~0", 1)],
+        "smithy" => vec![("iron", 3), ("copper", 5), ("coal", 8)],
+        k => goods(k).unwrap_or(&[]).to_vec(),
+    };
+    for (id, n) in l {
+        b.set(&format!("stock.{k}.{id}"), n as f64);
+    }
+    k
+}
+pub fn stock(b: &impl Books, k: &str, id: &str) -> f32 {
+    b.get(&format!("stock.{k}.{id}")) as f32
+}
+/// Scarce goods cost more, heaps cost less.
+pub fn buy_price(b: &impl Books, k: &str, id: &str) -> u32 {
+    let base = if price(id) > 0 { price(id) as f32 } else { worth(id) as f32 * 2.1 };
+    ((base * (1.35 - stock(b, k, id) * 0.05).clamp(0.85, 1.35)).round() as u32).max(1)
+}
+/// What they give for it. A craftsman gets more from those who know the trade.
+pub fn sell_price(b: &impl Books, k: &str, kind: &str, id: &str, cls: &str) -> u32 {
+    let d = if kind == "guild" { 0.85 } else { (1.3 - stock(b, k, id) * 0.07).clamp(0.55, 1.3) };
+    let own = matches!((kind, cls), ("apothecary", "alchemist") | ("kitchen", "hunter") | ("smithy", "smith"));
+    ((worth(id) as f32 * d * if own { 1.15 } else { 1.0 }).round() as u32).max(1)
+}
+fn restore(b: &mut impl Books, k: &str, id: &str, cap: f32, n: f64) {
+    if stock(b, k, id) < cap {
+        b.add(&format!("stock.{k}.{id}"), n);
+    }
+}
+/// One hour of trade everywhere. `level` decides which potions are brewed.
+pub fn trade_hour(b: &mut impl Books, level: u32, roll: &mut dyn FnMut() -> f32) {
+    let below = |r: &mut dyn FnMut() -> f32, n: usize| ((r() * n as f32) as usize).min(n - 1);
+    let shops: Vec<String> = b.list("open.").into_iter().map(|k| k.0).collect();
+    for k in &shops {
+        let Some((city, kind)) = k.split_once('.') else { continue };
+        let (_, income, cap) = purse_of(kind);
+        let big = size(city);
+        let gold = (b.get(&format!("store.{k}")) + (income * big).round()).min(cap * big);
+        b.set(&format!("store.{k}"), gold);
+        match kind {
+            "kitchen" => {
+                restore(b, k, "bread", 10.0, 2.0);
+                restore(b, k, "ale", 10.0, 2.0);
+                restore(b, k, "apple", 10.0, 1.0);
+                if roll() < 0.5 {
+                    restore(b, k, "stew", 5.0, 1.0);
+                }
+                if roll() < 0.4 {
+                    restore(b, k, COOKED[below(roll, 5)], 3.0, 1.0);
+                }
+                for _ in 0..3 {
+                    restore(b, k, PANTRY[below(roll, 10)], 9.0, 2.0);
+                }
+                if roll() < 0.6 {
+                    let l = specials(city);
+                    restore(b, k, l[below(roll, l.len())], 3.0, 1.0);
+                }
+            }
+            "apothecary" if roll() < 0.55 => {
+                let id = BREWED[below(roll, BREWED.len())];
+                if level + 3 >= item(id).map_or(1, |i| i.lv) {
+                    let thin = roll() < 0.72;
+                    restore(b, k, &if thin { format!("{id}~0") } else { id.into() }, 4.0, 1.0);
+                }
+            }
+            "smithy" if roll() < 0.6 => restore(b, k, ["copper", "coal", "iron", "coal"][below(roll, 4)], 8.0, 1.0),
+            // a cart comes in with some of everything
+            kind => for &(id, full) in goods(kind).unwrap_or(&[]) {
+                if roll() < 0.55 {
+                    restore(b, k, id, full as f32, 1.0 + (full / 5) as f64);
+                }
+            },
+        }
+        // the townsfolk buy most of what lies out
+        if kind != "guild" {
+            let l: Vec<String> = b.list(&format!("stock.{k}.")).into_iter().map(|i| i.0).collect();
+            for _ in 0..(2.0 + big).ceil() as usize {
+                if l.is_empty() || roll() > 0.4 {
+                    continue;
+                }
+                let id = &l[below(roll, l.len())];
+                if stock(b, k, id) > 0.0 {
+                    let c = if price(id) > 0 { price(id) as f64 } else { worth(id) as f64 * 1.6 }.round().min(400.0);
+                    let g = (b.get(&format!("store.{k}")) + c).min(cap * big);
+                    b.set(&format!("store.{k}"), g);
+                    b.add(&format!("stock.{k}.{id}"), -1.0);
+                }
+            }
+        }
+    }
+    // the Guild sells on to those who can pay
+    let g = open_books(b, "guild", "empire");
+    let mut l: Vec<String> = b.list(&format!("stock.{g}.")).into_iter().filter(|i| i.1 > 0.0).map(|i| i.0).collect();
+    l.sort_by_key(|id| std::cmp::Reverse(worth(id)));
+    let mut sold = 0;
+    for id in &l {
+        for k in &shops {
+            if sold >= 5 || k == &g || stock(b, &g, id) < 1.0 || !takes(k.split('.').nth(1).unwrap_or(""), id) {
+                continue;
+            }
+            let c = (worth(id) as f64 * 1.12).round();
+            if b.get(&format!("store.{k}")) > c * 1.4 {
+                b.add(&format!("store.{k}"), -c);
+                b.add(&format!("store.{g}"), c);
+                b.add(&format!("stock.{g}.{id}"), -1.0);
+                b.add(&format!("stock.{k}.{id}"), 1.0);
+                sold += 1;
+            }
+        }
+    }
+    // rare things go to collectors from abroad, now and then
+    if let Some(id) = l.first().filter(|_| roll() < 0.25) {
+        if stock(b, &g, id) >= 1.0 {
+            b.add(&format!("store.{g}"), (worth(id) as f64 * 1.2).round());
+            b.add(&format!("stock.{g}.{id}"), -1.0);
+        }
+    }
+    if b.get(&format!("store.{g}")) < 1200.0 {
+        b.add(&format!("store.{g}"), 90.0);
+    }
+}
+
+// ---------- shops of one's own ----------
+pub fn lot_key(l: usize) -> String {
+    format!("lot.{}", LOTS[l].id)
+}
+pub fn lot(id: &str) -> Option<usize> {
+    LOTS.iter().position(|l| l.id == id)
+}
+pub fn shelves(b: &impl Books, l: usize) -> Vec<(String, u32)> {
+    b.list(&format!("goods.{}.", LOTS[l].id)).into_iter().filter(|g| g.1 > 0.0).map(|g| (g.0, g.1 as u32)).collect()
+}
+pub fn room(items: &[Piece]) -> u32 {
+    items.iter().map(|i| i.def().room).sum()
+}
+/// What a floor or the paper on a wall costs, and how much more pleasant it makes a room.
+pub fn finish(t: &[(&str, &str, u32, f32)], id: &str) -> (f64, f32) {
+    t.iter().find(|f| f.0 == id).map_or((0.0, 0.0), |f| (f.2 as f64, f.3))
+}
+/// How inviting it is: every further piece of the same kind counts a little less.
+pub fn charm(b: &impl Books, l: usize, items: &[Piece]) -> f32 {
+    let k = lot_key(l);
+    let mut seen = [0u32; FURNITURE.len()];
+    let mut sum = finish(&FLOORS, b.word(&format!("{k}.floor"))).1 + finish(&WALLS, b.word(&format!("{k}.wall"))).1;
+    for i in items {
+        seen[i.k] += 1;
+        sum += i.def().charm / (1.0 + seen[i.k] as f32 * 0.35);
+    }
+    sum
+}
+pub fn shelf_price(b: &impl Books, l: usize, id: &str) -> u32 {
+    let base = if price(id) > 0 { price(id) as f32 * 0.85 } else { worth(id) as f32 * 1.3 };
+    ((base * b.get(&format!("{}.markup", lot_key(l))) as f32).round() as u32).max(1)
+}
+/// Money in the till, and a line in the book.
+pub fn sold(b: &mut impl Books, l: usize, id: &str, c: u32) {
+    let k = lot_key(l);
+    b.add(&format!("{k}.till"), c as f64);
+    let log = format!("{k}.log");
+    let new = std::iter::once(format!("{}|{c}", item_name(id))).chain(b.word(&log).split(';').filter(|t| !t.is_empty()).map(String::from)).take(8).collect::<Vec<_>>().join(";");
+    b.say(&log, &new);
+}
+/// Customers look in. How inviting it is decides how many, and the prices how many buy. Gives how many bought
+/// something, and for how much.
+pub fn customers(b: &mut impl Books, l: usize, items: &[Piece], dark: bool, roll: &mut dyn FnMut() -> f32) -> (u32, u32) {
+    let k = lot_key(l);
+    let kinds = shelves(b, l).len();
+    if !b.on(&k) || kinds == 0 || !items.iter().any(|i| matches!(i.def().id, "counter" | "corner")) {
+        return (0, 0);
+    }
+    let guests = if LOTS[l].city == "empire" { 1.6 } else { 0.9 } + charm(b, l, items) * 0.07 + (kinds as f32 * 0.22).min(2.0) - if dark { 1.2 } else { 0.0 };
+    let markup = b.get(&format!("{k}.markup")) as f32;
+    let (mut n, mut sum, mut i) = (0, 0, 0.0);
+    while i < guests && roll() <= guests - i {
+        i += 1.0;
+        let have = shelves(b, l);
+        if have.is_empty() {
+            break;
+        }
+        let id = have[((roll() * have.len() as f32) as usize).min(have.len() - 1)].0.clone();
+        let c = shelf_price(b, l, &id);
+        let rich = if c > 20000 { 0.12 } else if c > 2000 { 0.35 } else { 1.0 };
+        if roll() > (1.55 - markup * 0.62).clamp(0.06, 0.95) * rich {
+            continue;
+        }
+        b.add(&format!("goods.{}.{id}", LOTS[l].id), -1.0);
+        sold(b, l, &id, c);
+        (n, sum) = (n + 1, sum + c);
+    }
+    (n, sum)
+}
+/// What came of it when the rent was due.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Rent {
+    /// Paid, so much of it from the tenant's own purse.
+    Paid(f64),
+    /// So much was there, and it was not enough. The locks are changed after so many days more.
+    Owing(f64, u32),
+    /// The landlord has had enough.
+    Out(f64),
+}
+/// Rent is due once every day, from the till first and then from the purse. Three days in debt and the locks are
+/// changed. Nothing happens on a day that is paid already.
+pub fn rent_day(b: &mut impl Books, l: usize, purse: f64) -> Option<Rent> {
+    let (k, day) = (lot_key(l), b.get("day"));
+    if !b.on(&k) || b.get(&format!("{k}.paid")) >= day {
+        return None;
+    }
+    b.set(&format!("{k}.paid"), day);
+    let due = LOTS[l].rent as f64;
+    let till = b.get(&format!("{k}.till")).clamp(0.0, due);
+    b.add(&format!("{k}.till"), -till);
+    let own = purse.clamp(0.0, due - till).floor();
+    if till + own >= due {
+        b.set(&format!("{k}.debt"), 0.0);
+        return Some(Rent::Paid(own));
+    }
+    let d = b.add(&format!("{k}.debt"), 1.0);
+    Some(if d >= 3.0 { Rent::Out(own) } else { Rent::Owing(own, 3 - d as u32) })
+}
+/// The lease is over: everything in the shop is forgotten. Gives what stood on the shelves and what lay in the till.
+pub fn vacate(b: &mut impl Books, l: usize) -> (Vec<(String, u32)>, f64) {
+    let k = lot_key(l);
+    let left = (shelves(b, l), b.get(&format!("{k}.till")).max(0.0));
+    b.set(&k, 0.0);
+    b.forget(&format!("{k}."));
+    b.forget(&format!("goods.{}.", LOTS[l].id));
+    left
+}

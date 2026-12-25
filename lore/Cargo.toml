@@ -1,0 +1,6 @@
+[package]
+name = "lore"
+description = "The rules of Eldoria: what things are worth, what beasts leave behind and what a hero can do. No dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true

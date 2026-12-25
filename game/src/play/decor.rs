@@ -97,6 +97,7 @@ impl Decor {
     fn restore(&mut self, p: &mut Play, t: Past) {
         let k = self.key();
         p.refurnish(self.l, |l| *l = t.items);
+        p.s.fits(LOTS[self.l].id);
         p.s.set("gold", t.gold);
         p.s.say(&format!("{k}.floor"), &t.floor);
         p.s.say(&format!("{k}.wall"), &t.wall);
@@ -156,6 +157,7 @@ impl Decor {
         p.refurnish(self.l, |l| {
             l.remove(i);
         });
+        p.s.fits(LOTS[self.l].id);
         p.s.add("gold", price(k));
         self.over = None;
         p.snd("coin", None, 1.0);
@@ -189,6 +191,7 @@ impl Decor {
                 return self.say("You cannot afford another.");
             }
             self.mark(p);
+            p.s.fits(LOTS[self.l].id);
             p.s.add("gold", -c);
             p.refurnish(self.l, |l| l.push(new));
             if p.s.get("gold") < c {
@@ -220,6 +223,7 @@ impl Decor {
         self.cancel();
         self.mark(p);
         p.refurnish(self.l, |l| l.clear());
+        p.s.fits(LOTS[self.l].id);
         p.s.add("gold", back - cost(&FLOORS, plan.floor) - cost(&WALLS, plan.wall));
         p.s.say(&format!("{k}.floor"), plan.floor);
         p.s.say(&format!("{k}.wall"), plan.wall);
@@ -228,6 +232,7 @@ impl Decor {
             let Some(q) = furniture(id).filter(|_| !(id == "chandelier" && lot.hall)) else { continue };
             let Some((x, z, y)) = self.fit(p, q, x, z, r, y) else { continue };
             p.refurnish(self.l, |l| l.push(Piece { k: q, x, z, r, y, w: plan.wood, c: plan.cloth }));
+            p.s.fits(LOTS[self.l].id);
             p.s.add("gold", -price(q));
         }
         (self.wood, self.cloth, self.sheet) = (plan.wood, plan.cloth, Side::Piece);
@@ -697,6 +702,7 @@ impl Decor {
                         self.say("You cannot afford that.");
                     } else {
                         self.mark(p);
+                        p.s.fits(LOTS[self.l].id);
                         p.s.add("gold", -c);
                         p.s.say(&key, t[n].0);
                         p.repaint(self.l);

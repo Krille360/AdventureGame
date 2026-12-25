@@ -179,7 +179,7 @@ impl Play {
                         if own {
                             p.s.say("umbrella", id);
                             p.snd("equip", None, 1.0);
-                        } else if p.pay(price) {
+                        } else if p.buys(&format!("parasol.{id}"), price) {
                             p.s.set(&format!("parasol.{id}"), 1.0);
                             p.s.say("umbrella", id);
                             let wet = p.sky.rain > 0.2;
@@ -219,7 +219,7 @@ impl Play {
                     let on = self.s.word("horse") == h.id;
                     row(h.name, h.desc, if on { "Your horse".into() } else if own { "Ride this one".into() } else { format!("{} gold", money(h.price as f64)) }, move |p| {
                         if !own {
-                            if !p.pay(h.price) {
+                            if !p.buys(&format!("horses.{}", h.id), h.price) {
                                 return;
                             }
                             p.s.set(&format!("horses.{}", h.id), 1.0);
@@ -236,9 +236,11 @@ impl Play {
                 let (n, m) = (RIVALS[a].name, RIVALS[c].name);
                 let (la, lc) = (self.rival_level(a), self.rival_level(c));
                 let bet = move |on: Option<usize>| move |p: &mut Play| {
+                    p.s.why("wager");
                     if on.is_some() && !p.pay(50) {
                         return;
                     }
+                    p.s.why("");
                     p.close();
                     p.watch(a, c, on.map(|o| (o, 50)));
                     p.place(0, ARENA.0, ARENA.1 - 17.5);
@@ -359,13 +361,18 @@ impl Play {
         });
         Sheet::new(title, body, vec![]).wide()
     }
+    /// Pays for something one only buys once.
+    fn buys(&mut self, k: &str, n: u32) -> bool {
+        self.s.why(format!("own {k}"));
+        self.pay(n)
+    }
     fn tools_page(&mut self, rods: bool) -> Sheet {
         let l = TOOLS.iter().map(|t| {
             let (id, name, price) = (t.0, t.1, t.2);
             let skin = id == "waterskin";
             let own = if skin { self.s.get("skins") >= 4.0 } else { self.s.on(&format!("tools.{id}")) };
             row(name, t.3, if own { "You have it".into() } else { format!("{} gold", money(price as f64)) }, move |p| {
-                if !p.pay(price) {
+                if !p.buys(&if skin { "skins".into() } else { format!("tools.{id}") }, price) {
                     return;
                 }
                 if skin {
@@ -392,7 +399,7 @@ impl Play {
         RODS.iter().enumerate().map(|(i, r)| {
             let (own, old) = (mine == i + 1, i + 1 < mine);
             row(r.0, r.2, if own { "In your pack".into() } else if old { "Outgrown".into() } else { format!("{} gold", money(r.1 as f64)) }, move |p| {
-                if p.pay(r.1) {
+                if p.buys("rod", r.1) {
                     p.s.set("rod", i as f64 + 1.0);
                     p.snd("equip", None, 1.0);
                     p.tell(format!("{} is yours. Stand by the water and press O.", r.0));
@@ -403,8 +410,8 @@ impl Play {
     }
 
     // ---------- schools ----------
-    fn learn(&mut self, t: &'static Tome, book: bool) {
-        if !self.pay(t.gold) {
+    pub(super) fn learn(&mut self, t: &'static Tome, book: bool) {
+        if !self.buys(&format!("learned.{}", t.id), t.gold) {
             return;
         }
         self.s.set(&format!("learned.{}", t.id), 1.0);
@@ -441,7 +448,9 @@ impl Play {
             if k && matches!(self.s.word(&format!("gift.{}", t.id)), "F" | "E") {
                 let cost = (t.gold as f32 * 0.6).round() as u32;
                 a.acts.push(button(format!("Refine to D · {}", money(cost as f64)), move |p| {
+                    p.s.why(format!("refine {}", t.id));
                     if p.pay(cost) {
+                        p.s.why("");
                         p.s.say(&format!("gift.{}", t.id), "D");
                         p.snd("learn", None, 1.0);
                         p.close();
@@ -499,7 +508,7 @@ impl Play {
             let right = if own { "Equipped".into() } else if old { "Outgrown".into() } else if low { format!("Level {}", LEVEL[i]) } else { format!("{} gold{}", money(COST[i] as f64), if SCALES[i] > 0 { format!(", {} Dragon Scales", SCALES[i]) } else { String::new() }) };
             let name = *n;
             row(*n, stat, right, move |p| {
-                if !p.pay(COST[i]) {
+                if !p.buys(&format!("gear.{}.{slot}", c.id), COST[i]) {
                     return;
                 }
                 if SCALES[i] > 0 {
@@ -521,6 +530,7 @@ impl Play {
                 let n = (50-self.s.arrows()).min(10);
                 let label = if n == 0 { "Quiver full".to_string() } else { format!("Buy {n} arrows · {n} gold") };
                 opts.push(button(label, |p| {
+                    p.s.why("arrows buy");
                     let got = p.s.restock_arrows(false);
                     if got>0 {p.store(); p.tell(format!("Bought {got} arrows."));}
                 }).off(n==0 || self.s.u("gold")<n));
@@ -671,6 +681,7 @@ impl Play {
         let lessons = self.s.all("lore.").map(|l| l.1).sum::<f64>().round();
         let cup = vec![
             row("Enter the cup", "Eight fighters, three rounds, one night", format!("50 gold · won {won}"), |p| {
+                p.s.why("enter");
                 if p.pay(50) {
                     p.close();
                     p.tournament();
@@ -816,7 +827,7 @@ impl Play {
         }
         if !self.s.on("tools.glamour") {
             opts.push(button("Buy the Quiet Charm · 400 gold", |p| {
-                if p.pay(400) {
+                if p.buys("tools.glamour", lore::deeds::CHARM) {
                     p.s.set("tools.glamour", 1.0);
                     p.snd("equip", None, 1.0);
                     p.tell("The Quiet Charm hums. Guards must be very close to notice what you are.");
@@ -849,7 +860,10 @@ impl Play {
         let word = if markup < 0.9 { "They will queue" } else if markup < 1.3 { "Fair" } else if markup < 1.6 { "Bold" } else { "Daylight robbery" };
         let mut body = vec![
             Block::Soft(format!("{}. Rent {} gold a day. Shelves {} of {}. Charm {}{}", lot.place, money(lot.rent as f64), self.shelved(l), self.room_in(l), self.charm(l).round(), if desk { "" } else { ". \x02You need a counter before anyone will buy.\x02" })),
-            Block::P(format!("The till holds {} gold.", b(money(till)))),
+            Block::P(match self.s.u(&format!("{k}.debt")) {
+                0 => format!("The till holds {} gold. The landlord comes at dawn and takes {} of it, or the rest from your purse.", b(money(till)), money(lot.rent as f64)),
+                n => format!("The till holds {} gold. \x02You owe the landlord. {} left before the locks are changed.\x02", b(money(till)), if n >= 2 { "One day is" } else { "Two days are" }),
+            }),
             Block::Input("Name", name.clone()),
             Block::Slider("Prices", format!("{} % {word}", (markup * 100.0).round()), (markup - 0.6) / 1.4, Box::new(move |p, v| p.s.set(&format!("{}.markup", Play::lot_key(l)), (((0.6 + v * 1.4) * 20.0).round() / 20.0) as f64))),
         ];
@@ -861,6 +875,7 @@ impl Play {
         Sheet::new(name, body, vec![button("Empty the till", move |p| {
             let k = format!("{}.till", Play::lot_key(l));
             let v = p.s.get(&k);
+            p.s.why(format!("till {}", LOTS[l].id));
             p.s.add("gold", v);
             p.s.add(&k, -v);
             p.snd("coin", None, 1.0);

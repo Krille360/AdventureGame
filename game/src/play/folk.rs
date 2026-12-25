@@ -1130,8 +1130,10 @@ impl Play {
         if self.s.get("gold") < n {
             return false;
         }
+        self.s.why(format!("fine {realm}"));
         self.s.add("gold", -n);
         self.s.set(&format!("debts.{realm}"), 0.0);
+        self.s.why("");
         self.wanted.clear();
         true
     }

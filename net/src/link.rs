@@ -40,6 +40,11 @@ pub fn plain(account: &str) -> String {
 pub fn door(password: &str, nonce: &[u8]) -> secret::Key {
     secret::mac(&secret::stretch(password, nonce, 4000), b"door")
 }
+/// Says that two programs are not the same version.
+pub fn another(game: &str, server: &str, more: &str) -> String {
+    let game = if game.is_empty() { "an old one" } else { game };
+    format!("Your game is another version than this server. Yours is {game}, the server has {server}.{more}")
+}
 impl Link {
     /// Goes to a server and asks to be let in. This can take several seconds: call it from a thread of its own.
     pub fn open(to: &str, pass: &Pass) -> Result<(Link, Welcome), String> {
@@ -56,24 +61,27 @@ impl Link {
         let _ = s.set_write_timeout(Some(Duration::from_secs(10)));
         let who = plain(&pass.account);
         write(&mut s, &Say::Hello { protocol: PROTOCOL, account: who.clone() }).map_err(fail)?;
-        let (nonce, salt, rounds, known, locked) = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
-            Hear::Door { nonce, salt, rounds, known, locked, .. } => (nonce, salt, rounds.min(2_000_000), known, locked),
+        let (nonce, salt, rounds, known, locked, theirs) = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
+            Hear::Door { nonce, salt, rounds, known, locked, build, .. } => (nonce, salt, rounds.min(2_000_000), known, locked, build),
             Hear::Refused { why } => return Err(why),
             _ => return Err("The server speaks in riddles.".into()),
         };
-        if locked && pass.door.is_empty() {
+        // the server has its own words for this, and may know where the right version is
+        let same = theirs == build();
+        if same && locked && pass.door.is_empty() {
             return Err("This server asks for a password of its own.".into());
         }
-        if known && pass.fresh {
+        if same && known && pass.fresh {
             return Err("That name is taken. If it is yours, log in instead.".into());
         }
-        if !known && !pass.fresh {
+        if same && !known && !pass.fresh {
             return Err("There is no such account here. Choose New account to make it.".into());
         }
+        let rounds = if same { rounds } else { 1 };
         let proof = secret::proof(&pass.password, &salt, rounds, &nonce, &who).to_vec();
         let key = if pass.fresh { secret::lock(&pass.password, &salt, rounds).to_vec() } else { Vec::new() };
         let door = if locked { door(&pass.door, &nonce).to_vec() } else { Vec::new() };
-        write(&mut s, &Say::Login { proof, door, key }).map_err(fail)?;
+        write(&mut s, &Say::Login { proof, door, key, build: build().into() }).map_err(fail)?;
         let mut w = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
             Hear::Welcome { account, server, motd, pvp } => Welcome { account, server, motd, pvp, heroes: Vec::new() },
             Hear::Refused { why } => return Err(why),

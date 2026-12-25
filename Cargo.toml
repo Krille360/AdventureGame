@@ -1,5 +1,5 @@
 [workspace]
-members = ["engine", "game", "net", "server"]
+members = ["engine", "game", "lore", "net", "server"]
 # so that `cargo run` starts the game
 default-members = ["game"]
 resolver = "2"
@@ -12,6 +12,8 @@ rust-version = "1.87"
 # passwords take a while to stir, and tests stir many
 [profile.dev.package.wire]
 opt-level = 3
+[profile.dev.package.lore]
+opt-level = 1
 
 [profile.release]
 opt-level = 3

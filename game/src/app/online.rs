@@ -85,8 +85,8 @@ impl App {
             }
         }
         let says = if busy { "Knocking…" } else if j.note.is_empty() { "Your heroes are kept on the server. The first time, choose New account." } else { &j.note };
-        for (i, l) in ui.wrap(BOLD, 14., r.w, says).iter().take(2).enumerate() {
-            ui.text(r.x, r.y + 372. + i as f32 * 19., BOLD, 14., Align::Left, tint(if busy || j.note.is_empty() { INK } else { RED }, 1.0), l);
+        for (i, l) in ui.wrap(BOLD, 14., r.w, says).iter().take(5).enumerate() {
+            ui.text(r.x, r.y + 370. + i as f32 * 19., BOLD, 14., Align::Left, tint(if busy || j.note.is_empty() { INK } else { RED }, 1.0), l);
         }
         let third = (r.w - 20.) / 3.;
         let foot = r.y + r.h - 52.;
@@ -263,7 +263,6 @@ impl App {
         if named(&w).is_none() {
             let mut s = Save::fresh(name, cls, people);
             s.look = lobby::model_of(kinds::class(cls).id);
-            s.set("born", 1.0);
             link.say(Say::Make { text: s.text() });
             match link.wait(Duration::from_secs(5), |m| matches!(m, Hear::Hero { .. } | Hear::Sorry { .. })) {
                 Some(Hear::Hero { slot, text }) => w.heroes.push((slot, text)),
@@ -282,6 +281,8 @@ impl App {
         self.build();
         let (s, _) = self.entering.take().unwrap();
         self.begin(s);
+        // no time to read what the crystal says
+        self.play.as_mut().unwrap().open = Page::None;
     }
     pub(super) fn roll_call(&self) -> String {
         let l: Vec<String> = self.lobby.heroes.iter().map(|s| format!("{} {} level {} gold {}", s.slot, s.name, s.level(), s.u("gold"))).collect();

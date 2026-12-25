@@ -13,7 +13,7 @@ use super::sheet::Block;
 use super::*;
 
 pub const PARDON: f32 = 30.0;
-const TRIBUTE: u32 = 750_000;
+use lore::deeds::TRIBUTE;
 const KEYS: [(&str, &str); 18] = [("lmb", "LMB"), ("rmb", "RMB"), ("z", "Z"), ("x", "X"), ("c", "C"), ("r", "R"), ("g", "G"), ("v", "V"), ("t", "T"), ("q", "Q"), ("dodge", "F"), ("f1", "F1"), ("f2", "F2"), ("f3", "F3"), ("f4", "F4"), ("f5", "F5"), ("f6", "F6"), ("f7", "F7")];
 fn key_name(k: &str) -> &'static str {
     KEYS.iter().find(|q| q.0 == k).map_or("", |q| q.1)
@@ -147,9 +147,11 @@ impl Play {
             let k = format!("met.{}", d.ruler);
             let first = !self.s.on(&k);
             if first && !self.hunted() {
+                self.s.why(format!("meet {}", d.ruler));
                 self.s.set(&k, 1.0);
                 self.s.add("gold", 250.0);
                 self.earn(300u32);
+                self.s.why("");
                 self.snd("quest", None, 1.0);
             }
             return Page::Audience(id, first);
@@ -258,7 +260,9 @@ impl Play {
                 Sheet::new(dragon::WYRMS[i].name, vec![Block::Says(r.0.into())], opts)
             }
             Page::Oath => Sheet::new(dragon::WYRMS[3].name, vec![Block::Says(quote("Say that again. Slowly. … You mean it. Then hear me: bring the little one to the castle gate, and no roof in this land burns by my breath."))], vec![button("I swear it", |p| {
+                p.s.why("oath");
                 p.s.set("win", 1.0);
+                p.s.why("");
                 p.please(3, 30.0);
                 p.close();
                 p.snd("quest", None, 1.0);
@@ -300,6 +304,7 @@ impl Play {
         if n < 1 {
             return;
         }
+        self.s.why("raise");
         self.s.add(&format!("stats.{k}"), n as f64);
         self.men[0].measure(Some(&self.s));
         if k == "vit" {
@@ -356,6 +361,7 @@ impl Play {
         };
         let order: [&'static str; 5] = if Save::scholar(c.id) { ["int", "vit", "int", "agi", "sen"] } else if matches!(c.id, "knight" | "smith") { ["vit", "str", "vit", "str", "agi"] } else { ["str", "agi", "vit", "str", "sen"] };
         let opts = if free > 0 { vec![button("Assign for me", move |p| {
+            p.s.why("raise");
             for i in 0..p.s.free_points() {
                 p.s.add(&format!("stats.{}", order[i as usize % 5]), 1.0);
             }
@@ -480,6 +486,7 @@ impl Play {
         let mut opts = vec![button("Make camp", |p| p.go(Page::Camp)),
             button("Sew waterskin · 2 hides", |p| {
                 if p.s.have("hide") >= 2 && p.s.u("skins") < 4 {
+                    p.s.why("sew");
                     p.give("hide", -2);
                     p.s.add("skins", 1.0);
                     p.store();
@@ -489,6 +496,7 @@ impl Play {
         if cls.id == "hunter" {
             body.insert(1,Block::Soft(format!("Quiver {}/50 · Knife [{}] · Buy arrows at the weaponsmith.",s.arrows(),self.bindings.label("N"))));
             opts.push(button("Craft 10 arrows · 2 sticks + 1 iron ore", |p| {
+                p.s.why("arrows make");
                 if p.s.restock_arrows(true)>0 { p.store(); p.tell("Made 10 arrows."); }
             }).off(s.arrows()>40 || s.have("stick")<2 || s.have("iron")<1));
         }
@@ -650,8 +658,10 @@ impl Play {
         if q == 0 {
             let first = format!("“{}, the gauge reads 0. You get rank F and a spoon.”", self.s.name);
             return page(title, &[&first, "The crystal cracks. On the back it says 999 999 999.", "“Hide that. Three slimes have stolen a crown each from the King’s self-portrait. Can you sort it out?”"], vec![button("Take the quest", |p| {
+                p.s.why("story 1");
                 p.s.set("quest", 1.0);
                 p.s.set("kills", 0.0);
+                p.s.why("");
                 p.s.set("track", 0.0);
                 p.close();
                 p.tell("Crowned slimes roam outside the city gates.");
@@ -670,6 +680,7 @@ impl Play {
             _ => "“Leon guards the gate by the castle. His armour is brighter than his future.”",
         };
         page(title, &[t], if hollow { vec![] } else { vec![button("Buy stew · 6 gold", |p| {
+            p.s.why("stew");
             if p.pay(6) { p.supply("stew", 1); p.store(); p.close(); }
         })] })
     }
@@ -775,7 +786,9 @@ impl Play {
         }
         if king && !pact && self.s.on("oathbroken") {
             opts.push(button(format!("Pay Aurelion’s tribute · {} gold", money(TRIBUTE as f64)), |p| {
+                p.s.why("mend");
                 if p.pay(TRIBUTE) {
+                    p.s.why("");
                     p.close();
                     p.mend_pact();
                 }
@@ -1164,8 +1177,10 @@ impl Play {
                 if p.s.get(&m) == day {
                     return again(p, "They do not grow like grass, you know.");
                 }
+                p.s.why(format!("scale {i}"));
                 p.s.set(&m, day);
                 p.give("scale", 1);
+                p.s.why("");
                 p.please(i, -6.0);
                 again(p, "Here. That one was loose anyway. Wear it where you can see it.");
             }));
@@ -1189,15 +1204,17 @@ impl Play {
     }
     fn answer(&mut self, i: usize, q: usize, j: usize) {
         let day = self.s.get("day") + 1.0;
-        self.s.set(&format!("wyrm.{i}.riddle"), day);
         let ok = RIDDLES[q].2 == j;
+        self.s.why(format!("riddle {i}"));
+        self.s.set(&format!("wyrm.{i}.riddle"), day);
+        if ok {
+            self.earn(400u32);
+        }
+        self.s.why("");
         self.please(i, if ok { 14.0 } else { -5.0 });
         self.snd(if ok { "quest" } else { "deny" }, None, 1.0);
         if self.attitude(i) == 0 {
             return self.close();
-        }
-        if ok {
-            self.earn(400u32);
         }
         self.trail.pop();
         self.open = Page::Wyrm(i, if ok { "Yes. YES. Nobody answers. They all just scream. +400 XP for you, whatever that is." } else { "No. Think about it on the way down." }.into());

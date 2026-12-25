@@ -3,6 +3,7 @@
 //! ```text
 //! accounts/616e6e61/account.txt    the name, and a lock that can check a password but not tell it
 //! accounts/616e6e61/hero0.txt      a hero, in the same words as a saved game
+//! banned.txt                       those who are not let in any more
 //! fallen.txt                       those who are no more
 //! world.txt                        the hour, the shops, the quest board
 //! ```
@@ -105,6 +106,34 @@ impl Store {
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.dir.join("fallen.txt")) {
             let _ = writeln!(f, "{line}");
         }
+    }
+    /// Finds a hero by name: whose it is, in which place, and the hero.
+    pub fn find(&self, name: &str) -> Option<(String, u8, lore::Hero)> {
+        let (who, slot) = self.names.get(&name.to_lowercase())?.clone();
+        let t = std::fs::read_to_string(self.hero(&who, slot)).ok()?;
+        Some((who, slot, lore::Hero::read(&t)?))
+    }
+    /// Everybody who has an account here, and how many heroes they have.
+    pub fn accounts(&self) -> Vec<(String, usize)> {
+        let mut l: Vec<(String, usize)> = std::fs::read_dir(self.dir.join("accounts")).into_iter().flatten().flatten().filter_map(|d| unhex(d.file_name().to_str()?).and_then(|b| String::from_utf8(b).ok())).map(|w| { let n = (0..HEROES).filter(|i| self.hero(&w, *i).exists()).count(); (w, n) }).collect();
+        l.sort();
+        l
+    }
+    /// Accounts and addresses that are not let in any more.
+    pub fn exiles(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.join("banned.txt")).unwrap_or_default().lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
+    }
+    pub fn banned(&self, who: &str) -> bool {
+        self.exiles().iter().any(|l| l == who)
+    }
+    pub fn ban(&self, who: &str, on: bool) -> bool {
+        let mut l = self.exiles();
+        let was = l.iter().any(|q| q == who);
+        l.retain(|q| q != who);
+        if on {
+            l.push(who.into());
+        }
+        was != on && put(&self.dir.join("banned.txt"), &(l.join("\n") + "\n")).is_ok()
     }
     pub fn world(&self) -> Option<String> {
         std::fs::read_to_string(self.dir.join("world.txt")).ok()

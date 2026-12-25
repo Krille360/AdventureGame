@@ -213,10 +213,6 @@ impl Play {
     }
 
     // ---------- shops and the board ----------
-    /// Whether one is the one who keeps the shops going, for everybody or for oneself.
-    pub fn keeps_shop(&self) -> bool {
-        self.net.as_ref().is_none_or(|n| n.steward)
-    }
 }
 
 #[cfg(test)]
@@ -227,7 +223,7 @@ mod tests {
         let g = Grown { key: (-3, 12), n: 7, kind: Plant::Pine, pos: Vec3::ZERO, size: 1.0, picks: 0, day: 0.0 };
         assert_eq!(planted(&plant(&g, "felled")), Some(((-3, 12), 7, 0)));
         assert_eq!(planted(&plant(&g, "picked")), Some(((-3, 12), 7, 1)));
-        assert!(wire::world::number(&plant(&g, "felled")) && wire::world::free(&plant(&g, "picked")));
+        assert!(wire::world::number(&plant(&g, "felled")) && wire::world::number(&plant(&g, "picked")));
         assert_eq!(planted("felled.x,1.2"), None);
         assert_eq!(planted("stock.a.b"), None);
     }

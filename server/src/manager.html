@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eldoria manager</title>
+<style>
+:root { color-scheme: dark; --ink: #17131f; --night: #211b2c; --slate: #2d2639; --line: #453b56; --text: #efe9f5; --dim: #a99fbb; --gold: #f0c25a; --leaf: #8fc46a; --ember: #f0805a; --sky: #8fd0ea; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ink); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+button { background: var(--slate); border: 1px solid var(--line); border-radius: 3px; padding: 6px 12px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--gold); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: var(--gold); border-color: var(--gold); color: #241a08; font-weight: 600; }
+button.hard { border-color: var(--ember); color: var(--ember); }
+button.small { padding: 2px 8px; font-size: 13px; }
+:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+input, select { background: var(--ink); border: 1px solid var(--line); border-radius: 3px; padding: 6px 9px; min-width: 0; }
+input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--gold); }
+h1 { font-size: 21px; margin: 0; line-height: 1.2; }
+h2 { font-size: 15px; margin: 0 0 12px; color: var(--gold); font-weight: 600; }
+p { margin: 0 0 10px; }
+.dim { color: var(--dim); }
+.num { font-variant-numeric: tabular-nums; }
+header { background: var(--night); border-bottom: 3px solid var(--gold); padding: 16px 24px; display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; }
+header.shut { border-color: var(--ember); }
+header .who { flex: 1 1 260px; }
+#status { font-weight: 600; color: var(--leaf); }
+.shut #status, .soon #status { color: var(--ember); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr); gap: 18px; padding: 18px 24px 40px; max-width: 1500px; margin: 0 auto; }
+section { background: var(--night); border: 1px solid var(--line); border-radius: 4px; padding: 16px 18px; margin-bottom: 18px; }
+.wide { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 500; color: var(--dim); font-size: 13px; padding: 0 12px 6px 0; }
+td { padding: 7px 12px 7px 0; border-top: 1px solid var(--line); vertical-align: middle; white-space: nowrap; }
+td:last-child { text-align: right; padding-right: 0; }
+td b { font-weight: 600; }
+.sub { display: block; font-size: 13px; color: var(--dim); }
+.bad { color: var(--ember); }
+#log { height: 320px; overflow-y: auto; background: var(--ink); border: 1px solid var(--line); border-radius: 3px; padding: 8px 10px; font: 13px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 8px; }
+#log .odd { color: var(--ember); }
+#log .chat { color: var(--sky); }
+#log .ans { color: var(--gold); }
+form.line { display: flex; gap: 8px; }
+form.line input { flex: 1; }
+.set { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px 14px; align-items: center; }
+.set label { color: var(--dim); }
+.set input:not([type=checkbox]) { width: 100%; }
+code { font: 13px ui-monospace, Consolas, monospace; background: var(--ink); padding: 1px 5px; border-radius: 2px; overflow-wrap: anywhere; }
+dialog { background: var(--night); color: var(--text); border: 1px solid var(--gold); border-radius: 4px; padding: 22px 24px; width: min(460px, 92vw); }
+dialog::backdrop { background: rgba(10, 7, 16, .7); }
+dialog .set { margin: 14px 0 18px; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--gold); color: #241a08; padding: 9px 16px; border-radius: 3px; max-width: 90vw; white-space: pre-wrap; }
+[hidden] { display: none !important; }
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); padding: 14px; } header { padding: 14px; } }
+</style>
+</head>
+<body>
+<header id="top">
+  <div class="who"><h1 id="name">Eldoria</h1><div><span id="status">Looking for the server</span> <span class="dim num" id="facts"></span></div></div>
+  <div class="row" id="acts">
+    <button class="main" id="close">Close for update</button>
+    <button id="open" hidden>Open the doors</button>
+    <button id="restart">Restart</button>
+    <button class="hard" id="stop">Stop</button>
+  </div>
+</header>
+<main>
+  <div>
+    <section><h2>Players</h2><div class="wide"><table><thead><tr><th>Hero</th><th>Account</th><th>Gold</th><th>Where</th><th>Ping</th><th>Doubt</th><th></th></tr></thead><tbody id="players"></tbody></table></div><p class="dim" id="none" hidden>Nobody is here just now.</p></section>
+    <section><h2>Log</h2><div id="log" tabindex="0" aria-label="Log"></div>
+      <form class="line" id="say"><input id="text" aria-label="Say something to everybody, or give an order" placeholder="Say something to everybody, or /order" autocomplete="off"><button>Send</button></form></section>
+    <section id="rented"><h2>Rented shops</h2><div class="wide"><table><thead><tr><th>Shop</th><th>Tenant</th><th>Rent a day</th><th>Till</th><th>Goods</th><th>Unpaid days</th></tr></thead><tbody id="shops"></tbody></table></div></section>
+  </div>
+  <div>
+    <section><h2>Version</h2><p>This server lets in <code id="build"></code> and nothing else.</p>
+      <p class="dim" id="how">To update: put the new server beside this one as <code>eldoria-server-new</code> (<code>.exe</code> on Windows) and press Restart. Everybody is sent away, the new one takes over, and only those with the new game get in.</p>
+      <p id="waiting" hidden><b>A new server is waiting.</b> It takes over at the next restart.</p></section>
+    <section><h2>Settings</h2><div class="set" id="settings"></div></section>
+    <section><h2>World</h2><p class="num" id="hour"></p><div class="row">
+      <select id="time" aria-label="Hour"></select><button id="settime">Set hour</button>
+      <select id="sky" aria-label="Weather"><option>clear</option><option>windy</option><option>overcast</option><option>rain</option><option>storm</option></select><button id="setsky">Set weather</button></div></section>
+    <section><h2>Accounts</h2><div class="wide"><table><tbody id="accounts"></tbody></table></div></section>
+  </div>
+</main>
+<dialog id="ask"><form method="dialog"><h2 id="q"></h2><p id="more" class="dim"></p><div class="set" id="fields"></div><div class="row"><button class="main" value="yes" id="yes">Do it</button><button value="no">Cancel</button></div></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+const $ = id => document.getElementById(id);
+let key = location.hash.slice(1), last = 0, state = null, lost = 0;
+try { if (key) sessionStorage.setItem('key', key); else key = sessionStorage.getItem('key') || ''; } catch {}
+if (location.hash) history.replaceState(null, '', location.pathname);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const many = n => Math.round(n).toLocaleString('en');
+let hush;
+function toast(t) { $('toast').textContent = t; $('toast').hidden = false; clearTimeout(hush); hush = setTimeout(() => $('toast').hidden = true, 6000); }
+async function order(t) {
+  try {
+    const r = await fetch('do', { method: 'POST', headers: { 'X-Key': key }, body: t });
+    const a = await r.text();
+    if (a) { a.length > 160 ? line(a, 'ans') : toast(a); }
+    look();
+  } catch { toast('The server does not answer.'); }
+}
+function ask(q, more, fields, yes) {
+  return new Promise(done => {
+    $('q').textContent = q; $('more').textContent = more; $('yes').textContent = yes; $('fields').replaceChildren();
+    const got = {};
+    for (const [k, name, input] of fields) { const l = el('label', name); input.id = 'f-' + k; l.htmlFor = input.id; got[k] = input; $('fields').append(l, input); }
+    const d = $('ask'); d.returnValue = 'no'; d.showModal();
+    d.onclose = () => done(d.returnValue === 'yes' ? Object.fromEntries(Object.entries(got).map(([k, i]) => [k, i.value])) : null);
+  });
+}
+const text = (v, ph) => { const i = el('input'); i.value = v || ''; i.placeholder = ph || ''; return i; };
+function minutes() { const s = el('select'); for (const [v, t] of [[0, 'At once'], [1, 'In 1 minute'], [5, 'In 5 minutes'], [10, 'In 10 minutes'], [30, 'In 30 minutes']]) { const o = el('option', t); o.value = v; s.append(o); } s.value = state && state.players.length ? 1 : 0; return s; }
+$('close').onclick = async () => { const a = await ask('Close for an update', 'Everybody is warned, their heroes are saved and they are sent away. Nobody gets in until you open again.', [['m', 'When', minutes()], ['w', 'Message', text('', 'The server is closed for an update.')]], 'Close'); if (a) order(`close ${a.m} ${a.w}`); };
+$('open').onclick = () => order('open');
+$('restart').onclick = async () => { const a = await ask('Restart the server', state && state.waiting ? 'The new server that is waiting takes over.' : 'The same server starts again. Heroes and the world are saved first.', [['m', 'When', minutes()]], 'Restart'); if (a) order(`restart ${a.m}`); };
+$('stop').onclick = async () => { const a = await ask('Stop the server', 'The program ends, and this page with it. It has to be started again on the computer it runs on.', [['m', 'When', minutes()]], 'Stop'); if (a) order(`stop ${a.m}`); };
+$('say').onsubmit = e => { e.preventDefault(); const t = $('text').value.trim(); if (t) order(t[0] === '/' ? t.slice(1) : 'say ' + t); $('text').value = ''; };
+for (let h = 0; h < 24; h++) { const o = el('option', String(h).padStart(2, '0') + ':00'); o.value = h; $('time').append(o); }
+$('time').value = 9;
+$('settime').onclick = () => order('time ' + $('time').value);
+$('setsky').onclick = () => order('weather ' + $('sky').value);
+const SETTINGS = [['name', 'Name', 'text'], ['motd', 'Greeting', 'text'], ['password', 'Password', 'text'], ['players', 'Room for', 'number'], ['download', 'Where to get the game', 'text'], ['lease', 'Days a shop waits', 'number'], ['newcomers', 'New accounts', 'checkbox'], ['pvp', 'Fighting everywhere', 'checkbox'], ['strict', 'Send cheats away', 'checkbox']];
+for (const [k, name, type] of SETTINGS) {
+  const i = el('input'), l = el('label', name); i.type = type; i.id = 's-' + k; l.htmlFor = i.id;
+  if (k === 'password') i.placeholder = 'Everybody gets in';
+  if (k === 'download') i.placeholder = 'https://…';
+  i.onchange = () => order(`set ${k} ${type === 'checkbox' ? (i.checked ? 'on' : 'off') : i.value.trim()}`);
+  $('settings').append(l, i);
+}
+function line(t, cls) {
+  const box = $('log'), low = box.scrollHeight - box.scrollTop - box.clientHeight < 30, d = el('div', t, cls || (/^\S+ +\? /.test(t) ? 'odd' : /^\S+ +</.test(t) ? 'chat' : ''));
+  box.append(d); while (box.childElementCount > 600) box.firstChild.remove(); if (low) box.scrollTop = box.scrollHeight;
+}
+const act = (name, f, cls) => { const b = el('button', name, 'small ' + (cls || '')); b.onclick = f; return b; };
+function cells(tr, l) { for (const c of l) { const td = el('td'); td.append(...(Array.isArray(c) ? c : [c])); tr.append(td); } return tr; }
+function rows(id, l, make) { const s = JSON.stringify(l), b = $(id); if (b.was === s) return; b.was = s; b.replaceChildren(...l.map(make)); }
+function show(s) {
+  const c = s.settings, inn = s.players.filter(p => p.name !== null).length;
+  document.title = `${c.name} · ${inn} playing`;
+  $('name').textContent = c.name;
+  $('top').className = s.shut ? 'shut' : s.plan ? 'soon' : '';
+  const left = s.plan ? `${Math.floor(s.plan.in / 60)}:${String(s.plan.in % 60).padStart(2, '0')}` : '';
+  $('status').textContent = s.plan ? `${{ close: 'Closes', restart: 'Restarts', stop: 'Stops' }[s.plan.then]} in ${left}` : s.shut ? 'Closed' : 'Open';
+  const up = s.up, d = Math.floor(up / 86400), h = Math.floor(up / 3600) % 24, m = Math.floor(up / 60) % 60;
+  $('facts').textContent = `· ${inn} of ${c.players} players · port ${s.port} · up ${d ? d + ' d ' : ''}${h} h ${m} min`;
+  $('open').hidden = !s.shut && !s.plan; $('open').textContent = s.plan ? 'Stay open' : 'Open the doors'; $('open').className = s.shut ? 'main' : '';
+  $('close').hidden = !!s.shut || !!s.plan;
+  $('build').textContent = s.build; $('waiting').hidden = !s.waiting; $('how').hidden = s.waiting;
+  const t = (s.clock * 24 + 7) % 24;
+  $('hour').textContent = `Day ${s.day + 1}, ${String(Math.floor(t)).padStart(2, '0')}:${String(Math.floor(t % 1 * 60)).padStart(2, '0')}, ${['clear', 'windy', 'overcast', 'rain', 'storm'][s.sky]}`;
+  for (const [k, , type] of SETTINGS) { const i = $('s-' + k); if (document.activeElement !== i) type === 'checkbox' ? i.checked = c[k] : i.value = c[k]; }
+  $('none').hidden = s.players.length > 0;
+  rows('players', s.players, p => {
+    const who = el('span'); who.append(el('b', p.name === null ? 'Choosing a hero' : p.name)); if (p.name !== null) who.append(el('span', `Level ${p.level} ${p.class}`, 'sub'));
+    const acc = el('span', p.account); acc.append(el('span', p.ip, 'sub'));
+    const b = el('span', undefined, 'row'); b.style.justifyContent = 'flex-end'; b.style.flexWrap = 'nowrap';
+    if (p.name !== null) b.append(act('Give', async () => { const n = text('100'); n.type = 'number'; const a = await ask(`Give ${p.name} something`, 'Gold, exp, or what a thing is called in the game, such as potion, bread or iron. A number below nought takes it away.', [['w', 'What', text('gold')], ['n', 'How many', n]], 'Give'); if (a) order(`give ${p.id} ${a.w.trim()} ${a.n}`); }));
+    b.append(act('Kick', async () => { const a = await ask(`Send ${p.name || p.account} away`, 'They can come back at once.', [['w', 'Message', text('', 'You were shown the door.')]], 'Kick'); if (a) order(`kick ${p.id} ${a.w}`); }), act('Ban', async () => { if (await ask(`Never let ${p.account} in again`, 'The account is locked out until you let it in again.', [], 'Ban')) order(`ban ${p.id}`); }, 'hard'));
+    if (p.name === null) return cells(el('tr'), [who, acc, '', '', '', '', b]);
+    return cells(el('tr'), [who, acc, el('span', many(p.gold), 'num'), el('span', p.at, 'num'), el('span', p.ms + ' ms', 'num'), el('span', p.doubt ? p.doubt + ' %' : '–', p.doubt > 30 ? 'num bad' : 'num dim'), b]);
+  });
+  $('rented').hidden = !s.shops.length;
+  rows('shops', s.shops, q => { const n = el('span', q.name || q.place); n.append(el('span', q.name ? q.place : q.id, 'sub')); return cells(el('tr'), [n, q.owner, el('span', many(q.rent), 'num'), el('span', many(q.till), 'num'), el('span', q.goods, 'num'), el('span', q.debt, q.debt ? 'num bad' : 'num')]); });
+  const all = [...s.accounts.map(a => [a[0], a[1], s.banned.includes(a[0])]), ...s.banned.filter(b => !s.accounts.some(a => a[0] === b)).map(b => [b, -1, true])];
+  rows('accounts', all, ([n, k, out]) => {
+    const w = el('span', n); w.append(el('span', out ? 'Not let in' : k === 1 ? 'one hero' : k + ' heroes', out ? 'sub bad' : 'sub'));
+    const b = el('span', undefined, 'row'); b.style.justifyContent = 'flex-end';
+    if (k >= 0) b.append(act('Forgotten password', async () => { if (await ask(`Take away the password of ${n}?`, 'Whoever chooses New account with that name next has the heroes in it, so tell them to do it at once.', [], 'Take it away')) order(`unlock ${n}`); }));
+    b.append(out ? act('Let in', () => order(`unban ${n}`)) : act('Ban', async () => { if (await ask(`Never let ${n} in again`, 'The account is locked out until you let it in again.', [], 'Ban')) order(`ban ${n}`); }, 'hard'));
+    return cells(el('tr'), [w, b]);
+  });
+  for (const [n, t] of s.log) { line(t); last = n; }
+}
+let busy = false;
+async function look() {
+  if (busy) return; busy = true;
+  try {
+    const r = await fetch('state?after=' + last, { headers: { 'X-Key': key } });
+    if (r.status === 403) { $('status').textContent = 'The key is missing or wrong. Open the address the server printed, or add # and the key from manager.txt to this one.'; $('acts').hidden = true; return; }
+    const s = await r.json();
+    // a server that has begun anew counts its lines from the start
+    if (state && s.up < state.up) { last = 0; $('log').replaceChildren(); state = s; busy = false; return look(); }
+    $('acts').hidden = false; lost = 0; state = s; show(s);
+  } catch { if (++lost > 2) { $('status').textContent = 'The server does not answer'; $('top').className = 'shut'; } }
+  finally { busy = false; }
+}
+look(); setInterval(look, 1000);
+</script>
+</body>
+</html>

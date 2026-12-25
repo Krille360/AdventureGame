@@ -22,8 +22,23 @@ pub struct Away {
     pub news: Vec<wire::Say>,
     /// Somebody wants the hero written down.
     pub due: std::cell::Cell<bool>,
+    /// What is being done just now, and whether it has just begun.
+    why: String,
+    fresh: bool,
 }
-pub const STATS: [&str; 5] = ["str", "agi", "vit", "int", "sen"];
+impl Away {
+    /// The deed that is being done. What it changes is told to the server, who works it out again.
+    fn deed(&mut self) -> (&mut Vec<(String, f64)>, &mut Vec<(String, String)>) {
+        let again = !self.fresh && matches!(self.news.last(), Some(wire::Say::Deed { why, .. }) if *why == self.why);
+        if !again {
+            self.fresh = false;
+            self.news.push(wire::Say::Deed { why: self.why.clone(), list: Vec::new(), words: Vec::new() });
+        }
+        let Some(wire::Say::Deed { list, words, .. }) = self.news.last_mut() else { unreachable!() };
+        (list, words)
+    }
+}
+use lore::growth;
 /// Practice, how far it can go, craft and how far that can go, by where one practises.
 pub fn school(place: &str) -> (f32, u32, f32, u32) {
     match place {
@@ -99,7 +114,31 @@ impl Save {
     fn shared(&mut self, k: &str, word: bool) -> Option<&mut Vec<wire::Say>> {
         self.away.as_mut().filter(|_| wire::world::free(k) && if word { wire::world::word(k) } else { wire::world::number(k) }).map(|a| &mut a.news)
     }
+    /// Says what is being done. On a server everything that is worth something has to have a reason, and it has to be one
+    /// that `lore::deeds` knows. An empty one is over: from then on things can only be lost.
+    pub fn why(&mut self, t: impl Into<String>) {
+        if let Some(a) = &mut self.away {
+            (a.why, a.fresh) = (t.into(), true);
+        }
+    }
+    /// Furnishing goes on for a while, and all of one moment belongs together.
+    pub fn fits(&mut self, lot: &str) {
+        let w = format!("furnish {lot}");
+        if self.away.as_ref().is_some_and(|a| a.why != w) {
+            self.why(w);
+        }
+    }
+    fn weigh(&mut self, k: &str, v: f64) {
+        if let Some(a) = self.away.as_mut().filter(|_| v != 0.0 && lore::deeds::kept(k)) {
+            let l = a.deed().0;
+            match l.iter_mut().find(|l| l.0 == k) {
+                Some(l) => l.1 += v,
+                None => l.push((k.into(), v)),
+            }
+        }
+    }
     pub fn set(&mut self, k: &str, v: f64) {
+        self.weigh(k, v - self.get(k));
         if self.away.is_some() && self.get(k) != v {
             if let Some(l) = self.shared(k, false) {
                 l.push(wire::Say::Set { key: k.into(), v });
@@ -116,7 +155,7 @@ impl Save {
         }
     }
     pub fn add(&mut self, k: &str, v: f64) -> f64 {
-        // two who take from the same shelf at once have both taken something
+        self.weigh(k, v);
         if v != 0.0 {
             if let Some(l) = self.shared(k, false) {
                 l.push(wire::Say::Add { key: k.into(), v });
@@ -131,7 +170,11 @@ impl Save {
     }
     pub fn say(&mut self, k: &str, v: &str) {
         if self.away.is_some() && self.word(k) != v {
-            if let Some(l) = self.shared(k, true) {
+            if let Some(a) = self.away.as_mut().filter(|_| lore::deeds::fitting(k)) {
+                let l = a.deed().1;
+                l.retain(|l| l.0 != k);
+                l.push((k.into(), v.into()));
+            } else if let Some(l) = self.shared(k, true) {
                 l.push(wire::Say::Word { key: k.into(), text: v.into() });
             }
         }
@@ -167,40 +210,27 @@ impl Save {
 
     // ---------- growing ----------
     pub fn xp_for(l: u32) -> f64 {
-        (70.0 * ((l - 1) as f64).powf(1.85)).floor()
+        growth::xp_for(l)
     }
     pub fn level(&self) -> u32 {
-        let x = self.get("exp");
-        let mut l = 1;
-        while l < 60 && x >= Save::xp_for(l + 1) {
-            l += 1;
-        }
-        l
+        growth::level(self)
     }
     pub fn stat(&self, k: &str) -> f32 {
-        self.f(&format!("stats.{k}")) + self.f(&format!("trained.{k}"))
+        growth::stat(self, k)
     }
     pub fn free_points(&self) -> i32 {
-        (self.level() as i32 - 1) * 3 - STATS.iter().map(|k| self.f(&format!("stats.{k}")) as i32).sum::<i32>()
+        growth::free_points(self)
     }
     pub fn gear(&self, cls: &str, slot: char) -> usize {
-        (self.u(&format!("gear.{cls}.{slot}")) as usize).min(COST.len() - 1)
-    }
-    fn climb(mut x: f32, top: u32, need: impl Fn(u32) -> f32) -> (u32, f32) {
-        let mut l = 0;
-        while l < top && x >= need(l) {
-            x -= need(l);
-            l += 1;
-        }
-        (l, if l < top { x / need(l) } else { 1.0 })
+        growth::gear(self, cls, slot)
     }
     /// Skill in one art from 0 to 10, and how far it is to the next step.
     pub fn mastery(&self, id: &str) -> (u32, f32) {
-        Save::climb(self.f(&format!("mastery.{id}")), 10, |l| 7.0 + l as f32 * 6.0)
+        growth::mastery_at(self.f(&format!("mastery.{id}")))
     }
     /// Skill in a whole craft from 0 to 20: sword, hammer, bow, magic, flasks, the forge and defence.
     pub fn craft(&self, id: &str) -> (u32, f32) {
-        Save::climb(self.f(&format!("craft.{id}")), 20, |l| 26.0 + l as f32 * 15.0)
+        growth::craft_at(self.f(&format!("craft.{id}")))
     }
     /// Gives the new level if practice led to one.
     pub fn practise(&mut self, id: &str, n: f32, cap: u32) -> Option<u32> {
@@ -222,13 +252,10 @@ impl Save {
         (b > a).then_some(b)
     }
     pub fn scholar(cls: &str) -> bool {
-        matches!(cls, "mage" | "alchemist")
+        growth::scholar(cls)
     }
     pub fn power(&self, cls: &str) -> f32 {
-        let (a, b) = if Save::scholar(cls) { ("int", "str") } else { ("str", "int") };
-        let force = 1.0 + self.stat(a) * 0.012 + self.stat(b) * 0.004;
-        let t = self.gear(cls, 'w');
-        (0.60 + (self.level() - 1) as f32 * 0.082) * if Save::scholar(cls) { FOCUS[t] } else { STEEL[t] } * (1.0 + self.craft(cls).0 as f32 * 0.012) * force
+        growth::power(self, cls)
     }
     pub fn run_speed(&self) -> f32 {
         1.0 + (self.stat("agi") * 0.004).min(0.25)
@@ -273,15 +300,7 @@ impl Save {
     }
     /// Born with a skill, it can be weaker or far stronger than what a teacher gives.
     pub fn gift(&self, id: &str) -> f32 {
-        match self.word(&format!("gift.{id}")) {
-            "F" => 0.7,
-            "E" => 0.85,
-            "C" => 1.3,
-            "B" => 1.7,
-            "A" => 2.4,
-            "S" => 4.0,
-            _ => 1.0,
-        }
+        growth::gift_at(self.word(&format!("gift.{id}")))
     }
     pub fn have(&self, id: &str) -> u32 {
         self.u(&format!("bag.{id}"))
@@ -448,6 +467,29 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             }
         }
         _ => {}
+    }
+}
+impl lore::Books for Save {
+    fn get(&self, k: &str) -> f64 {
+        self.get(k)
+    }
+    fn set(&mut self, k: &str, v: f64) {
+        self.set(k, v);
+    }
+    fn add(&mut self, k: &str, v: f64) -> f64 {
+        self.add(k, v)
+    }
+    fn word(&self, k: &str) -> &str {
+        self.word(k)
+    }
+    fn say(&mut self, k: &str, v: &str) {
+        self.say(k, v);
+    }
+    fn list(&self, start: &str) -> Vec<(String, f64)> {
+        self.all(start).map(|(k, v)| (k.to_string(), v)).collect()
+    }
+    fn forget(&mut self, start: &str) {
+        self.forget(start);
     }
 }
 #[cfg(test)]

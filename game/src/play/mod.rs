@@ -8,18 +8,16 @@ pub mod combat;
 pub mod company;
 pub mod craft;
 pub mod decor;
-pub mod data;
 pub mod depths;
 pub mod dragon;
 pub mod fighter;
 pub mod foes;
 pub mod folk;
-pub mod furniture;
 pub mod fx;
 pub mod hands;
 pub mod hud;
 pub mod icons;
-pub mod kinds;
+pub use lore::{data, kinds, rooms as furniture};
 pub mod market;
 pub mod minds;
 pub mod nav;
@@ -425,6 +423,7 @@ impl Play {
         if self.fallen > 0.0 || !self.men[0].alive {
             return;
         }
+        self.s.why("");
         // below ground the entrance is remembered, not the place: the floor is laid anew next time
         let p = match &self.deep {
             Some(d) => self.gate(d.d).1,
@@ -567,6 +566,7 @@ impl Play {
             self.men[0].arrested = false;
             let at = self.law_where;
             let fine = self.s.get("gold").min(self.owed(at));
+            self.s.why(format!("gaol {at}"));
             self.s.add("gold", -fine);
             self.s.set(&format!("debts.{at}"), 0.0);
             self.wanted.clear();
@@ -765,6 +765,7 @@ impl Play {
                 let (name, x, z) = SHRINES[i];
                 let q = v3(x + 3.0, 0., z);
                 if (q - p).flat() < 5.0 && !self.s.on(&format!("found.{i}")) {
+                    self.s.why(format!("wake {i}"));
                     self.s.set(&format!("found.{i}"), 1.0);
                     let g = self.ground(q);
                     self.snd("quest", None, 1.0);

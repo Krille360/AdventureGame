@@ -7,8 +7,8 @@ const NUMBERS: [&str; 20] = [
     "serial", "pact", "oathbroken", "day", "clock", "sky",
 ];
 const WORDS: [&str; 2] = ["lot.", "ring.by"];
-/// These are only told by the server itself.
-const TOLD: [&str; 3] = ["day", "clock", "sky"];
+/// These are only told by the server itself: the hour, what the shops have and pay, the board, and what has been taken.
+const TOLD: [&str; 15] = ["day", "clock", "sky", "open.", "store.", "stock.", "energy.stock.", "bounty.", "serial", "mined.", "loot.", "lid.", "felled.", "picked.", "goods."];
 
 fn among(l: &[&str], k: &str) -> bool {
     l.iter().any(|p| if p.ends_with('.') { k.starts_with(p) } else { k == *p })
@@ -22,7 +22,7 @@ pub fn word(k: &str) -> bool {
 }
 /// Whether a player may change it.
 pub fn free(k: &str) -> bool {
-    !TOLD.contains(&k) && k.len() <= 120 && !k.contains(char::is_whitespace) && !k.contains(char::is_control)
+    !among(&TOLD, k) && (!k.starts_with("lot.") || k.ends_with(".markup") || k.ends_with(".name")) && k.len() <= 120 && !k.contains(char::is_whitespace) && !k.contains(char::is_control)
 }
 /// Whether nought is the least there can be.
 pub fn counted(k: &str) -> bool {
@@ -42,7 +42,10 @@ mod tests {
     use super::*;
     #[test]
     fn heroes_keep_what_is_theirs() {
-        for k in ["stock.empire.kitchen.bread", "lot.mill.till", "pact", "bounty.104.n", "rival.3.elo"] {
+        for k in ["stock.empire.kitchen.bread", "lot.mill.till", "bounty.104.n", "felled.1,2.3"] {
+            assert!(number(k) && !free(k), "{k}");
+        }
+        for k in ["lot.mill.markup", "pact", "rival.3.elo", "grave.elf|A|1|2"] {
             assert!(number(k) && free(k), "{k}");
         }
         for k in ["gold", "bag.potion", "taken.104.n", "openly", "pact.x", "stocking", "job.104", "chest.4", "clocks"] {

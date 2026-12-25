@@ -1,5 +1,6 @@
 //! Wild animals. They graze, run when they are hunted, and can be carved up.
 
+pub use lore::tables::{BREEDS, Breed};
 use super::combat::*;
 use super::fighter::*;
 use super::foes::*;
@@ -7,24 +8,6 @@ use super::kinds::*;
 use super::nav::Nav;
 use super::*;
 
-pub struct Breed {
-    pub name: &'static str,
-    pub model: &'static str,
-    max: f32,
-    r: f32,
-    voice: &'static str,
-    speed: f32,
-    shy: f32,
-    yields: &'static [(&'static str, u32, u32)],
-    xp: u32,
-    weight: f32,
-}
-pub static BREEDS: [Breed; 4] = [
-    Breed { name: "Deer", model: "deer", max: 85., r: 0.7, voice: "deer", speed: 8.2, shy: 12., yields: &[("game", 2, 3), ("hide", 1, 1)], xp: 14, weight: 1.0 },
-    Breed { name: "Fox", model: "fox", max: 45., r: 0.45, voice: "fox", speed: 7.8, shy: 8., yields: &[("small", 1, 1), ("hide", 1, 1)], xp: 9, weight: 1.0 },
-    Breed { name: "Hare", model: "hare", max: 22., r: 0.35, voice: "hare", speed: 8.4, shy: 6., yields: &[("small", 1, 1)], xp: 5, weight: 1.0 },
-    Breed { name: "Boar", model: "boar", max: 190., r: 0.75, voice: "boar", speed: 6.6, shy: 0., yields: &[("game", 3, 4), ("hide", 1, 2)], xp: 26, weight: 1.6 },
-];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode {
     Graze,

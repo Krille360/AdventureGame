@@ -1,27 +1,12 @@
 //! The story, the board at the Guild, ranks, and what one is paid.
 
+use lore::tables::{NEED, STANDING};
+pub use lore::tables::{step, LADDER};
 use super::data::*;
 use super::kinds::*;
 use super::*;
 use crate::world::data::{CAMPS, CHESTS, SEATS, SHRINES};
 
-pub const LADDER: [&str; 9] = ["F", "E", "D", "C", "B", "A", "S", "SS", "SSS"];
-/// Standing and level asked for each rank after F.
-const NEED: [(u32, u32); 5] = [(30, 3), (130, 7), (420, 12), (1300, 19), (3600, 27)];
-const STANDING: [u32; 9] = [10, 25, 60, 140, 320, 700, 1400, 2200, 3000];
-const PAY: [(u32, u32); 9] = [(60, 300), (500, 2000), (2500, 10000), (12000, 50000), (40000, 100000), (90000, 175000), (180000, 230000), (200000, 240000), (220000, 250000)];
-const XP: [f32; 9] = [90.0, 170.0, 360.0, 800.0, 1700.0, 3400.0, 5200.0, 6800.0, 9000.0];
-const LASTING: [&str; 5] = ["gates", "chests", "animals", "arena", "rulers"];
-
-pub fn step(rank: &str) -> usize {
-    LADDER.iter().position(|r| *r == rank).unwrap_or(0)
-}
-fn pay(rank: &str, k: f32) -> u32 {
-    let (a, b) = PAY[step(rank)];
-    let v = a as f32 + (b - a) as f32 * k.clamp(0.0, 1.0);
-    let q = if v > 50000.0 { 5000.0 } else if v > 5000.0 { 500.0 } else if v > 500.0 { 50.0 } else { 5.0 };
-    b.min(((v / q).round() * q) as u32)
-}
 #[derive(Clone)]
 pub struct Quest {
     pub id: u32,
@@ -40,7 +25,7 @@ pub struct Quest {
 impl Quest {
     /// Experience follows how hard it is, not how well it pays.
     pub fn xp(&self) -> f32 {
-        (XP[step(self.rank)] * (0.8 + self.k * 0.5)).round()
+        lore::prey::quest_xp(self.rank, self.k)
     }
 }
 fn of(j: &Job) -> Quest {
@@ -67,6 +52,7 @@ impl Play {
         if !self.progress().is_some_and(|p| p.3) {
             return;
         }
+        self.s.why("promote");
         self.s.add("rank", 1.0);
         self.store();
         self.snd("level", None, 1.0);
@@ -95,6 +81,7 @@ impl Play {
         if self.s.u("rank") >= 6 || !self.trials().iter().all(|t| t.1) {
             return false;
         }
+        self.s.why("crown");
         self.s.set("rank", 6.0);
         self.store();
         self.snd("learn", None, 1.0);
@@ -132,33 +119,10 @@ impl Play {
         (last.saturating_sub(60).max(100)..last.max(100)).filter(|i| self.s.on(&format!("bounty.{i}.h"))).filter_map(|i| self.bounty(i)).collect()
     }
     fn refill(&mut self) {
-        if self.s.u("serial") < 100 {
-            self.s.set("serial", 100.0);
-        }
-        loop {
-            let have = self.bounties();
-            let (lv, r) = (self.s.level(), step(self.rank()));
-            // everybody finds something to do on the board, but it is not endless
-            let fits = |b: &&Quest| self.net.is_none() || b.lv <= lv + 2 && step(b.rank) + 2 >= r;
-            if have.iter().filter(fits).count() >= 5 || have.len() >= 40 {
-                return;
-            }
-            let l: Vec<usize> = (0..HUNTS.len()).filter(|i| HUNTS[*i].4 <= lv + 2 && step(HUNTS[*i].3) + 2 >= r && !have.iter().any(|b| b.key == HUNTS[*i].0)).collect();
-            if l.is_empty() {
-                return;
-            }
-            let i = l[self.rng.below(l.len())];
-            let h = &HUNTS[i];
-            let x = 0.1 + self.rng.f() * 0.35 + (lv as f32 * 0.02).min(0.5);
-            let rich = self.rng.f() < 0.25;
-            let id = self.s.add("serial", 1.0) as u32 - 1;
-            // notes nobody has wanted for a long time are taken down
-            if let Some(old) = id.checked_sub(60).filter(|_| self.net.is_some()) {
-                self.s.forget(&format!("bounty.{old}."));
-            }
-            self.s.set(&format!("bounty.{id}.h"), i as f64 + 1.0);
-            self.s.set(&format!("bounty.{id}.n"), if rich { (h.2 as f32 * 1.6).round() } else { h.2 as f32 } as f64);
-            self.s.set(&format!("bounty.{id}.g"), pay(h.3, x + if rich { 0.3 } else { 0.0 }) as f64);
+        // on a server it is the server who hangs up the notes
+        if self.net.is_none() {
+            let (lv, r, rng) = (self.s.level(), step(self.rank()), &mut self.rng);
+            lore::prey::fill_board(&mut self.s, lv, r, false, &mut || rng.f());
         }
     }
     pub fn find_quest(&self, id: u32) -> Option<Quest> {
@@ -176,33 +140,10 @@ impl Play {
         l
     }
     fn tally(&self, key: &str) -> f64 {
-        let s = &self.s;
-        if let Some(o) = key.strip_prefix("ore:") {
-            return s.get(&format!("bag.{o}"));
-        }
-        if key.starts_with("boss:") {
-            return s.get(&format!("deed.{key}"));
-        }
-        let total = |k: &str| s.get(&format!("total.{k}"));
-        match key {
-            "gates" => s.all("found.").count() as f64,
-            "chests" => s.all("chest.").count() as f64,
-            "animals" => s.all("sketch.").count() as f64,
-            "eaten" | "arena" => s.get(key),
-            "rulers" => ["elf", "beast", "human"].iter().filter(|r| s.on(&format!("met.{r}"))).count() as f64,
-            "d0" | "d1" | "d2" => s.get(&format!("slain.{}", &key[1..])),
-            _ if CAMPS.iter().any(|c| c.id == key) => s.get(&format!("camps.{key}")),
-            _ => total(key) + match key {
-                "orc" => total("orcspear"),
-                "goblin" => total("goblinthrower"),
-                "bandit" => total("banditarcher"),
-                _ => 0.0,
-            },
-        }
+        lore::prey::tally(&self.s, key)
     }
     pub fn count(&self, c: &Quest) -> u32 {
-        let base = if LASTING.contains(&c.key) || c.key.starts_with("ore:") { 0.0 } else { self.s.get(&format!("job.{}", c.id)) - 1.0 };
-        ((self.tally(c.key) - base.max(0.0)).max(0.0) as u32).min(c.n)
+        lore::prey::count(&self.s, c.id, c.key, c.n)
     }
     pub fn ready(&self, c: &Quest) -> bool {
         self.count(c) >= c.n
@@ -212,6 +153,7 @@ impl Play {
             return false;
         }
         let v = self.tally(c.key) + 1.0;
+        self.s.why(format!("accept {}", c.id));
         if c.bounty && self.net.is_some() {
             let k = self.note_key(c.id);
             let of = |w: &str| self.s.u(&format!("{k}.{w}"));
@@ -224,6 +166,7 @@ impl Play {
         true
     }
     pub fn abandon(&mut self, id: u32) {
+        self.s.why("");
         self.s.set(&format!("job.{id}"), 0.0);
         self.s.forget(&format!("taken.{id}."));
         if self.s.u("track") == id + 1 {
@@ -233,6 +176,7 @@ impl Play {
     }
     /// Pays out. Gives the experience it was worth.
     pub fn claim(&mut self, c: &Quest) -> f32 {
+        self.s.why(format!("claim {}", c.id));
         self.s.set(&format!("job.{}", c.id), 0.0);
         if c.bounty {
             self.s.forget(&format!("bounty.{}.", c.id));
@@ -351,6 +295,7 @@ impl Play {
         (title.into(), line)
     }
     pub fn advance(&mut self, q: u32, gold: u32) {
+        self.s.why(format!("story {q}"));
         self.s.set("quest", q as f64);
         self.s.add("gold", gold as f64);
         self.store();

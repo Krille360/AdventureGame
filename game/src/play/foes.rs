@@ -519,6 +519,8 @@ impl Play {
         if self.net.is_some() {
             self.slain(i, o.src);
         }
+        let key = self.foes[i].key;
+        self.s.why(format!("kill {key}"));
         match self.foes[i].sort {
             Sort::Dragon(_) => self.dragon_dies(i, earned),
             Sort::Animal(_) => {
@@ -538,7 +540,7 @@ impl Play {
                 f.respawn = if shared || !f.camp.is_empty() || f.deep || f.born > 0 { 1e9 } else { 95.0 };
                 let (camp, leader, deep) = (f.camp, f.leader, f.deep);
                 if deep {
-                    self.deep_death(id);
+                    self.deep_death(id, earned);
                 }
                 if leader && !camp.is_empty() {
                     let t = self.s.get("age");
@@ -561,6 +563,7 @@ impl Play {
             let mine = self.net.is_none() || matches!(o.src, Who::Man(_)) && !self.is_peer(o.src);
             self.on_kill(id, Hit { src: if mine { o.src } else { Who::Man(0) }, ..o });
         }
+        self.s.why("");
     }
 
     // ---------- the whole crowd ----------

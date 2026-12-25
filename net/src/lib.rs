@@ -2,8 +2,8 @@
 //!
 //! Every message is a length (four bytes, the smallest first) and then the message itself, over one TCP connection.
 //! The server knows who there is and keeps their heroes, what the time and the weather are, what is left in the shops,
-//! and whose machine moves which monsters and people. What a hero can do and how hard it hits is worked out by the
-//! players' own programs.
+//! and whose machine moves which monsters and people. How a fight goes is worked out by the players' own programs, but
+//! what a hero has and is worth is worked out again by the server from what they say has been done.
 
 pub mod bytes;
 pub mod link;
@@ -13,8 +13,13 @@ pub mod world;
 pub use bytes::{Reader, Wire};
 use std::io::{self, Read, Write};
 
-/// Goes up whenever the messages change. Both sides must have the same.
-pub const PROTOCOL: u32 = 2;
+/// Goes up whenever the messages change. Both sides must have the same. `Hello` and `Refused` never change, so that
+/// even the oldest game can be told what is wrong with it.
+pub const PROTOCOL: u32 = 3;
+/// Which version of the game this is, exactly: the number it was given, and one worked out from its source.
+pub fn build() -> &'static str {
+    env!("ELDORIA_BUILD")
+}
 /// Where a server listens unless told otherwise.
 pub const PORT: u16 = 4747;
 /// No message is longer than this, and none before one has been let in is longer than that.
@@ -238,7 +243,8 @@ message! {
         // ---------- at the door ----------
         1 Hello { protocol: u32, account: String }
         /// Proofs that one knows the account's password and the server's. A key makes a new account.
-        2 Login { proof: Vec<u8>, door: Vec<u8>, key: Vec<u8> }
+        /// `build` is which version of the game this is, exactly.
+        2 Login { proof: Vec<u8>, door: Vec<u8>, key: Vec<u8>, build: String }
         // ---------- among one's heroes ----------
         3 Make { text: String }
         4 Drop { slot: u8 }
@@ -286,12 +292,14 @@ message! {
         /// One has lost, or run from, a duel.
         36 Yield {}
         37 Offer { quest: Quest }
+        /// Something that has changed what one has or can: why, and by how much. The server works it out again.
+        38 Deed { why: String, list: Vec<(String, f64)>, words: Vec<(String, String)> }
     }
 }
 message! {
     /// From the server to a player.
     Hear {
-        1 Door { nonce: Vec<u8>, salt: Vec<u8>, rounds: u32, known: bool, locked: bool, server: String }
+        1 Door { nonce: Vec<u8>, salt: Vec<u8>, rounds: u32, known: bool, locked: bool, server: String, build: String }
         2 Refused { why: String }
         3 Welcome { account: String, server: String, motd: String, pvp: bool }
         4 Hero { slot: u8, text: String }
@@ -336,10 +344,15 @@ message! {
         36 Duel { with: u32, on: bool, won: bool }
         37 Offer { from: u32, quest: Quest }
         38 Saved { ok: bool }
-        /// Whether one keeps the shops going for everybody.
-        39 Steward { on: bool }
-        /// The server is about to stop: the last chance to save.
+        /// What the server has in its own books, when it is not what the game thought.
+        39 Truth { numbers: Vec<(String, f64)>, words: Vec<(String, String)> }
+        /// The server is about to send everybody away: the last chance to save.
         40 Closing {}
+        /// Nobody gets that far that fast. One is put back where one was.
+        41 Back { pos: [f32; 3] }
+        /// The landlord of a shop has been there. `own` is what was taken from the purse. `left` is how many days one can
+        /// still owe, 0 when the locks have been changed and 255 when all is paid.
+        42 Rent { lot: u8, own: f64, left: u8 }
     }
 }
 
@@ -402,6 +415,7 @@ mod tests {
         let beast = Beast { key: 7, group: 7, kind: 3, tier: 1, pos: [1.0, 2.0, -3.0], vel: [0.5, 0.0], air: 0.0, yaw: 1.2, hp: 40.0, max: 60.0, flags: mood::FIGHT | mood::BURN, act: vec![0.5, -1.0] };
         for m in [
             Say::Hello { protocol: PROTOCOL, account: "åsa".into() },
+            Say::Deed { why: "buy kitchen empire bread".into(), list: vec![("gold".into(), -4.0)], words: vec![("a".into(), "b".into())] },
             Say::Enter { slot: 3, card: card() },
             Say::Beasts { beasts: vec![beast.clone(), beast] },
             Say::Save { text: "x".repeat(200_000) },

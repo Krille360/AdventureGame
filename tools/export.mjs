@@ -7,8 +7,8 @@ const f = v => { const s = String(+(+v).toFixed(4)); return /[.e]/.test(s) ? s :
 const list = (name, type, L, row) => `pub static ${name}: [${type}; ${L.length}] = [\n${L.map(o => '    ' + row(o)).join(',\n')},\n];\n`
 const quarter = r => ((Math.round(r / (Math.PI / 2)) % 4) + 4) % 4
 let out = `// Written by tools/export.mjs. Change the numbers there, not here.
-use super::map::{Camp, Hall, Hill, Seat, Stop};
-use crate::world::map::Realm::*;
+use crate::places::{Camp, Hall, Hill, Seat, Stop};
+use crate::places::Realm::*;
 
 `
 const realm = r => ({ empire: 'Empire', elf: 'Elf', beast: 'Beast', human: 'Human' })[r ?? 'empire']
@@ -22,7 +22,7 @@ out += list('STREETS', '[f32; 5]', M.streets, p => `[${p.map(f).join(', ')}]`)
 out += list('ROADS', '[f64; 4]', M.roads, p => `[${p.map(v => String(+v).includes('.') ? v : v + '.').join(', ')}]`)
 out += list('SHRINES', '(&str, f32, f32)', M.shrines, p => `(${s(p[0])}, ${f(p[1])}, ${f(p[2])})`)
 out += list('CHESTS', '[f32; 2]', M.chests, p => `[${p.map(f).join(', ')}]`)
-writeFileSync('game/src/world/data.rs', out)
+writeFileSync('lore/src/lands.rs', out)
 
 // the ground at many places, so that a test can tell whether the continent is still the same
 const pts = []; let seed = 7; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647

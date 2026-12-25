@@ -1,5 +1,6 @@
 //! Life in the wild: pick, chop, dig, light a fire, pitch a tent, fish, and get through the night.
 
+pub use lore::tables::{RODS, TOOLS};
 use super::fighter::*;
 use super::foes::*;
 use super::fx::*;
@@ -8,8 +9,6 @@ use super::*;
 use crate::actors::clips::*;
 use crate::world::flora::{Grown, Kind as Plant, BOULDER};
 
-pub const TOOLS: [(&str, &str, u32, &str); 5] = [("knife", "Hunting Knife", 45, "Cuts leaves cleanly and strips bark."), ("axe", "Woodcutter’s Axe", 120, "Fells trees and splits bark."), ("saw", "Two-hand Saw", 260, "Fells trees twice as fast, with no wasted wood."), ("pickaxe", "Pickaxe", 180, "For ore, crystals and stubborn doors."), ("waterskin", "Waterskin", 60, "Three more sips on the road.")];
-pub const RODS: [(&str, u32, &str); 5] = [("Crooked Stick Rod", 350, "It is a stick. It has opinions about fish."), ("Willow Rod", 9500, "Light, quick, honest. Reaches salmon and eel."), ("Masterwork Ash Rod", 240000, "Golden carp have been known to swim towards it."), ("Moonsilver Rod", 3500000, "The line is spun from a dragon’s sigh. Allegedly."), ("Leviathan’s Spine", 38000000, "It is not for fishing. It is for negotiating with the sea.")];
 const TREES: [Plant; 4] = [Plant::Broad, Plant::Pine, Plant::Silver, Plant::Acacia];
 
 /// What the hands are doing.
@@ -250,6 +249,7 @@ impl Play {
         for q in [-1.0f32, 1.0] {
             self.w.solids.unblock(p.x + yaw.cos() * q * 1.25, p.z - yaw.sin() * q * 1.25);
         }
+        self.s.why(if refund { "strike" } else { "" });
         self.s.forget("tent.");
         if refund {
             self.give("hide", 3);
@@ -345,6 +345,8 @@ impl Play {
         match (skill, w) {
             ("do.pick", Work::Pick(g)) => {
                 self.w.flora.pick(&g, day);
+                let sort = match g.kind { Plant::Bush => "bush", Plant::Glowcap => "glowcap", Plant::Pebble | Plant::Rock => "stone", _ => "tree" };
+                self.s.why(format!("pick {sort} {},{}.{}", g.key.0, g.key.1, g.n));
                 self.show_growth(&g, "picked", day + 1.0);
                 let r = [self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f()];
                 self.snd("pickup", Some(p), 1.0);
@@ -407,6 +409,7 @@ impl Play {
                 self.w.ways.forget();
                 self.grow_t = 0.0;
                 self.fallen_trees.push(Fallen { t: 0.0, at, kind: g.kind, yaw, grown: g, day: day + 3.0, down: false });
+                self.s.why(format!("fell {},{}.{}", g.key.0, g.key.1, g.n));
                 self.show_growth(&g, "felled", day + 3.0);
                 self.snd("timber", Some(p), 1.0);
                 let n = self.lucky(if self.s.on("tools.saw") { 3.0 } else { 2.0 });
@@ -433,6 +436,7 @@ impl Play {
                 self.w.ways.forget();
                 self.grow_t = 0.0;
                 self.broken.push((g, day + 3.0));
+                self.s.why(format!("quarry {},{}.{}", g.key.0, g.key.1, g.n));
                 self.show_growth(&g, "felled", day + 3.0);
                 self.snd("boom", Some(g.pos), 0.4);
                 self.fx.chunk(g.pos + v3(0., g.size * 0.4, 0.), c, 26, 5.0, 0.16, 1.1);
@@ -484,10 +488,11 @@ impl Play {
                 self.store();
             }
             ("do.tent", Work::Tent(g)) => {
-                self.give("hide", -3);
-                self.give("stick", -5);
                 self.strike_tent(false);
                 self.pitch(g, yaw + PI);
+                self.s.why("tent");
+                self.give("hide", -3);
+                self.give("stick", -5);
                 for (k, v) in [("tent.x", g.x), ("tent.z", g.z), ("tent.r", yaw + PI)] {
                     self.s.set(k, v as f64);
                 }
@@ -668,6 +673,7 @@ impl Play {
                 }
                 if l >= 1.0 {
                     self.end_fishing("");
+                    self.s.why(format!("fish {id}"));
                     self.give(id, 1);
                     self.snd("quest", None, 1.0);
                     let q = self.men[0].pos + v3(0., 1.4, 0.);
