@@ -1,6 +1,6 @@
 # How the Rust version compares with the original
 
-The JavaScript version (`eldoria-3`) is the reference. Everything in its list of features is here:
+The [JavaScript version](https://github.com/Krille360/AdventureGame/tree/36cdded0767fbc81a2a4737d4a9e7f1fb20908bf) is the reference. Everything in its list of features is here:
 
 - **World:** the continent, Lightholm, the capitals and towns of all four realms, villages, camps, castles with their throne rooms, every interior, the guild with its back room and upper floor. Buildings and furniture are exported from the original, not remade.
 - **Heroes:** six classes with every skill, five peoples, the creator with face, body, 22 hairstyles, wardrobe, regalia, wings, horns and colours, inborn gifts, up to twelve heroes. Death is final.

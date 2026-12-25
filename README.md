@@ -1,10 +1,14 @@
+<p align="center">
+  <img src="assets/eldoria.webp" alt="Eldoria" width="280">
+</p>
+
 # Eldoria in Rust
 
 The game rewritten from the ground up as an ordinary desktop program for **Windows and Linux**. No browser, no engine, and no libraries: every line that opens the window, draws, sculpts, moves cloth or makes a sound is in this repository. The game has no outside dependencies. The server has three, for its database and its signatures.
 
 ![Lightholm](docs/rust-town.jpg)
 
-It is the whole game: the same continent, towns, people, monsters, dungeons, dragons, classes, skills, shops, menus and story as the JavaScript original on the `eldoria-3` branch. [PORT.md](PORT.md) says what differs. The original's source stays in `src/` here as reference, and [its documentation](docs/javascript-version.md) still describes the rules of the game.
+It is the whole game: the same continent, towns, people, monsters, dungeons, dragons, classes, skills, shops, menus and story as the [JavaScript original](https://github.com/Krille360/AdventureGame/tree/36cdded0767fbc81a2a4737d4a9e7f1fb20908bf). [PORT.md](PORT.md) says what differs. The original's source stays in `src/` here as reference, and [its documentation](docs/javascript-version.md) still describes the rules of the game.
 
 ## Run it
 

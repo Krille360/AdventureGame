@@ -2,7 +2,7 @@ name: Eldoria in Rust
 
 on:
   push:
-    branches: [rust, server]
+    branches: [klient, server]
   pull_request:
     paths: ['engine/**', 'game/**', 'lore/**', 'net/**', 'server/**', 'Cargo.*', '.github/workflows/rust.yml']
   workflow_dispatch:
@@ -110,40 +110,3 @@ jobs:
         with:
           name: ${{ matrix.name }}-Server
           path: target/release/${{ matrix.server }}
-
-  release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/rust'
-    needs: build
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: release-files
-          merge-multiple: true
-      - name: Publish Living World
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_SHA: ${{ github.sha }}
-        run: |
-          tag=v0.10.0-living-world
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "Release already exists"
-            exit 0
-          fi
-          gh release create "$tag" release-files/eldoria release-files/eldoria.exe \
-            --target "$RELEASE_SHA" --title "Eldoria v0.10.0 Living World" \
-            --notes "Walking, walking fast and running have new animations. Hold Shift to walk fast, or press it twice while holding W to run. A double jump clears fences. Companions keep pace beside or behind you.
-
-          Townsfolk shelter from rain, run indoors from monsters and no longer stand inside one another. Adventurers carve their kills, gain levels, and pitch and clear their own camps. Monsters chasing somebody can now enter the edge of a village.
-
-          The world map starts blank and fills in as you explore. The Guild sells road maps. Boulders need a pickaxe, while pebbles can be picked up by hand. Every market stall sells what lies on its table. Food, water and warmth have icons and names.
-
-          High adds wood grain, plaster and leaded windows up close. Ultra and Extreme add deep joints between paving stones and finer fruit, trees, bark and goods. Extreme is heavier than before.
-
-          Arms fold and weapons rise next to walls. The sword arm clears the scabbard, legs stay inside skirts, and hair lies over clothes and capes. Mugs stay upright until they reach the lips.
-
-          Choose eldoria.exe for Windows or eldoria for Linux. On Linux, run chmod +x eldoria before launching."
-          gh release view "$tag" --json url,assets --jq '.url, (.assets[] | [.name,.size,.url] | @tsv)'
