@@ -46,15 +46,19 @@ jobs:
             *) echo "::warning::GLIC_URL is not an https address. Without a launcher this game only finds GLic on a private network." ;;
           esac
           version="${TAG#client-}"
-          kind=()
+          kind=(--prerelease=false)
           name="$version"
           case "$version" in
-            alpha-*) kind=(--prerelease); name="${version#alpha-} alpha" ;;
+            alpha-*) kind=(--prerelease=true); name="${version#alpha-} alpha" ;;
             beta-*) name="${version#beta-} beta" ;;
           esac
-          # what the tag itself says is what the players read
-          git fetch --quiet --force origin "refs/tags/$TAG:refs/tags/$TAG"
-          git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$TAG" > notes.md
+          # what players read: what the release says, if somebody has made one in the browser, or else what the tag says
+          if gh release view "$TAG" --json body --jq .body > notes.md; then
+            sed -i -e 's/\r$//' -e '/^### SHA-256$/,$d' notes.md
+          else
+            git fetch --quiet --force origin "refs/tags/$TAG:refs/tags/$TAG"
+            git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$TAG" > notes.md
+          fi
           built=$(built/eldoria-server --version)
           hashes() {
             printf '\n### SHA-256\n'
@@ -64,6 +68,17 @@ jobs:
           server=(Eldoria-Server-win-x64.zip Eldoria-Server-linux-x64.zip)
           { cat notes.md; hashes "${client[@]}"; } > client.md
           { printf 'The server for this version of the game: %s.\n' "$built"; hashes "${server[@]}"; } > server.md
+          # makes a release, or fills in the one that is there: from the browser, or from a try that was broken off
+          publish() {
+            local tag="$1" title="$2" notes="$3" also="$4"
+            shift 4
+            if gh release view "$tag" --json tagName > /dev/null; then
+              gh release upload "$tag" "$@" --clobber
+              gh release edit "$tag" --notes-file "$notes" "${kind[@]}"
+            else
+              gh release create "$tag" "$@" --target "$GITHUB_SHA" --title "$title" --notes-file "$notes" "$also" "${kind[@]}"
+            fi
+          }
           # the server first, so that nobody has a new game with no server to go to
-          gh release create "server-$version" "${server[@]/#/out/}" --target "$GITHUB_SHA" --latest=false --title "Eldoria server $name" --notes-file server.md "${kind[@]}"
-          gh release create "$TAG" "${client[@]/#/out/}" --verify-tag --title "Eldoria $name" --notes-file client.md "${kind[@]}"
+          publish "server-$version" "Eldoria server $name" server.md --latest=false "${server[@]/#/out/}"
+          publish "$TAG" "Eldoria $name" client.md --verify-tag "${client[@]/#/out/}"

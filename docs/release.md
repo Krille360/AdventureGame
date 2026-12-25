@@ -7,6 +7,8 @@ git tag -a client-alpha-9.0.1 -m "New: accounts through GLic, and servers with a
 git push origin client-alpha-9.0.1
 ```
 
+Without git at hand, do the same on GitHub: **Releases → Draft a new release**, write the tag under **Choose a tag** and create it, choose the branch to build from, write what is new, tick **Set as a pre-release** for an alpha, and publish. The files come a few minutes later, when everything is built.
+
 `.github/workflows/release.yml` then tests and builds for Windows and Linux, and makes two releases from the same source, so that the game and the server fit together:
 
 | Channel | Tag to push | Game | Server |
@@ -15,7 +17,7 @@ git push origin client-alpha-9.0.1
 | beta | `client-beta-9.0.1` | `client-beta-9.0.1` | `server-beta-9.0.1` |
 | stable | `client-9.0.1` | `client-9.0.1` | `server-9.0.1` |
 
-What the tag says (`-m`) is what players read in the launcher, so write it for them, short and in English. The hashes GLic wants are added below it.
+What the tag (`-m`) or the release says is what players read in the launcher, so write it for them, short and in English. The hashes GLic wants are added below it.
 
 ## The product in GLic
 
