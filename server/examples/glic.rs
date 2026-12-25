@@ -1,6 +1,8 @@
 //! A small GLic for trying things out at home: `cargo run -p eldoria-server --example glic -- PORT DIR`. It makes one
 //! server, writes its identity in the folder and lets anybody make an account. Nothing is kept, and nothing is safe:
-//! it is no more than what the game and the server need to hear.
+//! it is no more than what the game and the server need to hear. Given the program of a server as well, it hands that
+//! out the way GLic does: for the install tokens `install-me` and `install-me-again`, each good once and each with a
+//! new key, and otherwise for the server's signature.
 
 use p256::ecdsa::signature::{Signer, Verifier};
 use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
@@ -26,6 +28,13 @@ pub struct State {
     /// Accounts without a licence, and what the last heartbeat said.
     pub unlicensed: HashSet<String>,
     pub beat: Vec<String>,
+    pub place: (u16, String),
+    /// The server's own key, which changes when it is installed. The program to hand out, what it is called, and the
+    /// tokens it is handed out for.
+    server: Option<VerifyingKey>,
+    pub package: Vec<u8>,
+    pub tag: String,
+    pub tokens: HashSet<String>,
 }
 pub struct Glic {
     pub at: SocketAddr,
@@ -46,11 +55,11 @@ pub fn open(at: &str, dir: &Path, host: &str) -> Glic {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(dir.join("server-private.pem"), theirs.to_pkcs8_pem(Default::default()).unwrap().as_bytes()).unwrap();
     std::fs::write(dir.join("server-identity.json"), format!("{{\"serverId\":\"{SERVER}\",\"productId\":\"{PRODUCT}\",\"authApiUrl\":\"http://{at}\"}}")).unwrap();
-    let state = Arc::new(Mutex::new(State::default()));
+    let state = Arc::new(Mutex::new(State { server: Some(*theirs.verifying_key()), ..Default::default() }));
     let (s, host) = (state.clone(), host.to_string());
     std::thread::spawn(move || {
         for c in l.incoming().flatten() {
-            let _ = serve(c, &s, &mine, theirs.verifying_key(), &host);
+            let _ = serve(c, &s, &mine, &host);
         }
     });
     Glic { at, state }
@@ -63,7 +72,25 @@ fn token(k: &SigningKey, j: Json) -> String {
 fn no(code: u16, t: &str) -> (u16, Json) {
     (code, Json::map(&[("errorCode", t.into())]))
 }
-fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, server: &VerifyingKey, host: &str) -> std::io::Result<()> {
+/// A zip in its simplest form: everything lies in it as it is.
+fn zip(files: &[(&str, &[u8], u32)]) -> Vec<u8> {
+    let crc = |b: &[u8]| !b.iter().fold(!0u32, |c, b| (0..8).fold(c ^ *b as u32, |c, _| (c >> 1) ^ (0xedb8_8320 & (c & 1).wrapping_neg())));
+    let (mut o, mut list) = (Vec::new(), Vec::new());
+    for (name, b, mode) in files {
+        let at = o.len() as u32;
+        let mut h = vec![20, 0, 0, 0, 0, 0, 0, 0, 0x21, 0];
+        [crc(b), b.len() as u32, b.len() as u32].iter().for_each(|n| h.extend(n.to_le_bytes()));
+        h.extend((name.len() as u32).to_le_bytes());
+        o.extend([b"PK\x03\x04", &h[..], name.as_bytes(), b].concat());
+        list.extend([b"PK\x01\x02\x14\x03", &h[..], &[0; 6], &(mode << 16).to_le_bytes(), &at.to_le_bytes(), name.as_bytes()].concat());
+    }
+    let (n, at) = ((files.len() as u16).to_le_bytes(), o.len() as u32);
+    let size = list.len() as u32;
+    o.extend(list);
+    o.extend([b"PK\x05\x06", &[0; 4][..], &n, &n, &size.to_le_bytes(), &at.to_le_bytes(), &[0; 2]].concat());
+    o
+}
+fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, host: &str) -> std::io::Result<()> {
     c.set_read_timeout(Some(std::time::Duration::from_secs(3)))?;
     let mut r = BufReader::new(c.try_clone()?);
     let (mut first, mut size, mut key) = (String::new(), 0, String::new());
@@ -96,7 +123,13 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, server: &Verifyi
         Json::map(&[("accountId", account.as_str().into()), ("displayName", tag.as_str().into()), ("accessToken", access.as_str().into()), ("refreshToken", refresh.as_str().into()), ("expiresAtUnix", until), ("entitlements", Json::List(vec![PRODUCT.into()]))])
     };
     let me = wire::glic::peek(&key).filter(|j| token(mine, j.clone()) == key).and_then(|j| j.word(&["accountId"]));
-    let right = |t: String, by: String| un64(&by).and_then(|b| Signature::from_slice(&b).ok()).is_some_and(|s| server.verify(t.as_bytes(), &s).is_ok());
+    let server = s.server;
+    let right = |t: String, by: String| un64(&by).and_then(|b| Signature::from_slice(&b).ok()).is_some_and(|s| server.is_some_and(|k| k.verify(t.as_bytes(), &s).is_ok()));
+    // a server comes as it is and not as JSON
+    let mut hand = |code: u16, tag: &str, b: &[u8]| {
+        c.write_all(format!("HTTP/1.1 {code} X\r\nContent-Type: application/zip\r\nX-CivAuth-Server-Tag: {tag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len()).as_bytes())?;
+        c.write_all(b)
+    };
     let (code, a) = match path.as_str() {
         "/v1/auth/jwks" => {
             let pem = mine.verifying_key().to_public_key_pem(Default::default()).unwrap();
@@ -124,7 +157,34 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, server: &Verifyi
             s.refresh.remove(&w("refreshToken"));
             (200, Json::map(&[("ok", Json::Bool(true))]))
         }
-        "/v1/servers/official" => (200, Json::List(vec![Json::map(&[("serverId", SERVER.into()), ("displayName", "Lightholm".into()), ("hostHint", host.into())])])),
+        // the real one leaves out those it cannot see from the internet
+        "/v1/servers/official" => (200, Json::map(&[("servers", Json::List(vec![Json::map(&[("id", SERVER.into()), ("name", "Lightholm".into()), ("productId", PRODUCT.into()), ("hostHint", host.into()), ("isOfficial", Json::Bool(true)), ("exposure", "public".into())])]))])),
+        "/v1/servers/bootstrap-install" => {
+            if !s.tokens.remove(&w("token")) {
+                no(401, "invalid_install_token")
+            } else if w("platform") != "linux-x64" {
+                no(400, "unknown_platform")
+            } else {
+                let new = new_key();
+                s.server = Some(*new.verifying_key());
+                let pem = new.to_pkcs8_pem(Default::default()).unwrap();
+                let who = format!("{{\"serverId\":\"{SERVER}\",\"productId\":\"{PRODUCT}\"}}");
+                return hand(200, &s.tag, &zip(&[("eldoria-server", &s.package, 0o100755), ("server-identity.json", who.as_bytes(), 0o100644), ("server-private.pem", pem.as_bytes(), 0o100644)]));
+            }
+        }
+        "/v1/servers/update-download" => {
+            let (at, now_has) = (j.num(&["timestampUnix"]).unwrap_or(0.0) as u64, w("currentTag"));
+            let said = format!("update-download|{SERVER}|{at}{}", if now_has.is_empty() { String::new() } else { format!("|{now_has}") });
+            if at.abs_diff(now()) > 120 {
+                no(400, "clock_skew")
+            } else if w("serverId") != SERVER || !right(said, w("serverSignature")) {
+                no(401, "invalid_server_signature")
+            } else if now_has == s.tag {
+                return hand(304, &s.tag, &[]);
+            } else {
+                return hand(200, &s.tag, &zip(&[("eldoria-server", &s.package, 0o100755)]));
+            }
+        }
         "/v1/tickets" => match me {
             Some(a) if w("serverId") == SERVER && (16..=64).contains(&w("clientNonce").len()) => {
                 let t = token(mine, Json::map(&[("t", b64(&chance()).as_str().into())]));
@@ -163,7 +223,8 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, server: &Verifyi
             if right(beating(SERVER, j.num(&["timestampUnix"]).unwrap_or(0.0) as u64, &l), w("serverSignature")) {
                 let good = l.iter().filter(|a| !s.unlicensed.contains(*a)).map(|a| a.as_str().into()).collect();
                 s.beat = l;
-                (200, Json::map(&[("ok", Json::Bool(true)), ("licensedAccounts", Json::List(good))]))
+                s.place = (j.num(&["gamePort"]).unwrap_or(0.0) as u16, w("hostHint"));
+                (200, Json::map(&[("ok", Json::Bool(true)), ("licensedAccounts", Json::List(good)), ("isPublic", Json::Bool(false)), ("exposure", "local".into())]))
             } else {
                 no(400, "invalid_server_signature")
             }
@@ -176,8 +237,14 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, server: &Verifyi
 #[allow(dead_code)]
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let [port, dir, ..] = &a[..] else { return eprintln!("glic PORT DIR [ADDRESS OF THE GAME SERVER]") };
+    let [port, dir, ..] = &a[..] else { return eprintln!("glic PORT DIR [ADDRESS OF THE GAME SERVER [PROGRAM OF A SERVER [ITS TAG]]]") };
     let g = open(&format!("127.0.0.1:{port}"), Path::new(dir), a.get(2).map_or("127.0.0.1:4747", |h| h));
+    if let Some(p) = a.get(3) {
+        let mut s = g.state.lock().unwrap();
+        s.package = std::fs::read(p).unwrap();
+        s.tag = a.get(4).map_or("server-alpha-0.0.1", |t| t).into();
+        s.tokens.extend(["install-me".into(), "install-me-again".into()]);
+    }
     println!("A small GLic answers at http://{} and has written who the server is in {dir}", g.at);
     loop {
         std::thread::park();

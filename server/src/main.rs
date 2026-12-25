@@ -24,7 +24,7 @@ use std::sync::mpsc::*;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use store::Store;
-use wire::glic::Trouble;
+use wire::glic::{self, Trouble};
 use wire::*;
 
 /// Messages that may wait for one player before the server gives up on them: about ten seconds' worth.
@@ -43,7 +43,7 @@ enum Event {
     Gone(u32),
     /// What GLic says about a ticket, and about those who are here.
     Guest(u32, Result<Guest, Trouble>),
-    Beat(Vec<String>, Result<Option<Vec<String>>, String>),
+    Beat(Vec<String>, Result<glic::Beat, String>),
     Order(String),
     /// The manager wants something, and waits for an answer.
     Ask(Ask, manager::Answer),
@@ -189,7 +189,7 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
             }
         }
     }
-    let glic = to.clone();
+    let back = to.clone();
     std::thread::spawn(move || listen(l, to));
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
     let mut h = Hub::new(conf, store, seed)?;
@@ -197,7 +197,7 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
         h.known = (g.id.clone(), g.product.clone());
     }
     // whether GLic has been told who is here, when, and what came of it the last time
-    let (mut told, mut asking, mut well) = (None::<Instant>, false, true);
+    let (mut told, mut asking, mut well, mut seen) = (None::<Instant>, false, true, String::new());
     let mut desk = Desk::default();
     keep(&h);
     let mut sockets: HashMap<u32, TcpStream> = HashMap::new();
@@ -216,7 +216,7 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
                     log(&l);
                 }
                 for (id, ticket, made) in std::mem::take(&mut h.wants) {
-                    let (Some(g), to) = (guild.clone(), glic.clone()) else { break };
+                    let (Some(g), to) = (guild.clone(), back.clone()) else { break };
                     std::thread::spawn(move || to.send(Event::Guest(id, g.redeem(&ticket, &made))));
                 }
             }
@@ -240,8 +240,14 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
                     _ => {}
                 }
                 well = r.is_ok();
-                if let Ok(Some(good)) = r {
-                    h.sift(&asked, &good).iter().for_each(|l| log(l));
+                if let Ok(b) = r {
+                    if b.seen != seen {
+                        guild::seen(&b.seen, h.conf.port).iter().for_each(|l| log(l));
+                        seen = b.seen;
+                    }
+                    if let Some(good) = b.stay {
+                        h.sift(&asked, &good).iter().for_each(|l| log(l));
+                    }
                 }
             }
             Ok(Event::Order(t)) => {
@@ -270,9 +276,9 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
         let then = desk.tick(&mut h);
         if let Some(g) = guild.clone().filter(|_| !asking && told.is_none_or(|t| t.elapsed().as_secs() >= BEAT)) {
             (told, asking) = (Some(now), true);
-            let (l, to) = (h.accounts(), glic.clone());
+            let (l, port, host, to) = (h.accounts(), h.conf.port, h.conf.host.clone(), back.clone());
             std::thread::spawn(move || {
-                let r = g.beat(&l);
+                let r = g.beat(&l, port, &host);
                 to.send(Event::Beat(l, r))
             });
         }
@@ -513,12 +519,14 @@ mod tests {
         let g = small::open("127.0.0.1:0", &dir, "x");
         let guild = Guild::load(&c).unwrap();
         g.state.lock().unwrap().unlicensed.insert("b".into());
-        assert_eq!(guild.beat(&["a".into(), "b".into()]), Ok(Some(vec!["a".to_string()])));
+        assert_eq!(guild.beat(&["a".into(), "b".into()], 4747, "spel.example.se"), Ok(glic::Beat { stay: Some(vec!["a".to_string()]), seen: "local".into() }));
         assert_eq!(g.state.lock().unwrap().beat, ["a", "b"]);
+        assert_eq!(g.state.lock().unwrap().place, (4747, "spel.example.se".to_string()));
+        assert!(guild::seen("public_unreachable", 4801).unwrap().contains("4801") && guild::seen("unknown", 1).is_none());
         // a key that is not this server's own is worth nothing
         small::open("127.0.0.1:0", &dir, "x");
         let other = Guild::load(&Config { glic: format!("http://{}", g.at), ..c }).unwrap();
-        assert!(other.beat(&[]).unwrap_err().contains("recognise"));
+        assert!(other.beat(&[], 1, "").unwrap_err().contains("recognise"));
         assert_eq!(other.redeem("t", "0123456789abcdef").unwrap_err().code, "invalid_server_signature");
     }
     #[test]

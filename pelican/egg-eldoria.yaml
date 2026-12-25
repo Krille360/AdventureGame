@@ -8,7 +8,7 @@ author: Krille360@users.noreply.github.com
 uuid: 3d431fd4-6053-5278-90ec-a9329377037b
 description: |-
   A server for Eldoria, where people play together in the same world. The accounts are at GLic.
-  After the installation, put server-identity.json and server-private.pem from GLic among the server's files.
+  It takes an install token from GLic, and gets its program, its identity and its key with it.
 tags:
   - game
 features: {  }
@@ -28,8 +28,8 @@ scripts:
   installation:
     script: |
       #!/bin/bash
-      # Writes the script that fetches and starts the server, and has it fetch the server once. The heroes, the settings and
-      # the server's identity are not touched, so this can be done again at any time.
+      # Writes the script that fetches and starts the server, and has it fetch the server from GLic. The heroes and the
+      # settings are not touched, so this can be done again at any time.
       set -e
       mkdir -p /mnt/server
       cd /mnt/server
@@ -38,75 +38,144 @@ scripts:
       #!/bin/bash
       # Made by the egg. A reinstall writes it anew, so do not change it here.
       cd "$(dirname "$0")" || exit 1
-      REPO=Krille360/AdventureGame
-      FILE=Eldoria-Server-linux-x64.zip
+      umask 077
+      GLIC=${GLIC_URL%/}
+      WHO=server-identity.json
+      KEY=server-private.pem
       say() { echo "[egg] $*"; }
-      ask() { curl -fsSL --retry 2 --connect-timeout 10 --max-time "${MOST:-30}" "$@"; }
 
-      # which release it should be: the one asked for, or the highest number in the channel
-      wanted() {
-        local kind=server-
-        case "$CHANNEL" in alpha) kind=server-alpha- ;; beta) kind=server-beta- ;; esac
-        if [ "${VERSION:-latest}" != latest ]; then
-          echo "$kind$VERSION"
-        else
-          ask "https://api.github.com/repos/$REPO/releases?per_page=100" | grep -o '"tag_name": *"[^"]*"' | cut -d '"' -f 4 | grep -E "^$kind[0-9]+(\.[0-9]+)*$" | sort -V | tail -n 1
-        fi
-      }
-      fetch() {
-        if [ "$(uname -m)" != x86_64 ]; then
-          say "The server is only built for x86_64, and this is $(uname -m)."
-          return 1
-        fi
-        local tag sum
-        tag=$(wanted)
-        if [ -z "$tag" ]; then
-          say "GitHub did not tell of any server in the channel ${CHANNEL:-stable}."
-          return 1
-        fi
-        if [ -x eldoria-server ] && [ "$(cat .release 2> /dev/null)" = "$tag" ]; then
-          say "$tag is here already."
-          return 0
-        fi
-        say "Fetching $tag"
-        rm -rf .fetched
-        mkdir .fetched || return 1
-        sum=$(ask "https://api.github.com/repos/$REPO/releases/tags/$tag" | grep -oE "$FILE\`: \`[0-9a-f]{64}" | grep -oE '[0-9a-f]{64}$' | head -n 1)
-        if [ -z "$sum" ]; then
-          say "There is no release $tag with a server for Linux."
-        elif ! MOST=300 ask -o ".fetched/$FILE" "https://github.com/$REPO/releases/download/$tag/$FILE"; then
-          say "$FILE could not be fetched."
-        elif ! echo "$sum  .fetched/$FILE" | sha256sum --check --status; then
-          say "$FILE is not what the release says it should be."
-        elif unzip -qo ".fetched/$FILE" -d .fetched && chmod +x .fetched/eldoria-server && .fetched/eldoria-server --version; then
-          mv -f .fetched/eldoria-server eldoria-server && echo "$tag" > .release
-          rm -rf .fetched
-          return 0
-        else
-          say "The new server does not run here."
-        fi
-        rm -rf .fetched
+      # the server's key goes over this line: without https it stays in the house
+      safe() {
+        local host ip
+        [[ "$GLIC" == https://* ]] && return 0
+        host=${GLIC#http://}
+        host=${host%%[:/]*}
+        ip=$(getent ahosts "$host" | cut -d ' ' -f 1 | head -n 1)
+        [[ "$ip" =~ ^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|::1$|f[cd]) ]] && return 0
+        say "$GLIC has to begin with https, unless it is on a private network."
         return 1
       }
+      # asks GLic for something: a path, and what to say. What comes back lies in .fetched, and the number of the answer in CODE
+      ask() {
+        rm -rf .fetched
+        mkdir .fetched || return 1
+        if ! CODE=$(curl -sS --connect-timeout 10 --max-time 300 -o .fetched/answer -D .fetched/head -w '%{http_code}' -H 'Content-Type: application/json' --data-binary @- "$GLIC$1" <<< "$2"); then
+          say "GLic does not answer at $GLIC."
+          return 1
+        fi
+      }
+      why() {
+        local t
+        t=$(tr -d '\r\n' < .fetched/answer | head -c 2000)
+        local m c
+        m=$(sed -n 's/.*"message" *: *"\([^"]*\)".*/\1/p' <<< "$t")
+        c=$(sed -n 's/.*"errorCode" *: *"\([^"]*\)".*/\1/p' <<< "$t")
+        say "GLic says no ($CODE${c:+, $c})${m:+: $m}"
+      }
+      # signs with the server's key, the way GLic wants it: the two numbers of the signature after one another, as Base64Url
+      sign() {
+        local hex
+        hex=$(printf %s "$1" | openssl dgst -sha256 -sign "$KEY" | openssl asn1parse -inform DER | sed -n 's/.*INTEGER *://p' | while read -r n; do
+          n=$(printf '%064d' 0)$n
+          printf %s "${n: -64}"
+        done)
+        [ ${#hex} = 128 ] || return 1
+        # shellcheck disable=SC2059
+        printf "$(sed 's/../\\x&/g' <<< "$hex")" | openssl base64 -A | tr '+/' '-_' | tr -d '='
+      }
+      # puts what came in its place
+      unpack() {
+        local tag from
+        tag=$(tr -d '\r' < .fetched/head | sed -n 's/^x-civauth-server-tag: *//Ip' | tail -n 1)
+        mkdir .fetched/new
+        if ! unzip -qo .fetched/answer -d .fetched/new; then
+          say "What GLic sent is not a zip."
+          return 1
+        fi
+        # first who the server is: the token is used up by now, and GLic does not say it twice
+        for f in "$WHO" "$KEY"; do
+          from=$(find .fetched/new -type f -name "$f" | head -n 1)
+          [ -z "$from" ] || { mv -f "$from" "$f" && chmod 600 "$f"; }
+        done
+        from=$(find .fetched/new -type f -name eldoria-server | head -n 1)
+        if [ -z "$from" ]; then
+          say "There is no eldoria-server in what GLic sent. Is Eldoria-Server-{runtime}.zip the server package of the product?"
+          return 1
+        fi
+        chmod 755 "$from"
+        if ! "$from" --version; then
+          say "The server GLic sent does not run here."
+          return 1
+        fi
+        mv -f "$from" eldoria-server
+        echo "$tag" > .release
+        say "This is ${tag:-the server GLic has} now."
+      }
+      used() { printf %s "$TOKEN" | sha256sum | cut -d ' ' -f 1; }
+      # the first time: the token gives the server, and who it is
+      bootstrap() {
+        ask /v1/servers/bootstrap-install "{\"token\":\"$TOKEN\",\"platform\":\"linux-x64\"}" || return 1
+        if [ "$CODE" != 200 ]; then
+          why
+          return 1
+        fi
+        used > .token
+        unpack
+      }
+      # after that: the server shows who it is with its own key
+      update() {
+        local id at has said by
+        id=$(tr -d '\r\n' < "$WHO" | sed -n 's/.*"[sS]erver[iI]d" *: *"\([^"]*\)".*/\1/p')
+        at=$(date +%s)
+        [ ! -x eldoria-server ] || has=$(cat .release 2> /dev/null)
+        if [ -z "$id" ] || ! by=$(sign "update-download|$id|$at${has:+|$has}"); then
+          say "$WHO and $KEY make no sense. Make a new install token in GLic and reinstall."
+          return 1
+        fi
+        said="{\"serverId\":\"$id\",\"timestampUnix\":$at,\"serverSignature\":\"$by\",${has:+\"currentTag\":\"$has\",}\"platform\":\"linux-x64\"}"
+        ask /v1/servers/update-download "$said" || return 1
+        case "$CODE" in
+          200) unpack ;;
+          304) say "$has is the newest." ;;
+          *) why; return 1 ;;
+        esac
+      }
 
+      TOKEN=$(tr -d '[:space:]"\\' <<< "$GLIC_INSTALL_TOKEN")
       if [ "$1" = install ]; then
-        fetch
-        exit
+        safe || exit 1
+        if [ -n "$TOKEN" ] && [ "$(used)" != "$(cat .token 2> /dev/null)" ]; then
+          say "Fetching the server from GLic with the install token"
+          bootstrap && done=1
+        fi
+        if [ -z "$done" ]; then
+          if [ -f "$WHO" ] && [ -f "$KEY" ]; then
+            say "Fetching the server from GLic, as the server that is here already"
+            update && done=1
+          else
+            say "The server needs a new install token: in GLic, /admin, Servrar, Install-token. Each is good once, and for an hour."
+          fi
+        fi
+        rm -rf .fetched
+        [ -n "$done" ] && exit 0
+        exit 1
       fi
+
       case "${AUTO_UPDATE:-1}" in
-        1 | true | on) fetch || [ ! -x eldoria-server ] || say "Going on with the server that is here." ;;
+        1 | true | on) (safe && update) || [ ! -x eldoria-server ] || say "Going on with the server that is here." ;;
       esac
+      rm -rf .fetched
       if [ ! -x eldoria-server ]; then
         say "There is no server here. Reinstall it in the panel."
         exit 1
       fi
 
       # what is left empty in the panel is decided by the server's own settings
-      with=(--dir . --address 0.0.0.0 --port "$SERVER_PORT")
+      with=(--dir . --address 0.0.0.0 --port "$SERVER_PORT" --glic "$GLIC")
+      [ -n "$PUBLIC_ADDRESS" ] && with+=(--host "$PUBLIC_ADDRESS")
       [ -n "$ELDORIA_NAME" ] && with+=(--name "$ELDORIA_NAME")
       [ -n "$ELDORIA_PASSWORD" ] && with+=(--password "$ELDORIA_PASSWORD")
       [ -n "$MAX_PLAYERS" ] && with+=(--players "$MAX_PLAYERS")
-      [ -n "$GLIC_URL" ] && with+=(--glic "$GLIC_URL")
       # the panel writes the address of a database the way Java wants it
       [ -n "$DATABASE_URL" ] && with+=(--database "${DATABASE_URL#jdbc:}")
       if [ -n "$MANAGER_PORT" ]; then with+=(--manager "0.0.0.0:$MANAGER_PORT"); else with+=(--manager off); fi
@@ -118,42 +187,38 @@ scripts:
         echo "The server could not be installed. What is wrong stands above."
         exit 1
       fi
-      echo
-      if [ -f server-identity.json ] && [ -f server-private.pem ]; then
-        echo "Done. The server has its identity already."
-      else
-        echo "Done. Before anybody can come in, put server-identity.json and server-private.pem from GLic among the server's files."
-      fi
+      echo "Done. The server has everything it needs: start it."
     container: 'ghcr.io/pelican-eggs/installers:debian'
     entrypoint: bash
 variables:
   -
-    name: 'Channel'
-    description: 'Which releases the server is taken from. Choose the same channel as the players have in the launcher: only a game and a server of the same version fit together.'
-    env_variable: CHANNEL
-    default_value: 'alpha'
+    name: 'GLic install token'
+    description: 'What gives this server its program, its identity and its key. Make it in GLic: /admin, Servrar, Install-token. It is good once, and for an hour. After that it can stay here: a reinstall only needs a new one if the server is to get a new key.'
+    env_variable: GLIC_INSTALL_TOKEN
+    default_value: ''
     user_viewable: true
     user_editable: true
     rules:
       - 'required'
       - 'string'
-      - 'in:alpha,beta,stable'
+      - 'max:2000'
     sort: 1
   -
-    name: 'Version'
-    description: 'latest, or the number of one release, such as 0.11.0.'
-    env_variable: VERSION
-    default_value: 'latest'
+    name: 'GLic address'
+    description: 'Where GLic is. The node has to reach it.'
+    env_variable: GLIC_URL
+    default_value: 'http://10.100.1.56:8080'
     user_viewable: true
     user_editable: true
     rules:
       - 'required'
       - 'string'
-      - 'regex:/^(latest|[0-9]+(\.[0-9]+)*)$/'
+      - 'max:200'
+      - 'regex:/^https?:\/\/.+$/'
     sort: 2
   -
     name: 'Update at start'
-    description: 'Whether a newer server is fetched every time the server starts. The launcher does the same with the game, so they stay together.'
+    description: 'Whether a newer server is fetched from GLic every time this one starts. The launcher does the same with the game, so they stay together.'
     env_variable: AUTO_UPDATE
     default_value: '1'
     user_viewable: true
@@ -162,6 +227,18 @@ variables:
       - 'required'
       - 'boolean'
     sort: 3
+  -
+    name: 'Public address'
+    description: 'Empty: the address GLic sees the server come from, with its port. Otherwise a name of its own, such as spel.example.se:4747.'
+    env_variable: PUBLIC_ADDRESS
+    default_value: ''
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'nullable'
+      - 'string'
+      - 'max:255'
+    sort: 4
   -
     name: 'Name'
     description: 'What the server is called. Empty: what is set with "set name ..." in the console.'
@@ -173,7 +250,7 @@ variables:
       - 'nullable'
       - 'string'
       - 'max:40'
-    sort: 4
+    sort: 5
   -
     name: 'Password'
     description: 'What one has to know to be let in, besides having an account. Empty: what is set with "set password ..." in the console, and nothing at first.'
@@ -185,7 +262,7 @@ variables:
       - 'nullable'
       - 'string'
       - 'max:100'
-    sort: 5
+    sort: 6
   -
     name: 'Players'
     description: 'How many there is room for, 1 to 64. Empty: what is set with "set players ..." in the console, and 16 at first.'
@@ -197,7 +274,7 @@ variables:
       - 'nullable'
       - 'integer'
       - 'between:1,64'
-    sort: 6
+    sort: 7
   -
     name: 'Database'
     description: 'Empty: a file of SQLite among the server''s files. For MySQL or MariaDB, make a database in the panel and paste its JDBC connection string here, or write mysql://USER:PASSWORD@HOST:3306/DATABASE.'
@@ -210,7 +287,7 @@ variables:
       - 'string'
       - 'max:500'
       - 'regex:/^((jdbc:)?(mysql|mariadb):\/\/|sqlite:).+$/'
-    sort: 7
+    sort: 8
   -
     name: 'Manager port'
     description: 'Empty: no manager page, since everything can be done in the console. Otherwise the number of a second port given to this server. The page is not encrypted, and only its key keeps others out: do not open that port to the internet.'
@@ -222,17 +299,4 @@ variables:
       - 'nullable'
       - 'integer'
       - 'between:1024,65535'
-    sort: 8
-  -
-    name: 'GLic address'
-    description: 'Empty: what stands in server-identity.json. Otherwise the address of GLic, such as https://glic.example.org.'
-    env_variable: GLIC_URL
-    default_value: ''
-    user_viewable: true
-    user_editable: true
-    rules:
-      - 'nullable'
-      - 'string'
-      - 'max:200'
-      - 'regex:/^https?:\/\/.+$/'
     sort: 9

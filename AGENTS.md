@@ -30,6 +30,7 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 - **Never:** let the server see or store a password or an e-mail address, or write a token, a ticket, a key or a password in a log.
 - **Never:** put `server-private.pem`, `server-identity.json`, `login.txt`, `manager.txt`, `server.txt` or a database in the repository, a release or a test. The repository is public.
 - **Never:** speak plain `http` to anything but a private network. `net/src/web.rs` sees to that; do not work around it.
+- **Must:** get a server's program, identity and key from GLic in the egg, with an install token the first time and the server's own signature after that. Never a way to install without a token, and never a key in the egg, an image or the repository.
 - What one logs in again with (`refreshToken`) is good once. Write the new one down before anything else is done.
 - Singleplayer needs no account and no network, and it stays that way.
 
@@ -38,7 +39,7 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 - The number is `version` in `Cargo.toml`. Raise it in the same change that is released. It has to be higher than every earlier release, **including the old ones with a `v` in front**: look at the list of releases, not only at the file.
 - The tag is `client-alpha-X.Y.Z`, `client-beta-X.Y.Z` or `client-X.Y.Z`, with the same number. Nothing else starts a release. Do not make tags or releases called `v…` any more: the launcher does not see them.
 - `.github/workflows/release.yml` makes everything else: the release of the game under that tag, the release of the server under `server-…` with the same number, from the same source. Never make the `server-…` tag yourself.
-- These names and forms are read by GLic, the launcher and the egg. Do not change one of them without changing all that read it:
+- These names and forms are read by GLic, for the launcher and for Pelican, and are written in the product there. Do not change them unless the owner changes the product as well:
   - `Eldoria-Client-win-x64.zip`, `Eldoria-Client-linux-x64.zip`, with `eldoria.exe` or `eldoria` at the top of the zip
   - `Eldoria-Server-win-x64.zip`, `Eldoria-Server-linux-x64.zip`, with `eldoria-server.exe` or `eldoria-server` at the top
   - alpha is marked as a prerelease, beta and stable are not
@@ -72,6 +73,6 @@ cargo run --release -p eldoria-server -- --dir my-server
 ELDORIA_GLIC=http://127.0.0.1:8099 cargo run --release -p eldoria
 ```
 
-The first is the small GLic. It writes an identity in `my-server/`, keeps nothing and protects nothing. Never let it be reached from outside.
+The first is the small GLic. It writes an identity in `my-server/`, keeps nothing and protects nothing. Never let it be reached from outside. Given a server's program and a tag as well, it also hands out servers for the install tokens `install-me` and `install-me-again`, to try the egg against.
 
 GitHub Actions has to be green on both Windows and Linux before anything is released. Code for Windows can seldom be tried anywhere else.

@@ -7,10 +7,12 @@ One program, for Windows and Linux, that lets people play together. It needs no 
 The server has to be known to GLic, or nobody can come in:
 
 1. In GLic, under `/admin` → **Produkter**, there has to be a product for the game. The game asks for the one called `eldoria`.
-2. Under **Servrar → Ny server**, make a server for that product and provision it. An official server with an address (`hostHint`, such as `spel.example.se:4747`) is shown in everybody's list. Others can be reached by writing their address.
+2. Under **Servrar → Ny server**, make a server for that product and provision it. In Pelican, make an **Install-token** instead and go on [there](#in-pelican).
 3. Put the two files that come out of it, `server-identity.json` and `server-private.pem`, in the server's folder. The second is the server's own key: give it to nobody, and never use it for two servers at once.
 
 The server reads its name, its product and GLic's address from `server-identity.json` (`serverId`, `productId` and `authApiUrl`). What is missing there can be said with `--product` and `--glic`. Without either, GLic is at `http://10.100.1.56:8080`, or wherever was decided when the program was built.
+
+An official server that GLic can reach from the internet is shown in everybody's list. The server tells GLic its port every minute, and GLic tries it: the log says whether it got through. A server on a private network is never in the list, and those who are near it write its address instead.
 
 The computer's clock has to be right within two minutes, or GLic refuses what the server says.
 
@@ -35,23 +37,26 @@ It listens on **TCP port 4747**. For players outside your own network, forward t
 
 ## In Pelican
 
-`pelican/egg-eldoria.yaml` is an egg for [Pelican](https://pelican.dev). It fetches the server from the [releases](release.md), starts it and stops it so that every hero is saved.
+`pelican/egg-eldoria.yaml` is an egg for [Pelican](https://pelican.dev). It gets everything from GLic: the program, the server's identity and its key. The files above need not be moved by hand.
 
 1. In the panel's admin area, choose **Eggs → Import → URL** and give it `https://raw.githubusercontent.com/Krille360/AdventureGame/server/pelican/egg-eldoria.yaml`, or import the file itself. The node has to be x86_64.
-2. Make a server with the egg. Its main port is the one the game uses, so write that one in GLic as the server's address. 512 MB of memory is plenty.
-3. When it is installed, put `server-identity.json` and `server-private.pem` among its files and start it.
+2. In GLic, make the server under `/admin` → **Servrar**, and then an **Install-token** for it. The product needs `Eldoria-Server-{runtime}.zip` as its server package, see [releases](release.md#the-product-in-glic).
+3. Make a server with the egg, and paste the token. The installation will not go through without one. A token is good once and for an hour, so make it just before. 512 MB of memory is plenty.
+4. Start it.
 
 | Variable | |
 | --- | --- |
-| **Channel** | `alpha`, `beta` or `stable`: the same as the players have in the launcher |
-| **Version** | `latest`, or one number, such as `0.11.0` |
-| **Update at start** | fetches a newer server whenever it starts. After a release, press **Restart** in the panel, or let a schedule do it every night: until then nobody who has the new game gets in |
+| **GLic install token** | may stay where it is once it is used up. A reinstall with the same token keeps the server's key and fetches the newest server. With a new token the server gets a new key |
+| **GLic address** | has to begin with `https`, unless it is on a private network. The node has to reach it |
+| **Update at start** | fetches a newer server from GLic whenever it starts. After a release, press **Restart** in the panel, or let a schedule do it every night: until then nobody who has the new game gets in |
+| **Public address** | the setting `host`: only if players should find the server under a name of its own |
 | **Name**, **Password**, **Players** | win over what `set` has written down. Leave them empty to decide with `set` in the console |
 | **Database** | empty for SQLite, or the JDBC connection string of a database made in the panel |
 | **Manager port** | empty for no manager, since the console understands all [orders](#the-manager). Otherwise give the server a second port and write its number here. The console then shows the address with the key: put the node's own address in place of `127.0.0.1`. It is not encrypted, so keep that port away from the internet |
-| **GLic address** | only if `server-identity.json` does not say it. The node has to reach it, also when it is an address like `10.…` |
 
 The order `restart` starts the same server again. Only the panel's own Restart fetches a new one.
+
+If a server from an older egg says that it needs a token, make one and reinstall: heroes, settings and the world stay.
 
 ## Join it
 
@@ -89,6 +94,7 @@ All settings lie in the database. Change them in the [manager](#the-manager), or
 | `loud off` | `--loud` | whether the log tells of everything that did not add up, down to a loaf two people bought at once |
 | `lease 14` | `--lease` | how many days, as people outside count them, a rented shop waits for a tenant who does not come. 0 is for ever |
 | `download` | `--download` | where to find the right version, if it is not in the launcher. It is told to everybody who has another |
+| `host` | `--host` | where players find the server, such as `spel.example.se:4747`, if that is not the address GLic sees it come from |
 | `manager 127.0.0.1:4748` | `--manager` | where the manager answers, or `off` |
 | `glic`, `product` | `--glic`, `--product` | where GLic is and what the game is called there, if `server-identity.json` does not say it or is wrong |
 | | `--database` | see below |
@@ -162,7 +168,7 @@ Everything can also be typed where the server runs, or in the manager's log afte
 
 ## Updates
 
-A game and a server fit together only when they are built from the same source. Both show their version, `0.11.0-` and eight signs that change with every change to the game. Somebody who has another is told so, and gets the right one by starting the game from the launcher. Every [release](release.md) has a game and a server that fit together.
+A game and a server fit together only when they are built from the same source. Both show their version, `0.11.1-` and eight signs that change with every change to the game. Somebody who has another is told so, and gets the right one by starting the game from the launcher. Every [release](release.md) has a game and a server that fit together.
 
 1. Put the new server beside the old one and call it `eldoria-server-new.exe`, or `eldoria-server-new` on Linux.
 2. Press **Restart** in the manager, or write `restart 5` to give everybody five minutes.

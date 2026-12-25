@@ -23,6 +23,8 @@ pub struct Config {
     pub lease: u32,
     /// Where the right version of the game can be found, for those who have another.
     pub download: String,
+    /// Where the server is found from outside, if it has a name of its own there.
+    pub host: String,
     /// Where the manager answers, or nothing when there is none.
     pub manager: String,
     /// Where GLic is, and what the game is called there. Empty for what stands in the server's identity.
@@ -35,7 +37,7 @@ pub struct Config {
 }
 impl Default for Config {
     fn default() -> Config {
-        Config { name: "Eldoria".into(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, newcomers: true, strict: true, loud: false, lease: 14, download: String::new(), manager: "127.0.0.1:4748".into(), glic: String::new(), product: String::new(), database: "sqlite:eldoria.db".into(), dir: ".".into() }
+        Config { name: "Eldoria".into(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, newcomers: true, strict: true, loud: false, lease: 14, download: String::new(), host: String::new(), manager: "127.0.0.1:4748".into(), glic: String::new(), product: String::new(), database: "sqlite:eldoria.db".into(), dir: ".".into() }
     }
 }
 pub const HELP: &str = "\
@@ -46,6 +48,7 @@ eldoria-server [options]
   --glic URL        where GLic is, if server-identity.json does not say it
   --product ID      what the game is called at GLic, if server-identity.json does not say it
   --port N          the port to listen on (4747)
+  --host A:PORT     where players find the server, if it is not the address GLic sees it come from
   --address A       the address to listen on (0.0.0.0, or :: for IPv6)
   --name TEXT       what the server is called
   --motd TEXT       a greeting to everybody who arrives
@@ -81,6 +84,7 @@ impl Config {
             "port" => self.port = v.parse().map_err(|_| bad())?,
             "password" => self.password = v.into(),
             "download" => self.download = wire::clean(v, wire::LINE),
+            "host" => self.host = wire::clean(v, 255),
             "manager" => self.manager = if matches!(v, "off" | "no" | "") { String::new() } else if v.contains(':') { v.into() } else { format!("127.0.0.1:{}", v.parse::<u16>().map_err(|_| bad())?) },
             "lease" => self.lease = v.parse().map_err(|_| bad())?,
             "players" => self.players = v.parse().ok().filter(|n| (1..=64).contains(n)).ok_or_else(bad)?,
@@ -109,7 +113,7 @@ impl Config {
         vec![
             ("name", self.name.clone()), ("motd", self.motd.clone()), ("address", self.address.clone()), ("port", self.port.to_string()), ("password", self.password.clone()),
             ("players", self.players.to_string()), ("pvp", on(self.pvp)), ("newcomers", on(self.newcomers)), ("strict", on(self.strict)), ("loud", on(self.loud)), ("lease", self.lease.to_string()),
-            ("download", self.download.clone()), ("manager", if self.manager.is_empty() { "off".into() } else { self.manager.clone() }), ("glic", self.glic.clone()), ("product", self.product.clone()),
+            ("download", self.download.clone()), ("host", self.host.clone()), ("manager", if self.manager.is_empty() { "off".into() } else { self.manager.clone() }), ("glic", self.glic.clone()), ("product", self.product.clone()),
         ]
     }
     /// What to add when somebody has the wrong version.

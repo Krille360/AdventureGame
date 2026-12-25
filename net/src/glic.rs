@@ -238,22 +238,36 @@ pub fn redeem(home: &str, server: &str, ticket: &str, nonce: &str, product: &str
 pub fn beating(server: &str, at: u64, accounts: &[String]) -> String {
     format!("heartbeat|{server}|{at}|{}", accounts.join(","))
 }
-/// Tells GLic who is there. Gives those who may stay, if it says.
-pub fn beat(home: &str, server: &str, accounts: &[String], sign: &dyn Fn(&str) -> String) -> Result<Option<Vec<String>>, Trouble> {
+/// What GLic says to a heartbeat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Beat {
+    /// Those who may stay, if it says.
+    pub stay: Option<Vec<String>>,
+    /// How GLic sees the server: `public`, `public_unreachable`, `local` or `unknown`. Only the first is shown to all.
+    pub seen: String,
+}
+/// Tells GLic who is there, and where the server can be found: its port, and its address if it has one of its own.
+pub fn beat(home: &str, server: &str, accounts: &[String], port: u16, host: &str, sign: &dyn Fn(&str) -> String) -> Result<Beat, Trouble> {
     let at = now();
     let by = sign(&beating(server, at, accounts));
-    let j = call("POST", home, "/v1/servers/heartbeat", None, Some(Json::map(&[
+    let mut l = vec![
         ("serverId", server.into()),
         ("timestampUnix", Json::Num(at as f64)),
         ("serverSignature", by.as_str().into()),
         ("accountIds", Json::List(accounts.iter().map(|a| a.as_str().into()).collect())),
-    ])))?.1;
+        ("gamePort", Json::Num(port as f64)),
+    ];
+    if !host.is_empty() {
+        l.push(("hostHint", host.into()));
+    }
+    let j = call("POST", home, "/v1/servers/heartbeat", None, Some(Json::map(&l)))?.1;
     if !j.yes("ok") {
         let code = j.word(&["errorCode"]).unwrap_or_default();
         let text = explain(&code).map(String::from).or(j.word(&["message"])).unwrap_or_else(|| format!("GLic did not take the heartbeat ({code})."));
         return Err(Trouble { text, http: 0, code });
     }
-    Ok(j.get("licensedAccounts").map(|l| l.list().iter().filter_map(|a| if let Json::Text(t) = a { Some(t.to_lowercase()) } else { None }).collect()))
+    let stay = j.get("licensedAccounts").map(|l| l.list().iter().filter_map(|a| if let Json::Text(t) = a { Some(t.to_lowercase()) } else { None }).collect());
+    Ok(Beat { stay, seen: j.word(&["exposure"]).unwrap_or_default() })
 }
 
 #[cfg(test)]

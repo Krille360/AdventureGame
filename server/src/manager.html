@@ -126,11 +126,12 @@ for (let h = 0; h < 24; h++) { const o = el('option', String(h).padStart(2, '0')
 $('time').value = 9;
 $('settime').onclick = () => order('time ' + $('time').value);
 $('setsky').onclick = () => order('weather ' + $('sky').value);
-const SETTINGS = [['name', 'Name', 'text'], ['motd', 'Greeting', 'text'], ['password', 'Password', 'text'], ['players', 'Room for', 'number'], ['download', 'Where to get the game', 'text'], ['lease', 'Days a shop waits', 'number'], ['newcomers', 'Let new players in', 'checkbox'], ['pvp', 'Fighting everywhere', 'checkbox'], ['strict', 'Send cheats away', 'checkbox']];
+const SETTINGS = [['name', 'Name', 'text'], ['motd', 'Greeting', 'text'], ['password', 'Password', 'text'], ['players', 'Room for', 'number'], ['host', 'Address for players', 'text'], ['download', 'Where to get the game', 'text'], ['lease', 'Days a shop waits', 'number'], ['newcomers', 'Let new players in', 'checkbox'], ['pvp', 'Fighting everywhere', 'checkbox'], ['strict', 'Send cheats away', 'checkbox']];
 for (const [k, name, type] of SETTINGS) {
   const i = el('input'), l = el('label', name); i.type = type; i.id = 's-' + k; l.htmlFor = i.id;
   if (k === 'password') i.placeholder = 'Everybody gets in';
   if (k === 'download') i.placeholder = 'https://…';
+  if (k === 'host') i.placeholder = 'Where GLic sees the server';
   i.onchange = () => order(`set ${k} ${type === 'checkbox' ? (i.checked ? 'on' : 'off') : i.value.trim()}`);
   $('settings').append(l, i);
 }

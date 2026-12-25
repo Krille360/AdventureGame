@@ -126,7 +126,7 @@ fn list(l: impl Iterator<Item = String>) -> String {
 pub fn state(h: &Hub, d: &Desk, after: u64, began: Instant, waiting: bool) -> String {
     let c = &h.conf;
     let plan = d.plan.as_ref().map_or("null".into(), |p| format!("{{\"in\":{},\"then\":{},\"why\":{}}}", p.at.saturating_duration_since(Instant::now()).as_secs(), quote(match p.then { Then::Wait => "close", Then::Restart => "restart", Then::Stop => "stop" }), quote(&p.why)));
-    let settings = [("name", &c.name), ("motd", &c.motd), ("password", &c.password), ("download", &c.download)].map(|(k, v)| format!("{}:{}", quote(k), quote(v))).join(",");
+    let settings = [("name", &c.name), ("motd", &c.motd), ("password", &c.password), ("download", &c.download), ("host", &c.host)].map(|(k, v)| format!("{}:{}", quote(k), quote(v))).join(",");
     format!(
         "{{\"build\":{},\"glic\":{},\"up\":{},\"port\":{},\"shut\":{},\"plan\":{plan},\"waiting\":{waiting},\"day\":{},\"clock\":{:.4},\"sky\":{},\"settings\":{{{settings},\"players\":{},\"lease\":{},\"pvp\":{},\"newcomers\":{},\"strict\":{}}},\"players\":{},\"shops\":{},\"accounts\":{},\"banned\":{},\"log\":{}}}",
         quote(wire::build()), quote(&h.known.0), began.elapsed().as_secs(), c.port, h.shut.as_ref().map_or("null".into(), |w| quote(w)), h.realm.day, h.realm.clock, h.realm.sky,

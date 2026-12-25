@@ -37,7 +37,7 @@ fn signer(pem: &str) -> Option<SigningKey> {
 impl Guild {
     /// Reads who the server is. Without that nobody can be let in.
     pub fn load(c: &Config) -> Result<Guild, String> {
-        let read = |n: &str| std::fs::read_to_string(c.dir.join(n)).map_err(|_| format!("{} is missing. Make the server at GLic, under Servrar, and put {IDENTITY} and {KEY} in {}", n, shown(&c.dir)));
+        let read = |n: &str| std::fs::read_to_string(c.dir.join(n)).map_err(|_| format!("{} is missing. Make the server at GLic, in /admin under Servrar, and put {IDENTITY} and {KEY} in {}", n, shown(&c.dir)));
         let j = Json::read(read(IDENTITY)?.trim_start_matches('\u{feff}')).ok_or(format!("{IDENTITY} makes no sense"))?;
         let key = signer(&read(KEY)?).ok_or(format!("{KEY} holds no key for ES256"))?;
         let or = |said: &str, l: &[&str], else_: &str| if said.is_empty() { j.word(l).unwrap_or_else(|| else_.into()) } else { said.into() };
@@ -60,10 +60,19 @@ impl Guild {
         // written as .NET writes a Guid, since that is what is signed in the heartbeat
         Ok(Guest { account: wire::clean(&account, 90).to_lowercase(), tag: a.1.or(b.1), receipt, odd })
     }
-    /// Tells GLic who is here. Gives those who may stay, if it says so.
-    pub fn beat(&self, accounts: &[String]) -> Result<Option<Vec<String>>, String> {
-        glic::beat(&self.home, &self.id, accounts, &|t| self.sign(t)).map_err(|e| e.text)
+    /// Tells GLic who is here, and where here is.
+    pub fn beat(&self, accounts: &[String], port: u16, host: &str) -> Result<glic::Beat, String> {
+        glic::beat(&self.home, &self.id, accounts, port, host, &|t| self.sign(t)).map_err(|e| e.text)
     }
+}
+/// What it means to whoever runs the server how GLic sees it.
+pub fn seen(how: &str, port: u16) -> Option<String> {
+    Some(match how {
+        "public" => "GLic sees this server from the internet. If it is an official one, everybody finds it in the game's list".into(),
+        "public_unreachable" => format!("GLic cannot get through to port {port} from the internet, so the server is not in the game's list. Open the port in the router and the firewall"),
+        "local" => "GLic sees this server on a private network, so it is not in the game's list. Those on the same network write its address instead".into(),
+        _ => return None,
+    })
 }
 fn shown(d: &Path) -> String {
     std::fs::canonicalize(d).unwrap_or(d.into()).display().to_string().trim_start_matches(r"\\?\").to_string()

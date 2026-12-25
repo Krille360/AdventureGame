@@ -33,7 +33,7 @@ sequenceDiagram
 | `POST /v1/auth/refresh` | `refreshToken` | the same. The old `refreshToken` is used up |
 | `POST /v1/auth/logout` | `refreshToken` | |
 | `GET /v1/auth/jwks` | | `keys`, each with `algorithm` (`ES256`) and `publicKeyPem` |
-| `GET /v1/servers/official?product=ID` | | servers with `serverId`, a name and `hostHint` |
+| `GET /v1/servers/official?product=ID` | | `servers`, each with `id`, `name` and `hostHint`. Only those that GLic sees from the internet |
 | `POST /v1/tickets` | `serverId`, `clientNonce` (16 to 64 signs, new every time), and `Authorization: Bearer ACCESSTOKEN` | `ticket` |
 
 A `401` to a ticket means that the access token is too old: get a new one and try once more. A `400`, `401` or `403` to a refresh means that one has to log in again. Anything else, or no answer at all, is no reason to forget who is logged in.
@@ -45,18 +45,32 @@ The server signs with ES256 (ECDSA on P-256 with SHA-256) and the key in `server
 ```
 redeem:     {serverId}|{ticket}|{clientNonce}|{requiredEntitlement}|{timestampUnix}
 heartbeat:  heartbeat|{serverId}|{timestampUnix}|{accountIds with a comma between them}
+update:     update-download|{serverId}|{timestampUnix}|{currentTag}
 ```
 
 | | Sends | Gets |
 | --- | --- | --- |
 | `POST /v1/tickets/redeem` | `ticket`, `serverId`, `clientNonce`, `requiredEntitlement`, `timestampUnix`, `serverSignature` | `allowed`, `accountId`, `displayName`, `entitlements`, `sessionReceipt`, or `errorCode` and `message` |
-| `POST /v1/servers/heartbeat`, every minute | `serverId`, `timestampUnix`, `serverSignature`, `accountIds` | `ok`, `licensedAccounts`, or `errorCode` and `message` |
+| `POST /v1/servers/heartbeat`, every minute | `serverId`, `timestampUnix`, `serverSignature`, `accountIds`, `gamePort`, and `hostHint` when the setting `host` says something | `ok`, `licensedAccounts`, `exposure`, or `errorCode` and `message` |
 
-`requiredEntitlement` is the product's id, `eldoria`. The list in a heartbeat is sent even when nobody is there, and the signed text then ends with `|`. The server's clock may be two minutes wrong at most.
+`requiredEntitlement` is the product's id, `eldoria`. The list in a heartbeat is sent even when nobody is there, and the signed text then ends with `|`. In an update both `currentTag` and the `|` before it are left out when there is no server yet. `gamePort` and `hostHint` are not signed. The server's clock may be two minutes wrong at most.
+
+`exposure` is `public`, `public_unreachable` (GLic did not get through to `gamePort`), `local` or `unknown`. The server writes in its log when it changes.
 
 **Codes:** `server_revoked`, `clock_skew`, `invalid_server_signature`, `server_key_in_use`, `invalid_ticket`, `ticket_mismatch`, `ticket_used`, `account_banned`, `email_not_verified`, `missing_license`. What they mean to a player stands in `explain()` in `net/src/glic.rs`.
 
 **Two things have not been seen in GLic's own code**, only in its guide: that `serverSignature` is written as Base64Url, and what the fields in `server-identity.json` are called. If GLic answers `invalid_server_signature`, or the server says that its identity makes no sense, look there first, and take this note away when it has been seen to work.
+
+## Getting a server
+
+The egg for Pelican does this, in the script inside `pelican/egg-eldoria.yaml`:
+
+| | Sends | Gets |
+| --- | --- | --- |
+| `POST /v1/servers/bootstrap-install`, once | `token` from `/admin` → **Servrar** → **Install-token**, `platform` (`linux-x64`) | the server's zip with `server-identity.json` and a newly made `server-private.pem` in it |
+| `POST /v1/servers/update-download`, at every start | `serverId`, `timestampUnix`, `serverSignature`, `currentTag`, `platform` | `200` with the zip and nothing about who the server is, or `304` when `currentTag` is the newest |
+
+The header `X-CivAuth-Server-Tag` says which release it was, and that is the next `currentTag`. A token is used up by the answer: whatever else goes wrong after that, the identity and the key have to be put away first.
 
 ## The receipt
 

@@ -1,6 +1,6 @@
 name: Release for the launcher
 
-# A tag such as client-alpha-0.11.0, client-beta-0.11.0 or client-0.11.0 makes a release of the game and one of the server,
+# A tag such as client-alpha-0.11.1, client-beta-0.11.1 or client-0.11.1 makes a release of the game and one of the server,
 # as GLic wants them. See docs/release.md
 on:
   push:
