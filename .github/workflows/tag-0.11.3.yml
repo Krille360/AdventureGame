@@ -1,0 +1,43 @@
+name: Tag Eldoria 0.11.3 alpha
+
+on:
+  push:
+    branches: [klient]
+    paths: ['.github/workflows/tag-0.11.3.yml']
+
+permissions: {}
+
+jobs:
+  tag:
+    if: github.repository == 'Krille360/AdventureGame' && github.event.before == 'a97534494669a2fc8f377d784dc5b0c1f01eb98e'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: a97534494669a2fc8f377d784dc5b0c1f01eb98e
+      - name: Tag the approved build and run the launcher workflow on that tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          target=a97534494669a2fc8f377d784dc5b0c1f01eb98e
+          test "$(git rev-parse HEAD)" = "$target"
+          test "$(git ls-remote origin refs/heads/server | cut -f1)" = "$target"
+          grep -Fxq 'version = "0.11.3"' Cargo.toml
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Eldoria 0.11.3 brings a new look to Lightholm.
+
+          - See redesigned faces, softer hair, embroidered clothing and detailed armor.
+          - Equip a new compass shield and tiered warhammers.
+          - Explore timber-framed streets, market stalls and a rebuilt fountain in the rain.
+          - Try Extreme for reflections on nearby metal, or lower the graphics settings for lighter rendering.
+
+          Update your game and server together to join the same world.
+          NOTES
+          tag=client-alpha-0.11.3
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' tag -a "$tag" "$target" -F "$RUNNER_TEMP/notes.md"
+          git push origin "refs/tags/$tag"
+          gh workflow run release.yml --ref "$tag"
