@@ -93,6 +93,7 @@ extern "system" {
     fn SetCapture(w: Handle) -> Handle;
     fn ReleaseCapture() -> c_int;
     fn LoadCursorW(i: Handle, name: *const u16) -> Handle;
+    fn LoadImageW(i: Handle, name: *const u16, kind: u32, w: c_int, h: c_int, flags: u32) -> Handle;
     fn RegisterRawInputDevices(d: *const RawDevice, n: u32, size: u32) -> c_int;
     fn GetRawInputData(h: Handle, cmd: u32, data: *mut c_void, size: *mut u32, header: u32) -> u32;
     fn SetProcessDPIAware() -> c_int;
@@ -190,6 +191,17 @@ unsafe extern "system" fn on_message(w: Handle, m: u32, a: usize, b: isize) -> i
     0
 }
 
+/// The program's picture, which was put into its file when it was built: see `dress.rs`. Windows wants it in two sizes,
+/// one for the taskbar and one for the corner of the window.
+fn icon(size: c_int) -> Handle {
+    unsafe { LoadImageW(GetModuleHandleW(null()), 1 as *const u16, 1, size, size, 0) }
+}
+pub fn has_icon() -> bool {
+    [16, 32, 256].iter().all(|n| !icon(*n).is_null())
+}
+/// Windows knows already what a program is called and looks like.
+pub fn introduce(_name: &str, _about: &str, _icon: &[u8]) {}
+
 pub struct Window {
     win: Handle,
     dc: Handle,
@@ -199,7 +211,8 @@ pub struct Window {
     before: Option<Rect>,
 }
 impl Window {
-    pub fn open(title: &str, w: u32, h: u32) -> Result<Window, String> {
+    /// The icon is not needed here: it lies in the program.
+    pub fn open(title: &str, _icon: &[u8], w: u32, h: u32) -> Result<Window, String> {
         unsafe {
             SetProcessDPIAware();
             let (w, h) = super::fit(w, h, GetSystemMetrics(0), GetSystemMetrics(1));
@@ -212,12 +225,12 @@ impl Window {
                 extra: 0,
                 extra_win: 0,
                 instance: inst,
-                icon: null_mut(),
+                icon: icon(GetSystemMetrics(11)),
                 cursor: LoadCursorW(null_mut(), 32512 as *const u16),
                 brush: null_mut(),
                 menu: null(),
                 name: class.as_ptr(),
-                small: null_mut(),
+                small: icon(GetSystemMetrics(49)),
             };
             RegisterClassExW(&c);
             let mut r = Rect { l: 0, t: 0, r: w as c_long, b: h as c_long };

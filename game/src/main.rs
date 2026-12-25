@@ -2,6 +2,8 @@
 #![allow(dead_code)]
 // tables that came over from the first game keep their numbers as they were
 #![allow(clippy::approx_constant, clippy::too_many_arguments, clippy::type_complexity)]
+/// The crest in every size a desktop asks for. The program for Windows has it in its file as well: see `build.rs`.
+pub const ICON: &[u8] = include_bytes!("../assets/eldoria.ico");
 mod actors;
 mod app;
 mod input;
@@ -28,5 +30,15 @@ fn main() {
         Some("--zoo") => lab::zoo(&args),
         Some("--demo") => app::demo(&args[1]),
         _ => app::run(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The build script puts it into everything that is built from here, the tests as well.
+    #[test]
+    #[cfg(windows)]
+    fn windows_finds_the_crest_in_the_program() {
+        assert!(ink::platform::has_icon());
     }
 }

@@ -21,6 +21,7 @@ use ink::ui::*;
 use ink::*;
 use std::rc::Rc;
 
+mod cover;
 mod online;
 mod settings;
 use settings::Settings;
@@ -57,6 +58,9 @@ impl FrameMeter {
 
 struct App {
     meter: FrameMeter,
+    bar: cover::Bar,
+    /// What happened while everything stood still.
+    late: Vec<Event>,
     sync_available: bool,
     win: Window,
     size: (u32, u32),
@@ -74,6 +78,8 @@ struct App {
     save_note: &'static str,
     stage: Stage,
     lobby: Lobby,
+    /// Which line on the first page the keys have chosen.
+    pick: usize,
     /// The world, made ready while one chooses a hero.
     world: Option<World>,
     play: Option<Box<Play>>,
@@ -109,12 +115,14 @@ struct App {
 }
 impl App {
     fn new() -> Result<App, String> {
-        let win = Window::open("Eldoria", 1600, 900)?;
+        let mut win = Window::open("Eldoria", crate::ICON, 1600, 900)?;
         gl::load(&win)?;
+        let mut ui = Ui::new(fonts());
+        cover::hang(&mut ui);
+        cover::first(&mut ui, &mut win);
         let size = win.size();
         let r = Renderer::new(size.0, size.1);
-        let mut ui = Ui::new(fonts());
-        for (name, d) in [("title", &include_bytes!("../assets/title.jpg")[..]), ("mira", include_bytes!("../assets/mira.jpg")), ("leon", include_bytes!("../assets/leon.jpg")), ("vesper", include_bytes!("../assets/vesper.jpg"))] {
+        for (name, d) in [("mira", &include_bytes!("../assets/mira.jpg")[..]), ("leon", include_bytes!("../assets/leon.jpg")), ("vesper", include_bytes!("../assets/vesper.jpg"))] {
             if let Some((w, h, px)) = jpeg::read(d) {
                 ui.set_picture(name, w, h, &px);
             }
@@ -125,7 +133,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -137,7 +145,16 @@ impl App {
     fn build(&mut self) {
         if self.world.is_none() && self.play.is_none() {
             let f = fonts();
-            let w = World::new(&f[HEAD_F], &f[BODY]);
+            let mut last = std::time::Instant::now();
+            let w = World::new(&f[HEAD_F], &f[BODY], &mut |k| {
+                // now and then is enough: every picture takes time from the world
+                let dt = last.elapsed().as_secs_f32();
+                if dt > 0.04 && !self.blind {
+                    last = std::time::Instant::now();
+                    let m = self.making(k);
+                    self.meanwhile(&m, dt);
+                }
+            });
             self.atlas = Atlas::new(w.solids.all());
             self.world = Some(w);
         }
@@ -163,6 +180,10 @@ impl App {
         let Some(mut p) = self.play.take() else { return };
         if !p.retired {
             Self::save_game(&mut p);
+        }
+        if let Some(n) = p.net.as_ref().filter(|n| n.link.over.is_none()) {
+            let m = cover::Wait { to: n.server.clone(), head: p.s.name.clone(), note: "Handing your hero back to the server".into(), face: None, done: 0.9 };
+            self.meanwhile(&m, 0.1);
         }
         self.see_off(&mut p);
         self.decor = None;
@@ -209,24 +230,6 @@ impl App {
     }
 
     // ---------- before the game ----------
-    fn painting(&mut self, note: &str) {
-        let ui = &mut self.ui;
-        let (w, h) = (ui.w, ui.h);
-        // the painting covers everything, a little to the right and upwards
-        let k = 1600.0f32 / 900.0;
-        let a = w / h;
-        let (sw, sh) = if a > k { (1.0, k / a) } else { (a / k, 1.0) };
-        let (x, y) = ((1.0 - sw) * 0.6, (1.0 - sh) * 0.3);
-        ui.fill(rect(0., 0., w, h), tint(lobby::INK, 1.0));
-        ui.picture(rect(0., 0., w, h), "title", [x, y, x + sw, y + sh], [1.0; 4]);
-        let x = w * 0.06;
-        for (dx, dy) in [(0.0, 3.0), (3.0, 0.0), (-3.0, 0.0), (0.0, -3.0), (2.0, 2.0), (-2.0, 2.0), (2.0, -2.0), (-2.0, -2.0)] {
-            ui.text(x + dx, h - 178.0 + dy, HEAD_F, 140.0, Align::Left, tint(lobby::INK, 1.0), "Eldoria");
-        }
-        ui.text(x, h - 178.0, HEAD_F, 140.0, Align::Left, tint(lobby::PAPER, 1.0), "Eldoria");
-        ui.label(x + 4.0, h - 122.0, HEAD_F, 32.0, Align::Left, tint(0xf3dfa8, 1.0), "Rank Zero");
-        ui.label(x + 4.0, h - 84.0, BODY, 15.0, Align::Left, tint(lobby::PAPER, 0.9), note);
-    }
     fn front(&mut self, dt: f32, input: &Input) {
         let making = self.lobby.maker.is_some();
         if !making {
@@ -236,25 +239,22 @@ impl App {
         self.attend();
         if let Some((s, step)) = &mut self.entering {
             *step += 1;
-            let (name, step) = (s.name.clone(), *step);
-            let look = lobby::attired(s);
-            self.painting("");
-            let ui = &mut self.ui;
-            let r = rect(ui.w * 0.94 - 410.0, ui.h * 0.5 - 140.0, 410.0, 280.0);
-            card(ui, r);
-            let q = rect(r.x + 140.0, r.y + 30.0, 130.0, 130.0);
-            ui.fill(q, tint(lobby::INK, 1.0));
-            ui.fill(q.inset(3.0), tint(0x6d8fb0, 1.0));
-            self.stage.want("card.now", &look, "", 0, Shot2::Bust);
-            ui.picture(q.inset(3.0), "card.now", [0.0, 1.0, 1.0, 0.0], [1.0; 4]);
-            ui.text(r.x + 205.0, r.y + 200.0, HEAD_F, 25.0, Align::Mid, tint(lobby::INK, 1.0), &name);
-            ui.text(r.x + 205.0, r.y + 236.0, BODY, 15.0, Align::Mid, tint(lobby::INK, 1.0), if self.world.is_some() { "Entering Eldoria…" } else { "The world is still being painted. One moment…" });
+            let step = *step;
+            let (look, slot) = (lobby::attired(s), s.slot);
+            let face = self.portrait(slot, &look);
+            // the hero's own figure is made first, so that nobody starts as thin air
+            let dressed = step > 3 && self.assets.cast(&look, 2).is_some();
+            let mut m = self.making(0.);
+            let drawn = self.ui.has_picture(&face) || self.seen_for(3.);
+            m.face = Some(face);
+            if self.world.is_some() {
+                (m.note, m.done) = if dressed { ("Opening the gates".into(), 1.) } else { ("Lacing up your boots".into(), 0.8) };
+            }
+            self.wait(&m, dt);
             if step == 3 {
                 self.build();
             }
-            let hero = lobby::attired(s_of(&self.entering));
-            // the hero's own figure is made first, so that nobody starts as thin air
-            if step > 3 && self.assets.cast(&hero, 2).is_some() {
+            if dressed && drawn && self.waited() {
                 let (s, _) = self.entering.take().unwrap();
                 self.begin(s);
             }
@@ -263,16 +263,22 @@ impl App {
         if making {
             return self.mirror(dt, input);
         }
-        let ready = self.world.is_some();
-        self.painting(&if ready { format!("Version {}", wire::build()) } else { "Inking the mountains…".into() });
         self.bank.update(&self.audio, dt, "town", self.set.music, None);
-        if !ready {
+        if self.world.is_none() {
+            let m = self.making(0.);
+            self.wait(&m, dt);
             // one picture is shown before the slow part begins
             if self.frames > 2 {
                 self.build();
             }
             return;
         }
+        if self.crossing(dt) {
+            return;
+        }
+        // the first page has the crest and the name in a larger size, and Settings would cover half of them
+        let at_home = self.join.is_none() && self.host.is_none();
+        cover::front(&mut self.ui, !self.setting && !at_home, &format!("Version {}", wire::build()));
         if self.setting {
             if self.preferences(input, None) {
                 self.setting = false;
@@ -280,26 +286,32 @@ impl App {
             return;
         }
         if let Some(j) = self.join.take() {
-            self.join = self.join(j, input);
+            self.join = self.join(j, input, dt);
             return;
         }
-        match self.lobby.roster(&mut self.ui, &mut self.stage) {
-            Wish::Play(slot) => {
-                if self.host.is_some() {
-                    self.enter_there(slot);
-                } else if let Some(s) = self.lobby.heroes.iter().find(|s| s.slot == slot) {
-                    self.entering = Some((s.clone(), 0));
+        if self.host.is_some() {
+            match self.lobby.roster(&mut self.ui, &mut self.stage, input) {
+                Wish::Play(slot) => self.enter_there(slot),
+                Wish::Leave => {
+                    // to the list of servers, since one may want to go to another
+                    self.go_home(String::new());
+                    self.join = Some(online::Join::new(&self.purse));
                 }
+                Wish::Delete(slot) => self.drop_there(slot),
+                Wish::Nothing => {}
             }
-            Wish::Online => {
+            return;
+        }
+        let tag = self.purse.tag();
+        match cover::first_page(&mut self.ui, input, &mut self.pick, tag.as_deref(), &self.lobby.note, self.time) {
+            Some(cover::First::Play) => {
                 self.lobby.note.clear();
                 self.join = Some(online::Join::new(&self.purse));
             }
-            Wish::Leave => self.go_home(String::new()),
-            Wish::Delete(slot) => self.drop_there(slot),
-            Wish::Settings => self.setting = true,
-            Wish::Quit => self.quit = true,
-            Wish::Nothing => {}
+            Some(cover::First::Settings) => self.setting = true,
+            Some(cover::First::Quit) => self.quit = true,
+            Some(cover::First::LogOut) => self.log_out(),
+            None => {}
         }
     }
     fn mirror(&mut self, dt: f32, input: &Input) {
@@ -314,17 +326,7 @@ impl App {
             None => self.lobby.maker = Some(m),
             Some(false) => {}
             // whoever has made a hero wants to be one, and not to look at a list
-            Some(true) if self.host.is_some() => self.make_there(m),
-            Some(true) => {
-                if let Some(slot) = Save::free_slot() {
-                    let mut s = m.done(slot);
-                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-                    s.set("played", now as f64);
-                    s.write();
-                    self.lobby.heroes.insert(0, s.clone());
-                    self.entering = Some((s, 0));
-                }
-            }
+            Some(true) => self.make_there(m),
         }
     }
 
@@ -629,9 +631,6 @@ impl App {
         }
     }
 }
-fn s_of(e: &Option<(Save, u32)>) -> &Save {
-    &e.as_ref().unwrap().0
-}
 /// An umbrella seen from above, for the shop.
 fn parasol_picture(a: u32, b: u32, motif: &str) -> (u32, u32, Vec<u8>) {
     let n = 104u32;
@@ -662,11 +661,13 @@ pub fn run() {
         Ok(a) => a,
         Err(e) => panic!("Eldoria could not start: {e}"),
     };
+    introduce("Eldoria", "A hand-inked adventure", crate::ICON);
     let mut input = Input::default();
     let mut ev = Vec::new();
     let mut last = std::time::Instant::now();
     while !a.quit && !input.close {
         ev.clear();
+        ev.append(&mut a.late);
         a.win.poll(&mut ev);
         input.take(&ev);
         let now = std::time::Instant::now();

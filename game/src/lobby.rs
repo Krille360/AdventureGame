@@ -27,6 +27,13 @@ pub const PAPER: u32 = 0xefe6d2;
 pub const PAPER2: u32 = 0xe2d5ba;
 pub const RED: u32 = 0xa93a3f;
 const FINE: u32 = 0x6b5d63;
+pub const GOLD: u32 = 0xf3dfa8;
+/// Bad news, on something dark.
+pub const BAD: u32 = 0xffa08f;
+/// Where the pages before the game stand: in the dark street to the left, so that nobody stands in front of the
+/// painting, and under the crest and the name.
+pub const LEFT: f32 = 0.045;
+pub const TOP: f32 = 188.0;
 
 const SKIN: [u32; 8] = [0xfae0c8, 0xf6d3b8, 0xe8b890, 0xd09a70, 0xa8744c, 0x74503a, 0xdcd4e2, 0xf8dacc];
 const GREEN: [u32; 8] = [0x7f9a5c, 0x6b8a4f, 0x8fa86a, 0x9aa05c, 0x6f8f7a, 0xa08a62, 0x5f7a6a, 0xb0a070];
@@ -98,28 +105,28 @@ pub fn model_of(cls: &'static str) -> Look {
     l
 }
 
-/// What the lobby wants done.
+/// What one wants done with the heroes one has.
 pub enum Wish {
     Nothing,
     Play(u32),
-    /// To a server, or home from one.
-    Online,
+    /// Home from the server.
     Leave,
     Delete(u32),
-    Settings,
-    Quit,
 }
+/// The heroes one has on a server. Nobody lives anywhere else.
+#[derive(Default)]
 pub struct Lobby {
     pub heroes: Vec<Save>,
     pub maker: Option<Box<Maker>>,
+    /// Who is chosen, by the place they have on the server.
+    chosen: Option<u32>,
     /// Asked twice before a hero is let go.
     sure: Option<u32>,
     scroll: f32,
     pub click: bool,
     /// Why one is back here, when it was not one's own idea.
     pub note: String,
-    /// The server they live on, if they do not live here.
-    pub server: Option<String>,
+    pub server: String,
 }
 fn text_button(ui: &mut Ui, r: Rect, t: &str, main: bool, see: f32) -> bool {
     let over = ui.over(r);
@@ -137,95 +144,160 @@ pub fn card(ui: &mut Ui, r: Rect) {
     ui.fill(r, tint(INK, 1.0));
     ui.fill(r.inset(3.0), tint(PAPER, 1.0));
 }
+/// Dark glass in front of the painting, with a thread of gold around it.
+pub fn glass(ui: &mut Ui, r: Rect) {
+    ui.glow(r, 4., 26., tint(0x05060f, 0.45));
+    ui.shaded(r, 0., tint(0x1b1a38, 0.93), tint(0x0e0f24, 0.95));
+    ui.frame(r, 0., 1.5, tint(GOLD, 0.42));
+}
+/// The gem of the crest, `s` high from the middle.
+pub fn gem(ui: &mut Ui, x: f32, y: f32, s: f32, see: f32) {
+    let w = s * 0.64;
+    let at = |k: f32| [[x, y - s * k], [x + w * k, y], [x, y + s * k], [x - w * k, y]];
+    ui.shape(&at(1.22), tint(INK, see), tint(INK, see));
+    ui.shape(&at(1.), tint(0xc9fbff, see), tint(0x1c8fe8, see));
+    ui.shape(&[[x, y - s], [x, y + s], [x - w, y]], tint(0xffffff, 0.85 * see), tint(0x4fdcf5, 0.5 * see));
+}
+/// A page of glass with its name, a line of gold under it and a gem on the line. Gives the room inside.
+pub fn page(ui: &mut Ui, r: Rect, title: &str, small: &str) -> Rect {
+    glass(ui, r);
+    ui.label(r.x + 28., r.y + 48., HEAD_F, 30., Align::Left, tint(PAPER, 1.), title);
+    ui.text(r.x + r.w - 28., r.y + 45., BOLD, 14., Align::Right, tint(GOLD, 0.95), small);
+    ui.sideways(rect(r.x + 28., r.y + 68., r.w - 56., 1.5), tint(GOLD, 0.9), tint(GOLD, 0.12));
+    gem(ui, r.x + 28., r.y + 68.7, 8., 1.);
+    rect(r.x + 28., r.y + 84., r.w - 56., r.h - 84. - 26.)
+}
+/// Something to press. The one thing most people want is red.
+pub fn press(ui: &mut Ui, r: Rect, t: &str, main: bool) -> bool {
+    let over = ui.over(r);
+    let cut = 10. / r.w;
+    let c = match (main, over) { (true, true) => 0xc9474c, (true, false) => RED, (false, true) => 0x43427a, (false, false) => 0x2b2b52 };
+    ui.plate(r, cut, tint(c, 0.97));
+    ui.plate_frame(r, cut, 1.5, tint(GOLD, if over { 0.95 } else if main { 0.55 } else { 0.28 }));
+    let size = if r.h > 60. { 26. } else if r.h > 44. { 19. } else { 15. };
+    ui.text(r.x + r.w * 0.5, r.y + r.h * 0.5 + size * 0.36, HEAD_F, size, Align::Mid, tint(if over { 0xffffff } else { PAPER }, 1.), t);
+    ui.pressed(r)
+}
+/// Words that can be pressed, with no more than a line under them. `end` is where they end.
+pub fn link(ui: &mut Ui, end: f32, y: f32, t: &str, c: u32) -> bool {
+    let w = ui.width(BOLD, 14., t);
+    let r = rect(end - w - 8., y - 20., w + 16., 30.);
+    let c = if ui.over(r) { 0xffffff } else { c };
+    ui.text(end, y, BOLD, 14., Align::Right, tint(c, 1.), t);
+    ui.fill(rect(end - w, y + 4., w, 1.), tint(c, 0.6));
+    ui.pressed(r)
+}
 impl Lobby {
-    pub fn new() -> Lobby {
-        Lobby::of(Save::heroes(), None)
-    }
-    pub fn of(mut heroes: Vec<Save>, server: Option<String>) -> Lobby {
+    pub fn of(mut heroes: Vec<Save>, server: String) -> Lobby {
         heroes.sort_by(|a, b| b.get("played").total_cmp(&a.get("played")));
-        Lobby { heroes, maker: None, sure: None, scroll: 0.0, click: false, note: String::new(), server }
+        Lobby { chosen: heroes.first().map(|s| s.slot), heroes, server, ..Default::default() }
     }
-    /// The heroes, over the painting.
-    pub fn roster(&mut self, ui: &mut Ui, stage: &mut Stage) -> Wish {
+    /// Somebody new, or somebody as they are now, comes first in the list.
+    pub fn put(&mut self, s: Save) {
+        self.chosen = Some(s.slot);
+        self.heroes.retain(|q| q.slot != s.slot);
+        self.heroes.insert(0, s);
+    }
+    pub fn gone(&mut self, slot: u32) {
+        self.heroes.retain(|s| s.slot != slot);
+        self.chosen = self.heroes.first().map(|s| s.slot);
+    }
+    /// The heroes, beside the painting.
+    pub fn roster(&mut self, ui: &mut Ui, stage: &mut Stage, input: &Input) -> Wish {
+        const ROW: f32 = 100.;
         let mut wish = Wish::Nothing;
         let n = self.heroes.len();
-        let there = self.server.is_some();
-        let free = if there { n < 12 } else { Save::free_slot().is_some() };
+        let free = n < 12;
         let rows = (n + free as usize) as f32;
-        let w = 600.0;
         // bad news can take a few lines
-        let news = if self.note.is_empty() { 0.0 } else { ui.wrap(BOLD, 13.0, w - 52.0, &self.note).len().clamp(1, 4) as f32 * 17.0 - 17.0 };
-        let h = (90.0 + news + rows * 102.0 + 44.0).min(ui.h * 0.92);
-        let r = rect(ui.w - ui.w * 0.06 - w, (ui.h - h) * 0.5, w, h);
-        card(ui, r);
-        ui.text(r.x + 26.0, r.y + 44.0, HEAD_F, 25.0, Align::Left, tint(INK, 1.0), self.server.as_deref().unwrap_or(if n > 0 { "Welcome back" } else { "Welcome" }));
-        let (small, c) = if !self.note.is_empty() { (self.note.as_str(), RED) } else if there { ("Your heroes on this server", FINE) } else { ("Heroes on this computer play alone", FINE) };
-        let l = ui.wrap(BOLD, 13.0, w - 52.0, small);
-        for (i, l) in l.iter().take(4).enumerate() {
-            ui.text(r.x + 26.0, r.y + 68.0 + i as f32 * 17.0, BOLD, 13.0, Align::Left, tint(c, 1.0), l);
+        let w = 560.;
+        let news = if self.note.is_empty() { Vec::new() } else { ui.wrap(BOLD, 14., w - 56., &self.note) };
+        let news: Vec<String> = news.into_iter().take(4).map(String::from).collect();
+        let head = 84. + if news.is_empty() { 0. } else { news.len() as f32 * 19. + 10. };
+        let h = (head + rows * ROW + 88.).min(ui.h - TOP - 34.);
+        let r = rect(ui.w * LEFT, TOP, w, h);
+        let q = page(ui, r, &self.server, &if n == 1 { "1 hero".into() } else { format!("{n} heroes") });
+        for (i, l) in news.iter().enumerate() {
+            ui.text(q.x, q.y + 12. + i as f32 * 19., BOLD, 14., Align::Left, tint(BAD, 1.), l);
         }
-        if text_button(ui, rect(r.x + w - 26.0 - 160.0, r.y + 16.0, 160.0, 40.0), if there { "Leave server" } else { "Play Online" }, !there, 1.0) {
-            wish = if there { Wish::Leave } else { Wish::Online };
-        }
-        let view = rect(r.x + 3.0, r.y + 80.0 + news, w - 6.0, h - 80.0 - news - 50.0);
-        let most = (rows * 102.0 - view.h).max(0.0);
+        let view = rect(q.x - 6., r.y + head, q.w + 12., h - head - 88.);
+        let most = (rows * ROW - view.h).max(0.);
         if view.has(ui.mouse.pos) {
-            self.scroll = (self.scroll - ui.mouse.wheel * 60.0).clamp(0.0, most);
+            self.scroll -= ui.mouse.wheel * 60.;
         }
+        self.scroll = self.scroll.clamp(0., most);
         ui.clip(view);
-        let mut y = view.y + 4.0 - self.scroll;
+        let mut y = view.y - self.scroll;
         let mut gone = None;
         for s in &self.heroes {
-            let q = rect(r.x + 26.0, y, w - 52.0, 92.0);
-            ui.fill(q, tint(PAPER2, 1.0));
-            let face = rect(q.x + 9.0, q.y + 9.0, 74.0, 74.0);
-            ui.fill(face, tint(0x6d8fb0, 1.0));
+            let q = rect(q.x, y, q.w, ROW - 10.);
+            y += ROW;
+            let (on, over) = (self.chosen == Some(s.slot), ui.over(q));
+            ui.sideways(q, tint(if on { 0x3d3b78 } else if over { 0x302f5e } else { 0x232247 }, 0.95), tint(if on { 0x2a2856 } else { 0x1b1a38 }, 0.95));
+            if on {
+                ui.frame(q, 0., 2., tint(GOLD, 0.95));
+            }
+            let face = rect(q.x + 9., q.y + 9., 72., 72.);
+            ui.fill(face.inset(-1.5), tint(GOLD, if on { 0.9 } else { 0.4 }));
+            ui.fill(face, tint(0x6d8fb0, 1.));
             let name = format!("card.{}", s.slot);
             stage.want(&name, &attired(s), "", 0, Shot2::Bust);
-            ui.picture(face, &name, [0.0, 1.0, 1.0, 0.0], [1.0; 4]);
-            ui.text(q.x + 97.0, q.y + 33.0, HEAD_F, 19.0, Align::Left, tint(INK, 1.0), &s.name);
-            ui.text(q.x + 97.0, q.y + 54.0, BODY, 13.0, Align::Left, tint(FINE, 1.0), &format!("Level {} {}", s.level(), class(s.cls()).name));
+            if ui.has_picture(&name) {
+                ui.picture(face, &name, [0., 1., 1., 0.], [1.; 4]);
+            } else {
+                ui.picture(face.inset(12.), "crest", [0., 0., 1., 1.], [1., 1., 1., 0.45]);
+            }
+            ui.text(q.x + 98., q.y + 38., HEAD_F, 22., Align::Left, tint(PAPER, 1.), &s.name);
             let at = s.word("at");
-            ui.text(q.x + 97.0, q.y + 73.0, BODY, 13.0, Align::Left, tint(FINE, 1.0), if at.is_empty() { "Lightholm" } else { at });
-            if text_button(ui, rect(q.x + q.w - 154.0, q.y + 9.0, 140.0, 44.0), if there { "Play" } else { "Singleplayer" }, true, 1.0) {
-                wish = Wish::Play(s.slot);
-            }
+            ui.text(q.x + 98., q.y + 63., BODY, 14.5, Align::Left, tint(PAPER, 0.75), &format!("Level {} {}  ·  {}", s.level(), class(s.cls()).name, if at.is_empty() { "Lightholm" } else { at }));
             let sure = self.sure == Some(s.slot);
-            let del = rect(q.x + q.w - 141.0, q.y + 57.0, 114.0, 30.0);
-            if text_button(ui, del, if sure { "Really delete?" } else { "Delete" }, false, 1.0) {
+            if on && link(ui, q.x + q.w - 18., q.y + 63., if sure { "Really delete?" } else { "Delete" }, if sure { BAD } else { PAPER }) {
                 if sure { gone = Some(s.slot) } else { self.sure = Some(s.slot) }
+            } else if ui.pressed(q) && !on {
+                (self.chosen, self.sure) = (Some(s.slot), None);
             }
-            y += 102.0;
         }
         if free {
-            let q = rect(r.x + 26.0, y, w - 52.0, 92.0);
+            let q = rect(q.x, y, q.w, ROW - 10.);
             let over = ui.over(q);
-            ui.fill(q, tint(if over { 0xf6e6bd } else { PAPER2 }, 1.0));
-            ui.fill(rect(q.x + 9.0, q.y + 9.0, 74.0, 74.0), tint(0x6d8fb0, 1.0));
-            ui.text(q.x + 46.0, q.y + 58.0, HEAD_F, 34.0, Align::Mid, tint(PAPER, 1.0), "+");
-            ui.text(q.x + 97.0, q.y + 44.0, HEAD_F, 19.0, Align::Left, tint(INK, 1.0), "New hero");
-            ui.text(q.x + 97.0, q.y + 65.0, BODY, 13.0, Align::Left, tint(FINE, 1.0), &format!("{n} of 12 places used"));
+            ui.fill(q, tint(if over { 0x302f5e } else { 0x1d1c3c }, 0.9));
+            ui.frame(q, 0., 1.5, tint(GOLD, if over { 0.9 } else { 0.25 }));
+            ui.text(q.x + 45., q.y + 60., HEAD_F, 42., Align::Mid, tint(GOLD, 1.), "+");
+            ui.text(q.x + 98., q.y + 38., HEAD_F, 22., Align::Left, tint(PAPER, 1.), "New hero");
+            ui.text(q.x + 98., q.y + 63., BODY, 14.5, Align::Left, tint(PAPER, 0.75), &if n == 0 { "Somebody has to be the first".into() } else { format!("Room for {} more", 12 - n) });
             if ui.pressed(q) {
                 self.maker = Some(Box::new(Maker::new()));
             }
         }
         ui.unclip();
-        let y = r.y + h - 44.0;
-        if text_button(ui, rect(r.x + 18.0, y, 80.0, 32.0), "Settings", false, 1.0) {
-            wish = Wish::Settings;
+        if most > 0. {
+            // there are more of them than one sees
+            let (x, long) = (r.x + r.w - 15., view.h - 10.);
+            let k = view.h / (rows * ROW);
+            ui.fill(rect(x, view.y, 3., long), tint(GOLD, 0.15));
+            ui.fill(rect(x, view.y + self.scroll / most * long * (1. - k), 3., long * k), tint(GOLD, 0.8));
         }
-        if text_button(ui, rect(r.x + w - 74.0, y, 56.0, 32.0), "Quit", false, 1.0) {
-            wish = Wish::Quit;
+        let y = r.y + h - 74.;
+        if press(ui, rect(q.x, y, 170., 50.), "Leave server", false) || input.hit.contains(&key::ESC) {
+            wish = Wish::Leave;
+        }
+        let go = rect(q.x + q.w - 230., y, 230., 50.);
+        match self.chosen {
+            Some(slot) if press(ui, go, "Play", true) || input.hit.contains(&key::ENTER) => wish = Wish::Play(slot),
+            None if press(ui, go, "Make a hero", true) || input.hit.contains(&key::ENTER) => self.maker = Some(Box::new(Maker::new())),
+            _ => {}
+        }
+        // up and down goes through them
+        let step = input.hit.contains(&key::DOWN) as i32 - input.hit.contains(&key::UP) as i32;
+        if let Some(i) = self.heroes.iter().position(|s| Some(s.slot) == self.chosen).filter(|_| step != 0) {
+            let i = (i as i32 + step).clamp(0, n as i32 - 1);
+            (self.chosen, self.sure) = (Some(self.heroes[i as usize].slot), None);
+            self.scroll = self.scroll.clamp((i as f32 + 1.) * ROW - view.h, i as f32 * ROW);
         }
         if let Some(slot) = gone {
+            // the server says when they are gone
             self.sure = None;
-            if there {
-                // the server says when they are gone
-                return Wish::Delete(slot);
-            }
-            Save::remove(slot);
-            self.heroes.retain(|s| s.slot != slot);
-            stage.forget(ui, "card.");
+            return Wish::Delete(slot);
         }
         wish
     }

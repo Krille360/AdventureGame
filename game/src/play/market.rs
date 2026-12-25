@@ -679,7 +679,7 @@ impl Play {
         let won = self.s.get("cups");
         let beaten = self.s.u("arena") as usize;
         let lessons = self.s.all("lore.").map(|l| l.1).sum::<f64>().round();
-        let cup = vec![
+        let mut cup = vec![
             row("Enter the cup", "Eight fighters, three rounds, one night", format!("50 gold · won {won}"), |p| {
                 p.s.why("enter");
                 if p.pay(50) {
@@ -698,6 +698,10 @@ impl Play {
                 p.go(Page::Bets(l[i], l[i + 1]));
             }).off(busy),
         ];
+        if self.net.is_some() {
+            // two at one keyboard is not for a server, where friends meet as themselves
+            cup.remove(1);
+        }
         let rank = l.into_iter().enumerate().map(|(i, (name, elo, w, d, lv, cls, r))| {
             row(format!("{}. {name}", i + 1), format!("{}, level {lv} · {w} wins, {d} losses", class(cls).name), format!("{}{}", elo.round(), if r.is_some() { " · Challenge" } else { " · You" }), move |p| {
                 if let Some(r) = r {

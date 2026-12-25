@@ -126,14 +126,17 @@ fn adjust(ui: &mut Ui, r: Rect, id: u64, title: &str, v: &mut f32, value: &str) 
     ui.slider(id, rect(r.x + 201., r.y + 8., r.w - 278., 20.), v, tint(RED, 1.), tint(0xcbbd9f, 1.))
 }
 pub(super) fn panel(ui: &mut Ui, w: f32, h: f32, title: &str) -> Rect {
-    let r = rect((ui.w - w) * 0.5, (ui.h - h) * 0.5, w, h);
     ui.fill(rect(0., 0., ui.w, ui.h), tint(0x161426, 0.56));
-    card(ui, r);
-    ui.fill(rect(r.x + 2., r.y + 2., w - 4., 73.), tint(INK, 1.));
-    ui.fill(rect(r.x + 3., r.y + 75., w - 6., 3.), tint(GOLD, 1.));
-    ui.text(r.x + 30., r.y + 50., HEAD_F, 30., Align::Left, tint(PAPER, 1.), title);
-    ui.text(r.x + w - 30., r.y + 46., BOLD, 14., Align::Right, tint(GOLD, 1.), "ELDORIA");
+    let r = rect((ui.w - w) * 0.5, (ui.h - h) * 0.5, w, h);
+    sheet(ui, r, title);
+    cover::crest(ui, rect(r.x + w - 86., r.y + 7., 62., 62.));
     r.inset(30.)
+}
+fn sheet(ui: &mut Ui, r: Rect, title: &str) {
+    card(ui, r);
+    ui.fill(rect(r.x + 2., r.y + 2., r.w - 4., 73.), tint(INK, 1.));
+    ui.fill(rect(r.x + 3., r.y + 75., r.w - 6., 3.), tint(GOLD, 1.));
+    ui.text(r.x + 30., r.y + 50., HEAD_F, 30., Align::Left, tint(PAPER, 1.), title);
 }
 fn pct(v: f32) -> String { format!("{:.0} %", v * 100.) }
 
@@ -155,21 +158,16 @@ impl App {
         let cancel = !fresh && (input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE));
         let ui = &mut self.ui;
         if p.open == Page::Exit {
-            let r = panel(ui, 490., 360., "Exit game?");
-            let there = p.net.is_some();
-            label(ui, r.x, r.y + 86., if there { "Leave the server and close Eldoria?" } else { "Save your progress and close Eldoria?" }, INK);
+            let r = panel(ui, 490., 310., "Exit game?");
+            label(ui, r.x, r.y + 86., "Leave the server and close Eldoria?", INK);
             label(ui, r.x, r.y + 116., self.save_note, RED);
             if button(ui, rect(r.x, r.y + 140., r.w, 48.), "Save and exit", false, true) {
                 if Self::save_game(p) { self.quit = true; } else { self.save_note = "Save failed. Your game is still open."; }
             }
-            if !there && button(ui, rect(r.x, r.y + 196., r.w, 44.), "Exit without saving", false, false) {
-                // App::end normally saves on window close. Explicit discard bypasses it.
-                self.quit = true;
-            }
-            if cancel || button(ui, rect(r.x, r.y + 252., r.w, 44.), "Cancel", true, false) { p.back(); }
+            if cancel || button(ui, rect(r.x, r.y + 200., r.w, 44.), "Cancel", true, false) { p.back(); }
             return;
         }
-        let r = panel(ui, 438., 550., if p.net.is_some() { "Online" } else { "Paused" });
+        let r = panel(ui, 438., 550., "Menu");
         ui.text(r.x, r.y + 87., HEAD_F, 20., Align::Left, tint(INK, 1.), &p.s.name);
         ui.text(r.x + r.w, r.y + 85., BOLD, 14., Align::Right, tint(MUTED, 1.), &format!("Level {}", p.s.level()));
         let row = |i: f32| rect(r.x, r.y + 111. + i * 64., r.w, 54.);
@@ -187,7 +185,7 @@ impl App {
             if Self::save_game(p) { p.quit = true; } else { self.save_note = "Unable to save right now"; }
         }
         if button(ui, rect(r.x + half + 8., r.y + 382., half, 40.), "Retire hero", false, false) { p.go(Page::Retire); }
-        let note = if self.save_note.is_empty() && p.net.is_some() { "The world goes on while you are here" } else if self.save_note.is_empty() { "Esc   /   Resume game" } else { self.save_note };
+        let note = if self.save_note.is_empty() { "The world goes on while you are here" } else { self.save_note };
         ui.text(r.x + r.w * 0.5, r.y + 466., BOLD, 15., Align::Mid, tint(MUTED, 1.), note);
     }
 pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>) -> bool {

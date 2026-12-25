@@ -12,6 +12,19 @@ pub struct Link {
     /// What ended the connection, once something has.
     pub over: Option<String>,
 }
+/// How far one has come on the way to a server.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Way {
+    /// GLic is shown who one is.
+    Who,
+    Knock,
+    /// GLic is asked for a ticket.
+    Ticket,
+    /// The server asks GLic about the ticket.
+    Door,
+    /// One is let in, and is told of the heroes one has there.
+    Heroes,
+}
 /// What one needs to be let in: an account at GLic, and what the server itself asks for.
 #[derive(Clone, Debug, Default)]
 pub struct Pass {
@@ -72,7 +85,9 @@ fn genuine(home: &str, id: &str, product: &str, to: &str, l: &[std::net::SocketA
 }
 impl Link {
     /// Goes to a server and asks to be let in. This can take several seconds: call it from a thread of its own.
-    pub fn open(to: &str, pass: &Pass) -> Result<(Link, Welcome), No> {
+    /// `tell` hears how far one has come.
+    pub fn open(to: &str, pass: &Pass, tell: &dyn Fn(Way)) -> Result<(Link, Welcome), No> {
+        tell(Way::Knock);
         let to = address(to);
         let l: Vec<_> = to.to_socket_addrs().map_err(|_| format!("There is no server called {to}."))?.collect();
         let s = l.iter().find_map(|a| TcpStream::connect_timeout(a, Duration::from_secs(6)).ok());
@@ -98,10 +113,12 @@ impl Link {
             if locked && pass.door.is_empty() {
                 return Err("This server asks for a password of its own.".to_string().into());
             }
+            tell(Way::Ticket);
             genuine(&pass.home, &id, &product, &to, &l)?;
             ticket = glic::ticket(&pass.home, &pass.access, &id, &nonce).map_err(|e| if e.http == 401 { No::Stranger } else { No::Because(e.text) })?;
         }
         let door = if locked { door(&pass.door, &salt).to_vec() } else { Vec::new() };
+        tell(Way::Door);
         write(&mut s, &Say::Login { ticket, nonce: nonce.clone(), door, build: build().into() }).map_err(fail)?;
         let mut w = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
             Hear::Welcome { tag, server, motd, pvp, receipt } => {
@@ -111,6 +128,7 @@ impl Link {
             Hear::Refused { why } => return Err(why.into()),
             _ => return Err(riddles()),
         };
+        tell(Way::Heroes);
         loop {
             match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
                 Hear::Hero { slot, text } => w.heroes.push((slot, text)),

@@ -447,18 +447,18 @@ mod tests {
         let dir = store::scratch("meet");
         let (at, g) = open(Config { password: "p".into(), dir: dir.clone(), ..Default::default() });
         let anna = pass(&g, "Anna");
-        assert_eq!(why(Link::open(&at, &Pass { door: "q".into(), ..anna.clone() })), "That is not the server's password.");
-        assert!(why(Link::open(&at, &Pass { door: String::new(), ..anna.clone() })).contains("password of its own"));
+        assert_eq!(why(Link::open(&at, &Pass { door: "q".into(), ..anna.clone() }, &|_| {})), "That is not the server's password.");
+        assert!(why(Link::open(&at, &Pass { door: String::new(), ..anna.clone() }, &|_| {})).contains("password of its own"));
         // whoever is not logged in at GLic gets no ticket
-        assert_eq!(why(Link::open(&at, &Pass { access: "made.up".into(), ..anna.clone() })), "stranger");
-        let (mut a, w) = Link::open(&at, &anna).map_err(|e| format!("{e:?}")).unwrap();
+        assert_eq!(why(Link::open(&at, &Pass { access: "made.up".into(), ..anna.clone() }, &|_| {})), "stranger");
+        let (mut a, w) = Link::open(&at, &anna, &|_| {}).map_err(|e| format!("{e:?}")).unwrap();
         assert_eq!((w.tag.as_str(), w.pvp, w.vouched, w.heroes.len()), ("Anna", false, true, 0));
         let text = "eldoria 11\nname Mira\n".to_string() + &"# x 1\n".repeat(30_000);
         a.say(Say::Make { text: text.clone() });
         until(&mut a, |m| matches!(m, Hear::Hero { slot: 0, .. }));
         a.say(Say::Enter { slot: 0, card: card("Mira") });
         until(&mut a, |m| matches!(m, Hear::Entered { .. }));
-        let (mut b, _) = Link::open(&at, &pass(&g, "Bo")).map_err(|e| format!("{e:?}")).unwrap();
+        let (mut b, _) = Link::open(&at, &pass(&g, "Bo"), &|_| {}).map_err(|e| format!("{e:?}")).unwrap();
         b.say(Say::Make { text: "eldoria 11\nname Kai\n".into() });
         b.say(Say::Enter { slot: 0, card: card("Kai") });
         let Hear::Entered { you, .. } = until(&mut b, |m| matches!(m, Hear::Entered { .. })) else { panic!() };
@@ -472,14 +472,14 @@ mod tests {
         a.say(Say::Quit { text: "eldoria 11\nname Mira\n# gold 7\n# food 7\n".into() });
         until(&mut a, |m| *m == Hear::Saved { ok: true });
         drop(a);
-        let (_a, w) = Link::open(&at, &pass(&g, "Anna")).map_err(|e| format!("{e:?}")).unwrap();
+        let (_a, w) = Link::open(&at, &pass(&g, "Anna"), &|_| {}).map_err(|e| format!("{e:?}")).unwrap();
         let (0, t) = &w.heroes[0] else { panic!() };
         assert!(t.contains("# food 7") && t.contains("# gold 60"), "{t}");
         // an account without a licence gets a ticket, but it opens nothing
         let cid = pass(&g, "Cid");
         let who = wire::glic::who(&wire::glic::peek(&cid.access).unwrap()).0.unwrap();
         g.state.lock().unwrap().unlicensed.insert(who);
-        assert!(why(Link::open(&at, &cid)).contains("no licence"));
+        assert!(why(Link::open(&at, &cid, &|_| {})).contains("no licence"));
         // every line about a player says who it is
         let l: Vec<String> = desk::lines(0).into_iter().map(|l| l.1).collect();
         for t in ["[Anna] has come here for the first time", "[Anna] has a new hero: Mira", "[Anna] Mira has arrived", "[Bo] <Kai> hej", "[Bo] Kai has left", "[Anna] has come in from"] {
@@ -499,7 +499,7 @@ mod tests {
         assert_eq!((p.register("a@b.se", "Åke", "hemligt!"), p.tag()), (Ok(true), Some("Åke".into())));
         drop(p);
         let (p, q) = (game(), game());
-        assert_eq!(p.enter(&at, "").map_err(|e| format!("{e:?}")).unwrap().1.tag, "Åke");
+        assert_eq!(p.enter(&at, "", &|_| {}).map_err(|e| format!("{e:?}")).unwrap().1.tag, "Åke");
         // two games at once each make what the other one has worthless, but both find the new one
         assert!(q.access(false).is_ok() && p.access(true).is_ok() && q.access(true).is_ok());
         // GLic out of reach is no reason to forget anybody
@@ -536,7 +536,7 @@ mod tests {
             let mut s = TcpStream::connect(&at).unwrap();
             let _ = s.write_all(b);
         }
-        let (mut a, _) = Link::open(&at, &pass(&g, "anna")).map_err(|e| format!("{e:?}")).unwrap();
+        let (mut a, _) = Link::open(&at, &pass(&g, "anna"), &|_| {}).map_err(|e| format!("{e:?}")).unwrap();
         a.say(Say::Ping { t: 3 });
         until(&mut a, |m| *m == Hear::Pong { t: 3 });
     }

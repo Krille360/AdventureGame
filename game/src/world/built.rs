@@ -361,7 +361,7 @@ fn rounded(b: &mut Builder, prof: &[(f32, f32)], sides: usize, c: Rgb, m: u8) {
     }
 }
 /// Builds shapes into the squares they stand in.
-fn pieces(h: Heap, cells: &mut Cells) -> Vec<Still> {
+fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
     let Heap { kind, tint, place, turn, size } = h;
     let n = kind.len();
     // Only curved pieces have duplicate geometry. Keep boxes and boards shared.
@@ -402,6 +402,9 @@ fn pieces(h: Heap, cells: &mut Cells) -> Vec<Still> {
     let bells = sides.map(|n| Form::prism(0.33, 0.5, n));
     let fine = |r: f32| -> usize { if r < 0.16 { 0 } else if r < 0.5 { 1 } else if r < 1.6 { 2 } else if r < 4.0 { 3 } else { 4 } };
     for i in 0..n {
+        if i % 256 == 0 {
+            tell(i as f32 / n as f32);
+        }
         let (k, lit) = (kind[i] >> 1, kind[i] & 1 == 1);
         let (p, s, c) = (place[i], size[i], tint[i]);
         let q = turn[i];
@@ -482,7 +485,7 @@ pub fn read_parts(f: &mut Bin, keep: bool) -> Vec<Still> {
         return Vec::new();
     }
     let mut cells = Cells::new();
-    let mut parts = pieces(h, &mut cells);
+    let mut parts = pieces(h, &mut cells, &mut |_| {});
     parts.extend(stills(cells));
     parts
 }
@@ -494,7 +497,8 @@ impl Built {
     pub fn row(&self, k: &str) -> Vec<Spot> {
         (0..).map_while(|i| self.spots.get(&format!("{k}.{i}")).copied()).collect()
     }
-    pub fn new(title: &Font, plain: &Font) -> Built {
+    /// `tell` hears how much of it is done, from 0 to 1.
+    pub fn new(title: &Font, plain: &Font, tell: &mut dyn FnMut(f32)) -> Built {
         let mut f = Bin::new(include_bytes!("../../assets/world.bin"));
         let mut cells = Cells::new();
         let mut heap = heap(&mut f);
@@ -508,6 +512,7 @@ impl Built {
             b.next();
             spire.put(b, v3(v[0], v[1], v[2]), Quat::ID, v3(v[3], v[4], v[3]), c, mat::ROOF);
         }
+        tell(0.02);
         // flags on their poles
         let mut cloth = Cells::new();
         for (v, c) in f.list(|f| (f.floats::<5>(), f.rgb())) {
@@ -588,8 +593,10 @@ impl Built {
         }
         clear_doorways(&mut heap, &mut solids, &mut lamps, &porches, &doors, &mut spots);
         pave(&heap, &mut solids);
+        tell(0.04);
         let laid = lay_out(&mut heap);
-        let mut still = pieces(heap, &mut cells);
+        tell(0.14);
+        let mut still = pieces(heap, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
         still.extend(laid);
         for (k, x, y, z) in [("guild.board", -19.2, 0.0, 51.38), ("throne.leon", 5.4, 0.0, -143.0)] {
             spots.insert(k.to_string(), Spot { pos: v3(x, y, z), yaw: 0.0, r: 0.0 });
@@ -624,7 +631,7 @@ impl Built {
         b.lathe(Vec3::ZERO, &[(0.6, 0.0), (9.0, 90.0)], 16, hex(0xffe9a8), mat::GLOW);
         b.pop();
         let ray = b.upload();
-        let (paint, signs, hangs) = painted(title, plain, signs, hangs);
+        let (paint, signs, hangs) = painted(title, plain, signs, hangs, &mut |k| tell(0.36 + 0.64 * k));
         Built { still, solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails, beam, ray, basins, pools, signs, paint, hangs }
     }
 }
@@ -923,7 +930,7 @@ fn fountain(b: &mut Builder, v: [f32; 8], bowls: &[[f32; 4]], jets: &[[f32; 6]])
 type Hang = (String, [f32; 4], Rgb);
 /// Paints every sign in the world on one sheet and hangs them up.
 #[allow(clippy::type_complexity)]
-fn painted(title: &Font, plain: &Font, signs: Vec<(String, String, [f32; 6])>, hangs: Vec<Hang>) -> (gl::Texture, Vec<(gl::Mesh, Vec3, f32)>, Vec<(Vec3, f32, gl::Mesh)>) {
+fn painted(title: &Font, plain: &Font, signs: Vec<(String, String, [f32; 6])>, hangs: Vec<Hang>, tell: &mut dyn FnMut(f32)) -> (gl::Texture, Vec<(gl::Mesh, Vec3, f32)>, Vec<(Vec3, f32, gl::Mesh)>) {
     const W: usize = 2048;
     let width = 512usize;
     let mut done: Vec<(String, u32, [f32; 4])> = Vec::new();
@@ -942,7 +949,8 @@ fn painted(title: &Font, plain: &Font, signs: Vec<(String, String, [f32; 6])>, h
         y += h;
     }
     let mut c = Canvas::new(W, 2048);
-    for (t, key, r) in &done {
+    for (i, (t, key, r)) in done.iter().enumerate() {
+        tell(i as f32 / done.len() as f32);
         let sub = &signs.iter().find(|s| s.0 == *t && (s.2[5] / s.2[4] * 1000.0) as u32 == *key).unwrap().1;
         c.origin = [r[0], r[1]];
         let (w, h) = (r[2], r[3]);

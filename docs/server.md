@@ -60,7 +60,7 @@ If a server from an older egg says that it needs a token, make one and reinstall
 
 ## Join it
 
-Choose **Play Online** on the title page and log in with your GLic account, the same as in the launcher, or make a **New account** there. This is asked for once: the computer remembers who you are until you press **Log out**. Your password is not written down anywhere.
+Press **Play** on the title page and log in with your GLic account, the same as in the launcher, or make a **New account** there. This is asked for once: the computer remembers who you are until you press **Log out**. Your password is not written down anywhere.
 
 Then choose a server from the list, or write the address of another one: `127.0.0.1` on the same computer, the computer's address on the same network (`192.168.…`), or a public address or domain name. Add `:port` if it is not 4747. **Server password** is only for servers that have one.
 
@@ -70,11 +70,9 @@ In the game, **Enter** opens the chat and **Tab** shows who is there. Walk up to
 
 ## Heroes live on the server
 
-An online hero is kept by the server and not on the player's computer. Log in on any computer and the hero stands where you left it, with everything it owns. An account has room for twelve heroes, and no two heroes on a server share a name.
+A hero is kept by the server and not on the player's computer. Log in on any computer and the hero stands where you left it, with everything it owns. An account has room for twelve heroes, and no two heroes on a server share a name.
 
-Heroes you play alone still lie on your own computer, under **Singleplayer** on the title page. They cannot be taken to a server, and online heroes cannot be played alone.
-
-The game tells the server about the hero every few seconds and when it leaves. If the game, the connection or the server fails, a few seconds are lost at most. Death is as final as when playing alone: the server crosses the hero out and writes down how they fell.
+The game tells the server about the hero every few seconds and when it leaves. If the game, the connection or the server fails, a few seconds are lost at most. Death is final: the server crosses the hero out and writes down how they fell.
 
 ## Settings
 
@@ -202,7 +200,7 @@ WantedBy=multi-user.target
 - **Shops:** the goods on the shelves, what is sold out, and when somebody has died and the shop is closed.
 - **Your own shop:** a room that somebody has rented is theirs. Others can walk in, see how it is furnished and buy what lies there, even while the owner is away. The landlord comes at every dawn and takes the rent, first from the till and then from the purse. After three days without it the locks are changed, and the goods go back in the tenant's bag. Townsfolk only come, and rent is only due, on days when the tenant is in the world. A tenant who stays away for two weeks loses the lease and gets everything in the shop back.
 - **The quest board:** the same notes for everybody. A contract somebody takes is gone from the board, and a party sees what its members are doing.
-- **Chests, coffers, ore, trees, stones and herbs:** taken once, by whoever comes first. Those who stand within 25 metres of a chest that is opened have a share of what is in it. Everything grows back or is filled on the days it would when playing alone.
+- **Chests, coffers, ore, trees, stones and herbs:** taken once, by whoever comes first. Those who stand within 25 metres of a chest that is opened have a share of what is in it. Everything grows back or is filled again after some days.
 - **The other adventurers of the Guild:** where they are, their levels, their standing in the arena and whether they live.
 - **The arena:** one bout at a time in the ring, and others can watch.
 - **The hour, the weather and the chat.**

@@ -310,16 +310,6 @@ impl Save {
     fn file(slot: u32) -> std::path::PathBuf {
         platform::data_dir().join(format!("hero{slot}.txt"))
     }
-    /// All heroes that live here.
-    pub fn heroes() -> Vec<Save> {
-        (0..12).filter_map(|i| std::fs::read_to_string(Save::file(i)).ok().map(|t| Save { slot: i, ..Save::parse(&t) })).collect()
-    }
-    pub fn remove(slot: u32) {
-        let _ = std::fs::remove_file(Save::file(slot));
-    }
-    pub fn free_slot() -> Option<u32> {
-        (0..12).find(|i| !Save::file(*i).exists())
-    }
     pub fn write(&self) -> bool {
         if let Some(a) = &self.away {
             a.due.set(true);

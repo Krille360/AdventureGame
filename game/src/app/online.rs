@@ -2,13 +2,13 @@
 //! there.
 use super::*;
 use crate::play::online::{card as calling, Arrival, Online};
-use lobby::{INK, PAPER2, RED};
-use settings::{button, label, panel};
+use lobby::{press, BAD, GOLD, LEFT, PAPER, TOP};
+use settings::label;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use wire::glic::{self, Official};
-use wire::link::{Link, No, Welcome};
+use wire::link::{Link, No, Way, Welcome};
 use wire::purse::Purse;
 use wire::{Hear, Say};
 
@@ -20,7 +20,7 @@ const PASS: usize = 2;
 const ADDRESS: usize = 3;
 const DOOR: usize = 4;
 /// Servers that are shown at once.
-const ROWS: usize = 4;
+const ROWS: usize = 3;
 const LATER: &str = "The same account as in the launcher. This computer remembers you until you log out.";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -52,6 +52,11 @@ pub(super) struct Join {
     last: String,
     note: String,
     wait: Option<Receiver<Did>>,
+    /// What came of it, while one is still being told about the way there.
+    done: Option<Did>,
+    /// How far one has come on the way to a server, and what that is called.
+    way: Arc<Mutex<Way>>,
+    to: String,
 }
 /// A server one is logged in on. While one plays, the line to it is with the game.
 pub(super) struct Host {
@@ -64,6 +69,11 @@ pub(super) struct Host {
 }
 fn file() -> std::path::PathBuf {
     data_dir().join("online.txt")
+}
+impl Host {
+    pub(super) fn name(&self) -> &str {
+        &self.w.server
+    }
 }
 /// Who is logged in on this computer.
 pub(super) fn purse() -> Arc<Purse> {
@@ -81,18 +91,19 @@ fn away<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Option<Rec
 }
 /// A line to write on. Says whether it was clicked.
 fn line(ui: &mut Ui, q: Rect, t: &str, hint: &str, on: bool, blink: bool) -> bool {
-    ui.fill(q, tint(if on { 0x4f86b8 } else { INK }, 1.0));
-    ui.fill(q.inset(2.), tint(PAPER2, 1.0));
+    let over = ui.over(q);
+    ui.fill(q, tint(0x090a1a, 0.85));
+    ui.frame(q, 0., if on { 2. } else { 1.5 }, tint(if on { 0x4fdcf5 } else { GOLD }, if on || over { 0.9 } else { 0.35 }));
     if t.is_empty() && !on {
-        ui.text(q.x + 12., q.y + 24., BODY, 15., Align::Left, tint(INK, 0.45), hint);
+        ui.text(q.x + 14., q.y + 26., BODY, 15., Align::Left, tint(PAPER, 0.45), hint);
     }
     let mut from = 0;
     while ui.width(BODY, 16., &t[from..]) > q.w - 30. {
         from += t[from..].chars().next().map_or(1, char::len_utf8);
     }
-    let w = ui.text(q.x + 12., q.y + 24., BODY, 16., Align::Left, tint(INK, 1.0), &t[from..]);
+    let w = ui.text(q.x + 14., q.y + 26., BODY, 16., Align::Left, tint(PAPER, 1.0), &t[from..]);
     if on && blink {
-        ui.fill(rect(q.x + 13. + w, q.y + 8., 1.5, 20.), tint(INK, 1.0));
+        ui.fill(rect(q.x + 16. + w, q.y + 10., 1.5, 20.), tint(PAPER, 1.0));
     }
     ui.pressed(q)
 }
@@ -102,7 +113,7 @@ impl Join {
         let t = std::fs::read_to_string(file()).unwrap_or_default();
         let mut l = t.lines().map(|t| wire::clean(t, 100));
         let (mail, last, address) = (l.next().unwrap_or_default(), l.next().unwrap_or_default(), l.next().unwrap_or_default());
-        let mut j = Join { step: Step::Login, field: if mail.is_empty() { MAIL } else { PASS }, lines: [mail, String::new(), String::new(), address, String::new()], list: Vec::new(), find: None, chosen: None, scroll: 0, last, note: String::new(), wait: None };
+        let mut j = Join { step: Step::Login, field: if mail.is_empty() { MAIL } else { PASS }, lines: [mail, String::new(), String::new(), address, String::new()], list: Vec::new(), find: None, chosen: None, scroll: 0, last, note: String::new(), wait: None, done: None, way: Arc::new(Mutex::new(Way::Who)), to: String::new() };
         if purse.tag().is_some() {
             j.servers(purse);
             // what shows who one is gets old, and a new one is ready when one has chosen where to go
@@ -165,7 +176,10 @@ impl Join {
                 let one = self.chosen.and_then(|i| self.list.get(i));
                 self.last = one.map_or(l[ADDRESS].clone(), |s| s.id.clone());
                 let (to, door) = (one.map_or(l[ADDRESS].clone(), |s| s.host.clone()), self.lines[DOOR].clone());
-                away(move || match p.enter(&to, &door) {
+                self.to = one.map_or(to.clone(), |s| s.name.clone());
+                self.way = Arc::new(Mutex::new(Way::Who));
+                let way = self.way.clone();
+                away(move || match p.enter(&to, &door, &|w| *way.lock().unwrap() = w) {
                     Ok(t) => Did::There(Box::new(t)),
                     Err(No::Because(t)) => Did::No(t),
                     Err(No::Stranger) => Did::No("Log in again.".into()),
@@ -176,7 +190,7 @@ impl Join {
 }
 impl App {
     /// Draws the pages before a server, and answers. Gives nothing when one goes back or is let in.
-    pub(super) fn join(&mut self, mut j: Join, input: &Input) -> Option<Join> {
+    pub(super) fn join(&mut self, mut j: Join, input: &Input, dt: f32) -> Option<Join> {
         if let Some(l) = j.find.as_ref().and_then(|f| f.try_recv().ok()) {
             j.found(l);
         }
@@ -184,7 +198,21 @@ impl App {
             None | Some(Err(TryRecvError::Empty)) => {}
             Some(r) => {
                 j.wait = None;
-                match r.unwrap_or_else(|_| Did::No("Something went wrong on the way.".into())) {
+                j.done = Some(r.unwrap_or_else(|_| Did::No("Something went wrong on the way.".into())));
+            }
+        }
+        // the way to a server has a page of its own
+        if j.step == Step::Servers && (j.wait.is_some() || j.done.is_some() && !self.waited()) {
+            if self.travel(&j, input, dt) {
+                // whatever comes of it now, nobody waits for it
+                (j.wait, j.done) = (None, None);
+            }
+            return Some(j);
+        }
+        match j.done.take() {
+            None => {}
+            Some(d) => {
+                match d {
                     Did::In => {
                         j.lines[PASS].clear();
                         j.remember();
@@ -214,61 +242,68 @@ impl App {
         let there = j.step == Step::Servers;
         let blink = (self.time * 2.0).fract() < 0.5;
         let ui = &mut self.ui;
-        let r = panel(ui, 540., if there { 700. } else { 560. }, match j.step { Step::Login => "Log in", Step::New => "New account", Step::Servers => "Play Online" });
-        let mut y = r.y + 66.;
+        let rows = j.list.len().clamp(1, ROWS) as f32;
+        let (title, h) = match j.step { Step::Login => ("Log in", 440.), Step::New => ("New account", 512.), Step::Servers => ("Choose a server", 446. + rows * 58.) };
+        let tag = self.purse.tag().unwrap_or_default();
+        let r = lobby::page(ui, rect(ui.w * LEFT, TOP, 560., h), title, "");
+        let mut y = r.y;
         let mut out = false;
         if there {
-            label(ui, r.x, y + 20., &format!("You are {}", self.purse.tag().unwrap_or_default()), INK);
-            out = button(ui, rect(r.x + r.w - 110., y, 110., 32.), "Log out", false, false) && !busy;
-            y += 46.;
-            let q = rect(r.x, y, r.w, ROWS as f32 * 50. - 6.);
+            // beside the name of the page
+            let end = r.x + r.w;
+            out = lobby::link(ui, end, y - 38., "Log out", GOLD) && !busy;
+            let w = ui.width(BOLD, 14., "Log out");
+            ui.text(end - w - 16., y - 38., BODY, 15., Align::Right, tint(PAPER, 0.9), &tag);
+            y += 8.;
+            let q = rect(r.x, y, r.w, rows * 58. - 8.);
             if q.has(ui.mouse.pos) && ui.mouse.wheel != 0. {
                 let most = j.list.len().saturating_sub(ROWS);
                 j.scroll = if ui.mouse.wheel > 0. { j.scroll.saturating_sub(1) } else { (j.scroll + 1).min(most) };
             }
             if j.list.is_empty() {
-                let t = if j.find.is_some() { "Asking GLic which servers there are…" } else { "GLic knows of no servers just now. Write the address of one." };
-                ui.fill(q, tint(PAPER2, 1.0));
-                ui.text(q.x + q.w * 0.5, q.y + q.h * 0.5 + 5., BODY, 15., Align::Mid, tint(INK, 0.7), t);
+                let t = if j.find.is_some() { "Asking GLic which servers there are…" } else { "No official servers just now. Write the address of one." };
+                ui.fill(q, tint(0x232247, 0.8));
+                ui.text(q.x + q.w * 0.5, q.y + q.h * 0.5 + 5., BODY, 15., Align::Mid, tint(PAPER, 0.8), t);
             }
             for (i, s) in j.list.iter().enumerate().skip(j.scroll).take(ROWS) {
-                let q = rect(q.x, q.y + (i - j.scroll) as f32 * 50., q.w, 44.);
-                let on = j.chosen == Some(i);
-                let c = if on { lobby::PAPER } else { INK };
-                let over = ui.over(q);
-                ui.fill(q, tint(if on { INK } else if over { 0xf6e6bd } else { PAPER2 }, 1.0));
-                ui.text(q.x + 14., q.y + 28., HEAD_F, 17., Align::Left, tint(c, 1.0), &s.name);
-                ui.text(q.x + q.w - 14., q.y + 27., BODY, 13., Align::Right, tint(c, 0.75), &s.host);
+                let q = rect(q.x, q.y + (i - j.scroll) as f32 * 58., q.w, 50.);
+                let (on, over) = (j.chosen == Some(i), ui.over(q));
+                ui.sideways(q, tint(if on { 0x3d3b78 } else if over { 0x302f5e } else { 0x232247 }, 0.95), tint(if on { 0x2a2856 } else { 0x1b1a38 }, 0.95));
+                if on {
+                    ui.frame(q, 0., 2., tint(GOLD, 0.95));
+                    lobby::gem(ui, q.x + 22., q.y + 25., 9., 1.);
+                }
+                ui.text(q.x + 42., q.y + 32., HEAD_F, 19., Align::Left, tint(PAPER, 1.0), &s.name);
+                ui.text(q.x + q.w - 16., q.y + 31., BODY, 13., Align::Right, tint(PAPER, 0.65), &s.host);
                 if ui.pressed(q) && !busy {
                     j.chosen = Some(i);
                 }
             }
-            y += ROWS as f32 * 50. + 4.;
+            y += rows * 58. + 4.;
         }
         for i in j.shown() {
             let (name, hint) = FIELDS[*i];
-            label(ui, r.x, y + 16., if *i == ADDRESS && !j.list.is_empty() { "Another server" } else { name }, RED);
+            label(ui, r.x, y + 16., if *i == ADDRESS && !j.list.is_empty() { "Another server" } else { name }, GOLD);
             let t = if matches!(*i, PASS | DOOR) { "•".repeat(j.lines[*i].chars().count()) } else { j.lines[*i].clone() };
             let hint = if *i == PASS && j.step == Step::New { "at least 8 letters" } else { hint };
             // the line with the address is only lit when it is the one that counts
             let on = j.field == *i && !busy && (*i != ADDRESS || j.chosen.is_none());
-            if line(ui, rect(r.x, y + 24., r.w, 36.), &t, hint, on, blink) && !busy {
+            if line(ui, rect(r.x, y + 24., r.w, 40.), &t, hint, on, blink) && !busy {
                 j.field = *i;
                 if *i == ADDRESS {
                     j.chosen = None;
                 }
             }
-            y += 70.;
+            y += 76.;
         }
-        let says = match (busy, there) { (true, true) => "Knocking…", (true, false) => "Asking GLic…", _ if !j.note.is_empty() => &j.note, (_, true) => "Your heroes are kept on the server.", _ => LATER };
+        let says = match (busy, there) { (true, _) => "Asking GLic…", _ if !j.note.is_empty() => &j.note, (_, true) => "Your heroes are kept on the server.", _ => LATER };
         let bad = !busy && !j.note.is_empty();
         for (i, l) in ui.wrap(BOLD, 14., r.w, says).iter().take(5).enumerate() {
-            ui.text(r.x, y + 24. + i as f32 * 19., BOLD, 14., Align::Left, tint(if bad { RED } else { INK }, 1.0), l);
+            ui.text(r.x, y + 20. + i as f32 * 19., BOLD, 14., Align::Left, tint(if bad { BAD } else { PAPER }, if bad { 1.0 } else { 0.8 }), l);
         }
-        let third = (r.w - 20.) / 3.;
-        let foot = r.y + r.h - 52.;
-        let at = |i: f32| rect(r.x + i * (third + 10.), foot, third, 52.);
-        if button(ui, at(0.), if busy { "Cancel" } else { "Back" }, false, false) || input.hit.contains(&key::ESC) {
+        let foot = r.y + r.h - 50.;
+        let button = |ui: &mut Ui, x: f32, w: f32, t: &str, main: bool| press(ui, rect(r.x + x, foot, w, 50.), t, main);
+        if button(ui, 0., 130., if busy { "Cancel" } else { "Back" }, false) || input.hit.contains(&key::ESC) {
             if !busy {
                 return None;
             }
@@ -277,15 +312,13 @@ impl App {
             return Some(j);
         }
         let other = match j.step { Step::Login => "New account", Step::New => "I have one", Step::Servers => "" };
-        let swap = !busy && !other.is_empty() && button(ui, at(1.), other, false, false);
-        let go = !busy && (button(ui, at(2.), match j.step { Step::Login => "Log in", Step::New => "Make it", Step::Servers => "Connect" }, false, true) | input.hit.contains(&key::ENTER));
+        let swap = !busy && !other.is_empty() && button(ui, 142., 166., other, false);
+        let go = !busy && (button(ui, r.w - 184., 184., match j.step { Step::Login => "Log in", Step::New => "Make account", Step::Servers => "Join" }, true) | input.hit.contains(&key::ENTER));
         if busy {
             return Some(j);
         }
         if out {
-            let p = self.purse.clone();
-            std::thread::spawn(move || p.logout());
-            // gone from here at once, whenever GLic hears of it
+            self.log_out();
             return Some(Join { step: Step::Login, field: PASS, note: String::new(), ..j });
         }
         if swap {
@@ -321,23 +354,66 @@ impl App {
         Some(j)
     }
 
+    /// One is gone from here at once, whenever GLic hears of it.
+    pub(super) fn log_out(&mut self) {
+        let p = self.purse.clone();
+        std::thread::spawn(move || p.logout());
+        self.lobby.note.clear();
+    }
+    /// The page one sees on the way to a server. Gives whether one has thought better of it.
+    fn travel(&mut self, j: &Join, input: &Input, dt: f32) -> bool {
+        let way = *j.way.lock().unwrap();
+        let (note, done) = match (way, &j.done) {
+            (_, Some(Did::There(_))) => ("The gates are open", 1.),
+            (Way::Who, _) => ("Showing GLic who you are", 0.1),
+            (Way::Knock, _) => ("Knocking on the gates", 0.3),
+            (Way::Ticket, _) => ("Fetching a ticket from GLic", 0.5),
+            (Way::Door, _) => ("The guards look at your ticket", 0.7),
+            (Way::Heroes, _) => ("Calling for your heroes", 0.9),
+        };
+        self.wait(&cover::Wait { to: "Joining server".into(), head: j.to.clone(), note: note.into(), face: None, done }, dt);
+        let ui = &mut self.ui;
+        press(ui, rect(ui.w * (1. - LEFT) - 140., ui.h - 190., 140., 46.), "Cancel", false) || input.hit.contains(&key::ESC)
+    }
+
     // ---------- on a server ----------
+    /// The page one sees from the moment one has chosen a hero until the server has let them into the world. Gives
+    /// whether one is on the way there.
+    pub(super) fn crossing(&mut self, dt: f32) -> bool {
+        let Some(h) = &self.host else { return false };
+        let (slot, look, head, note, done) = match (&h.mirror, &h.going) {
+            (Some(m), _) => {
+                let s = m.done(0);
+                (u32::MAX, lobby::attired(&s), s.name, "Telling the server about your new hero", 0.2)
+            }
+            (_, Some((slot, a))) => {
+                let Some(s) = self.lobby.heroes.iter().find(|s| s.slot == *slot) else { return false };
+                let (note, done) = if a.numbers.is_empty() { ("Asking to be let in", 0.4) } else { ("Hearing what has happened in the world", 0.6) };
+                (*slot, lobby::attired(s), s.name.clone(), note, done)
+            }
+            _ => return false,
+        };
+        let to = h.w.server.clone();
+        let m = cover::Wait { to, head, note: note.into(), face: Some(self.portrait(slot, &look)), done };
+        self.wait(&m, dt);
+        true
+    }
     /// One is let in: from now on the heroes on the page are those that are kept there.
     pub(super) fn arrive_at(&mut self, link: Link, w: Welcome) {
         self.stage.forget(&mut self.ui, "card.");
-        self.lobby = Lobby::of(w.heroes.iter().map(|(i, t)| kept(*i, t)).collect(), Some(w.server.clone()));
+        self.lobby = Lobby::of(w.heroes.iter().map(|(i, t)| kept(*i, t)).collect(), w.server.clone());
         if !w.vouched {
             self.lobby.note = "This server has not shown that GLic knows it. Only play here if you trust whoever runs it.".into();
         }
         self.host = Some(Host { link: Some(link), w, going: None, mirror: None });
     }
-    /// Back to the heroes on this computer.
+    /// Back to the first page.
     pub(super) fn go_home(&mut self, why: String) {
         self.host = None;
         self.entering = None;
         self.online = None;
         self.stage.forget(&mut self.ui, "card.");
-        self.lobby = Lobby::new();
+        self.lobby = Lobby::default();
         self.lobby.note = why;
     }
     fn tell_host(&mut self, m: Say) {
@@ -381,15 +457,14 @@ impl App {
                     let s = kept(slot, &text);
                     let new = h.mirror.take_if(|m| m.name.trim() == s.name).is_some();
                     self.lobby.note.clear();
-                    self.lobby.heroes.retain(|q| q.slot != s.slot);
-                    self.lobby.heroes.insert(0, s);
+                    self.lobby.put(s);
                     self.stage.forget(&mut self.ui, "card.");
                     if new {
                         self.enter_there(slot as u32);
                     }
                 }
                 Hear::Gone { slot } => {
-                    self.lobby.heroes.retain(|s| s.slot != slot as u32);
+                    self.lobby.gone(slot as u32);
                     self.stage.forget(&mut self.ui, "card.");
                 }
                 Hear::Sorry { why } => {
@@ -449,7 +524,7 @@ impl App {
         }
         h.link = Some(link);
     }
-    /// Where one comes out of the game: among one's heroes on the server, or on this computer.
+    /// Where one comes out of the game: among one's heroes on the server, or on the first page if there is no server any more.
     pub(super) fn come_back(&mut self) {
         let why = std::mem::take(&mut self.farewell);
         match self.host.take() {
@@ -466,7 +541,7 @@ impl App {
         if self.purse.tag().as_deref() != Some(account) && self.purse.login(&mail, &word).is_err() {
             assert!(self.purse.register(&mail, account, &word).unwrap(), "the account has to be confirmed");
         }
-        let (mut link, mut w) = self.purse.enter(to, door).unwrap_or_else(|e| panic!("not let in: {e:?}"));
+        let (mut link, mut w) = self.purse.enter(to, door, &|_| {}).unwrap_or_else(|e| panic!("not let in: {e:?}"));
         let named = |w: &Welcome| w.heroes.iter().find(|h| kept(h.0, &h.1).name == name).map(|h| h.0);
         if named(&w).is_none() {
             let mut s = Save::fresh(name, cls, people);

@@ -64,8 +64,9 @@ pub struct World {
     pub ways: nav::Ways,
 }
 impl World {
-    pub fn new(title: &font::Font, plain: &font::Font) -> World {
-        let mut built = Built::new(title, plain);
+    /// `tell` hears how much of it is done, from 0 to 1.
+    pub fn new(title: &font::Font, plain: &font::Font, tell: &mut dyn FnMut(f32)) -> World {
+        let mut built = Built::new(title, plain, tell);
         let mut solids = std::mem::take(&mut built.solids);
         for c in &CHESTS {
             solids.block(Block { x: c[0], z: c[1], a: 0.6, b: 0.5, h: 1.0, round: false });

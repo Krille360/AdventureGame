@@ -4,12 +4,12 @@
 #[allow(non_snake_case)]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{audio_thread, Window};
+pub use linux::{audio_thread, introduce, Window};
 #[cfg(windows)]
 #[allow(non_snake_case)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{audio_thread, Window};
+pub use windows::{audio_thread, has_icon, introduce, Window};
 
 /// Keys by their place on the keyboard, so WASD sits right on every layout.
 /// The numbers are the scan codes that both Windows and Linux use.
@@ -83,13 +83,17 @@ fn fit(w: u32, h: u32, sw: i32, sh: i32) -> (u32, u32) {
     let k = (sw as f32 * 0.94 / w as f32).min(sh as f32 * 0.86 / h as f32).clamp(0.3, 1.0);
     ((w as f32 * k) as u32, (h as f32 * k) as u32)
 }
-/// The folder where saves live.
-pub fn data_dir() -> std::path::PathBuf {
+/// The folder where programs keep what is one's own.
+fn home() -> std::path::PathBuf {
     let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
     let base = if cfg!(windows) {
         env("APPDATA")
     } else {
         env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))
     };
-    base.unwrap_or_else(|| ".".into()).join(if cfg!(windows) { "Eldoria" } else { "eldoria" })
+    base.unwrap_or_else(|| ".".into())
+}
+/// The folder where saves live.
+pub fn data_dir() -> std::path::PathBuf {
+    home().join(if cfg!(windows) { "Eldoria" } else { "eldoria" })
 }

@@ -38,6 +38,23 @@ jobs:
       - name: The system's own HTTPS works
         run: cargo test --release -p wire -- --ignored
       - run: cargo build --release --workspace
+      - name: Windows shows the crest and the names of the programs
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($p in @(@('eldoria', 'Eldoria'), @('eldoria-server', 'Eldoria server'))) {
+            $file = (Resolve-Path "target/release/$($p[0]).exe").Path
+            $v = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($file)
+            "$file : $($v.FileDescription), $($v.ProductName) $($v.ProductVersion)"
+            # the task manager shows this name
+            if ($v.FileDescription -ne $p[1]) { throw "the name is '$($v.FileDescription)'" }
+            $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($file).ToBitmap()
+            $gem = $icon.GetPixel([int]($icon.Width / 2), [int]($icon.Height / 2))
+            "$($icon.Width) x $($icon.Height), $gem in the middle"
+            # the gem is blue, and the picture Windows gives programs without one is not
+            if ($gem.A -lt 200 -or $gem.B -lt 150 -or $gem.B -lt $gem.R + 30) { throw "that is not the crest" }
+          }
       - name: Smoke test archery and both camera directions in software OpenGL
         if: runner.os == 'Linux'
         env:

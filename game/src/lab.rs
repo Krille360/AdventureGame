@@ -14,7 +14,7 @@ pub fn shot(path: &str, w: u32, h: u32) {
 pub fn run(args: &[String]) {
     let get = |k: &str| args.iter().find_map(|a| a.strip_prefix(k)?.strip_prefix('=').map(str::to_string));
     let num = |k: &str, d: f32| get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
-    let mut w = Window::open("Eldoria", 1280, 720).unwrap();
+    let mut w = Window::open("Eldoria", crate::ICON, 1280, 720).unwrap();
     gl::load(&w).unwrap();
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);
@@ -116,13 +116,13 @@ pub fn run(args: &[String]) {
 pub fn view(args: &[String]) {
     use crate::world::*;
     let n: Vec<f32> = args[2..].iter().map(|a| a.parse().unwrap()).collect();
-    let mut w = Window::open("Eldoria", 1280, 720).unwrap();
+    let mut w = Window::open("Eldoria", crate::ICON, 1280, 720).unwrap();
     gl::load(&w).unwrap();
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);
     let t = std::time::Instant::now();
     let fonts = crate::ui::fonts();
-    let mut world = crate::play::World::new(&fonts[2], &fonts[0]);
+    let mut world = crate::play::World::new(&fonts[2], &fonts[0], &mut |_| {});
     eprintln!("town in {:?}: {} pieces, {} corners", t.elapsed(), world.built.still.len(), world.built.still.iter().map(|s| s.mesh.count).sum::<usize>());
     let p = v3(n[0], world.solids.height(n[0], n[1]), n[1]);
     while world.ground.update(p, true) < 1.0 {
@@ -150,7 +150,7 @@ pub fn view(args: &[String]) {
 /// --zoo file: every creature that came over from the first game, side by side.
 pub fn zoo(args: &[String]) {
     use crate::actors::{anim::*, models::*};
-    let mut w = Window::open("Eldoria", 1280, 720).unwrap();
+    let mut w = Window::open("Eldoria", crate::ICON, 1280, 720).unwrap();
     gl::load(&w).unwrap();
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);

@@ -2,7 +2,7 @@
 //! that only whoever uses this computer can read. The password lies nowhere.
 
 use crate::glic::{self, Session, Trouble};
-use crate::link::{Link, No, Pass, Welcome};
+use crate::link::{Link, No, Pass, Way, Welcome};
 use crate::secret::{b64, un64};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -95,10 +95,11 @@ impl Purse {
         Err(Trouble { code: String::new(), http: 0, text: "Two games want to log in at once. Try again.".into() })
     }
     /// Goes to a server as whoever is logged in.
-    pub fn enter(&self, to: &str, door: &str) -> Result<(Link, Welcome), No> {
+    pub fn enter(&self, to: &str, door: &str, tell: &dyn Fn(Way)) -> Result<(Link, Welcome), No> {
         let go = |anew| {
+            tell(Way::Who);
             let access = self.access(anew).map_err(|e| No::Because(e.text))?;
-            Link::open(to, &Pass { home: self.home.clone(), access, door: door.into() })
+            Link::open(to, &Pass { home: self.home.clone(), access, door: door.into() }, tell)
         };
         match go(false) {
             Err(No::Stranger) => match go(true) {

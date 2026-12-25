@@ -25,13 +25,13 @@ cargo run --release
 
 Other distributions need the same libraries under their own names. They are looked up when the game starts, so no development packages are needed to build. Under Wayland the game runs through XWayland (`xorg-xwayland`), which most desktops already start.
 
-The finished program is a single file, `target/release/eldoria` or `eldoria.exe`. It carries its fonts, shaders and sounds inside and can be moved anywhere.
+The finished program is a single file, `target/release/eldoria` or `eldoria.exe`. It carries its fonts, shaders, pictures and sounds inside and can be moved anywhere. On Windows the crest is in the program itself. A program for Linux has no room for a picture, so the game tells the desktop which one is its own the first time it starts, with an `eldoria.desktop` and an icon under `~/.local/share`.
 
-Settings, and the heroes you play alone, are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. If the game stops with an error, the reason is in `crash.txt` in the same folder.
+Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. If the game stops with an error, the reason is in `crash.txt` in the same folder.
 
-## Play online
+## Play
 
-Choose **Play Online** on the title page, log in with your GLic account and choose a server. The computer remembers you after that. Online heroes and the world they share are saved on the server, so you can log in on any computer. **Singleplayer** needs no server, and its heroes stay on your own computer.
+Press **Play** on the title page, log in with your GLic account and choose a server. The computer remembers you after that. Heroes and the world they share are saved on the server, so you can log in on any computer. Eldoria is always played on a server.
 
 To run a server, on Windows or Linux, make one in GLic and put its `server-identity.json` and `server-private.pem` in the server's folder:
 
@@ -58,9 +58,7 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | `I` `K` `B` `J` `P` `M` | stats, skills, bag, journal, party, map |
 | Wheel | camera distance |
 | `F11` / `Esc` | full screen / menu |
-| `Enter` / `Tab` | online: chat / who is here |
-
-Two can play at one keyboard: open Party and choose a class for Sora, who uses the arrow keys, `K`, `L`, `O`, `U` and `I`. `O` moves to `8` for the first player, and the screen divides when you part ways.
+| `Enter` / `Tab` | chat / who is here |
 
 If the game runs slowly, lower **Sharpness** in the menu: it draws the picture in fewer points. Nothing is lowered by itself.
 
@@ -85,7 +83,9 @@ If the game runs slowly, lower **Sharpness** in the menu: it draws the picture i
   - `actors/` holds bones, bodies, faces, hair, outfits, movements, and the cloth and hair that hang by their own weight.
   - `world/` holds the continent and everything built on it. `assets/*.bin`, `lore/src/lands.rs`, `lore/src/data.rs` and `actors/clips.rs` were written from the JavaScript original by the scripts in `tools/`, so houses, monsters and numbers are the same.
   - `play/` holds the rules: fighters and their skills, monsters, dragons, townsfolk, law, party, trade, crafts, dungeons, and the pages and HUD on top.
-  - `lobby.rs` is the title page and the creator, `app.rs` holds it all together.
+  - `lobby.rs` is the list of heroes and the creator, `app/cover.rs` the title page and what one sees while something loads, and `app.rs` holds it all together.
+
+The crest and the painting on the title page are made ready by `python3 tools/logo.py LOGO.png PAINTING.png`, which writes `eldoria.ico`, `logo.jpg` and `title.jpg` in `game/assets/`. `engine/dress.rs` puts the icon and the names in the Windows programs while they are built.
 
 ```sh
 cargo test --workspace                               # maths, shapes, saves, and that the ground is where it was

@@ -50,6 +50,7 @@ table!(X11 {
     XCreateWindow: fn(Dpy, Xid, c_int, c_int, c_uint, c_uint, c_uint, c_int, c_uint, *mut c_void, c_ulong, *mut Attrs) -> Xid,
     XMapWindow: fn(Dpy, Xid) -> c_int,
     XStoreName: fn(Dpy, Xid, *const c_char) -> c_int,
+    XChangeProperty: fn(Dpy, Xid, Atom, Atom, c_int, c_int, *const c_void, c_int) -> c_int,
     XInternAtom: fn(Dpy, *const c_char, c_int) -> Atom,
     XSetWMProtocols: fn(Dpy, Xid, *mut Atom, c_int) -> c_int,
     XPending: fn(Dpy) -> c_int,
@@ -116,6 +117,73 @@ impl XEvent {
     }
 }
 
+extern "C" {
+    fn gethostname(name: *mut c_char, len: usize) -> c_int;
+}
+/// The name the window goes by among the others, and the desktop finds the program by.
+const CLASS: &str = "eldoria";
+/// The pictures in an icon that are written as plain points, each with its size and then row after row from the top.
+fn pictures(ico: &[u8]) -> Vec<Vec<c_ulong>> {
+    let num = |i: usize| ico.get(i..i + 4).map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    (0..*ico.get(4).unwrap_or(&0) as usize).filter_map(|i| {
+        let (n, at) = (*ico.get(6 + i * 16)? as usize, num(6 + i * 16 + 12));
+        // the largest is a PNG file, and has a width of nought here since 256 does not fit
+        if n == 0 || num(at) != 40 {
+            return None;
+        }
+        let px = |x, y| num(at + 40 + ((n - 1 - y) * n + x) * 4) as c_ulong;
+        Some([n as c_ulong, n as c_ulong].into_iter().chain((0..n * n).map(|i| px(i % n, i / n))).collect())
+    }).collect()
+}
+/// The largest picture, as the PNG file it is.
+fn largest(ico: &[u8]) -> Option<&[u8]> {
+    let at = ico.windows(8).position(|w| w == b"\x89PNG\r\n\x1a\n")?;
+    Some(&ico[at..])
+}
+/// What the desktop reads to know what a program is called and looks like. It is not shown among the programs one can
+/// start: whatever put the game there does that, and sees to it that it is the newest.
+fn entry(name: &str, about: &str, exe: &str, icon: &str) -> String {
+    let exe: String = exe.chars().flat_map(|c| match c {
+        // once for the quotes, and once more since it is a line in a file
+        '"' | '`' | '$' => vec!['\\', '\\', c],
+        '\\' => vec!['\\'; 4],
+        '%' => vec!['%', '%'],
+        c => vec![c],
+    }).collect();
+    format!("[Desktop Entry]\nType=Application\nName={name}\nComment={about}\nExec=\"{exe}\"\nIcon={icon}\nTerminal=false\nCategories=Game;\nStartupWMClass={CLASS}\nNoDisplay=true\n")
+}
+/// The file of a program has no picture of its own on Linux: the desktop has to be told, in the folder it looks in.
+/// Nothing is written if it knows already.
+pub fn introduce(name: &str, about: &str, ico: &[u8]) {
+    let (Some(png), Some(exe)) = (largest(ico), std::env::current_exe().ok().and_then(|p| p.to_str().map(String::from))) else { return };
+    let home = super::home();
+    let (dir, apps) = (home.join("icons/hicolor/256x256/apps"), home.join("applications"));
+    let (icon, file) = (dir.join("eldoria.png"), apps.join("eldoria.desktop"));
+    let text = entry(name, about, &exe, &icon.to_string_lossy());
+    let same = std::fs::read(&icon).is_ok_and(|b| b == png);
+    if same && std::fs::read_to_string(&file).is_ok_and(|t| t == text) {
+        return;
+    }
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(&dir)?;
+        std::fs::create_dir_all(&apps)?;
+        std::fs::write(&icon, png)?;
+        std::fs::write(&file, text)
+    };
+    if write().is_err() {
+        return;
+    }
+    // some file managers can show a picture on the very file, if they are asked to
+    let mut url = String::from("file://");
+    for b in icon.to_string_lossy().bytes() {
+        if b.is_ascii_alphanumeric() || b"/._-~".contains(&b) { url.push(b as char) } else { url.push_str(&format!("%{b:02X}")) }
+    }
+    let gio = std::process::Command::new("gio").args(["set", &exe, "metadata::custom-icon", &url]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+    if let Ok(mut c) = gio {
+        std::thread::spawn(move || c.wait());
+    }
+}
+
 const MASK: c_long = 1 | 2 | 4 | 8 | 64 | (1 << 17) | (1 << 21); // keys, buttons, motion, structure, focus
 
 pub struct Window {
@@ -133,7 +201,8 @@ pub struct Window {
 }
 
 impl Window {
-    pub fn open(title: &str, w: u32, h: u32) -> Result<Window, String> {
+    /// The icon is one with many sizes, as Windows has them.
+    pub fn open(title: &str, icon: &[u8], w: u32, h: u32) -> Result<Window, String> {
         let xl = Lib::open(&["libX11.so.6", "libX11.so"]).ok_or("libX11 was not found. On Arch: pacman -S libx11")?;
         let gl = Lib::open(&["libGL.so.1", "libGL.so"]).ok_or("libGL was not found. On Arch: pacman -S libglvnd mesa")?;
         let (x, glx) = (X11::load(&xl)?, Glx::load(&gl)?);
@@ -163,6 +232,19 @@ impl Window {
             let atom = |s: &str| (x.XInternAtom)(dpy, CString::new(s).unwrap().as_ptr(), 0);
             let mut close = atom("WM_DELETE_WINDOW");
             (x.XSetWMProtocols)(dpy, win, &mut close, 1);
+            // who the window belongs to and what it looks like, for the taskbar, the frame and the list of what is running
+            let tell = |what: &str, kind: Atom, bits: c_int, d: *const c_void, n: usize| (x.XChangeProperty)(dpy, win, atom(what), kind, bits, 0, d, n as c_int);
+            let class = format!("{CLASS}\0{CLASS}\0");
+            tell("WM_CLASS", 31, 8, class.as_ptr().cast(), class.len());
+            tell("_NET_WM_NAME", atom("UTF8_STRING"), 8, title.as_ptr().cast(), title.len());
+            let mut host = [0u8; 256];
+            if gethostname(host.as_mut_ptr().cast(), 255) == 0 {
+                tell("WM_CLIENT_MACHINE", 31, 8, host.as_ptr().cast(), host.iter().position(|b| *b == 0).unwrap_or(0));
+                let pid = std::process::id() as c_ulong;
+                tell("_NET_WM_PID", 6, 32, (&raw const pid).cast(), 1);
+            }
+            let icons = pictures(icon).concat();
+            tell("_NET_WM_ICON", 6, 32, icons.as_ptr().cast(), icons.len());
             (x.XMapWindow)(dpy, win);
             let make = (glx.glXGetProcAddressARB)(c"glXCreateContextAttribsARB".as_ptr());
             if make.is_null() {
@@ -397,4 +479,25 @@ pub fn audio_thread(rate: u32, mut fill: impl FnMut(&mut [i16]) + Send + 'static
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn an_icon_is_read_from_the_top() {
+        // two points wide, and the lowest row comes first in the file
+        let mut d = vec![0, 0, 1, 0, 1, 0, 2, 2, 0, 0, 1, 0, 32, 0, 60, 0, 0, 0, 22, 0, 0, 0, 40, 0, 0, 0];
+        d.resize(22 + 40, 0);
+        for c in [0xff00_0003u32, 4, 0xff00_0001, 2] {
+            d.extend(c.to_le_bytes());
+        }
+        assert_eq!(pictures(&d), [[2, 2, 0xff00_0001, 2, 0xff00_0003, 4]]);
+        assert!(pictures(&d[..22]).is_empty() && pictures(&[]).is_empty() && largest(&d).is_none());
+    }
+    #[test]
+    fn a_path_is_written_so_that_the_desktop_understands_it() {
+        let t = entry("Eldoria", "x", "/home/a b/50%$/eldoria", "/i.png");
+        assert!(t.contains("Exec=\"/home/a b/50%%\\\\$/eldoria\"\n") && t.contains("StartupWMClass=eldoria\n"), "{t}");
+    }
 }
