@@ -286,7 +286,7 @@ pub fn hold(l: &Look) -> (Hold, bool) {
 }
 type Hang<'a> = &'a mut dyn FnMut(&dyn Fn() -> Drape);
 /// Metal and its edge, better with every tier.
-const METALS: [(u32, u32); 14] = [(0xa79c94, 0xc99a45), (0xb4bfcc, 0xdba544), (0xcfdbe6, 0xdba544), (0xa9d3e6, 0xe0b04a), (0x8f7fb0, 0xd478e8), (0xf3d48f, 0xe0683c), (0xd2555a, 0xffd76a), (0xbff0ee, 0x4fe0d0), (0xdfe3ff, 0x7a8cff), (0x7f98d8, 0xfff27a), (0x5b6b62, 0x6fffb0), (0xffb347, 0xff5a3c), (0xfff3d8, 0xff8ad8), (0xffffff, 0x8ff0ff)];
+pub(crate) const METALS: [(u32, u32); 14] = [(0xa79c94, 0xc99a45), (0xb4bfcc, 0xdba544), (0xcfdbe6, 0xdba544), (0xa9d3e6, 0xe0b04a), (0x8f7fb0, 0xd478e8), (0xf3d48f, 0xe0683c), (0xd2555a, 0xffd76a), (0xbff0ee, 0x4fe0d0), (0xdfe3ff, 0x7a8cff), (0x7f98d8, 0xfff27a), (0x5b6b62, 0x6fffb0), (0xffb347, 0xff5a3c), (0xfff3d8, 0xff8ad8), (0xffffff, 0x8ff0ff)];
 fn tail_gap(l: &Look) -> Option<f32> {
     match l.extra.kin {
         1 => Some(0.028), 2 => Some(0.038), 3 => Some(0.048), 4|5 => Some(0.044), 6 => Some(0.022),
@@ -519,6 +519,15 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             let guard = o == Outfit::Guard;
             w.push(legs(DARK, 0.16, at.thigh + at.shin - 0.1, 0.005));
             w.push(garment(main, 0.0, move |s| from(s, waist - 0.055).max(s.p.y - n - 0.030).max(s.arm - l + 0.02)).loose(move |s| 0.0075 + folds(s, at.upper)).snug(0.05));
+            // The velvet collar and its two bound edges are part of the uniform.
+            let collar = move |s: &Spot| n - s.p.y - 0.034 - 0.031 * bump(s.p.x, 0., 0.079) * ease(0., 0.045, s.p.z);
+            w.push(garment(main.lit(0.58), 0.012, move |s| collar(s).max(s.p.y - n - 0.022)).snug(0.028));
+            for top_edge in [false, true] {
+                w.push(garment(GOLD, 0.0145, move |s| {
+                    let dist = if top_edge { s.p.y - n - 0.019 } else { collar(s) };
+                    (dist.abs() - 0.0038).max(s.hole + 0.01)
+                }).snug(0.03).of(mat::METAL).trim());
+            }
             // breastplate: a shell with a ridge down the middle
             let top = sh - 0.012;
             w.push(garment(metal, 0.0, move |s| (0.198 - 0.022 * ease(0.8, 0.0, s.round) - s.y).max(s.y - top + 0.045 * bump(s.p.x, 0.0, 0.055)).max(s.hole + 0.010)).loose(move |s| 0.0145 + 0.006 * bump(s.p.x, 0.0, 0.020) * ease(0.0, 0.05, s.p.z)).snug(0.075).of(mat::METAL));

@@ -100,6 +100,7 @@ void main(){
   float inset=1.,wax=0.,polish=60.;
   bool own=vAt.x>-127.;
   vec2 wall=projectPlane(vPos,n);
+  float paint=0.;
   bool skin=vMat==1.||vMat==19.||vMat==25.||vMat==28.;
   if(vMat==19.||vMat==25.){
     // the pattern repeats, so whole steps of 64 and 256 can carry the colour of the thread
@@ -125,12 +126,7 @@ void main(){
       float tufts=noise(fur*vec2(96.,21.)+vec2(8.,3.));
       c*=1.+fine*(strands-.5)*.32+coarse*(tufts-.5)*.24;
     }
-    if(uSurfaces>4.5 && vMat==1.){
-      vec3 geometric=cross(dFdx(vPos),dFdy(vPos));
-      if(dot(geometric,geometric)>1e-18 && all(lessThan(abs(vUv-.5),vec2(.5))))
-        n=normalize(mix(n,normalize(geometric),.17*(uSurfaces-4.)*(1.-smoothstep(2.,6.,range))));
-    }
-    if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw,clamp((4.-uSurfaces)*.35,-.35,.8)); c=mix(c,f.rgb,f.a); }
+    if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw,clamp((4.-uSurfaces)*.35,-.35,.8)); paint=f.a; c=mix(c,f.rgb,f.a); }
   } else if(vMat==13.) c=texture(uFace,vUv).rgb;
   else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*(1.-smoothstep(.02,.10,abs(t-.55))); gloss=.35; }
   else if(vMat==7.||vMat==8.||vMat>15.5&&vMat<18.5){
@@ -235,7 +231,7 @@ void main(){
     pavement=at*smoothstep(.70,.97,up0);
     float film=mix(.38,.95,smoothstep(.17,.72,n2+.16*n1));
     gloss=uWet*mix(.19,film,pavement);
-    c*=mix(vec3(1.),vec3(.41,.50,.66),uWet*pavement);
+    c*=mix(vec3(1.),vec3(.31,.41,.61),uWet*pavement);
   } else if(vMat==9.){
     if(close<1.) c*=mix(.94+.10*noise(vec2(vPos.y*9.+vPos.x*2.,vPos.z*2.+vPos.x*7.)),1.,close);
     if(close>0.){
@@ -418,10 +414,36 @@ void main(){
       c=mix(c,c*1.23+vec3(.18,.125,.11),fade*stitch);
       gloss=.12+.08*stitch*fade;
     } else if(vMat==2.){
+      bool border=vAt.y>=31.99 && vAt.x>=0. && vAt.x<=8.01;
+      bool cape=vAt.y>=63.99;
+      vec2 panel=vec2(vAt.x,vAt.y-(cape?64.:32.));
+      if(border) local=panel*vec2(.078,cape?.062:.026);
       vec2 thread=local*185.;
       float silk=sin(thread.x*6.283)*sin(thread.y*6.283)*visible(thread);
       c*=1.+detail*(.075*silk+.06*(noise(local*45.)-.5));
+      // Two colours of thread woven in diamonds in the undeformed garment.
+      vec2 loom=vec2(vLocal.x+.38*vLocal.z,vLocal.y)*vec2(23.,17.);
+      vec2 cell=abs(fract(loom)-.5);
+      float diamond=cell.x+cell.y;
+      float motif=1.-smoothstep(.016,.052,abs(diamond-.46));
+      motif+=1.-smoothstep(.04,.12,diamond);
+      c+=detail*visible(loom*2.)*motif*(.10*c+vec3(.018,.012,.007));
       gloss=.055*detail;
+      if(border){
+        // A scalloped double border with pendant diamonds. Derivatives
+        // fade fine stitches before they can shimmer in a walking shot.
+        vec2 p=panel*vec2(cape?.75:1.,cape?1.36:.77);
+        float x=abs(fract(p.x)-.5);
+        float arc=.32+.23*cos(6.283*p.x);
+        float threadDist=min(abs(p.y-.105),abs(p.y-.26-arc));
+        float drop=x+abs(p.y-.62)*.72;
+        float stitch=1.-smoothstep(.018,.053,threadDist);
+        stitch=max(stitch,1.-smoothstep(.03,.065,abs(drop-.155)));
+        if(cape) stitch=max(stitch,1.-smoothstep(.025,.055,abs(panel.x-7.81)));
+        stitch*=visible(p)*detail;
+        c=mix(c,vec3(.99,.76,.35),.92*stitch);
+        gloss+=.29*stitch;
+      }
     } else if(vMat==1.){
       float warm=(noise(local*17.)-.5)*.032*visible(local*17.);
       float micro=(noise(local*265.)-.5)*.025*visible(local*265.);
@@ -499,18 +521,18 @@ void main(){
     vec2 uv=vec2(vLocal.x+.48*vLocal.z,vLocal.y-.27*vLocal.z);
     float fade=(1.-smoothstep(4.,12.,range))*visible(uv*83.);
     float grain=noise(uv*83.)-.5;
-    c*=1.+fade*grain*.045;
+    c*=1.+fade*grain*.016;
     if(uSurfaces>2.5){
       vec2 pores=uv*370.;
       float amp=visible(pores)*fade;
       if(uSurfaces>3.5){
         vec2 fibres=uv*vec2(180.,250.);
         float dye=(noise(fibres)-.5)*visible(fibres);
-        c*=1.+fade*(.065*dye+.045*(noise(uv*35.)-.5));
+        c*=1.+fade*(.022*dye+.015*(noise(uv*35.)-.5));
       }
       vec2 micro=vec2(noise(pores),noise(pores+19.))-.5;
       vec3 tangent=normalize(cross(n,abs(n.y)<.9?vec3(0,1,0):vec3(1,0,0)));
-      n=normalize(n+amp*.085*(micro.x*tangent+micro.y*cross(n,tangent)));
+      n=normalize(n+amp*.023*(micro.x*tangent+micro.y*cross(n,tangent)));
     }
   }
   float ndl=dot(n,uSun); if(vMat==6.) ndl=ndl*.5+.35;
@@ -527,9 +549,7 @@ void main(){
   // on snow and other pale things the shade is greyer, or it looks painted blue
   vec3 dusk=mix(uShade,vec3(dot(uShade,vec3(.3,.5,.2))),.55*smoothstep(.62,.88,min(c.r,min(c.g,c.b))));
   vec3 amb=mix(dusk*.92,mix(dusk,uSkyTop,.25)+.06,up);
-  // shade on skin is warm, as if light came through it
-  if(skin) amb=mix(amb,dot(amb,vec3(.3,.5,.2))*vec3(1.30,.98,.95),.72);
-  vec3 sun=uSunCol; if(skin) sun=mix(sun,vec3(dot(sun,vec3(.35,.5,.15)))*vec3(1.05,1.01,1.0),.65);
+  vec3 sun=uSunCol;
   vec3 light=mix(amb,sun,sh);
   if(uLighting>1.5){
     // Cooler skylight, warm reflected light on downward-facing surfaces.
@@ -577,7 +597,6 @@ void main(){
   // many lamps in one room add up, but not without end
   light+=lamp/(1.+.36*max(lamp.r,0.));
   vec3 o=c*light;
-  if(skin){ float nv=clamp(dot(n,v),0.,1.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
   if(pavement>.5 && uWet>.02 && n.y>.68 && range<48.
      && (vMat==7. || vMat==8. || (vMat>=16. && vMat<=18.))){
     float pool=gloss*smoothstep(.68,.95,n.y)*(1.-smoothstep(24.,48.,range));
@@ -594,8 +613,31 @@ void main(){
     o+=pool*(reflected*(.86+.58*ripple.y)+.22*drops+uSunCol*sh*pow(max(dot(mirrored,uSun),0.),110.));
   }
   if(skin){
+    // Wide, soft planes of colour, with a thin warmer band at the terminator.
+    // Ink and the eye reflections retain their contrast in the shade.
+    float turn=smoothstep(-.26,.04,ndl);
+    float day=1.-uNight;
+    float key=turn*(.33+.67*shadow);
     float facing=clamp(dot(n,v),0.,1.);
-    o+=c*(vec3(.085,.044,.035)+vec3(.15,.072,.054)*pow(1.-facing,2.));
+    vec3 fill=mix(vec3(.81,.65,.71),vec3(1.,.98,.97),.25+.46*key+.29*up);
+    fill+=vec3(.09,.01,-.015)*turn*(1.-turn)*4.;
+    fill=mix(fill,vec3(1.),.58*paint);
+    vec3 tone=mix(.75*amb+.07,fill,day);
+    tone+=uSunCol*(.15*sh+.035*up);
+    tone+=lamp/(1.+.65*max(lamp.r,0.));
+    o=c*tone;
+    o+=day*(1.-paint)*vec3(.123,.078,.048)*smoothstep(.19,.62,c.r)*(.6+.4*facing);
+    o+=uSunCol*(.045+.15*up)*pow(1.-facing,3.)*(1.-paint);
+  }
+  if(vMat==4.){
+    vec3 ray=reflect(-v,n);
+    float horizon=ray.y+.09*ray.x;
+    float line=1.-smoothstep(.02,.13,abs(horizon-.08));
+    float sweep=1.-smoothstep(.03,.24,abs(ray.x+.35*ray.y-.55*ray.z));
+    vec3 sky=mix(uSkyLow,uSkyTop,smoothstep(.04,.82,horizon));
+    o*=.78+.21*smoothstep(-.15,.06,horizon);
+    o+=(.19+.81*c)*(sky*(.06+.24*smoothstep(-.13,.14,horizon))+
+             uSunCol*(line*.31+sweep*.27)*(.36+.64*shadow));
   }
   if(vMat==2. || vMat==21.){
     float seam=pow(1.-clamp(dot(v,n),0.,1.),3.);
@@ -604,7 +646,7 @@ void main(){
   vec3 h=normalize(v+uSun);
   if(uLighting>1.5){
     float fresnel=pow(1.-clamp(dot(n,v),0.,1.),3.);
-    if(skin||vMat==24.){
+    if(vMat==24.){
       float gleam=pow(max(0.,dot(n,h)),29.)*.107+pow(max(0.,dot(n,h)),85.)*.032;
       o+=uSunCol*(sh*gleam+.065*fresnel*up);
       o+=c*vec3(.095,.026,.014)*shadow*(1.-smoothstep(.04,.44,abs(ndl)));
@@ -614,11 +656,17 @@ void main(){
     if(vMat==5.) o+=vec3(.27,.12,.02)*uNight;
   }
   if(vMat==3.){
-    // the ring of light around the head, frayed where the strands part
-    float far=smoothstep(.35,1.1,fwidth(vUv.x)), q=mix(noise(vec2(vUv.x*.9,vUv.y*.2)),.5,far), r=n.y+(q-.5)*.26;
-    float ring=smoothstep(.15,.03,abs(r-.46)); o+=(c*.95+.10)*ring*(.30+.70*sh)*(.55+.45*smoothstep(.35,.65,q));
-    o+=(c*.30+.03)*smoothstep(.10,.02,abs(r-.22))*sh;
-    o+=c*uSkyTop*.30*pow(1.-clamp(dot(n,v),0.,1.),3.); }
+    // Two satin bands follow the locks. Soften individual glints at a distance.
+    float far=smoothstep(.22,.86,fwidth(vUv.x));
+    float strand=mix(noise(vec2(vUv.x*.56,vUv.y*.23)),.5,far);
+    float arc=n.y+.075*n.x+(strand-.5)*.11;
+    float broad=1.-smoothstep(.025,.205,abs(arc-.47));
+    float fleck=(1.-smoothstep(.015,.057,abs(arc-.42)))*smoothstep(.45,.74,strand);
+    float edge=pow(1.-clamp(dot(n,v),0.,1.),3.);
+    o=mix(o,c*(.64+.43*up)*vec3(.92,.9,1.08),.26*(1.-uNight));
+    o+=mix(c,vec3(.94,.88,1.),.29)*(.28*broad+.36*fleck)*(.22+.78*sh);
+    o+=mix(c,vec3(1.),.15)*uSkyTop*.48*edge;
+  }
   if(vMat==23.){
     // light goes in at the top, wanders about and comes out along the edges
     float e=1.-clamp(dot(n,v),0.,1.); o=mix(o,c*1.25*light+.05,.55); o=mix(o,(c*.55+.45)*mix(uShade,uSunCol,.75),.62*pow(e,2.4)); o*=1.-.16*smoothstep(.5,1.,dot(n,v))*(1.-up);
@@ -641,17 +689,28 @@ void main(){
     float stripe=1.-smoothstep(.0,.11,abs(fract(wall.x*.86+wall.y*.39)-.55));
     c=mix(c,vec3(.47,.68,.82)+.17*glass.y,.38*(1.-uNight)*detail);
     c+=detail*(.1*stripe+.12*pow(1.-min(abs(dot(n,v)),1.),3.));
-    c+=vec3(.19,.072,.012)*uNight;
+    c+=vec3(.25,.11,.015)*uNight;
   }
   if(vMat==5.) c=mix(c,vec3(1.25,.68,.21),.55*uRain);
+  if(vMat==5.) {
+    // The lead remains dark while the glass picks up the lamplight.
+    float litWindow=smoothstep(.23,.82,uNight+.31*uRain)*glow;
+    c+=vec3(.39,.17,.028)*litWindow*smoothstep(.20,.65,c.r);
+  }
   o=mix(o,c*1.12,glow);
   o=mix(o,uFlash.rgb,max(uFlash.a,0.));
   if(vMat==14.){
-    vec2 flow=vec2(vPos.x*4.+vPos.z*6.,vPos.y*3.+uTime*4.);
-    float streak=noise(flow)+.44*noise(flow*2.7);
-    float edge=pow(1.-abs(dot(n,v)),2.);
-    o=mix(vec3(.12,.70,.99),vec3(.89,1.16,1.42),smoothstep(.52,1.13,streak)+.18*edge);
-    see=.64+.29*edge;
+    // The stone beneath a falling sheet remains visible between the
+    // white threads. Jets are narrower, with a bright core and glassy rim.
+    bool jet=vCol.r>.86;
+    vec2 flow=vec2(vPos.x*10.+vPos.z*13.,vPos.y*1.65+uTime*4.8);
+    float streak=noise(flow)+.36*noise(flow*vec2(3.2,1.9));
+    float edge=pow(1.-min(1.,abs(dot(n,v))),2.);
+    float foam=smoothstep(.82,1.14,streak);
+    float spark=pow(max(0.,dot(n,h)),48.);
+    o=mix(vec3(.055,.54,.79),vec3(.78,1.15,1.36),foam+.31*edge);
+    o+=spark*.38+vec3(.12,.22,.21)*(jet?1.:.15);
+    see=(jet?.65:.27)+.23*foam+.22*edge;
   }
   if(vMat==15.){ vec2 p=vPos.xz; float a=noise(p*1.9+vec2(uTime*.5,uTime*.2)),b=noise(p*2.6-vec2(uTime*.4,-uTime*.3)); vec3 w=normalize(vec3((a-.5)*.4,1.,(b-.5)*.4)); float fr=pow(1.-max(dot(w,v),0.),3.);
     if(uWater>1.5) w=normalize(w+vec3(sin(9.*p.x+uTime*2.+b*4.),0.,cos(p.y*8.-uTime+a*3.))*.045);
@@ -677,6 +736,6 @@ void main(){
   o=mix(o,haze+uBolt*vec3(.35,.36,.42),clamp(f,0.,1.));
   oCol=vec4(o,uGlass>0.?see*uGlass:1.);
   oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+(skin?1.:vMat)*.137));
-  // Reserve the highest normal-buffer ID for wet horizontal paving.
-  oNorm.a=pavement>.5 && gloss>.045 && n.y>.76 ? 1. : min(.98,oNorm.a);
+  // Keep two IDs above all outline groups for the reflection pass.
+  oNorm.a=pavement>.5 && gloss>.045 && n.y>.76 ? 1. : vMat==4. && uSurfaces>5.5 ? .988 : min(.98,oNorm.a);
 }

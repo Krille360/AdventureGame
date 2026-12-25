@@ -158,7 +158,7 @@ impl Look {
         if self.build.race == Race::Dwarf { 0.08 + 0.52 * self.tall.clamp(0., 1.) } else { self.tall }
     }
     pub fn height_cm(&self) -> u32 {
-        let crown = if self.build.female { 1.80 } else { 1.89 };
+        let crown = if self.build.female { 1.81 } else { 1.90 };
         (100. * (crown + (self.effective_height() - 0.5) * 0.15
             - if self.build.race == Race::Dwarf { 0.095 } else { 0. }) * self.scale()).round() as u32
     }
@@ -215,6 +215,7 @@ impl Draft {
         let skin = Skin { fur: look.extra.kin > 0 && look.extra.full && !look.extra.shaved, colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
         let d = garments(&body, &look);
         let mut model = sculpt(&body, &skin, &d, fine);
+        super::finery::sew(&mut model, &body, &look, fine);
         // under a skirt the legs are a finger slimmer than they look, so that no step brings skin through the cloth
         let hip = body.at.hip.y;
         for skirt in dress(&body, &look).drapes.iter().filter_map(|d| d.cover()) {
@@ -697,12 +698,12 @@ impl Person {
         bones.resize(BONES, Mat4::ID);
         let centre = self.pos + v3(0., 1.0, 0.);
         let distance = (centre - eye).len() / self.scale.max(0.1);
-        let lod = s.graphics.lod.min(3) as usize;
+        let lod = s.graphics.lod.min(3) as usize + s.graphics.surfaces.saturating_sub(4).min(2) as usize;
         let mesh = if s.preview {
             &self.cast.mesh
-        } else if distance > [8., 11., 14., 19.][lod] {
+        } else if distance > [8., 11., 14., 19., 21., 24.][lod] {
             &self.cast.low
-        } else if distance > [3.1, 3.9, 4.8, 6.8][lod] {
+        } else if distance > [3.1, 3.9, 4.8, 6.8, 8.2, 10.][lod] {
             self.cast.medium.as_ref().unwrap_or(&self.cast.mesh)
         } else {
             &self.cast.mesh

@@ -437,15 +437,24 @@ impl Hair<'_> {
                 // longest at the temples, with one lock that reaches down between the eyes
                 let mid = bump(t, sweep * 0.18, 0.20) * if sweep.abs() < 0.05 { 0.0 } else { 0.012 };
                 let y = hem - 0.026 * t.abs().powf(2.4) - mid + 0.008 * j[0] * if sweep.abs() < 0.05 { 0.30 } else { 1.0 } + if layer == 0 { 0.004 } else { 0.0 };
-                let k = 0.0025 * layer as f32;
-                let from = [yaw * 1.25 - sweep * 0.55, 1.40 - 0.16 * t.abs()];
-                self.drape(from, [yaw + 0.10 * sweep + 0.03 * j[1], y], width * if layer == 0 { 0.66 } else { 0.84 } * (1.0 + 0.12 * j[1]), 0.0060, [0.003, 0.012 + k, 0.012 + k + 0.002 * j[0]], -sweep * 0.10, sweep * 0.10 + 0.05 * j[1] - 0.05 * t);
+                // Break the outline above each brow. Leave the straight cut on blunt bangs.
+                let split = (sweep.abs() * 8.).min(1.0);
+                let part = t - sweep * 0.18;
+                let arch = bump(part.abs(), 0.42, 0.33);
+                let y = y + split * (0.019 * arch - 0.009 * part.abs().powi(4));
+                let bend = split * part.signum() * (0.09 + 0.14 * arch);
+                let k = 0.0040 * layer as f32;
+                let from = [yaw * 1.16 - sweep * 0.61 - bend, 1.40 - 0.16 * t.abs()];
+                self.drape(from, [yaw + 0.10 * sweep + 0.03 * j[1], y], width * if layer == 0 { 0.66 } else { 0.84 } * (1.0 + 0.12 * j[1]), 0.0060, [0.003, 0.018 + k, 0.011 + k + 0.002 * j[0]], -sweep * 0.16 - bend * 0.36, sweep * 0.10 + 0.05 * j[1] - 0.05 * t);
             }
         }
     }
     /// The locks that frame a face: from the parting down before the ears, in over the cheeks at the tips.
     fn frame(&mut self, hem: f32, width: f32) {
         for s in [-1.0, 1.0] {
+            if self.fine < 1.8 {
+                self.drape([s * 0.66, 1.28], [s * 0.79, hem + 0.013], width * 0.27, 0.003, [0.004, 0.021, 0.015], s * 0.16, -s * 0.32);
+            }
             for (a, y, w, k) in [(1.16, 0.010, 1.0, 0.0), (1.02, 0.0, 1.0, 0.0018), (0.90, 0.030, 0.72, 0.0030)] {
                 let j = [self.seed.range(-1.0, 1.0), self.seed.range(-1.0, 1.0)];
                 self.drape([s * (a + 0.10), 1.26], [s * (a - 0.02 + 0.03 * j[0]), hem + y + 0.008 * j[1]], width * w, 0.0072, [0.003, 0.011 + k, 0.009 + k], s * 0.05, -s * 0.13);

@@ -530,7 +530,16 @@ impl Drape {
                         None => col,
                     }
                     .lit(deep);
-                    front.push(vert(g[r * w + c], n, col, mat::CLOTH, part));
+                    let mut outer = vert(g[r * w + c], n, col, mat::CLOTH, part);
+                    if !trim && self.trim.is_some() && self.kind != Kind::Scarf {
+                        // Distance to the hem and centre fold in panel space. Mirroring
+                        // about the centre avoids a UV discontinuity on closed skirts.
+                        let across = if self.closed { w } else { w-1 };
+                        let u = (c as f32 / across as f32 - 0.5).abs();
+                        let drop = (h-3-r) as f32 / (h-1) as f32;
+                        outer.at = on(u*16., drop*16., if self.closed { 32. } else { 64. });
+                    }
+                    front.push(outer);
                     back.push(vert(g[r * w + c] - n * 0.005, -n, col.lit(0.80), mat::CLOTH, part));
                 }
             }

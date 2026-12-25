@@ -8,6 +8,7 @@ pub mod extras;
 pub mod face;
 pub mod fauna;
 pub mod figure;
+mod finery;
 pub mod gear;
 pub mod hair;
 pub mod models;

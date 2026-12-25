@@ -231,7 +231,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         let front = n.z > 0.02 && q.z > 0.018 * b.big;
         // the face is lit as one calm shape, the way it is drawn
         let calm = v3(q.x * 1.10, q.y * 0.34 + 0.006, q.z + 0.03).norm();
-        let k2 = if q.y > -0.086 * b.big { 0.36 * ease(-0.01, 0.03, q.z) } else { 0.0 };
+        let k2 = if q.y > -0.086 * b.big { 0.65 * ease(-0.01, 0.03, q.z) } else { 0.0 };
         let n = n.lerp(calm, k2).norm();
         let c = if q.y > -0.080 * b.big && q.z > 0.0 { skin.colour } else { shade(skin.colour, skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026) };
         vert_(p, n, c, skin_mat, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })

@@ -19,6 +19,10 @@ vec3 sky(vec3 d){
     float silver=pow(s,9.)*(1.-smoothstep(.015,.14,abs(n-g)))*(1.-uNight);
     lit+=uSunCol*silver*.53;
     low*=.91+.14*feather;
+    // Keep an opening at the horizon below the shaded cloud ceiling.
+    float rainLight=smoothstep(.32,.89,uCloud)*smoothstep(.06,.68,uNight);
+    low=mix(low,uSkyTop*vec3(.75,.86,1.12),rainLight*.86);
+    lit=mix(lit,uSkyTop*1.45+vec3(.042,.046,.09),rainLight*.91);
     c=mix(c,mix(low,lit,smoothstep(g+.04,g+.16+uCloud*.25,n)*(1.-uCloud*.35)),k*mix(.92,.45,uNight));
     if(uNight>.2){ vec2 q=d.xz/(d.y+.3)*90.; float st=step(.9965,hash(floor(q)))*smoothstep(.5,.1,length(fract(q)-.5)); c+=st*uNight*(1.-k); }
   }

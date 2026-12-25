@@ -467,7 +467,7 @@ impl Maker {
         if let Some((m, _)) = &mut self.model {
             m.scale = want.scale();
         }
-        if self.model.as_ref().is_none_or(|m| m.1 != sculpt) {
+        if self.model.as_ref().is_none_or(|m| m.1 != sculpt || !a.studio.current(&m.0.cast)) {
             // one at a time: while one is being made, further wishes wait
             if let Some(c) = a.studio.latest(&sculpt) {
                 let mut p = Person::new(c, Stance::None, 0.31);

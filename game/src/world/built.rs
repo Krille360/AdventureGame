@@ -2,6 +2,7 @@
 //! tools/world.mjs, which reads them out of the first game, so every wall stands where it always stood.
 
 use super::map::*;
+use super::joinery;
 use super::wares::{self, Trade};
 use ink::bin::Bin;
 use ink::font::Font;
@@ -365,6 +366,7 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
     let Heap { kind, tint, place, turn, size } = h;
     let n = kind.len();
     // Only curved pieces have duplicate geometry. Keep boxes and boards shared.
+    let mut extras: HashMap<(i32,i32),joinery::Kit> = HashMap::new();
     let mut curves = Cells::new();
     let mut simple = Cells::new();
     let mut closely: HashMap<(i32, i32, bool), Vec<Piece>> = HashMap::new();
@@ -411,6 +413,11 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
         let q = Quat { x: q[0], y: q[1], z: q[2], w: q[3] }.norm();
         let top = s.x.max(s.y).max(s.z);
         let m = stuff(k, lit, c, s);
+        if k == 0 && q.x.abs()+q.z.abs() < 0.001 {
+            if let Some(item) = joinery::module(s, lit, c) {
+                extras.entry(((p.x/CELL).floor() as i32,(p.z/CELL).floor() as i32)).or_default().push((item,p,q));
+            }
+        }
         if k == 5 && s.x > 75. && s.y > 60. && (2040.0..2350.0).contains(&p.flat()) {
             // The old ring of distant peaks now crosses the new, playable coast.
             if shore(p.x as f64, p.z as f64) < -(s.x as f64 * 1.24) {
@@ -473,13 +480,31 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
             shape.put(proxy, p, q, size, c, m);
         }
     }
-    curves.into_iter().map(|(key, b)| {
+    // Build the small pieces only when their street first comes into view.
+    let trim = extras.into_values().map(|kit| {
+        let (lo, hi) = kit.iter().fold((kit[0].1, kit[0].1), |(lo,hi), &(item,p,_)| {
+            let r = match item {
+                joinery::Detail::Timber {width,height,..} => width.hypot(height)*0.5+0.5,
+                joinery::Detail::Eaves(size) => size.len()*0.5+1.,
+                _ => 3.8,
+            };
+            (lo.min(p-Vec3::ONE*r),hi.max(p+Vec3::ONE*r))
+        });
+        let near = kit.clone();
+        Still {
+            mesh: Pending::later(move || joinery::make(&kit,false)),
+            fine: Some(Pending::later(move || joinery::make(&near,true))),
+            coarse: None, centre: (lo+hi)*0.5, radius: (hi-lo).len()*0.5,
+            reach: 122., two_sided: true,
+        }
+    });
+    trim.chain(curves.into_iter().map(|(key, b)| {
         let mut group = Still::new(b, if key.2 { 95. } else { 1e9 }, false);
         let proxy = simple.remove(&key).unwrap();
         group.coarse = Some(Pending::new((proxy.verts,proxy.idx)));
         group.fine = closely.remove(&key).map(|l| Pending::later(move || carefully(&l)));
         group
-    }).collect()
+    })).collect()
 }
 /// Shapes for a floor below ground. `keep` tells whether they are wanted or only have to be passed over.
 pub fn read_parts(f: &mut Bin, keep: bool) -> Vec<Still> {
@@ -586,6 +611,10 @@ impl Built {
         let mut wet = Cells::new();
         let mut basins = Vec::new();
         for (v, bowls, jets) in f.list(|f| (f.floats::<8>(), f.list(|f| f.floats::<4>()), f.list(|f| f.floats::<6>()))) {
+            if (v[6]-4.24).abs()<0.01 && bowls.len()==2 {
+                let centre = v3(v[0],v[1],v[2]);
+                joinery::basin(cell(&mut cells,centre,false), centre);
+            }
             basins.push(fountain(cell(&mut wet, v3(v[0], v[1], v[2]), false), v, &bowls, &jets));
         }
         let mut spots = HashMap::new();
@@ -997,12 +1026,12 @@ fn fountain(b: &mut Builder, v: [f32; 8], bowls: &[[f32; 4]], jets: &[[f32; 6]])
     b.part = 100;
     for &[r0, h0, r1, h1] in bowls {
         let p = |i: usize, j: usize| {
-            let (s, c) = (i as f32 / 40.0 * TAU).sin_cos();
+            let (s, c) = (i as f32 / 80.0 * TAU).sin_cos();
             let t = j as f32 / 7.0;
             let q = r0 + (r1 - r0) * t.sqrt();
             at + v3(s * q, h0 + 0.02 + (h1 - h0) * t * t, c * q)
         };
-        for i in 0..40 {
+        for i in 0..80 {
             for j in 0..7 {
                 b.quad([p(i, j + 1), p(i + 1, j + 1), p(i + 1, j), p(i, j)], water.mix(hex(0xffffff), 0.35), mat::FLOW);
             }
@@ -1015,18 +1044,17 @@ fn fountain(b: &mut Builder, v: [f32; 8], bowls: &[[f32; 4]], jets: &[[f32; 6]])
             let (s, c) = ((k as f32 + 0.5) / n * TAU).sin_cos();
             let up = (top - h0).sqrt();
             let peak = up / (up + (top - h1).sqrt());
-            let p = |i: usize, j: usize| {
-                let (a, t) = (i as f32 / 5.0 * TAU, j as f32 / 16.0);
+            // Sweep a circular section perpendicular to the trajectory. The
+            // old horizontal rings collapsed to a ribbon at the top of the arc.
+            let line: Vec<_> = (0..=36).map(|j| {
+                let t = j as f32 / 36.;
                 let q = (t - peak) / if t < peak { peak } else { 1.0 - peak };
-                let (rr, h) = (r0 + (r1 - r0) * t, top - if t < peak { top - h0 } else { top - h1 } * q * q);
-                let w = 0.045 + t * 0.07;
-                at + v3(s * rr + c * a.cos() * w, h + a.sin() * w, c * rr - s * a.cos() * w)
-            };
-            for i in 0..5 {
-                for j in 0..16 {
-                    b.quad([p(i, j + 1), p(i + 1, j + 1), p(i + 1, j), p(i, j)], hex(0xe8f8ff), mat::FLOW);
-                }
-            }
+                let rr = r0 + (r1 - r0) * t;
+                let height = top - if t < peak { top - h0 } else { top - h1 } * q * q;
+                let radius = 0.041 + 0.015 * (1.-q.abs()) + 0.008*t;
+                (at + v3(s * rr, height, c * rr), radius, hex(0xe8f8ff))
+            }).collect();
+            b.tube(&line, 10, mat::FLOW);
             hits.push(at + v3(s * r1, h1, c * r1));
         }
     }

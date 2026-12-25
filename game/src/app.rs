@@ -206,6 +206,7 @@ impl App {
         let playing = !self.blind && self.play.as_ref().is_some_and(|p| p.open == Page::None);
         let factor = self.resolution.sample(dt, target, scale(self.set.fine), playing);
         self.r.resize(w, h, factor);
+        self.assets.studio.quality(self.set.graphics.surfaces);
         self.assets.studio.update(dt);
         self.ui.begin(w, h, Mouse { pos: input.pointer, down: input.buttons[0], clicked: input.pressed[0], right: input.pressed[1], wheel: input.wheel });
         if self.play.is_some() { self.game(dt, input) } else { self.front(dt, input) }

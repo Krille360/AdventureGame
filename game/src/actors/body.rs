@@ -200,9 +200,9 @@ impl Body {
         let h = b.hips - 0.5;
         let s = if f { b.seat } else { b.seat * 0.5 };
         let mut at = if f {
-            Frame { hip: v3(0.086 + h * 0.012, 0.955, 0.), chest: 1.225, neck: 1.500, head: 1.560, shoulder: v3(0.150 + m * 0.012, 1.436, -0.012), upper: 0.285, fore: 0.255, thigh: 0.445, shin: 0.430 }
+            Frame { hip: v3(0.086 + h * 0.012, 0.955, 0.), chest: 1.225, neck: 1.500, head: 1.560, shoulder: v3(0.142 + m * 0.014, 1.436, -0.012), upper: 0.285, fore: 0.255, thigh: 0.445, shin: 0.430 }
         } else {
-            Frame { hip: v3(0.088, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.184 + m * 0.028, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
+            Frame { hip: v3(0.088, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.176 + m * 0.027, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
         };
         let dwarf = b.race == Race::Dwarf;
         if dwarf { at.hip.x *= 1.12; at.shoulder.x *= 1.19; at.upper *= 0.94; at.fore *= 0.95; }
@@ -285,8 +285,8 @@ impl Body {
         let big = match b.race {
             Race::Goblin => 1.35,
             Race::Orc => 1.06,
-            _ if f => 1.12,
-            _ => 1.10,
+            _ if f => 1.21,
+            _ => 1.17,
         };
         // slender or broad: everything but the bones
         let stout = (if dwarf { 1.12 } else { 1.0 }) + (b.wide - 0.5) * if f { 0.20 } else { 0.24 };
@@ -305,8 +305,8 @@ impl Body {
         leg.v.iter_mut().for_each(|v| v[0] *= 1.0 + (stout - 1.0) * 0.7);
         let oval = Curve::new(&[
             (-0.0885, [0.0050, 0.0665, 0.0560, 0.012]),
-            (-0.0845, [0.0125, 0.0725, 0.0520, 0.018]),
-            (-0.0790, [0.0215, 0.0762, 0.0460, 0.024]),
+            (-0.0845, [0.0155, 0.0725, 0.0520, 0.018]),
+            (-0.0790, [0.0240, 0.0762, 0.0460, 0.024]),
             (-0.0690, [0.0385, 0.0785, 0.0330, 0.030]),
             (-0.0570, [0.0545, 0.0802, 0.0190, 0.034]),
             (-0.0430, [0.0665, 0.0820, 0.0080, 0.038]),

@@ -14,13 +14,27 @@ use std::sync::{Arc, Condvar, Mutex};
 type Queue = Arc<(Mutex<Vec<(u8, Look)>>, Condvar)>;
 /// Makes figures in the background, those that matter most first, and keeps them as long as they are used.
 pub struct Studio {
+    hero: Cell<u8>,
     queue: Queue,
     made: Receiver<(u8, Draft, Vec<u8>)>,
     done: RefCell<Vec<(Rc<Cast>, f32, u8)>>,
     asked: RefCell<Vec<(u8, Look)>>,
     time: Cell<f32>,
 }
+// Mesh step and width of each expression in the atlas. Keep the two
+// crowd budgets independent of the hero to bound residency in a city.
+const PORTRAITS: [(f32, usize); 6] = [
+    (2.13, 320), (1.42, 640), (1.05, 896), (0.94, 1152), (0.85, 1344), (0.79, 1536),
+];
 impl Studio {
+    pub fn quality(&self, surfaces: u8) {
+        self.hero.set(match surfaces { 0..=2 => 2, 3..=4 => 3, 5 => 4, _ => 5 });
+    }
+
+    pub fn current(&self, cast: &Cast) -> bool {
+        cast.face.w == 3 * PORTRAITS[self.hero.get() as usize].1 as u32
+    }
+
     fn new() -> Studio {
         let queue: Queue = Default::default();
         let (give, made) = sync_channel(2);
@@ -35,20 +49,21 @@ impl Studio {
                 let i = (0..q.len()).max_by_key(|i| (q[*i].0, *i)).unwrap();
                 let (k, l) = q.remove(i);
                 drop(q);
-                let d = Draft::new(l, [2.13, 1.42, 0.90][k as usize]);
-                let pixels = d.paint([320, 640, 1344][k as usize]);
+                let d = Draft::new(l, PORTRAITS[k as usize].0);
+                let pixels = d.paint(PORTRAITS[k as usize].1);
                 if give.send((k, d, pixels)).is_err() {
                     return;
                 }
             });
         }
-        Studio { queue, made, done: Default::default(), asked: Default::default(), time: Cell::new(0.0) }
+        Studio { hero: Cell::new(2), queue, made, done: Default::default(), asked: Default::default(), time: Cell::new(0.0) }
     }
     /// `care`: 0 for the crowd, 1 for those one speaks with, 2 for the hero.
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
+        let care = if care == 2 { self.hero.get() } else { care };
         // A portrait may finish before the hero enters the game. Never use a
         // thumbnail sculpt for the full-size figure just because its look matches.
-        if let Some(c) = self.done.borrow_mut().iter_mut().find(|c| c.0.asked == *l && c.2 >= care) {
+        if let Some(c) = self.done.borrow_mut().iter_mut().find(|c| c.0.asked == *l && (c.2 == care || care < 2 && c.2 > care)) {
             c.1 = self.time.get();
             return Some(c.0.clone());
         }
@@ -63,7 +78,7 @@ impl Studio {
     /// The figure somebody is trying things on with. While one is being made no other is begun, so that a pulled
     /// slider does not leave a hundred wishes behind.
     pub fn latest(&self, l: &Look) -> Option<Rc<Cast>> {
-        if self.done.borrow().iter().any(|c| c.0.asked == *l && c.2 == 2) || !self.asked.borrow().iter().any(|q| q.0 == 2) {
+        if self.done.borrow().iter().any(|c| c.0.asked == *l && c.2 == self.hero.get()) || !self.asked.borrow().iter().any(|q| q.0 >= 2) {
             return self.cast(l, 2);
         }
         None
@@ -76,15 +91,15 @@ impl Studio {
         self.time.set(self.time.get() + dt);
         if let Ok((k, d, pixels)) = self.made.try_recv() {
             self.asked.borrow_mut().retain(|l| l.1 != d.asked);
-            let c = Rc::new(d.upload(&pixels, [320, 640, 1344][k as usize]));
+            let c = Rc::new(d.upload(&pixels, PORTRAITS[k as usize].1));
             let mut cache = self.done.borrow_mut();
-            cache.retain(|prev| prev.0.asked != c.asked || prev.2 > k);
+            cache.retain(|prev| prev.0.asked != c.asked || k < 2 && prev.2 > k);
             cache.push((c, self.time.get(), k));
         }
         let mut d = self.done.borrow_mut();
         if d.len() > 36 {
             let t = self.time.get();
-            if let Some(i) = (0..d.len()).filter(|i| Rc::strong_count(&d[*i].0) == 1 && (d[*i].2 == 2 || t - d[*i].1 > 12.0)).min_by(|a, b| d[*a].1.total_cmp(&d[*b].1)) {
+            if let Some(i) = (0..d.len()).filter(|i| Rc::strong_count(&d[*i].0) == 1 && (d[*i].2 >= 2 || t - d[*i].1 > 12.0)).min_by(|a, b| d[*a].1.total_cmp(&d[*b].1)) {
                 d.remove(i);
             }
         }
@@ -260,9 +275,9 @@ fn shield(b: &mut Builder) {
     let n = 72;
     b.push(Mat4::trs(Vec3::ZERO, Quat::axis(v3(1., 0., 0.), PI * 0.5), Vec3::ONE));
     // a shallow dome, painted in front and bare wood behind
-    b.next().lathe(Vec3::ZERO, &[(0.40, 0.028), (0.36, 0.044), (0.30, 0.062), (0.225, 0.079)], n, WHITE, mat::CLOTH);
+    b.next().lathe(Vec3::ZERO, &[(0.40, 0.028), (0.36, 0.044), (0.30, 0.062), (0.225, 0.079)], n, hex(0x1b3667), mat::METAL);
     b.next().lathe(Vec3::ZERO, &[(0.225, 0.079), (0.219, 0.087), (0.212, 0.087), (0.206, 0.083)], n, hex(0xdba544), mat::METAL);
-    b.next().lathe(Vec3::ZERO, &[(0.206, 0.083), (0.15, 0.092), (0.09, 0.098), (0.0, 0.102)], n, hex(0x9aa3b4), mat::CLOTH);
+    b.next().lathe(Vec3::ZERO, &[(0.206, 0.083), (0.15, 0.092), (0.09, 0.098), (0.0, 0.102)], n, hex(0x305b83), mat::METAL);
     b.next().lathe(Vec3::ZERO, &[(0.0, 0.080), (0.10, 0.078), (0.22, 0.060), (0.34, 0.030), (0.40, 0.008)], n, hex(0x6d4634), mat::WOOD);
     // the rim is one ring, held by rivets
     b.next().lathe(Vec3::ZERO, &[(0.385, 0.002), (0.402, -0.006), (0.420, 0.002), (0.427, 0.020), (0.420, 0.037), (0.402, 0.045), (0.385, 0.038)], n, hex(0xdba544), mat::METAL);
@@ -271,6 +286,7 @@ fn shield(b: &mut Builder) {
         b.next().ball(v3(s * 0.405, 0.044, c * 0.405), v3(0.0085, 0.006, 0.0085), hex(0xf0cf7a), mat::METAL, 8);
     }
     b.next().lathe(Vec3::ZERO, &[(0.112, 0.094), (0.110, 0.103), (0.100, 0.105), (0.093, 0.118), (0.074, 0.138), (0.045, 0.152), (0.0, 0.158)], n, hex(0xdba544), mat::METAL);
+    super::forge::compass(b);
     b.pop();
 }
 /// Paper on bamboo ribs, painted by the square. The canopy sits around its own middle, a little below its top.
@@ -638,7 +654,11 @@ impl Assets {
         if let Some(m) = self.kept.borrow().get(name).and_then(|l| l.iter().find(|m| m.0 == colour)) {
             return m.1;
         }
-        let m: &'static Rc<gl::Mesh> = Box::leak(Box::new(self.models.get(name).still(colour)));
+        let mesh = match name.strip_prefix("hammer").and_then(|n| n.parse::<usize>().ok()) {
+            Some(tier) => Rc::new(super::forge::hammer(tier).upload()),
+            None => self.models.get(name).still(colour),
+        };
+        let m: &'static Rc<gl::Mesh> = Box::leak(Box::new(mesh));
         self.kept.borrow_mut().entry(name.into()).or_default().push((colour, m));
         m
     }

@@ -1176,7 +1176,8 @@ impl Play {
         let f = self.mm(id);
         // a figure is made when it is first needed, and anew when the clothes change
         let want = attire(&f.look, f.cls.id, f.tiers[1]);
-        if f.made != Some(want) && (id == 0 || (f.pos - eye).flat() < 120.0) {
+        let resize = id == 0 && matches!(&f.form, Form::Person(p) if !a.studio.current(&p.cast));
+        if (f.made != Some(want) || resize) && (id == 0 || (f.pos - eye).flat() < 120.0) {
             if let Some(c) = a.cast(&want, if id == 0 { 2 } else { 1 }) {
                 let mut p = Person::new(c, stance_of(f.cls.stance), id as f32 * 0.37);
                 if let Form::Person(old) = &mut f.form {

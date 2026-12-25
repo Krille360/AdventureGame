@@ -1,6 +1,7 @@
 //! The game itself: the hero, everyone else, and what happens when they meet.
 
 pub mod assets;
+mod forge;
 pub mod atlas;
 pub mod brain;
 pub mod chart;

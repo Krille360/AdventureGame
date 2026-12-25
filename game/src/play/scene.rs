@@ -181,7 +181,8 @@ impl Play {
     pub fn env(&self) -> Env {
         let p = self.men[0].pos;
         let deep = self.deep.as_ref();
-        let mut e = sky::env(sun_hour(self.s.f("clock")), self.time);
+        let hour = sun_hour(self.s.f("clock"));
+        let mut e = sky::env(hour, self.time);
         e.night = self.night;
         e.wind = [self.wind.x, self.wind.z];
         let inside = indoors(p.x, p.z).is_some();
@@ -204,6 +205,8 @@ impl Play {
             let storm = r * (0.32 + 0.68 * dusk);
             e.top = e.top.lerp(v3(0.045, 0.13, 0.35), storm);
             e.low = e.low.lerp(v3(0.25, 0.34, 0.58), storm);
+            let sunset = ease(17.6, 19.5, hour) * (1. - ease(19.6, 21., hour));
+            e.low = e.low.lerp(v3(0.94, 0.44, 0.38), sunset * storm * 0.68);
             e.shade = e.shade.lerp(v3(0.28, 0.36, 0.57), storm * 0.82);
             e.sun_col = e.sun_col * (1. - storm * 0.52);
             e.night = e.night.max(storm * 0.68);
