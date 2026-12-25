@@ -5,12 +5,15 @@ name: Release for the launcher
 on:
   push:
     tags: ['client-*']
+  # GitHub does not emit a second push run when Actions creates the tag.
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   number:
+    if: github.event_name == 'push' || github.ref == 'refs/tags/client-alpha-0.11.3'
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
