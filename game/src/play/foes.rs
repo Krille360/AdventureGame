@@ -1477,6 +1477,8 @@ impl Play {
         let eye = self.fx.eye;
         let wind = self.wind;
         let a = self.a.clone();
+        let at = self.foes[i].c.pos;
+        let walls = if self.foes[i].look.is_some() && !self.foes[i].c.dead && (at - eye).flat() < 22.0 { self.w.solids.beside(at, 1.7) } else { Default::default() };
         let f = &mut self.foes[i];
         if let (Form::None, Some(l)) = (&f.form, &f.look) {
             if let Some(c) = a.cast(l, f.c.boss as u8) {
@@ -1513,6 +1515,8 @@ impl Play {
                 p.flash = f.c.tint();
                 p.anim.humour = if fight { crate::actors::face::ANGRY } else { 0 };
                 let near = (pos - eye).flat() < 22.0;
+                p.walls = walls;
+                p.anim.shaft = [0.0, k.blade[1]];
                 p.update(dt, time, gait, wind, near);
                 if p.anim.trailing() && k.blade[1] > 0.0 && near {
                     blade = Some((p.at(WEAPON, v3(0., k.blade[0], 0.)), p.at(WEAPON, v3(0., k.blade[1], 0.))));

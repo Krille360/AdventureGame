@@ -114,6 +114,7 @@ pub struct Assets {
     pub empty_quiver: gl::Mesh,
     pub bows: [gl::Mesh; 14],
     sword_lengths: [std::cell::OnceCell<f32>; 14],
+    sword_widths: [std::cell::OnceCell<f32>; 14],
     pub knife: gl::Mesh,
     /// Each umbrella: shaft and canopy.
     pub parasols: HashMap<&'static str, (gl::Mesh, gl::Mesh)>,
@@ -587,7 +588,7 @@ impl Assets {
         door.cube(v3(29.56,1.22,24.),v3(1.51,2.44,0.11),hex(0x955337),mat::WOOD);
         for y in [0.26,2.18] { door.next().cube(v3(29.56,y,24.),v3(1.5,0.1,0.14), timber,mat::WOOD); }
         door.next().ball(v3(30.08,1.1,23.90),Vec3::ONE*0.085,hex(0xe2af55),mat::METAL,12);
-        Assets { sword_lengths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), meals: Default::default(), skins: Default::default() }
+        Assets { sword_lengths: Default::default(), sword_widths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), meals: Default::default(), skins: Default::default() }
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)
@@ -607,6 +608,10 @@ impl Assets {
     pub fn sword_length(&self, tier: usize) -> f32 {
         *self.sword_lengths[tier.min(13)].get_or_init(||
             self.models.get(&format!("sword{tier}")).blade_length())
+    }
+    /// Half as wide as the blade is, for the scabbard it has to fit into.
+    pub fn sword_width(&self, tier: usize) -> f32 {
+        *self.sword_widths[tier.min(13)].get_or_init(|| self.models.get(&format!("sword{tier}")).blade_width())
     }
     pub fn mesh(&self, name: &str, colour: usize) -> &'static gl::Mesh {
         if let Some(m) = self.kept.borrow().get(name).and_then(|l| l.iter().find(|m| m.0 == colour)) {

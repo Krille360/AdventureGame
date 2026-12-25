@@ -96,6 +96,8 @@ struct App {
     blind: bool,
     /// A fixed place to look from and at, for pictures of things.
     peek: Option<Camera>,
+    /// A place beside the hero to look from, while they walk: how far to the side, up and ahead, and how wide.
+    beside: Option<[f32; 5]>,
 }
 impl App {
     fn new() -> Result<App, String> {
@@ -115,7 +117,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None };
+        let mut a = App { sync_available: false, meter: Default::default(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::new(), world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, entering: None, free: false, was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -354,6 +356,12 @@ impl App {
         let mut env = p.env();
         env.ink = self.set.ink * 2.0;
         let cam = Camera { eye: p.view.cam.eye, to: p.view.cam.to, fov: p.view.cam.fov };
+        if let Some([x, y, z, fov, up]) = self.beside {
+            let h = &p.men[0];
+            let q = Quat::axis(Vec3::Y, h.yaw);
+            let to = h.pos + Vec3::Y * up;
+            self.peek = Some(Camera { eye: h.pos + q.rot(v3(x, y, z)), to, fov });
+        }
         if let Some(c) = &self.peek {
             let cam = Camera { eye: c.eye, to: c.to, fov: c.fov };
             self.r.frame(&cam, &env, &p.scene_for(&cam, env.sun, None));
@@ -941,8 +949,12 @@ pub fn demo(script: &str) {
             "peek" => {
                 // from and to, with heights above the ground there, and perhaps how wide
                 let p = a.play.as_ref().unwrap();
-                let at = |x: f32, y: f32, z: f32| v3(x, p.w.built.solids.height(x, z) + y, z);
+                let at = |x: f32, y: f32, z: f32| v3(x, p.w.solids.height(x, z) + y, z);
                 a.peek = (w.len() > 6).then(|| Camera { eye: at(n(1), n(2), n(3)), to: at(n(4), n(5), n(6)), fov: w.get(7).map_or(0.8, |v| v.parse().unwrap()) });
+            }
+            "follow" => {
+                // side, height, ahead, how wide, and how high to look
+                a.beside = Some([n(1), n(2), n(3), n(4), w.get(5).map_or(1.0, |v| v.parse().unwrap())]);
             }
             "blind" => {
                 // time passes without pictures

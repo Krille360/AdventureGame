@@ -353,6 +353,35 @@ impl Block {
     }
 }
 
+/// Something close by that hands and blades have to stay out of.
+#[derive(Clone, Copy)]
+pub struct Wall {
+    pub b: Block,
+    pub top: f32,
+}
+impl Wall {
+    /// How far a point is from the surface, less than nought inside, and the way straight out of it.
+    pub fn skin(&self, p: Vec3) -> (f32, Vec3) {
+        let (x, z) = (p.x - self.b.x, p.z - self.b.z);
+        if self.b.round {
+            let l = x.hypot(z).max(1e-4);
+            return (l - self.b.a, v3(x / l, 0., z / l));
+        }
+        let (u, v) = (x.abs() - self.b.a, z.abs() - self.b.b);
+        let side = v3(1.0f32.copysign(x), 0., 1.0f32.copysign(z));
+        if u > 0.0 && v > 0.0 {
+            let l = u.hypot(v);
+            (l, v3(side.x * u / l, 0., side.z * v / l))
+        } else if u > v {
+            (u, v3(side.x, 0., 0.))
+        } else {
+            (v, v3(0., 0., side.z))
+        }
+    }
+}
+/// The few walls that somebody stands next to.
+pub type Beside = [Option<Wall>; 4];
+
 /// A slab on the ground, turned any way.
 #[derive(Clone, Copy)]
 pub struct Slab {
@@ -450,6 +479,25 @@ impl Solids {
     }
     pub fn near(&self, x: f32, z: f32) -> &[Block] {
         self.blocks.get(&((x / 12.0).floor() as i32, (z / 12.0).floor() as i32)).map_or(&[], |v| v)
+    }
+    /// What stands within reach of somebody and higher than their waist, the nearest first.
+    pub fn beside(&self, p: Vec3, r: f32) -> Beside {
+        let mut out: Beside = [None; 4];
+        let mut far = [f32::MAX; 4];
+        for b in self.near(p.x, p.z).iter().filter(|b| b.contact(p.x, p.z, r).is_some()) {
+            let top = self.foot(b) + b.h;
+            if top < p.y + 0.6 {
+                continue;
+            }
+            let w = Wall { b: *b, top };
+            let d = w.skin(p).0;
+            if let Some(i) = (0..4).find(|&i| d < far[i]) {
+                out.copy_within(i..3, i + 1);
+                far.copy_within(i..3, i + 1);
+                (out[i], far[i]) = (Some(w), d);
+            }
+        }
+        out
     }
     pub fn blocked(&self, x: f32, z: f32, r: f32) -> bool {
         self.near(x, z).iter().any(|b| b.contact(x, z, r).is_some())

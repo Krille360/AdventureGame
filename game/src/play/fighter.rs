@@ -1126,6 +1126,8 @@ impl Play {
         let wind = self.wind;
         let eye = self.fx.eye;
         let a = self.a.clone();
+        let at = self.m(id).pos;
+        let walls = if up && (at - eye).flat() < 24.0 { self.w.solids.beside(at, 1.7) } else { Default::default() };
         let f = self.mm(id);
         // a figure is made when it is first needed, and anew when the clothes change
         let want = attire(&f.look, f.cls.id, f.tiers[1]);
@@ -1179,9 +1181,12 @@ impl Play {
                 else if !f.eats.is_empty() { format!("held.{}", f.eats) }
                 else { super::scene::weapon_of(class.id, f.tiers[0]) };
             p.anim.handle = if a.models.has(&handle) { a.models.get(&handle).handle.max(0.012) } else { 0.016 };
+            p.anim.shaft = if a.models.has(&handle) && class.id != "alchemist" { let (lo, hi) = a.models.get(&handle).span(); [lo.y, hi.y] } else { [0.0; 2] };
             if let Some(m) = (!f.eats.is_empty()).then(|| a.meal(f.eats, false)).flatten() {
                 (p.anim.handle, p.anim.bite_offset, p.anim.rim) = (m.handle, m.top, m.rim);
             }
+            p.walls = walls;
+            p.anim.sheath = class.id == "swordsman" && !riding;
             if class.id=="hunter" && f.eats.is_empty() && f.tool.is_empty() {
                 p.anim.grip=knife;
                 p.anim.handle=if knife {0.015}else{0.007};

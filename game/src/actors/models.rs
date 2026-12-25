@@ -349,6 +349,11 @@ impl Model {
         let grip = self.bone("wpn").map_or(0., |b| self.world[b].y);
         (self.span().1.y - grip).max(0.3)
     }
+    pub fn blade_width(&self) -> f32 {
+        let origin = self.bone("wpn").map_or(Vec3::ZERO, |b| self.world[b]);
+        let l = self.blade_length();
+        self.pos.iter().map(|p| *p - origin).filter(|p| p.y > l * 0.36).fold(0.02, |w, p| w.max(p.x.abs()))
+    }
     /// The shape in one of its colours, as something without bones.
     pub fn still(&self, colour: usize) -> Rc<gl::Mesh> {
         let origin = self.bone("wpn").map_or(Vec3::ZERO, |b| self.world[b]);

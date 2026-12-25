@@ -111,9 +111,10 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
             let length = 0.76 * p.gear_ratio();
             let scale = length / 1.03;
             let sword = Mat4::trs(Vec3::ZERO, Quat::ID, v3(0.79, length/long, 0.79));
-            let mount = hips * Mat4::trs(v3(belt.x + 0.033, 0.038, 0.028), axis(side, PI + 1.03), Vec3::ONE);
-            let rest = mount * Mat4::at(v3(0., -0.15 * scale, 0.));
-            put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(0.93, scale, 1.17)));
+            // the flat of it against the thigh, so that neither the edge nor the guard stands out where the arm swings
+            let rest = hips * p.sheath(scale);
+            let wide = (a.sword_width(tier) * 0.79 + 0.007) / 0.038;
+            put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(wide.max(0.85), scale, 1.10)));
             put(mesh, (if w.out { p.hold(WEAPON) } else { rest }) * sword);
         }
         "hunter" => {

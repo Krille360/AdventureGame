@@ -548,6 +548,8 @@ impl Play {
         if !self.needs_pose(actor.c.pos, 2.5) && actor.foe == Who::None { return; }
         let (time, wind, eye) = (self.time, self.wind, self.fx.eye);
         let a = self.a.clone();
+        let at = self.folk[i].c.pos;
+        let walls = if (at - eye).flat() < 20.0 { self.w.solids.beside(at, 1.7) } else { Default::default() };
         let f = &mut self.folk[i];
         if !f.c.active {
             return;
@@ -569,6 +571,8 @@ impl Play {
             p.yaw = yaw;
             p.flash = tint;
             p.anim.grip = !f.d.stance.is_empty();
+            p.anim.shaft = match f.d.stance { "spear" => [-0.6, 1.8], "" | "bow" => [0.0; 2], _ => [-0.1, 1.1] };
+            p.walls = walls;
             p.update(dt, time, Gait { speed, ready: angry, ..Default::default() }, wind, near);
             if guard && p.anim.trailing() && near {
                 blade = Some((p.at(WEAPON, v3(0., 1.2, 0.)), p.at(WEAPON, v3(0., 1.8, 0.))));

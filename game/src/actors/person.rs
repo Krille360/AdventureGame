@@ -8,6 +8,7 @@ use super::figure::*;
 use super::hair::{self, Style};
 use super::outfit::*;
 use super::rig::*;
+use crate::world::map::Beside;
 use ink::render::*;
 use ink::*;
 
@@ -293,6 +294,8 @@ pub struct Person {
     loose: Vec<Mat4>,
     pub flash: [f32; 4],
     pub scale: f32,
+    /// What is within an arm's length. Hands, elbows and blades are kept out of it.
+    pub walls: Beside,
 }
 /// Analytic two-link reach in unscaled world space. Keep the elbow on the
 /// selected side of the reach plane and solve the palm orientation last.
@@ -328,7 +331,7 @@ impl Person {
             let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
             anim.spread = ((there + 0.064 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
         }
-        Person { anim, springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, cast }
+        Person { anim, springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], cast }
     }
     // hold() already applies the global race/height scale. Account only for
     // extra leg length here so small characters are not scaled twice.
@@ -451,6 +454,13 @@ impl Person {
             }
             m=rig.solve(&pose,shift,root);
         }
+        if self.anim.sheath && !self.anim.left_grip {
+            self.clear_sheath(&mut pose, &mut m, shift, root);
+        }
+        if self.walls[0].is_some() && whole.w.abs() > 0.999 {
+            let chest=Quat::axis(Vec3::Y,self.yaw)*whole*pose[HIPS]*pose[CHEST];
+            self.fold(&mut pose, &mut m, chest, shift, root);
+        }
         // the lower foot stands on the ground
         if !g.air && !fallen && whole.w.abs() > 0.999 {
             // heel and ball of each foot: whichever is lowest stands on the ground
@@ -483,7 +493,13 @@ impl Person {
         let offset = m[HAND_R].point(self.socket(false)) - m[WEAPON].pos();
         m[WEAPON] = Mat4::at(offset) * m[WEAPON];
         self.m = m;
-        let body = limbs(&self.cast.body, &m);
+        let mut body = limbs(&self.cast.body, &m);
+        if self.anim.sheath {
+            // a cape falls over it, not through it
+            let long = 0.76 * self.gear_ratio() / 1.03;
+            let rest = m[HIPS] * self.sheath(long);
+            body.push(Limb { a: rest.point(v3(0., 0.10, 0.)), b: rest.point(v3(0., 0.98 * long, 0.)), r0: 0.042, r1: 0.032 });
+        }
         let floor = self.pos.y / self.scale;
         if near {
             let mut under = None;
@@ -501,6 +517,117 @@ impl Person {
             // stiff cloth follows the hips
             for d in &mut self.drapes {
                 d.settle(&m);
+            }
+        }
+    }
+    /// Where the scabbard hangs, seen from the hips: at the left side, slanting down and back.
+    pub fn sheath(&self, long: f32) -> Mat4 {
+        Mat4::trs(v3(self.cast.belt.x + 0.027, 0.038, 0.028), Quat::axis(v3(1., 0., 0.), PI + 1.03) * Quat::axis(Vec3::Y, PI * 0.5), Vec3::ONE) * Mat4::at(v3(0., -0.15 * long, 0.))
+    }
+    /// Swings the left arm wide of the sword at the hip, hilt and scabbard both.
+    fn clear_sheath(&self, pose: &mut [Quat; LOOSE], m: &mut [Mat4; LOOSE], shift: Vec3, root: Mat4) {
+        let rig = &self.cast.rig;
+        let long = 0.76 * self.gear_ratio() / 1.03;
+        for _ in 0..3 {
+            let rest = m[HIPS] * self.sheath(long);
+            let (a, b) = (rest.point(v3(0., -0.17, 0.)), rest.point(v3(0., 0.98 * long, 0.)));
+            let out = m[HIPS].dir(v3(1., 0., 0.)).norm();
+            let d = b - a;
+            let joint = m[ARM_L].pos();
+            let line = [m[FORE_L].pos(), m[HAND_L].pos(), m[HAND_L].point(v3(0., -0.17, 0.))];
+            // the place along the forearm and the hand that is deepest in
+            let mut worst = (0.0015, Vec3::ZERO);
+            for (p, q, thick) in [(line[0], line[1], 0.046f32), (line[1], line[2], 0.032)] {
+                for i in 0..=5 {
+                    let at = p.lerp(q, i as f32 / 5.0);
+                    let t = ((at - a).dot(d) / d.dot(d)).clamp(0.0, 1.0);
+                    let gap = at - (a + d * t);
+                    let aside = gap.dot(out);
+                    let across = (gap - out * aside).len();
+                    // the guard is wider than the rest
+                    let r = thick + if (0.17..0.36).contains(&t) { 0.058 } else { 0.031 };
+                    if across < r {
+                        let need = (r * r - across * across).sqrt() - aside;
+                        if need > worst.0 && aside > -0.30 {
+                            worst = (need, at);
+                        }
+                    }
+                }
+            }
+            if worst.1 == Vec3::ZERO {
+                return;
+            }
+            let from = worst.1 - joint;
+            let to = from + out * worst.0;
+            if from.len() < 0.05 {
+                return;
+            }
+            let inv = m[CHEST].inv_rigid();
+            pose[ARM_L] = Quat::between(inv.dir(from).norm(), inv.dir(to).norm()) * pose[ARM_L];
+            *m = rig.solve(pose, shift, root);
+        }
+    }
+    /// Next to a wall the arms fold in and the weapon comes up, instead of going through it.
+    fn fold(&self, pose: &mut [Quat; LOOSE], m: &mut [Mat4; LOOSE], chest: Quat, shift: Vec3, root: Mat4) {
+        let rig = &self.cast.rig;
+        let k = 1.0 / self.scale;
+        // in the figure's own measure, as the bones are
+        let walls = self.walls.iter().flatten();
+        let out = |p: Vec3, r: f32| {
+            let mut q = p * self.scale;
+            for _ in 0..2 {
+                for w in walls.clone().filter(|w| p.y * self.scale < w.top) {
+                    let (d, n) = w.skin(q);
+                    if d < r {
+                        q += n * (r - d);
+                    }
+                }
+            }
+            q * k
+        };
+        let lengths = [rig.at.upper, rig.at.fore];
+        let striking = self.anim.clip.is_some_and(|c| c.hit > 0.0) && !self.anim.bow;
+        for arm in [ARM_L, ARM_R] {
+            let left = arm == ARM_L;
+            let (joint, elbow, wrist) = (m[arm].pos(), m[arm + 1].pos(), m[arm + 2].pos());
+            let palm = m[arm + 2].point(v3(0., -0.095, 0.));
+            // a shield stands out from the back of the hand
+            let room = if left && self.anim.bow { 0.150 } else if left && self.anim.left_grip { 0.115 } else { 0.060 };
+            let mut turn = chest * pose[arm] * pose[arm + 1] * pose[arm + 2];
+            let mut to = wrist + (out(palm, room) - palm);
+            let clear = out(elbow, 0.070);
+            let mut moved = (to - wrist).len() > 0.001 || (clear - elbow).len() > 0.001;
+            if !left && self.anim.grip && !striking && self.anim.shaft[1] - self.anim.shaft[0] > 0.2 {
+                let hand = to + turn.rot(v3(0., -0.076, 0.));
+                for (end, sign) in [(self.anim.shaft[1], 1.0f32), (-self.anim.shaft[0], -1.0)] {
+                    if end < 0.12 {
+                        continue;
+                    }
+                    let along = m[WEAPON].dir(Vec3::Y).norm() * sign;
+                    let along = (turn * (chest * pose[arm] * pose[arm + 1] * pose[arm + 2]).inv()).rot(along);
+                    // where the shaft first goes in
+                    let hit = (1..=10).map(|i| hand * self.scale + along * (end * i as f32 / 10.0)).find_map(|p| walls.clone().filter(|w| p.y < w.top).map(|w| (w, w.skin(p).0)).filter(|h| h.1 < 0.035).map(|h| h.0).next());
+                    let Some(w) = hit else { continue };
+                    let (a, n) = w.skin(hand * self.scale);
+                    let least = ((0.045 - a) / end).clamp(-0.98, 0.35);
+                    let now = along.dot(n);
+                    if now >= least {
+                        continue;
+                    }
+                    // turned up along the wall rather than pressed flat against it
+                    let flat = along - n * now;
+                    let side = (flat + Vec3::Y * (sign * 0.55 * (least - now).min(1.0))).norm();
+                    let there = (side * (1.0 - least * least).sqrt() + n * least).norm();
+                    turn = Quat::between(along, there) * turn;
+                    // and drawn in towards the body, so that the wrist need not do it all
+                    to += (n * 0.05 + Vec3::Y * 0.04) * (least - now).min(1.0);
+                    moved = true;
+                }
+            }
+            if moved {
+                let pole = clear - joint + chest.rot(v3(if left { 0.10 } else { -0.10 }, -0.08, -0.05));
+                reach(pose, arm, chest, lengths, to - joint, pole, turn, 1.0);
+                *m = rig.solve(pose, shift, root);
             }
         }
     }
