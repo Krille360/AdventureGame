@@ -1,10 +1,10 @@
 # Releases
 
-GLic's launcher installs and updates the game from the releases of this repository. A tag is all it takes:
+GLic's launcher installs and updates the game from the releases of this repository. First give the game its new number, `version` in `Cargo.toml`, one higher than the latest [release](https://github.com/Krille360/AdventureGame/releases): the launcher only fetches what is newer. Then a tag with the same number is all it takes. If the two differ, nothing is built.
 
 ```sh
-git tag -a client-alpha-9.0.1 -m "New: accounts through GLic, and servers with a database."
-git push origin client-alpha-9.0.1
+git tag -a client-alpha-0.11.0 -m "New: accounts through GLic, and servers with a database."
+git push origin client-alpha-0.11.0
 ```
 
 Without git at hand, do the same on GitHub: **Releases → Draft a new release**, write the tag under **Choose a tag** and create it, choose the branch to build from, write what is new, tick **Set as a pre-release** for an alpha, and publish. The files come a few minutes later, when everything is built.
@@ -13,9 +13,9 @@ Without git at hand, do the same on GitHub: **Releases → Draft a new release**
 
 | Channel | Tag to push | Game | Server |
 | --- | --- | --- | --- |
-| alpha | `client-alpha-9.0.1` | `client-alpha-9.0.1`, a prerelease | `server-alpha-9.0.1`, a prerelease |
-| beta | `client-beta-9.0.1` | `client-beta-9.0.1` | `server-beta-9.0.1` |
-| stable | `client-9.0.1` | `client-9.0.1` | `server-9.0.1` |
+| alpha | `client-alpha-0.11.0` | `client-alpha-0.11.0`, a prerelease | `server-alpha-0.11.0`, a prerelease |
+| beta | `client-beta-0.11.0` | `client-beta-0.11.0` | `server-beta-0.11.0` |
+| stable | `client-0.11.0` | `client-0.11.0` | `server-0.11.0` |
 
 What the tag (`-m`) or the release says is what players read in the launcher, so write it for them, short and in English. The hashes GLic wants are added below it.
 

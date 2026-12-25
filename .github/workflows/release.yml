@@ -1,6 +1,6 @@
 name: Release for the launcher
 
-# A tag such as client-alpha-9.0.1, client-beta-9.0.1 or client-9.0.1 makes a release of the game and one of the server,
+# A tag such as client-alpha-0.11.0, client-beta-0.11.0 or client-0.11.0 makes a release of the game and one of the server,
 # as GLic wants them. See docs/release.md
 on:
   push:
@@ -10,7 +10,30 @@ permissions:
   contents: write
 
 jobs:
+  number:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag has the same number as the game, and none is higher
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          number=$(sed -E 's/^client-(alpha-|beta-)?//' <<< "$TAG")
+          if [ "$number" != "$version" ]; then
+            echo "::error::The tag says $number and Cargo.toml says $version. Make a new tag, or change Cargo.toml."
+            exit 1
+          fi
+          # what the launcher would take for the newest: every earlier release, the old ones with a v in front as well
+          latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name' | grep -vxF "$TAG" | grep -E '^(v|client-)' | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -1)
+          if [ -n "$latest" ] && [ "$latest" != "$number" ] && [ "$(printf '%s\n' "$latest" "$number" | sort -V | tail -1)" != "$number" ]; then
+            echo "::error::There is a release with a higher number already, $latest. The launcher may take that for the newest and never fetch $number."
+            exit 1
+          fi
+
   build:
+    needs: number
     uses: ./.github/workflows/rust.yml
     permissions:
       contents: write

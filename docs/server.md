@@ -142,7 +142,7 @@ Everything can also be typed where the server runs, or in the manager's log afte
 
 ## Updates
 
-A game and a server fit together only when they are built from the same source. Both show their version, `9.0.0-` and eight signs that change with every change to the game. Somebody who has another is told so, and gets the right one by starting the game from the launcher. Every [release](release.md) has a game and a server that fit together.
+A game and a server fit together only when they are built from the same source. Both show their version, `0.11.0-` and eight signs that change with every change to the game. Somebody who has another is told so, and gets the right one by starting the game from the launcher. Every [release](release.md) has a game and a server that fit together.
 
 1. Put the new server beside the old one and call it `eldoria-server-new.exe`, or `eldoria-server-new` on Linux.
 2. Press **Restart** in the manager, or write `restart 5` to give everybody five minutes.
