@@ -1023,9 +1023,10 @@ impl Play {
             }
             "hunt" => {
                 let l: Vec<&Lair> = LAIRS.iter().filter(|q| q.camp.is_empty() && fit(q.kind) <= lv && fit(q.kind) >= lv.min(9.0) - 7.0 && q.x.hypot(q.z) < 300.0 + lv * 14.0).collect();
-                if l.is_empty() { (8.0, 44.0) } else { let q = l[self.rng.below(l.len())]; (q.x, q.z) }
+                if l.is_empty() { (-14.0, 43.0) } else { let q = l[self.rng.below(l.len())]; (q.x, q.z) }
             }
-            _ => (3.0 + r[0] * 10.0, 41.0 + r[1] * 8.0),
+            // by the tables in the Guild
+            _ => (-18.0 + r[0] * 7.5, 38.5 + r[1] * 8.0),
         };
         let l = &mut self.lives[i];
         (l.task, l.goal, l.t) = (task, Some(goal), r[2]);
