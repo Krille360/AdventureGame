@@ -1,0 +1,238 @@
+_comment: 'Eldoria for Pelican. See docs/server.md in the repository.'
+meta:
+  version: PLCN_v3
+  update_url: 'https://raw.githubusercontent.com/Krille360/AdventureGame/server/pelican/egg-eldoria.yaml'
+exported_at: '2026-12-25T15:00:00+00:00'
+name: Eldoria
+author: Krille360@users.noreply.github.com
+uuid: 3d431fd4-6053-5278-90ec-a9329377037b
+description: |-
+  A server for Eldoria, where people play together in the same world. The accounts are at GLic.
+  After the installation, put server-identity.json and server-private.pem from GLic among the server's files.
+tags:
+  - game
+features: {  }
+docker_images:
+  Debian: 'ghcr.io/pelican-eggs/yolks:debian'
+  Ubuntu: 'ghcr.io/pelican-eggs/yolks:ubuntu'
+file_denylist: {  }
+startup_commands:
+  Default: 'bash eldoria.sh'
+config:
+  files: {  }
+  startup:
+    done: ' is open on port '
+  logs: {  }
+  stop: stop
+scripts:
+  installation:
+    script: |
+      #!/bin/bash
+      # Writes the script that fetches and starts the server, and has it fetch the server once. The heroes, the settings and
+      # the server's identity are not touched, so this can be done again at any time.
+      set -e
+      mkdir -p /mnt/server
+      cd /mnt/server
+
+      cat > eldoria.sh <<'END'
+      #!/bin/bash
+      # Made by the egg. A reinstall writes it anew, so do not change it here.
+      cd "$(dirname "$0")" || exit 1
+      REPO=Krille360/AdventureGame
+      FILE=Eldoria-Server-linux-x64.zip
+      say() { echo "[egg] $*"; }
+      ask() { curl -fsSL --retry 2 --connect-timeout 10 --max-time "${MOST:-30}" "$@"; }
+
+      # which release it should be: the one asked for, or the highest number in the channel
+      wanted() {
+        local kind=server-
+        case "$CHANNEL" in alpha) kind=server-alpha- ;; beta) kind=server-beta- ;; esac
+        if [ "${VERSION:-latest}" != latest ]; then
+          echo "$kind$VERSION"
+        else
+          ask "https://api.github.com/repos/$REPO/releases?per_page=100" | grep -o '"tag_name": *"[^"]*"' | cut -d '"' -f 4 | grep -E "^$kind[0-9]+(\.[0-9]+)*$" | sort -V | tail -n 1
+        fi
+      }
+      fetch() {
+        if [ "$(uname -m)" != x86_64 ]; then
+          say "The server is only built for x86_64, and this is $(uname -m)."
+          return 1
+        fi
+        local tag sum
+        tag=$(wanted)
+        if [ -z "$tag" ]; then
+          say "GitHub did not tell of any server in the channel ${CHANNEL:-stable}."
+          return 1
+        fi
+        if [ -x eldoria-server ] && [ "$(cat .release 2> /dev/null)" = "$tag" ]; then
+          say "$tag is here already."
+          return 0
+        fi
+        say "Fetching $tag"
+        rm -rf .fetched
+        mkdir .fetched || return 1
+        sum=$(ask "https://api.github.com/repos/$REPO/releases/tags/$tag" | grep -oE "$FILE\`: \`[0-9a-f]{64}" | grep -oE '[0-9a-f]{64}$' | head -n 1)
+        if [ -z "$sum" ]; then
+          say "There is no release $tag with a server for Linux."
+        elif ! MOST=300 ask -o ".fetched/$FILE" "https://github.com/$REPO/releases/download/$tag/$FILE"; then
+          say "$FILE could not be fetched."
+        elif ! echo "$sum  .fetched/$FILE" | sha256sum --check --status; then
+          say "$FILE is not what the release says it should be."
+        elif unzip -qo ".fetched/$FILE" -d .fetched && chmod +x .fetched/eldoria-server && .fetched/eldoria-server --version; then
+          mv -f .fetched/eldoria-server eldoria-server && echo "$tag" > .release
+          rm -rf .fetched
+          return 0
+        else
+          say "The new server does not run here."
+        fi
+        rm -rf .fetched
+        return 1
+      }
+
+      if [ "$1" = install ]; then
+        fetch
+        exit
+      fi
+      case "${AUTO_UPDATE:-1}" in
+        1 | true | on) fetch || [ ! -x eldoria-server ] || say "Going on with the server that is here." ;;
+      esac
+      if [ ! -x eldoria-server ]; then
+        say "There is no server here. Reinstall it in the panel."
+        exit 1
+      fi
+
+      # what is left empty in the panel is decided by the server's own settings
+      with=(--dir . --address 0.0.0.0 --port "$SERVER_PORT")
+      [ -n "$ELDORIA_NAME" ] && with+=(--name "$ELDORIA_NAME")
+      [ -n "$ELDORIA_PASSWORD" ] && with+=(--password "$ELDORIA_PASSWORD")
+      [ -n "$MAX_PLAYERS" ] && with+=(--players "$MAX_PLAYERS")
+      [ -n "$GLIC_URL" ] && with+=(--glic "$GLIC_URL")
+      # the panel writes the address of a database the way Java wants it
+      [ -n "$DATABASE_URL" ] && with+=(--database "${DATABASE_URL#jdbc:}")
+      if [ -n "$MANAGER_PORT" ]; then with+=(--manager "0.0.0.0:$MANAGER_PORT"); else with+=(--manager off); fi
+      exec ./eldoria-server "${with[@]}"
+      END
+      chmod +x eldoria.sh
+
+      if ! ./eldoria.sh install; then
+        echo "The server could not be installed. What is wrong stands above."
+        exit 1
+      fi
+      echo
+      if [ -f server-identity.json ] && [ -f server-private.pem ]; then
+        echo "Done. The server has its identity already."
+      else
+        echo "Done. Before anybody can come in, put server-identity.json and server-private.pem from GLic among the server's files."
+      fi
+    container: 'ghcr.io/pelican-eggs/installers:debian'
+    entrypoint: bash
+variables:
+  -
+    name: 'Channel'
+    description: 'Which releases the server is taken from. Choose the same channel as the players have in the launcher: only a game and a server of the same version fit together.'
+    env_variable: CHANNEL
+    default_value: 'alpha'
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'required'
+      - 'string'
+      - 'in:alpha,beta,stable'
+    sort: 1
+  -
+    name: 'Version'
+    description: 'latest, or the number of one release, such as 0.11.0.'
+    env_variable: VERSION
+    default_value: 'latest'
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'required'
+      - 'string'
+      - 'regex:/^(latest|[0-9]+(\.[0-9]+)*)$/'
+    sort: 2
+  -
+    name: 'Update at start'
+    description: 'Whether a newer server is fetched every time the server starts. The launcher does the same with the game, so they stay together.'
+    env_variable: AUTO_UPDATE
+    default_value: '1'
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'required'
+      - 'boolean'
+    sort: 3
+  -
+    name: 'Name'
+    description: 'What the server is called. Empty: what is set with "set name ..." in the console.'
+    env_variable: ELDORIA_NAME
+    default_value: ''
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'nullable'
+      - 'string'
+      - 'max:40'
+    sort: 4
+  -
+    name: 'Password'
+    description: 'What one has to know to be let in, besides having an account. Empty: what is set with "set password ..." in the console, and nothing at first.'
+    env_variable: ELDORIA_PASSWORD
+    default_value: ''
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'nullable'
+      - 'string'
+      - 'max:100'
+    sort: 5
+  -
+    name: 'Players'
+    description: 'How many there is room for, 1 to 64. Empty: what is set with "set players ..." in the console, and 16 at first.'
+    env_variable: MAX_PLAYERS
+    default_value: ''
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'nullable'
+      - 'integer'
+      - 'between:1,64'
+    sort: 6
+  -
+    name: 'Database'
+    description: 'Empty: a file of SQLite among the server''s files. For MySQL or MariaDB, make a database in the panel and paste its JDBC connection string here, or write mysql://USER:PASSWORD@HOST:3306/DATABASE.'
+    env_variable: DATABASE_URL
+    default_value: ''
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'nullable'
+      - 'string'
+      - 'max:500'
+      - 'regex:/^((jdbc:)?(mysql|mariadb):\/\/|sqlite:).+$/'
+    sort: 7
+  -
+    name: 'Manager port'
+    description: 'Empty: no manager page, since everything can be done in the console. Otherwise the number of a second port given to this server. The page is not encrypted, and only its key keeps others out: do not open that port to the internet.'
+    env_variable: MANAGER_PORT
+    default_value: ''
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'nullable'
+      - 'integer'
+      - 'between:1024,65535'
+    sort: 8
+  -
+    name: 'GLic address'
+    description: 'Empty: what stands in server-identity.json. Otherwise the address of GLic, such as https://glic.example.org.'
+    env_variable: GLIC_URL
+    default_value: ''
+    user_viewable: true
+    user_editable: true
+    rules:
+      - 'nullable'
+      - 'string'
+      - 'max:200'
+      - 'regex:/^https?:\/\/.+$/'
+    sort: 9

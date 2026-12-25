@@ -33,6 +33,26 @@ chmod +x eldoria-server
 
 It listens on **TCP port 4747**. For players outside your own network, forward that port in the router to the computer the server runs on, and let it through the firewall (`sudo ufw allow 4747/tcp`, for instance). The players' computers have to reach GLic as well: as long as it is at an address like `10.…`, only those on the same network can log in.
 
+## In Pelican
+
+`pelican/egg-eldoria.yaml` is an egg for [Pelican](https://pelican.dev). It fetches the server from the [releases](release.md), starts it and stops it so that every hero is saved.
+
+1. In the panel's admin area, choose **Eggs → Import → URL** and give it `https://raw.githubusercontent.com/Krille360/AdventureGame/server/pelican/egg-eldoria.yaml`, or import the file itself. The node has to be x86_64.
+2. Make a server with the egg. Its main port is the one the game uses, so write that one in GLic as the server's address. 512 MB of memory is plenty.
+3. When it is installed, put `server-identity.json` and `server-private.pem` among its files and start it.
+
+| Variable | |
+| --- | --- |
+| **Channel** | `alpha`, `beta` or `stable`: the same as the players have in the launcher |
+| **Version** | `latest`, or one number, such as `0.11.0` |
+| **Update at start** | fetches a newer server whenever it starts. After a release, press **Restart** in the panel, or let a schedule do it every night: until then nobody who has the new game gets in |
+| **Name**, **Password**, **Players** | win over what `set` has written down. Leave them empty to decide with `set` in the console |
+| **Database** | empty for SQLite, or the JDBC connection string of a database made in the panel |
+| **Manager port** | empty for no manager, since the console understands all [orders](#the-manager). Otherwise give the server a second port and write its number here. The console then shows the address with the key: put the node's own address in place of `127.0.0.1`. It is not encrypted, so keep that port away from the internet |
+| **GLic address** | only if `server-identity.json` does not say it. The node has to reach it, also when it is an address like `10.…` |
+
+The order `restart` starts the same server again. Only the panel's own Restart fetches a new one.
+
 ## Join it
 
 Choose **Play Online** on the title page and log in with your GLic account, the same as in the launcher, or make a **New account** there. This is asked for once: the computer remembers who you are until you press **Log out**. Your password is not written down anywhere.
