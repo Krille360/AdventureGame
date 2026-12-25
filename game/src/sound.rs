@@ -683,14 +683,19 @@ impl Bank {
     }
     /// The tunes one is likely to need are written in the background, one after the other.
     pub fn rehearse(&self, names: &[&'static str]) {
-        let l: Vec<&'static Song> = names.iter().filter_map(|n| SONGS.iter().find(|s| s.name == *n)).filter(|s| self.tunes.lock().unwrap().insert(s.name, None).is_none()).collect();
+        let l: Vec<&'static Song> = names.iter().filter_map(|n| SONGS.iter().find(|s| s.name == *n)).filter(|s| {
+            let mut tunes = self.tunes.lock().unwrap();
+            if tunes.contains_key(s.name) { return false; }
+            tunes.insert(s.name, None);
+            true
+        }).collect();
         if l.is_empty() {
             return;
         }
         let t = self.tunes.clone();
         std::thread::spawn(move || {
             for s in l {
-                let w = compose(s, 71 + s.bpm as u32);
+                let w = if s.name == "town" { weather_wave(include_bytes!("lanterns.pcm")) } else { compose(s, 71 + s.bpm as u32) };
                 t.lock().unwrap().insert(s.name, Some(w));
             }
         });

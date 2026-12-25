@@ -14,7 +14,7 @@ use super::*;
 
 pub const PARDON: f32 = 30.0;
 use lore::deeds::TRIBUTE;
-const KEYS: [(&str, &str); 18] = [("lmb", "LMB"), ("rmb", "RMB"), ("z", "Z"), ("x", "X"), ("c", "C"), ("r", "R"), ("g", "G"), ("v", "V"), ("t", "T"), ("q", "Q"), ("dodge", "F"), ("f1", "F1"), ("f2", "F2"), ("f3", "F3"), ("f4", "F4"), ("f5", "F5"), ("f6", "F6"), ("f7", "F7")];
+const KEYS: [(&str, &str); 18] = [("lmb", "LMB"), ("rmb", "RMB"), ("z", "Z"), ("x", "X"), ("c", "H"), ("r", "R"), ("g", "G"), ("v", "V"), ("t", "T"), ("q", "Q"), ("dodge", "F"), ("f1", "F1"), ("f2", "F2"), ("f3", "F3"), ("f4", "F4"), ("f5", "F5"), ("f6", "F6"), ("f7", "F7")];
 fn key_name(k: &str) -> &'static str {
     KEYS.iter().find(|q| q.0 == k).map_or("", |q| q.1)
 }
@@ -307,7 +307,7 @@ impl Play {
         self.s.why("raise");
         self.s.add(&format!("stats.{k}"), n as f64);
         self.men[0].measure(Some(&self.s));
-        if k == "vit" {
+        if k == "vit" && self.can_heal(0) {
             self.men[0].life = (self.men[0].life + 9.0 * n as f32).min(self.men[0].max);
         }
         self.snd("learn", None, 0.5);
@@ -324,6 +324,7 @@ impl Play {
         let (from, to) = (Save::xp_for(l), Save::xp_for(l + 1));
         let have = s.get("exp") - from;
         let people = match s.word("people") {
+            "dwarf" => "Dwarf",
             "elf" => "Elf",
             "beast" => "Beastfolk",
             "orc" => "Orc",
@@ -339,8 +340,16 @@ impl Play {
         let (k1, k2) = (s.craft(c.id), s.craft("defence"));
         let st = Status {
             level: l,
-            ident: vec![("Name", s.name.clone()), ("Class", c.name.into()), ("People", people.into()), ("Guild rank", self.rank().into()), ("Title", own[at].1.into()), ("Gold", money(s.get("gold")))],
-            title: act(move |p| p.s.say("title", next)),
+            ident: vec![("Name", s.name.clone()), ("Class", c.name.into()), ("People", people.into()), ("Height", format!("{} cm", p.look.height_cm())), ("Guild", match (s.on("adventurer"), s.on("merchant")) {
+                (true, both) => format!("Adventurer {}{}", self.rank(), if both { " + Merchant" } else { "" }),
+                (false, true) => "Merchant".into(),
+                _ => "Independent".into(),
+            }), ("Title", own[at].1.into()), ("Gold", money(s.get("gold")))],
+            title: act(move |p| {
+                p.s.say("title", next);
+                p.tell("Titles commemorate achievements. Click to cycle them. They give no stat bonuses.");
+                p.store();
+            }),
             gauges: vec![
                 ("Life".into(), p.life / p.max, format!("{}", p.life.ceil()), format!("{}", p.max.round()), [0xe0344f, 0xff8a7a]),
                 (c.res.into(), p.res / p.pool, format!("{}", p.res.floor()), format!("{}", p.pool.round()), [0x1f7fff, 0x8fe0ff]),
@@ -417,7 +426,7 @@ impl Play {
         let one = |id: &str, k: &Skill, key: &str| Art { icon: k.icon, title: k.name.into(), grade: self.letter(id), pips: Some(s.mastery(id)), text: format!("{}{}", k.desc, self.cost_text(k)), key: self.bindings.label(key), small: true, ..Default::default() };
         let mut known = vec![one(basic, &c.basic, "LMB")];
         for t in LIBRARY.iter().filter(|t| t.cls == c.id && s.knows(t.id)) {
-            let mut a = one(t.id, &t.skill, "");
+            let mut a = one(t.id, &t.skill, if t.id == "knight.rmb" { "RMB" } else { "" });
             a.acts = t.bindings().map(|k| button(self.bindings.label(key_name(k)), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
             known.push(a);
         }
@@ -439,7 +448,13 @@ impl Play {
         let cards: Vec<Card> = l.iter().map(|(id, n)| {
             let it = item(id);
             let mut c = Card { id: id.clone(), title: format!("{} × {n}", item_name(id)), note: String::new(), text: item_desc(id), acts: vec![], quick: vec![] };
-            if id == "waterskin" {
+            if id == "tent" || id == "campfire" {
+                let tent = id == "tent";
+                c.acts.push(button("Place", move |p| {
+                    p.close();
+                    if tent { p.build_tent(); } else { p.build_fire(); }
+                }));
+            } else if id == "waterskin" {
                 c.title = format!("Waterskin × {n}");
                 c.text = format!("{} / {} sips. Refill at a lake or well.", s.u("skin"), self.skin_max());
             } else if let Some(i) = it {
@@ -478,21 +493,12 @@ impl Play {
             }
             c
         }).collect();
-        let mut body = vec![Block::Soft(format!("{} gold. Buy or cook food. Assign meals and waterskins to 1–9. H makes camp.", money(s.get("gold"))))];
+        let mut body = vec![Block::Soft(format!("{} gold. Buy or cook food. Assign meals and waterskins to 1–9. C opens crafting.", money(s.get("gold"))))];
         if self.inn_key() {
             body.push(Block::Soft(format!("Sleeping Griffin · brass room key · {:.1} game hours left", self.inn_hours())));
         }
         body.push(if cards.is_empty() { Block::P("Empty. Kill something, then press E beside it to carve it.".into()) } else { Block::Cards(cards) });
-        let mut opts = vec![button("Make camp", |p| p.go(Page::Camp)),
-            button("Sew waterskin · 2 hides", |p| {
-                if p.s.have("hide") >= 2 && p.s.u("skins") < 4 {
-                    p.s.why("sew");
-                    p.give("hide", -2);
-                    p.s.add("skins", 1.0);
-                    p.store();
-                    p.tell("Fill your waterskin at a well or lake.");
-                }
-            }).off(s.have("hide") < 2 || s.u("skins") >= 4)];
+        let mut opts = vec![button("Crafting", |p| p.go(Page::Camp))];
         if cls.id == "hunter" {
             body.insert(1,Block::Soft(format!("Quiver {}/50 · Knife [{}] · Buy arrows at the weaponsmith.",s.arrows(),self.bindings.label("N"))));
             opts.push(button("Craft 10 arrows · 2 sticks + 1 iron ore", |p| {
@@ -507,7 +513,18 @@ impl Play {
     }
 
     // ---------- the Guild ----------
+    pub fn join_guild(&mut self, key: &'static str) {
+        if self.s.on(key) { return; }
+        self.s.why(format!("join {key}"));
+        self.s.set(key, 1.0);
+        self.store();
+        self.snd("quest", None, 1.0);
+        self.tell(if key == "merchant" { "Welcome to the Merchant Guild." } else { "Welcome to the Adventure Guild." });
+    }
     fn board_page(&mut self) -> Sheet {
+        if !self.s.on("adventurer") {
+            return Sheet::new("Adventure Guild", vec![Block::P("Members take contracts and earn ranks. Speak with Elsie or Rook to join. You can explore, trade and follow the story independently.".into())], vec![]);
+        }
         let l = self.board();
         let r = self.s.u("rank") as usize;
         let up = if self.allowed("S") { "SSS" } else { LADDER[(r + 1).min(5)] };
@@ -538,6 +555,8 @@ impl Play {
                 p.abandon(id);
                 p.back();
             })]
+        } else if !self.s.on("adventurer") {
+            vec![button("Join at Elsie’s or Rook’s desk", |_| {}).off(true)]
         } else if !self.allowed(q.rank) {
             vec![button(format!("Requires rank {}", if step(q.rank) > 5 { "A" } else { LADDER[step(q.rank) - 1] }), |_| {}).off(true)]
         } else {
@@ -566,7 +585,7 @@ impl Play {
     }
     fn journal(&mut self) -> Sheet {
         let track = self.s.u("track");
-        let mut l = vec![row("Main story", if self.outcast() { "Follow Rook and his letters" } else { "Follow Mira and Sir Leon" }, format!("Rank {}", self.rank()), |p| {
+        let mut l = vec![row("Main story", if self.outcast() { "Follow Rook and his letters" } else { "Follow Mira and Sir Leon" }, if self.s.on("adventurer") { format!("Rank {}", self.rank()) } else { "Independent".into() }, |p| {
             p.s.set("track", 0.0);
             p.close();
         }).now(track == 0)];
@@ -579,6 +598,7 @@ impl Play {
     }
     /// Money, quests and what is left to the next rank.
     pub fn standing_line(&self) -> String {
+        if !self.s.on("adventurer") { return "Join the Adventure Guild at Elsie’s desk or with Rook to take contracts.".into(); }
         let mut t = format!("{} gold · {} quests completed · rank {}", money(self.s.get("gold")), self.s.u("done"), self.rank());
         if let Some((r, a, l, _)) = self.progress() {
             t += &format!(". For rank {r}: standing {} of {a}, level {l}", self.s.u("standing"));
@@ -605,6 +625,15 @@ impl Play {
         if self.hunted() {
             return self.refused("Elsie");
         }
+        if !self.s.on("adventurer") {
+            let mut opts = vec![button("Join Adventure Guild", |p| p.join_guild("adventurer"))];
+            if self.s.on("merchant") {
+                opts.push(button("Sell goods", |p| p.go(Page::Trade("guild", "Merchant Guild".into(), "Member prices apply.".into(), true))));
+            } else {
+                opts.push(button("Join Merchant Guild", |p| p.join_guild("merchant")));
+            }
+            return Sheet::new("Elsie · Guild registration", vec![Block::P("Both guilds are optional and you can join both. Adventurers unlock contracts, ranks and the guild counter. Merchants get better prices and can also sell at the market counter.".into())], opts);
+        }
         let l = self.paid(|q| format!("{} is pleased", q.npc));
         let hi = if !l.is_empty() { "“You are back! And finished! Let me find the good stamp.”".into() } else if self.s.on("done") { format!("“Welcome back, {}. Quests are on the board, on your left. The soup is hot. I would not call it good.”", self.s.name) } else { "“Welcome to the Adventure Guild! You must be the zero. Quests hang on the board to your left. Bring them to me when they are done.”".to_string() };
         let mut opts = Vec::new();
@@ -619,6 +648,9 @@ impl Play {
             button("Road maps", |p| p.go(Page::Maps)),
             button("How does this work?", |p| p.go(Page::Help)),
         ]);
+        if !self.s.on("merchant") {
+            opts.push(button("Join Merchant Guild · better prices", |p| p.join_guild("merchant")));
+        }
         let mut body = vec![Block::P(hi), Block::Soft(self.standing_line())];
         if !l.is_empty() {
             body.push(Block::List(l));

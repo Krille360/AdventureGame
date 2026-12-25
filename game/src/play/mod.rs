@@ -40,7 +40,7 @@ pub mod wilds;
 pub mod words;
 pub mod yard;
 
-use crate::actors::{anim::*, body::*, clips, hair::Style, models::*, outfit::Outfit, person::*, rig::{CHEST, FORE_L, HAND_L, HAND_R, HEAD, HIPS, WEAPON}};
+use crate::actors::{anim::*, body::*, clips, hair::Style, models::*, outfit::Outfit, person::*, rig::{CHEST, HAND_L, HAND_R, HEAD, HIPS, WEAPON}};
 use crate::save::*;
 use crate::world::{built::*, data::*, flora::{Flora, Kind as Plant}, ground::*, map::*};
 use combat::*;
@@ -302,7 +302,6 @@ pub struct Play {
     pub outbox: Vec<wire::Say>,
     pub wired: bool,
     lids: Vec<f32>,
-    saved: f32,
     step: f32,
     smoke_t: f32,
     was_in: Option<bool>,
@@ -330,7 +329,7 @@ impl Play {
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
             lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
-            open: Page::None, trail: Vec::new(), host: None, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), saved: 6.0, step: 0.0, smoke_t: 0.0, was_in: None,
+            open: Page::None, trail: Vec::new(), host: None, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
         p.setup_inn();
@@ -345,7 +344,6 @@ impl Play {
             if self.s.away.is_none() {
                 self.s.set("clock", START as f64);
             }
-            self.s.set("found.0", 1.0);
             for (k, v) in [("sens", 1.0), ("volume", 0.8), ("music", 0.7), ("zoom", 6.4)] {
                 if !self.s.on(k) {
                     self.s.set(k, v);
@@ -356,7 +354,14 @@ impl Play {
         self.open_chart();
         let (x, z) = (self.s.f("x"), self.s.f("z"));
         let old = !new && (x, z) != (0.0, 0.0) && !self.w.solids.blocked(x, z, 0.3);
-        let (x, z) = if old { (x, z) } else if self.outcast() { let h = self.w.built.spot("hollow.spawn").pos; (h.x, h.z) } else { (0.0, 88.0) };
+        let (x, z) = if old { (x, z) } else if self.outcast() { let h = self.w.built.spot("hollow.spawn").pos; (h.x, h.z) } else {
+            match self.s.word("people") {
+                "elf" => (1050., -515.),
+                "beast" => (1040., 822.),
+                "dwarf" => (-1570., 1588.),
+                _ => (0., 88.),
+            }
+        };
         self.place(0, x, z);
         if (25.5..30.83).contains(&x) && (23.48..26.8).contains(&z) && !self.inn_open {
             self.w.solids.unblock(29.56,24.0);
@@ -370,14 +375,12 @@ impl Play {
         }
         self.night = needs::night(self.s.f("clock"));
         self.refit();
-        if self.s.on("tent.r") || self.s.on("tent.x") {
-            let p = v3(self.s.f("tent.x"), 0., self.s.f("tent.z"));
-            self.pitch(p, self.s.f("tent.r"));
-        }
+        self.sync_tent();
         if self.s.on("inn.rest") {
             self.s.set("inn.rest", 0.0);
+            let healed = self.can_heal(0);
             let hero = &mut self.men[0];
-            hero.life = hero.max;
+            if healed { hero.life = hero.max; }
             hero.res = hero.pool;
             hero.buffs.remove("mana_delay");
             hero.energy = 100.;
@@ -444,7 +447,6 @@ impl Play {
         self.s.set("first", self.first as u32 as f64);
         let known = self.chart.text();
         self.s.say("charted", &known);
-        self.saved = -1.0;
     }
 
     // ---------- things that are told ----------
@@ -478,10 +480,11 @@ impl Play {
         if now <= l {
             return;
         }
+        let healed = self.can_heal(0);
         let f = &mut self.men[0];
         f.level = now;
         f.measure(Some(&self.s));
-        f.life = f.max;
+        if healed { f.life = f.max; }
         let p = f.pos;
         self.snd("level", None, 1.0);
         let name = self.s.name.clone();
@@ -735,12 +738,11 @@ impl Play {
         for (a, b) in now {
             self.shout(a, b);
         }
-        // at most every sixth second the hero is written down
+        // Refresh the online snapshot once a second.
         self.step += raw;
-        if self.saved < 0.0 && self.step > 1.0 || self.step > 6.0 {
+        if self.step >= 1.0 {
             self.step = 0.0;
             self.store();
-            self.saved = 1.0;
             if self.fallen == 0.0 {
                 self.s.write();
             }
@@ -1043,7 +1045,7 @@ impl Play {
         if self.first && !p.buff("giant") && friend.is_none() {
             let head = p.person().map_or(p.pos.y + 1.6 * p.look.stature_ratio(), |q| q.at(HEAD, v3(0., 0.13, 0.)).y);
             let y = if (v.pivot.y - head).abs() > 0.6 { head } else { damp(v.pivot.y, head, 26.0, dt) };
-            v.pivot = v3(p.pos.x, y, p.pos.z) + Vec3::heading(v.yaw) * 0.13;
+            v.pivot = v3(p.pos.x, y, p.pos.z) + Vec3::heading(v.yaw) * (0.24 + 0.14 * (-v.pitch).clamp(0., 1.)) * p.look.stature_ratio();
             v.now = 0.0;
             v.fov = damp(v.fov, 1.29 + if rush { 0.09 } else { 0.0 } - if p.draw.is_some() { 0.24 } else { 0.0 }, 9.0, dt);
         } else {
@@ -1182,6 +1184,7 @@ pub fn boss_kind(kind: &str) -> &'static str {
 }
 pub fn seat_of(realm: &str) -> &'static str {
     match realm {
+        "dwarf" => "Khazrun",
         "elf" => "Sylvanor",
         "beast" => "Thornfang",
         "human" => "Lastlight Keep",
@@ -1191,6 +1194,7 @@ pub fn seat_of(realm: &str) -> &'static str {
 /// A land's name, what is said at its border, and its colour.
 pub fn land_of(id: &str) -> (&'static str, &'static str, u32) {
     match id {
+        "dwarf" => ("Kharad", "Mountain halls of the Dwarves", 0xf2bc72),
         "elf" => ("Elowyn", "Realm of the Elves", 0x8fd0bd),
         "beast" => ("Rukhara", "Clans of the Beastfolk", 0xedbb7a),
         "human" => ("Lastlight", "Kingdom at the Edge of the World", 0xa5bde4),

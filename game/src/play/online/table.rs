@@ -160,7 +160,7 @@ impl Play {
         }
         let shown: Vec<_> = n.offers.iter().filter_map(|(from, q)| {
             let c = self.shown_quest(q).filter(|c| !self.s.on(&format!("job.{}", c.id)) && !self.s.on(&format!("contract.{}", c.id)))?;
-            let (ok, q) = (self.allowed(c.rank) && self.accepted().len() < 5, q.clone());
+            let (ok, q) = (self.s.on("adventurer") && self.allowed(c.rank) && self.accepted().len() < 5, q.clone());
             Some(row(c.title.clone(), format!("{} · rank {} · {} gold · shown by {}", c.action, c.rank, c.gold, n.called(*from)), if ok { "Accept" } else { "Not for you yet" }, move |p| {
                 if q.id >= 100 && !p.s.on(&format!("bounty.{}.h", q.id)) {
                     p.copy_note(q.id, q.hunt, q.n, q.gold);
@@ -178,7 +178,7 @@ impl Play {
         o.push(Part::Head(format!("Players on {}", n.server)));
         let l: Vec<_> = n.peers.iter().map(|(&id, p)| {
             let with = n.party.contains(&id);
-            row(p.card.name.clone(), format!("Level {} {}{}", p.card.level, class(&p.card.class).name, if with { ", in your party" } else { "" }), "", move |p| p.go(Page::Player(id))).now(with)
+            row(p.card.name.clone(), format!("{}{}",  class(&p.card.class).name, if with { ", in your party" } else { "" }), "", move |p| p.go(Page::Player(id))).now(with)
         }).collect();
         if l.is_empty() {
             o.push(Part::Soft("Nobody else is here just now.".into()));
@@ -197,7 +197,7 @@ impl Play {
         let p = n.peers.get(&id)?;
         let near = p.man.is_some_and(|m| (self.m(m).pos - me).flat() < 30.0);
         let (with, duel) = (n.party.contains(&id), n.duel == Some(id));
-        let mut body = vec![Part::P(format!("{}, level {} {}.", p.card.name, p.card.level, class(&p.card.class).name.to_lowercase()))];
+        let mut body = vec![Part::P(format!("{}, {}.", p.card.name, class(&p.card.class).name.to_lowercase()))];
         body.push(Part::Soft(if with { "You go together. Kills, quests and rewards count for both when you are near each other.".into() } else { "In a party you see each other on the map, and what one of you beats counts for all who are near.".into() }));
         let mut l = Vec::new();
         if let Some(&(_, d, _)) = n.asks.iter().find(|a| a.0 == id) {
@@ -296,10 +296,10 @@ impl Online {
         if !list {
             return;
         }
-        let mut l: Vec<(bool, String, u16, &str, u32)> = self.peers.iter().map(|(i, p)| (!self.party.contains(i), p.card.name.clone(), p.card.level, class(&p.card.class).name, p.ms as u32)).collect();
+        let mut l: Vec<(bool, String, &str, u32)> = self.peers.iter().map(|(i, p)| (!self.party.contains(i), p.card.name.clone(), class(&p.card.class).name, p.ms as u32)).collect();
         l.sort();
         if let Some(c) = &self.card {
-            l.insert(0, (self.party.is_empty(), format!("{} (you)", self.name), c.level, class(&c.class).name, self.ms));
+            l.insert(0, (self.party.is_empty(), format!("{} (you)", self.name), class(&c.class).name, self.ms));
         }
         let (w, h) = (560.0f32.min(ui.w - 40.0), 66.0 + l.len() as f32 * 27.0);
         let r = rect((ui.w - w) * 0.5, (ui.h * 0.16).min((ui.h - h).max(0.0) * 0.5), w, h);
@@ -307,10 +307,10 @@ impl Online {
         ui.fill(rect(r.x, r.y, w, 3.0), tint(GOLD, 1.0));
         ui.text(r.x + 22.0, r.y + 36.0, HEAD_F, 20.0, Align::Left, paper, &self.server);
         ui.text(r.x + w - 22.0, r.y + 35.0, BODY, 13.0, Align::Right, tint(GOLD, 1.0), &format!("{} here", l.len()));
-        for (i, (other, name, level, cls, ms)) in l.iter().enumerate() {
+        for (i, (other, name, cls, ms)) in l.iter().enumerate() {
             let y = r.y + 70.0 + i as f32 * 27.0;
             ui.text(r.x + 22.0, y, BOLD, 14.5, Align::Left, if *other { paper } else { tint(GOLD, 1.0) }, name);
-            ui.text(r.x + w * 0.56, y, BODY, 13.5, Align::Left, tint(0xd9cdb8, 1.0), &format!("Level {level} {cls}"));
+            ui.text(r.x + w * 0.56, y, BODY, 13.5, Align::Left, tint(0xd9cdb8, 1.0), cls);
             if *ms > 0 {
                 ui.text(r.x + w - 22.0, y, BODY, 13.5, Align::Right, tint(if *ms > 180 { 0xff9b7d } else { 0xb5e29a }, 1.0), &format!("{ms} ms"));
             }

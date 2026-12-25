@@ -246,7 +246,17 @@ impl Anim {
         add(HAND_L, 0.0, idle * 0.035 * relax, idle * 0.025);
         add(HAND_R, 0.0, -idle * 0.030 * relax, -idle * 0.025);
         match self.stance {
-            Stance::Sword | Stance::Axe if g.ready => {
+            Stance::Axe => {
+                // Carry the head outboard, elbow flexed, away from the shield.
+                add(ARM_R, -0.31, -0.14, -0.32);
+                add(FORE_R, -0.67, 0., 0.);
+                add(WEAPON, 1.26, 0., 0.39);
+                if g.ready {
+                    add(ARM_L, -0.22, 0.05, 0.23);
+                    add(FORE_L, -0.49, 0., 0.);
+                }
+            }
+            Stance::Sword if g.ready => {
                 add(ARM_R, -0.35, -0.10, -0.12);
                 add(FORE_R, -0.75, 0.0, 0.0);
                 // leaning out from the body, so that a big head does not hide the face behind it
@@ -256,7 +266,7 @@ impl Anim {
                 add(CHEST, 0.06, 0.18, 0.0);
                 add(HEAD, 0.0, -0.16, 0.0);
             }
-            Stance::Sword | Stance::Axe => add(WEAPON, 0.62, 0.0, 0.10),
+            Stance::Sword => add(WEAPON, 0.62, 0.0, 0.10),
             Stance::Staff | Stance::Spear => {
                 add(ARM_R, -0.42, 0.0, -0.16);
                 add(FORE_R, -0.86, 0.0, 0.0);
@@ -484,8 +494,9 @@ impl Anim {
         let swing = (lerp(0.36, 0.54, gear.min(1.0)) + 0.18 * (gear - 1.0).max(0.0)) * size * calm;
         let bend = (0.02 + 1.02 * gear.min(1.0) + 0.42 * (gear - 1.0).max(0.0)) * m;
         for (arm, s, front) in [(ARM_L, 1.0, ahead), (ARM_R, -1.0, -ahead)] {
-            let steady = if arm == ARM_R && staff { 0.28 } else { 1.0 };
-            let tense = if arm == ARM_R && staff || ready { 0.25 } else { 1.0 };
+            let loaded = self.stance == Stance::Axe && (arm == ARM_R || self.left_grip);
+            let steady = if loaded { 0.14 } else if arm == ARM_R && staff { 0.28 } else { 1.0 };
+            let tense = if loaded { 0.08 } else if arm == ARM_R && staff || ready { 0.25 } else { 1.0 };
             o[arm][0] = (0.05 + 0.13 * run - swing * front) * steady * m;
             // the hands come in towards the middle in a run
             o[arm][1] = -s * 0.16 * gear.min(1.0) * m * tense;

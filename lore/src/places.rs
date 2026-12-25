@@ -26,6 +26,7 @@ pub enum Realm {
     Elf,
     Beast,
     Human,
+    Dwarf,
 }
 #[derive(Clone, Copy)]
 pub struct Hill {
@@ -88,7 +89,7 @@ impl Hall {
     }
 }
 /// The names under which the shops of each large town keep their books, in the order of `SEATS`.
-pub const SHOPS_OF: [&str; 8] = ["elf", "beast", "human", "wintermere", "goosegate", "barley-cross", "whitby-hollow", "lunareth"];
+pub const SHOPS_OF: [&str; 9] = ["elf", "beast", "human", "wintermere", "goosegate", "barley-cross", "whitby-hollow", "lunareth", "dwarf"];
 pub fn in_city(x: f32, z: f32, m: f32) -> bool {
     x > CITY.x0 - m && x < CITY.x1 + m && z > CITY.back - m && z < CITY.z1 + m
 }

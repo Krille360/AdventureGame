@@ -9,8 +9,8 @@ use super::*;
 use crate::input::Input;
 use ink::platform::key;
 
-const SKILLS: [(u16, &str); 16] = [(key::F, "dodge"), (key::Z, "z"), (key::X, "x"), (key::C, "c"), (key::R, "r"), (key::G, "g"), (key::V, "v"), (key::T, "t"), (key::Q, "q"), (59, "f1"), (60, "f2"), (61, "f3"), (62, "f4"), (63, "f5"), (64, "f6"), (65, "f7")];
-const PAGES: [(u16, Page); 6] = [(key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills)];
+const SKILLS: [(u16, &str); 16] = [(key::F, "dodge"), (key::Z, "z"), (key::X, "x"), (35, "c"), (key::R, "r"), (key::G, "g"), (key::V, "v"), (key::T, "t"), (key::Q, "q"), (59, "f1"), (60, "f2"), (61, "f3"), (62, "f4"), (63, "f5"), (64, "f6"), (65, "f7")];
+const PAGES: [(u16, Page); 7] = [(key::C, Page::Camp), (key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills)];
 
 /// What the second player holds: arrows to walk, and these five.
 const SORA: [(u16, &str); 5] = [(key::K, "lmb"), (key::L, "z"), (key::O, "x"), (key::U, "q"), (key::I, "dodge")];
@@ -113,7 +113,7 @@ impl Play {
             if h.rush {
                 // this stroke only ends the run: one walks on, however long it is held
                 (h.rush, self.taps) = (false, (9.0, true));
-            } else if ahead && self.taps.0 < 0.34 && h.energy >= 4.0 {
+            } else if ahead && self.taps.0 < 0.34 && h.energy >= 18.0 {
                 h.rush = true;
                 self.taps = (9.0, true);
             } else {
@@ -123,7 +123,9 @@ impl Play {
         let run = run && !self.taps.1;
         h.wish = (alive && wish.flat() > 0.01).then_some(wish);
         if k(key::S) || k(key::DOWN) { h.retreat(); }
-        h.sprint = (run || h.rush) && h.energy >= 4. && h.wish.is_some() && h.guard <= 0.0 && h.draw.is_none();
+        // Do not alternate one frame of sprint with a short recovery at exhaustion.
+        let minimum = if h.sprint || h.mount.is_some() { 1. } else { 18. };
+        h.sprint = (run || h.rush) && h.energy >= minimum && h.wish.is_some() && h.guard <= 0.0 && h.draw.is_none();
         self.reeling = input.buttons[0] || input.held.contains(&key::E) || input.held.contains(&key::SPACE);
         if input.lost {
             self.release_all();
@@ -171,7 +173,7 @@ impl Play {
             if input.pressed[i] {
                 self.press(0, b);
             }
-            if !input.buttons[i] && self.men[0].held.contains_key(b) && !(b == "c" && input.held.contains(&key::C)) {
+            if !input.buttons[i] && self.men[0].held.contains_key(b) && !(b == "c" && input.held.contains(&35)) {
                 self.release(0, b);
             }
         }
@@ -191,9 +193,6 @@ impl Play {
             if k(key::N1 + i) {
                 self.quick(i as usize);
             }
-        }
-        if k(35) { // H
-            self.open = Page::Camp;
         }
         if k(11) { // 0
             self.umbrella();

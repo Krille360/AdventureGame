@@ -239,12 +239,11 @@ impl Play {
                 self.wait_zone("judge", id, p, 1.04);
             }
             "knight.dodge" => {
-                let y = self.m(id).wish.filter(|w| w.flat() > 0.1).map_or(aim, |w| w.yaw());
                 let f = self.mm(id);
-                f.guard = 0.0;
-                f.dash_to(y, 4.0, 0.22);
-                self.act(id, k, &CHARGE, Do { face: Some(y), lock: 0.32, walk: 0.0, speed: 2.2, armor: true, immune: 0.16, at: vec![(0.44, 0)], ..d() });
-                self.s_(id, "dash", 1.0);
+                f.dash = None;
+                f.guard = 1.0;
+                f.buffs.insert("bastion", 7.0);
+                self.s_(id, "clang", 0.8);
             }
             "knight.lionroar" => self.act(id, k, &ROAR, Do { lock: 0.9, walk: 0.0, armor: true, at: vec![(0.32, 0)], ..d() }),
             "knight.disc" => self.act(id, k, &HURL, Do { speed: 1.5, lock: 0.5, walk: 0.1, armor: true, at: vec![(0.37, 0)], ..d() }),
@@ -820,11 +819,6 @@ impl Play {
                     self.taunt(m.who, Who::Man(id), 8.0);
                     self.alert(m.who, Who::Man(id));
                     self.fx.icon(m.pos + v3(0., m.height + 0.4, 0.), Shape::Claw, 0xe2493c, Icon { size: 0.8, life: 0.8, pop: true, ..Default::default() });
-                }
-            }
-            "knight.dodge" => {
-                if self.arc(id, 1.8, 1.2, 16.0, Hit { kb: 11.0, stun: 0.5, skill: true, ..h() }) > 0 {
-                    self.s_(id, "hitHeavy", 0.7);
                 }
             }
             "knight.lionroar" => {

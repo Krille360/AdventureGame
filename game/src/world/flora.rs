@@ -340,6 +340,7 @@ fn tuft(flower: bool, ultra: bool) -> Builder {
 
 #[derive(Clone, Copy)]
 struct Plant {
+    origin: Vec3,
     kind: Kind,
     at: Inst,
     /// How often it has been picked from.
@@ -419,7 +420,8 @@ pub struct Flora {
     /// The day it is, for what grows back.
     pub today: f64,
     /// What others have cut down or picked on a server, by tile and number: the first is the day it is back, the
-    /// second the day after it was picked.
+    /// second the day after it was picked. For glowcaps the second is a Unix
+    /// deadline while absent and its negative seeds the next location.
     marks: HashMap<(i32, i32), HashMap<usize, [f64; 2]>>,
 }
 /// Room for something to grow: not on a road, in a town, or in anything that was built.
@@ -476,7 +478,7 @@ impl Flora {
             if hit > 0.0 {
                 solids.block(Block { x, z, a: hit, b: hit, h: if kind == Kind::Rock { size * 0.60 } else { 4.0 }, round: true });
             }
-            o.push(Plant { kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
+            o.push(Plant { origin: v3(x, y, z), kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
         };
         let (x0, z0) = (i as f64 * TILE, j as f64 * TILE);
         for (n, t) in self.city.iter().enumerate().filter(|(_, t)| (t[0] as f64 / TILE).floor() as i32 == i && (t[1] as f64 / TILE).floor() as i32 == j) {
@@ -555,7 +557,7 @@ impl Flora {
                 continue;
             }
             let c = hex(wood(biome(dx, dz)).3).mix(hex(0xb8b2ac), r.f() * 0.35);
-            o.push(Plant { kind: Kind::Pebble, at: Inst { pos: v3(x, h as f32 - 0.01, z), scale: r.range(0.85, 1.35), yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
+            o.push(Plant { origin: v3(x, h as f32, z), kind: Kind::Pebble, at: Inst { pos: v3(x, h as f32 - 0.01, z), scale: r.range(0.85, 1.35), yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
         }
         o
     }
@@ -601,7 +603,7 @@ impl Flora {
         // outstanding streaming work, a graphics change or a felled tree.
         if self.prepared.is_some_and(|(at, lod, reach)| {
             let d = p - at;
-            lod == [self.lod, self.quality] && reach == self.reach && d.x*d.x + d.z*d.z < 0.64
+            lod == [self.lod, self.quality] && reach == self.reach && d.x*d.x + d.z*d.z < 2.25
         }) { return; }
         let mut made = 0;
         let mut ring: Vec<(i32, i32)> = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).collect();
@@ -641,9 +643,17 @@ impl Flora {
         let r = [3, 4, 5, 7][lod];
         let mut l = std::mem::take(&mut self.blades);
         for batch in &mut l { batch.clear(); }
+        // Crossing a patch boundary exposes an entire strip at once. Spread
+        // new grass across frames while the old strip is still fading out.
+        let mut left = if budget > 1 { usize::MAX } else { 3 };
         for i in f(p.x) - r..=f(p.x) + r {
             for j in f(p.z) - r..=f(p.z) + r {
                 if !self.lawn.contains_key(&(i, j)) {
+                    if left == 0 {
+                        self.prepared = None;
+                        continue;
+                    }
+                    left -= 1;
                     let g = self.lawn(i, j, solids);
                     self.lawn.insert((i, j), g);
                 }
@@ -705,7 +715,7 @@ impl Flora {
             q.picks += 1;
             q.day = day;
             // what is picked up whole is gone from the ground
-            if q.kind == Kind::Pebble || q.kind == Kind::Rock && q.at.scale <= BOULDER {
+            if matches!(q.kind, Kind::Pebble | Kind::Glowcap) || q.kind == Kind::Rock && q.at.scale <= BOULDER {
                 q.gone = true;
                 self.prepared = None;
             }
@@ -754,7 +764,22 @@ impl Flora {
     fn apply(&mut self, key: (i32, i32), n: usize, m: [f64; 2], solids: &mut Solids) -> Option<Grown> {
         let q = self.tiles.get_mut(&key)?.get_mut(n)?;
         let g = Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day };
-        let small = q.kind == Kind::Pebble || q.kind == Kind::Rock && q.at.scale <= BOULDER;
+        let small = matches!(q.kind, Kind::Pebble | Kind::Glowcap) || q.kind == Kind::Rock && q.at.scale <= BOULDER;
+        if q.kind == Kind::Glowcap && m[1] < 0.0 {
+            let mut rng = Rng::new((-m[1] as u32).wrapping_add(n as u32) | 1);
+            q.day = -9.;
+            q.picks = 0;
+            q.at.pos = q.origin;
+            for _ in 0..10 {
+                let p = q.origin + Vec3::heading(rng.f() * TAU) * rng.range(1.0, 5.0);
+                let h = soil(p.x, p.z);
+                if h > WATER + 0.3 && (h - q.origin.y).abs() < 1.5 && free(p.x as f64, p.z as f64, 3.5, solids) && !solids.blocked(p.x, p.z, 0.3) {
+                    q.at.pos = v3(p.x, h, p.z);
+                    break;
+                }
+            }
+            self.prepared = None;
+        }
         if m[1] > 0.0 {
             q.day = m[1] - 1.0;
         }

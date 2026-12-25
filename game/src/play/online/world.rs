@@ -119,7 +119,7 @@ impl Play {
         let Some(g) = self.w.flora.mark(key, n, what, v, &mut self.w.solids) else { return };
         self.w.ways.forget();
         self.grow_t = 0.0;
-        if v == 0.0 || (g.pos - hero).flat() > 90.0 {
+        if v <= 0.0 || (g.pos - hero).flat() > 90.0 {
             return;
         }
         match g.kind {

@@ -5,8 +5,8 @@ use super::*;
 use crate::world::map::{biome, city_at, haven, Biome};
 
 /// Seconds from full to starving, and from slaked to parched.
-const FOOD: f32 = 1700.0;
-const DRINK: f32 = 1250.0;
+const FOOD: f32 = 34_000.0;
+const DRINK: f32 = 25_000.0;
 /// A day and a night, in seconds.
 pub const DAY: f32 = 1500.0;
 
@@ -256,6 +256,9 @@ impl Play {
             self.snd("deny", None, 0.6);
         }
     }
+    pub fn can_heal(&self, id: u32) -> bool {
+        id != 0 || ["food", "water", "warmth"].iter().all(|k| self.s.get(k) > 0.0)
+    }
     pub fn needs(&mut self, dt: f32) {
         if !self.men[0].alive || self.god {
             return;
@@ -263,8 +266,8 @@ impl Play {
         let (p, speed, ride, sprint) = (self.men[0].pos, self.men[0].vel.flat(), self.men[0].mount.is_some(), self.men[0].sprint);
         let work = if ride { 0.8 } else if sprint && speed > 6.0 { 1.7 } else if speed > 1.0 { 1.1 } else { 0.8 };
         let dry = biome(p.x as f64, p.z as f64) == Biome::Savanna && self.night < 0.4;
-        let mut food = (self.s.f("food") - dt * 100.0 / FOOD * work).max(0.0);
-        let water = (self.s.f("water") - dt * 100.0 / DRINK * work * if dry { 1.35 } else { 1.0 }).max(0.0);
+        let mut food = (self.s.get("food") - (dt * 100.0 / FOOD * work) as f64).max(0.0);
+        let water = (self.s.get("water") - (dt * 100.0 / DRINK * work) as f64 * if dry { 1.35 } else { 1.0 }).max(0.0);
         food = food.min(100.0);
         self.sky.t -= dt;
         if self.sky.t < 0.0 {
@@ -274,8 +277,8 @@ impl Play {
         }
         let bite = self.sky.cold;
         let warmth = (self.s.f("warmth") + if bite > 0.18 { -(bite - 0.18) * dt * 0.95 } else { dt * if self.sky.shelter > 0.5 { 9.0 } else { 2.2 } }).clamp(0.0, 100.0);
-        for (k, v) in [("food", food), ("water", water), ("warmth", warmth)] {
-            self.s.set(k, v as f64);
+        for (k, v) in [("food", food), ("water", water), ("warmth", warmth as f64)] {
+            self.s.set(k, v);
         }
         if food < 25.0 {
             self.remind(0, 90.0, if food < 1.0 { "You are starving. Eat something, now." } else { "You are getting hungry. Use food on 1–9 or order a meal." });
@@ -284,17 +287,17 @@ impl Play {
             self.remind(1, 90.0, if water < 1.0 { "You are dying of thirst. Find water." } else { "You are thirsty. Use a waterskin on 1–9." });
         }
         if warmth < 45.0 && bite > 0.18 {
-            self.remind(2, 80.0, if warmth < 1.0 { "You are freezing to death. Find a fire." } else { "You are getting cold. Build a fire with H, or find a roof." });
+            self.remind(2, 80.0, if warmth < 1.0 { "You are freezing to death. Find a fire." } else { "You are getting cold. Craft a fire with C and place it from your bag, or find a roof." });
         }
         // empty meters gnaw at life, slowly and without mercy
         let empty = (food <= 0.0) as u32 + (water <= 0.0) as u32 + (warmth <= 0.0) as u32;
         if empty > 0 && !self.men[0].in_bout {
             self.sky.gnaw += dt;
-            if self.sky.gnaw > 4.0 {
-                self.sky.gnaw = 0.0;
-                let n = (self.men[0].max * 0.018 * empty as f32).ceil();
+            if self.sky.gnaw >= 8.0 {
+                self.sky.gnaw -= 8.0;
+                let n = self.men[0].max * (0.012 * empty as f32 + if warmth <= 0.0 { 0.009 } else { 0.0 });
                 self.men[0].life -= n;
-                self.popup(p, format!("-{n}"), "pain");
+                self.popup(p, format!("-{n:.1}"), "pain");
                 self.pain = self.pain.max(0.4);
                 if self.men[0].life <= 0.0 {
                     let by = if water <= 0.0 { "thirst" } else if food <= 0.0 { "hunger" } else { "the cold" };
@@ -346,7 +349,7 @@ impl Play {
             self.s.say(&format!("gift.{id}"), rank);
             self.s.set(&format!("learned.{id}"), 1.0);
             if let Some(t) = data::LIBRARY.iter().find(|t| t.id == id) {
-                if let Some(k) = t.slots.iter().copied().find(|k| self.s.word(&format!("slot.{cls}.{k}")).is_empty()) {
+                if let Some(k) = t.bindings().find(|k| self.s.word(&format!("slot.{cls}.{k}")).is_empty()) {
                     self.s.say(&format!("slot.{cls}.{k}"), id);
                 }
             }

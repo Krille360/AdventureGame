@@ -11,16 +11,18 @@ use crate::places::{Camp, Hall, Hill, Seat, Stop};
 use crate::places::Realm::*;
 
 `
-const realm = r => ({ empire: 'Empire', elf: 'Elf', beast: 'Beast', human: 'Human' })[r ?? 'empire']
+const realm = r => ({ empire: 'Empire', elf: 'Elf', beast: 'Beast', human: 'Human', dwarf: 'Dwarf' })[r ?? 'empire']
 out += list('PEAKS', 'Hill', M.peaks, p => `Hill { x: ${f(p.x)}, z: ${f(p.z)}, h: ${f(p.h)}, flat: ${f(p.flat)}, slope: ${f(p.slope)} }`)
-out += list('RANGES', 'Hill', M.ranges, p => `Hill { x: ${f(p.x)}, z: ${f(p.z)}, h: ${f(p.h)}, flat: ${f(p.flat)}, slope: ${f(p.slope)} }`)
-out += list('SEATS', 'Seat', M.seats, p => `Seat { name: ${s(p.name)}, realm: ${realm(p.realm)}, x: ${f(p.x)}, z: ${f(p.z)}, r: ${f(p.r)}, core: ${f(p.core)} }`)
+out += list('RANGES', 'Hill', [...M.ranges,
+  ...[[-1920,1280,98],[-1750,1390,75],[-1370,1280,80],[-1310,1510,65],[-1900,1730,96],[-1730,1890,80],[-1520,1980,90],[-1170,1880,75],[-2100,1620,112],[-2240,1400,94],[-1460,2310,105]].map(([x,z,h]) => ({x,z,h,flat:18,slope:149}))
+], p => `Hill { x: ${f(p.x)}, z: ${f(p.z)}, h: ${f(p.h)}, flat: ${f(p.flat)}, slope: ${f(p.slope)} }`)
+out += list('SEATS', 'Seat', [...M.seats, {name:'Khazrun', realm:'dwarf', x:-1570, z:1570, r:92, core:24}], p => `Seat { name: ${s(p.name)}, realm: ${realm(p.realm)}, x: ${f(p.x)}, z: ${f(p.z)}, r: ${f(p.r)}, core: ${f(p.core)} }`)
 out += list('STOPS', 'Stop', M.stops, p => `Stop { name: ${s(p.name)}, realm: ${realm(p.realm)}, x: ${f(p[0])}, z: ${f(p[1])} }`)
 out += list('CAMPS', 'Camp', M.camps, p => `Camp { id: ${s(p.id)}, name: ${s(p.name)}, kind: ${s(p.kind)}, boss: ${s(p.bossName)}, x: ${f(p.x)}, z: ${f(p.z)}, r: ${f(p.r)}, count: ${p.count} }`)
 out += list('HALLS', 'Hall', M.halls, p => `Hall { id: ${s(p.id)}, name: ${s(p.name)}, sub: ${s(p.sub ?? '')}, x: ${f(p.x)}, z: ${f(p.z)}, w: ${f(p.w)}, d: ${f(p.d)}, h: ${f(p.h)}, up: ${f(p.up ?? 0)}, turn: ${quarter(p.ry)}, roof: ${c(p.roof)}, wall: ${c(p.wall)} }`)
 out += list('STREETS', '[f32; 5]', M.streets, p => `[${p.map(f).join(', ')}]`)
-out += list('ROADS', '[f64; 4]', M.roads, p => `[${p.map(v => String(+v).includes('.') ? v : v + '.').join(', ')}]`)
-out += list('SHRINES', '(&str, f32, f32)', M.shrines, p => `(${s(p[0])}, ${f(p[1])}, ${f(p[2])})`)
+out += list('ROADS', '[f64; 4]', [...M.roads, [-558,991,-875,1110],[-875,1110,-1110,1290],[-1110,1290,-1220,1400],[-1220,1400,-1320,1570],[-1320,1570,-1480,1570],[-1570,1660,-1570,1790],[-1570,1790,-1400,1950],[-1400,1950,-1340,2110]], p => `[${p.map(v => String(+v).includes('.') ? v : v + '.').join(', ')}]`)
+out += list('SHRINES', '(&str, f32, f32)', [...M.shrines, ['Khazrun',-1561,1579],['Cinder Pass',-1100,1280],['Copper Vale',-1340,2110]], p => `(${s(p[0])}, ${f(p[1])}, ${f(p[2])})`)
 out += list('CHESTS', '[f32; 2]', M.chests, p => `[${p.map(f).join(', ')}]`)
 writeFileSync('lore/src/lands.rs', out)
 

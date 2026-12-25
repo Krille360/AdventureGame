@@ -29,9 +29,46 @@ let out = '// Written by tools/tables.mjs. Change the numbers there, not here.\n
 const list = (name, type, L, row) => { out += `pub static ${name}: [${type}; ${L.length}] = [\n${L.map(o => '    ' + row(o)).join('\n')}\n];\n` }
 const attack = a => `Attack { clip: ${q(a.clip)}, id: ${q(a.id ?? a.clip)}, speed: ${f(a.speed ?? 1)}, range: ${f(a.range)}, min: ${f(a.min)}, reach: ${f(a.reach)}, half: ${f(a.half)}, dmg: ${f(a.dmg)}, dur: ${f(a.dur)}, hit: ${f(a.hit)}, cd: ${f(a.cd)}, kb: ${f(a.kb)}, lunge: ${f(a.lunge)}, shock: ${f(a.shock === true ? -1 : a.shock)}, ranged: ${q(a.ranged)}, chain: ${q(a.chain)}, fan: ${int(a.fan ?? 1)}, brood: (${q(a.brood?.[0])}, ${int(a.brood?.[1])}), leap: ${b(a.leap)}, whirl: ${b(a.whirl)}, warn: ${b(a.warn)}, jumpable: ${b(a.jumpable)} }`
 list('TYPES', 'Kind', D.types, t => `Kind { id: ${q(t.id)}, name: ${q(t.name)}, rank: ${q(t.rank)}, stance: ${q(t.stance)}, max: ${f(t.max)}, r: ${f(t.r)}, speed: ${f(t.speed)}, sight: ${f(t.sight)}, xp: ${int(t.xp)}, gold: ${int(t.gold)}, voice: ${q(t.voice)}, size: ${f(t.size ?? 1)}, blood: ${c(t.blood ?? '#8c3a3a')}, yields: &[${(t.yields ?? []).map(y => `(${q(y[0])}, ${y[1]}, ${y[2]})`).join(', ')}], weight: ${f(t.weight ?? 1)}, armor: ${f(t.armor)}, circle: ${f(t.circle)}, keep: ${f(t.keep)}, stride: ${f(t.stride ?? 1)}, blade: [${f(t.blade?.[0])}, ${f(t.blade?.[1])}], boss: ${b(t.boss)}, leader: ${b(t.leader)}, wit: ${t.wit}, attacks: &[${t.attacks.map(attack).join(', ')}] },`)
+// Append new lairs so old server keys keep their meaning.
+for (const [x, z, type] of [
+  [-1700, 1580, "slime"],
+  [-1580, 1430, "slime"],
+  [-1440, 1610, "goblin"],
+  [-1600, 1730, "goblin"],
+  [-1390, 1480, "wolf"],
+  [-1770, 1520, "wolf"],
+  [-1510, 1820, "bandit"],
+  [-1640, 1280, "wolf"],
+  [-1300, 1740, "wolf"],
+  [-1550, 2020, "golem"],
+  [-1810, 1910, "golem"],
+  [-1870, 1370, "orc"],
+  [-2000, 1560, "orc"],
+  [-2050, 1400, "wolf"],
+  [-1670, 2150, "orc"],
+  [-2100, 1820, "golem"],
+  [-1400, 2250, "golem"],
+  [-1180, 1990, "bandit"],
+  [-1080, 1500, "bandit"],
+  [-980, 1330, "wolf"],
+  [-1210, 1320, "goblin"],
+  [-2330, 1560, "golem"],
+  [-1950, 2140, "wolf"],
+  [-1050, 1820, "wolf"],
+  [-1400, 1200, "goblin"],
+  [-1180, 1640, "wolf"],
+]) {
+  for (const [dx, dz] of [[-8,-2],[0,5],[6,-3],[12,4]]) {
+    D.lairs.push({ type, x: x + dx, z: z + dz, yaw: 0, extra: {}, boss: false })
+  }
+}
 list('LAIRS', 'Lair', D.lairs, r => `Lair { kind: ${q(r.type)}, x: ${f(r.x)}, z: ${f(r.z)}, yaw: ${f(r.yaw)}, camp: ${q(r.extra.camp)}, tier: ${int(r.extra.tier)}, post: ${q(r.extra.post)}, facing: ${f(r.extra.facing)}, boss: ${b(r.boss)}, name: ${q(r.extra.name)} },`)
 list('HERDS', '(&str, f32, f32)', D.herds, r => `(${q(r.name)}, ${f(r.x)}, ${f(r.z)}),`)
 const sk = s => `Skill { name: ${q(s.name)}, icon: ${q(s.icon)}, cost: ${f(s.cost)}, cd: ${f(s.cd)}, desc: ${q(s.desc)}, support: ${b(s.support)}, ult: ${b(s.ult)}, instant: ${b(s.instant)}, passive: ${b(s.passive)} }`
+Object.assign(D.classes.find(c => c.id === 'knight').dodge, {
+  name: 'Bastion', icon: 'shield', cd: 20,
+  desc: 'Brace for 7 seconds. Hold your shield high and take 80% less damage from every direction.'
+})
 list('CLASSES', 'ClassDef', D.classes, k => `ClassDef { id: ${q(k.id)}, name: ${q(k.name)}, tagline: ${q(k.tagline)}, role: ${q(k.role)}, difficulty: ${int(k.difficulty)}, about: ${q(k.about)}, hp: ${f(k.hp)}, speed: ${f(k.speed)}, stance: ${q(k.stance)}, blade: [${f(k.blade?.[0])}, ${f(k.blade?.[1])}], trail: ${c(k.trail)}, armor: ${f(k.armor)}, sturdy: ${b(k.sturdy)}, guard_walk: ${f(k.guardWalk ?? .4)}, res: ${q(k.res.name)}, res_colour: ${c(k.res.color)}, res_max: ${f(k.res.max)}, res_start: ${f(k.res.start ?? -1)}, regen: ${f(k.res.regen)}, rest: ${f(k.res.rest ?? 1)}, basic: ${sk(k.basic)}, dodge: ${sk(k.dodge)}, craft: ${q(D.crafts[k.id])}, weapons: &[${D.gear.weapons[k.id].map(q).join(', ')}], armours: &[${D.gear.armours[k.id].map(q).join(', ')}] },`)
 list('LIBRARY', 'Tome', D.library, e => `Tome { id: ${q(e.id)}, k: ${q(e.k)}, cls: ${q(e.cls)}, skill: ${sk(e.skill)}, slots: &[${e.slots.map(q).join(', ')}], brew: ${q(e.brew)}, master: ${q(e.master)}, gold: ${int(e.need.gold)}, lv: ${int(e.need.lv)}, prac: ${int(e.need.prac)} },`)
 const g = D.gear; for (const [n, t] of [['COST', 'u32'], ['LEVEL', 'u32'], ['SCALES', 'u32']]) list(n, t, g[n], v => int(v) + ','); for (const n of ['DR', 'HP']) list(n, 'f32', g[n], v => f(v) + ','); list('STEEL', 'f32', g.steel, v => f(v) + ','); list('FOCUS', 'f32', g.focus, v => f(v) + ','); list('ORE', '&str', g.ORE, v => q(v) + ',')

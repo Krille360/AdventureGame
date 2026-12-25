@@ -77,6 +77,12 @@ impl Settings {
                 _ => {}
             }
         }
+        // Older settings wrote every key, including the former C/H defaults.
+        if !text.lines().any(|l| l == "craft_keys 1")
+            && s.bindings.label("H") == "C" && s.bindings.label("C") == "H" {
+            let craft = ACTIONS.iter().position(|a| a.1 == "C").unwrap();
+            s.bindings.assign(craft, key::C);
+        }
         s
     }
     fn text(&self) -> String {
@@ -86,6 +92,7 @@ impl Settings {
             "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\ncontact {}\nbloom {}\n"),
             self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.vsync as u8, self.ink, self.full as u8, self.invert as u8,
             g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion, g.contact, g.bloom);
+        out.push_str("craft_keys 1\n");
         for (i,k) in self.bindings.0.iter().enumerate() { out.push_str(&format!("bind.{i} {k}\n")); }
         if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
         out
@@ -161,32 +168,29 @@ impl App {
             let r = panel(ui, 490., 310., "Exit game?");
             label(ui, r.x, r.y + 86., "Leave the server and close Eldoria?", INK);
             label(ui, r.x, r.y + 116., self.save_note, RED);
-            if button(ui, rect(r.x, r.y + 140., r.w, 48.), "Save and exit", false, true) {
-                if Self::save_game(p) { self.quit = true; } else { self.save_note = "Save failed. Your game is still open."; }
+            if button(ui, rect(r.x, r.y + 140., r.w, 48.), "Exit", false, true) {
+                if Self::save_game(p) { self.quit = true; } else { self.save_note = "Unable to exit safely. Try again."; }
             }
             if cancel || button(ui, rect(r.x, r.y + 200., r.w, 44.), "Cancel", true, false) { p.back(); }
             return;
         }
-        let r = panel(ui, 438., 550., "Menu");
+        let r = panel(ui, 438., 486., "Menu");
         ui.text(r.x, r.y + 87., HEAD_F, 20., Align::Left, tint(INK, 1.), &p.s.name);
         ui.text(r.x + r.w, r.y + 85., BOLD, 14., Align::Right, tint(MUTED, 1.), &format!("Level {}", p.s.level()));
         let row = |i: f32| rect(r.x, r.y + 111. + i * 64., r.w, 54.);
         if cancel || button(ui, row(0.), "Return", false, true) { p.close(); }
-        if button(ui, row(1.), "Save", false, false) {
-            self.save_note = if Self::save_game(p) { "Game saved" } else { "Unable to save right now" };
-        }
-        if button(ui, row(2.), "Settings", false, false) { p.go(Page::Settings); }
-        if button(ui, row(3.), "Exit", true, false) {
+        if button(ui, row(1.), "Settings", false, false) { p.go(Page::Settings); }
+        if button(ui, row(2.), "Exit", true, false) {
             self.save_note = "";
             p.go(Page::Exit);
         }
         let half = (r.w - 8.) * 0.5;
-        if button(ui, rect(r.x, r.y + 382., half, 40.), "Change hero", false, false) {
-            if Self::save_game(p) { p.quit = true; } else { self.save_note = "Unable to save right now"; }
+        if button(ui, rect(r.x, r.y + 318., half, 40.), "Change hero", false, false) {
+            if Self::save_game(p) { p.quit = true; } else { self.save_note = "Unable to switch heroes right now"; }
         }
-        if button(ui, rect(r.x + half + 8., r.y + 382., half, 40.), "Retire hero", false, false) { p.go(Page::Retire); }
+        if button(ui, rect(r.x + half + 8., r.y + 318., half, 40.), "Retire hero", false, false) { p.go(Page::Retire); }
         let note = if self.save_note.is_empty() { "The world goes on while you are here" } else { self.save_note };
-        ui.text(r.x + r.w * 0.5, r.y + 466., BOLD, 15., Align::Mid, tint(MUTED, 1.), note);
+        ui.text(r.x + r.w * 0.5, r.y + 402., BOLD, 15., Align::Mid, tint(MUTED, 1.), note);
     }
 pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>) -> bool {
         let ui = &mut self.ui;
@@ -364,6 +368,13 @@ impl Resolution {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn migrate_default_camp_keys_once_and_keep_manual_bindings() {
+        let mut s = Settings::parse("bind.5 46\nbind.33 35\n");
+        assert_eq!(s.bindings, Bindings::default());
+        s.bindings.assign(5, key::C);
+        assert_eq!(Settings::parse(&s.text()).bindings, s.bindings);
+    }
     #[test]
     fn resolution_ignores_spikes_pause_and_recovers() {
         let mut r = Resolution::default();

@@ -549,7 +549,8 @@ impl Renderer {
             let fade = 1. - ease(0.75, 1., sx.abs().max(sy.abs()));
             [sx * 0.5 + 0.5, sy * 0.5 + 0.5, fade * (1. - e.night) * (1. - e.cloud), 0.]
         } else { [0.; 4] };
-        self.post.mat("uView", &view).vec3("uSun", e.sun)
+        self.post.mat("uView", &view).mat("uInvView", &view.inverse()).vec3("uEye", cam.eye)
+            .float("uReflection", gfx.surfaces as f32).float("uWet", e.wet).vec3("uSun", e.sun)
             .float("uContactRays", gfx.contact as f32)
             .float("uDay", (1. - e.night) * (1. - e.cloud))
             .float("uBloom", gfx.bloom as f32);

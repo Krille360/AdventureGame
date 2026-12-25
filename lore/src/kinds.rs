@@ -172,9 +172,9 @@ pub fn class(id: &str) -> &'static ClassDef {
 pub const EXTRA_SLOTS: [&str; 7] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7"];
 pub const BINDINGS: [&str; 16] = ["rmb", "z", "x", "c", "r", "g", "v", "t", "q", "f1", "f2", "f3", "f4", "f5", "f6", "f7"];
 impl Tome {
-    pub fn bindings(&self) -> impl Iterator<Item = &'static str> {
+    pub fn bindings(&self) -> impl Iterator<Item = &'static str> + '_ {
         let extra = !self.slots.is_empty() && !self.skill.passive;
-        self.slots.iter().copied().chain(EXTRA_SLOTS.into_iter().filter(move |_| extra))
+        self.slots.iter().copied().chain(EXTRA_SLOTS.into_iter().filter(move |_| extra)).filter(move |k| self.cls != "knight" || *k != "rmb").filter(move |_| self.id != "knight.rmb")
     }
 }
 pub fn tome(id: &str) -> Option<&'static Tome> {
@@ -200,12 +200,16 @@ pub fn gear_of(id: &str) -> Option<(char, &'static ClassDef, usize)> {
     Some((slot, class(cls), t))
 }
 pub fn item_name(id: &str) -> String {
+    if id == "tent" { return "Tent".into(); }
+    if id == "campfire" { return "Campfire".into(); }
     if let Some((slot, c, t)) = gear_of(id) {
         return if slot == 'w' { c.weapons[t] } else { c.armours[t] }.into();
     }
     item(id).map_or(id.into(), |i| format!("{}{}", GRADES[grade_of(id)].0, i.name))
 }
 pub fn item_desc(id: &str) -> String {
+    if id == "tent" { return "Pack up nearby within two hours or lose the tent.".into(); }
+    if id == "campfire" { return "Place outdoors for warmth and cooking.".into(); }
     if let Some((slot, c, t)) = gear_of(id) {
         return format!("Tier {} {} for a {}.", t + 1, if slot == 'w' { "weapon" } else { "armour" }, c.name);
     }

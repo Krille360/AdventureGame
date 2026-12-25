@@ -132,7 +132,7 @@ impl Hud {
         ui.slanted_picture(quad(36.0), "face", [0.0, 1.0, 1.0, 0.0], [1.0; 4]);
         let (x, w) = (r.x + 24.0, 262.0 - 42.0);
         let paper = tint(PAPER, 1.0);
-        let rank = format!("Rank {}", p.rank());
+        let rank = if s.on("adventurer") { format!("Rank {}", p.rank()) } else if s.on("merchant") { "Merchant".into() } else { "Free".into() };
         let rw = ui.width(HEAD_F, 14.0, &rank);
         let mut name = format!("{} · {}", s.name, h.cls.name);
         let mut size = 16.0;
@@ -294,7 +294,7 @@ impl Hud {
             }
             x += 52.0;
         }
-        let mut more = vec![("tent", "H", true, None::<u32>, Push::Camp)];
+        let mut more = vec![("tent", "C", true, None::<u32>, Push::Camp)];
         if !p.s.word("umbrella").is_empty() {
             more.push(("umbrella", "0", p.s.on("brolly"), None, Push::Brolly));
         }
@@ -325,7 +325,7 @@ impl Hud {
         }
         let rows: [&[(&'static str,&str)];2] = [
             &[("f1","F1"),("f2","F2"),("f3","F3"),("f4","F4"),("f5","F5"),("f6","F6"),("f7","F7"),("v","V"),("t","T")],
-            &[("r","R"),("g","G"),("dodge","F"),("z","Z"),("x","X"),("c","C"),("q","Q"),("rmb","RMB"),("lmb","LMB")]
+            &[("r","R"),("g","G"),("dodge","F"),("z","Z"),("x","X"),("c","H"),("q","Q"),("rmb","RMB"),("lmb","LMB")]
         ];
         let size = ((ui.w - 638.) / 9. - 4.).clamp(34.,50.);
         let lift = if ui.w < 980. { 96. } else { 0. };
@@ -649,7 +649,7 @@ impl Hud {
             }
             // how far an adventurer has come shows beside the name
             if (m.rival.is_some() || player) && d < 16.0 {
-                ui.label(x, y - if foe { 26.0 } else { 18.0 }, BODY, 12.0, Align::Mid, tint(0xf0d9a0, 1.0), &format!("{} · level {}", m.cls.name, m.level));
+                ui.label(x, y - if foe { 26.0 } else { 18.0 }, BODY, 12.0, Align::Mid, tint(0xf0d9a0, 1.0), m.cls.name);
             }
             ui.label(x, y - if foe { 13.0 } else { 5.0 }, BOLD, 13.0, Align::Mid, tint(if foe { 0xff9b7d } else if player { 0xf3dfa8 } else { 0xdfeaf0 }, 1.0), &m.name);
         }

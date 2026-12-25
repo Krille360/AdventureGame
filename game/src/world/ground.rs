@@ -237,7 +237,7 @@ impl Ground {
                 };
                 self.tiles.insert((i, j), tile);
             }
-            if !wait && t.elapsed().as_millis() > 3 {
+            if !wait && t.elapsed().as_micros() > 850 {
                 break;
             }
         }

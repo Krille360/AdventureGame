@@ -44,6 +44,7 @@ impl Play {
     }
     /// The next rank, standing needed, level needed, and whether it is time.
     pub fn progress(&self) -> Option<(&'static str, u32, u32, bool)> {
+        if !self.s.on("adventurer") { return None; }
         let r = self.s.u("rank") as usize;
         let (a, b) = *NEED.get(r)?;
         Some((LADDER[r + 1], a, b, self.s.u("standing") >= a && self.s.level() >= b))
@@ -149,6 +150,7 @@ impl Play {
         self.count(c) >= c.n
     }
     pub fn accept(&mut self, c: &Quest) -> bool {
+        if !self.s.on("adventurer") { return false; }
         if self.accepted().len() >= 5 || !self.allowed(c.rank) {
             return false;
         }
@@ -176,6 +178,7 @@ impl Play {
     }
     /// Pays out. Gives the experience it was worth.
     pub fn claim(&mut self, c: &Quest) -> f32 {
+        if !self.s.on("adventurer") { return 0.; }
         self.s.why(format!("claim {}", c.id));
         self.s.set(&format!("job.{}", c.id), 0.0);
         if c.bounty {

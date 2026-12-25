@@ -2,7 +2,8 @@ in vec2 vUv;
 out vec4 oCol;
 uniform sampler2D uCol, uNorm, uDepth;
 uniform vec2 uPx;
-uniform mat4 uView;
+uniform mat4 uView, uInvView;
+uniform float uReflection, uWet;
 uniform float uContactRays, uDay, uBloom;
 uniform float uAO, uPreview;
 uniform vec4 uShafts;
@@ -34,8 +35,50 @@ vec3 highlights(vec2 uv){
   vec3 c=texture(uCol,uv).rgb;
   return min(c,vec3(3.))*smoothstep(.78,1.45,dot(c,vec3(.25,.65,.1)));
 }
+// Trace only wet paving. Unseen and occluded areas retain the analytic
+// skylight and the projected lantern reflections from the material pass.
+vec3 streetReflection(vec3 base, float depth){
+  float z=texture(uDepth,vUv).r;
+  vec4 q=uInvView*vec4(vUv*2.-1.,z*2.-1.,1.);
+  vec3 p=q.xyz/q.w;
+  vec3 ray=normalize(p-uEye);
+  ray.y=abs(ray.y);
+  vec2 waves=vec2(noise(p.xz*vec2(4.,14.)+uTime*.18),noise(p.zx*vec2(11.,6.)-uTime*.12))-.5;
+  ray.xz+=waves*.025;
+  ray.y+=waves.y*.048;
+  vec4 dir=uView*vec4(ray,0.);
+  vec2 start=(vUv*2.-1.)*depth;
+  int steps=uReflection>5.5?32:uReflection>4.5?19:11;
+  float previous=0.;
+  for(int i=1;i<=steps;i++){
+    float u=float(i)/float(steps);
+    float t=.18+u*(2.+u*34.);
+    float d=depth+dir.w*t;
+    vec2 uv=.5+.5*(start+dir.xy*t)/d;
+    vec2 edge=min(uv,1.-uv);
+    if(min(edge.x,edge.y)<.001 || d<uNear) break;
+    float diff=d-lin(uv);
+    if(diff>0. && diff<.36+(t-previous)*1.3 && texture(uNorm,uv).a<.99){
+      float a=previous,b=t;
+      for(int j=0;j<3;j++){
+        float mid=(a+b)*.5;
+        float test=depth+dir.w*mid;
+        uv=.5+.5*(start+dir.xy*mid)/test;
+        if(test>lin(uv)) b=mid; else a=mid;
+      }
+      uv=.5+.5*(start+dir.xy*b)/(depth+dir.w*b);
+      vec3 image=texture(uCol,uv).rgb;
+      float fade=smoothstep(.0,.07,min(edge.x,edge.y))*(1.-smoothstep(16.,40.,t));
+      return mix(base,image*vec3(.93,.98,1.09),uWet*fade*(.56+.22*waves.x));
+    }
+    previous=t;
+  }
+  return base;
+}
 void main(){
   vec4 c4=texture(uCol,vUv); vec3 c=c4.rgb; float d=lin(vUv); vec4 n=texture(uNorm,vUv);
+  if(uReflection>3.5 && uWet>.03 && n.a>.995 && d<36. && n.y>.87)
+    c=streetReflection(c,d);
   if(uContactRays>.5 && n.a>.016 && c4.a>.1)
     c*=1.-.33*contact(d,n.xyz*2.-1.)*c4.a;
   if(uBloom>.5){

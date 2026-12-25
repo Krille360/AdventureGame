@@ -761,10 +761,12 @@ impl Pen<'_, '_> {
         for (k, v) in &s.ident {
             self.ui.text(x1, yy + 16.0, SYS, 15.0, Align::Left, pale, k);
             if *k == "Title" {
+                let v = &format!("{v}  ›");
                 let tw = self.ui.width(SYSB, 15.0, v) + 12.0;
                 let r = rect(x1 + gap, yy, tw, 23.0);
                 let over = self.ui.over(r);
-                self.ui.shine(x1 + gap + 6.0, yy + 16.0, SYSB, 15.0, Align::Left, if over { white } else { tint(0xffe08a, 1.0) }, tint(0xffcf4a, 0.5), v);
+                let caption = if over { "Cosmetic · click to change" } else { v.as_str() };
+                self.ui.shine(x1 + gap + 6.0, yy + 16.0, SYSB, 15.0, Align::Left, if over { white } else { tint(0xffe08a, 1.0) }, tint(0xffcf4a, 0.5), caption);
                 for i in 0..(tw / 6.0) as i32 {
                     self.ui.fill(rect(r.x + i as f32 * 6.0, r.y + 22.0, 3.5, 1.0), tint(0xffe08a, 0.55));
                 }

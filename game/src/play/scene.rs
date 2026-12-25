@@ -148,8 +148,8 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
             put(&a.knife,if p.anim.knife {p.hold(WEAPON)}else{hip});
         }
         "knight" => {
-            put(&a.shield, if w.ready { shield } else { back(0.0, 0.08, -0.17, axis(Vec3::Y, PI)) });
-            put(mesh, if w.out { p.hold(WEAPON) } else { back(0.16, 0.36, -0.24, axis(z, PI - 0.5)) });
+            put(&a.shield, if w.ready { shield } else { back(0.0, 0.05, -0.255, axis(Vec3::Y, PI)) });
+            put(mesh, if w.out { p.hold(WEAPON) } else { back(0.29, 0.30, -0.41, axis(z, PI - 0.32)) });
         }
         "alchemist" => {
             if w.out && w.ready {
@@ -200,7 +200,14 @@ impl Play {
             e.low = e.low.lerp(grey, c * 0.74);
             e.sun_col = e.sun_col.lerp(v3(0.8, 0.86, 0.95) * e.sun_col.len() * 0.58, c * 0.6) * (1.0 - 0.55 * c);
             e.shade = e.shade.lerp(grey * 1.05, c * 0.5);
-            e.fog += r * 0.0055;
+            let dusk = ease(0.45, 0.57, self.s.f("clock")) * (1. - ease(0.91, 0.99, self.s.f("clock")));
+            let storm = r * (0.32 + 0.68 * dusk);
+            e.top = e.top.lerp(v3(0.045, 0.13, 0.35), storm);
+            e.low = e.low.lerp(v3(0.25, 0.34, 0.58), storm);
+            e.shade = e.shade.lerp(v3(0.28, 0.36, 0.57), storm * 0.82);
+            e.sun_col = e.sun_col * (1. - storm * 0.52);
+            e.night = e.night.max(storm * 0.68);
+            e.fog += r * 0.0042;
             e.wet = if inside { 0.0 } else { self.sky.surface.wet };
             e.rain = if inside || self.sky.snow { 0. } else { r };
             e.waves = self.sky.surface.waves;
@@ -214,12 +221,12 @@ impl Play {
         // the nearest lamps and fires throw light
         let mut l: Vec<(f32, [f32; 4])> = Vec::new();
         let by_day: f32 = if inside { 0.62 } else { 0.0 };
-        let dark = by_day.max(e.night);
+        let dark = by_day.max(e.night).max(e.rain * 0.93);
         let near = |q: Vec3| (q - p).flat() < 46.0 && (q.y - p.y).abs() < 14.0;
         if let Some(d) = deep {
             l.extend(d.lamps.iter().filter(|q| near(**q)).map(|q| ((*q - p).len(), [q.x, q.y, q.z, 13.0 + (self.time * 9.0 + q.x).sin() * 0.6])));
         } else {
-            l.extend(self.w.built.lamps.iter().filter(|q| near(q.pos)).map(|q| ((q.pos - p).len(), [q.pos.x, q.pos.y, q.pos.z, if inside { 13.0 } else { 8.5 } * dark])));
+            l.extend(self.w.built.lamps.iter().filter(|q| near(q.pos)).map(|q| ((q.pos - p).len() + if q.street == inside { 9. } else { 0. }, [q.pos.x, q.pos.y, q.pos.z, if inside { 13.0 } else { 16.0 } * dark])));
             l.extend(self.room_lights().filter(|q| near(q.0)).map(|(q, fire)| ((q - p).len(), [q.x, q.y, q.z, if fire { 9.0 } else { 8.0 } * dark.max(0.35)])));
         }
         for (q, size) in self.fires().filter(|q| near(q.0)) {
@@ -230,7 +237,12 @@ impl Play {
                 l.push((0.0, [s.pos.x, s.pos.y, s.pos.z, 5.0]));
             }
         }
-        l.retain(|l| l.1[3] > 0.1);
+        // Negative radius identifies the cool light of a fountain.
+        for pool in self.w.built.basins.iter().filter(|b| near(b.pos) && b.r > 2.0) {
+            let q = pool.pos + Vec3::Y * (pool.level + 2.25);
+            l.push(((q - p).len() - 15., [q.x, q.y, q.z, -(pool.r + 6.)]));
+        }
+        l.retain(|l| l.1[3].abs() > 0.1);
         l.sort_by(|a, b| a.0.total_cmp(&b.0));
         e.lamps = l.into_iter().take(8).map(|l| l.1).collect();
         if inside {
@@ -370,7 +382,10 @@ impl Play {
             Form::None => return,
         };
         let glass = matches!(f.helper, Some(Helper::Mirage));
-        p.draw(s, self.time, eye);
+        // The local body would surround the first-person camera. Keep held items.
+        if f.id != 0 || !self.first || f.buff("giant") || self.buddy.is_some() {
+            p.draw(s, self.time, eye);
+        }
         if glass {
             return;
         }
@@ -407,8 +422,12 @@ impl Play {
         let q = Quat::between(Vec3::Y, up);
         contact(s, Mat4::trs(hand,q,Vec3::ONE*p.scale),true,0.012);
         let k = open.max(0.15);
-        s.fixed.push(still(&m.0, Mat4::trs(hand, q, Vec3::ONE * p.scale), hand, 1.5));
-        s.fixed.push(still(&m.1, Mat4::trs(hand + up * 0.65 * p.scale, q, v3(k, 2.4 - 1.4 * k, k) * p.scale), hand, 1.5));
+        // Fit to the animated crown, including the low rim on the windward side.
+        let crown = p.at(HEAD, v3(0., 0.34, 0.));
+        let height = ((crown.y - hand.y + p.scale * (0.095 + 0.74 * lean)) / up.y).max(0.65 * p.scale);
+        let shaft = (height + 0.27 * p.scale) / 0.92;
+        s.fixed.push(still(&m.0, Mat4::trs(hand, q, v3(p.scale, shaft, p.scale)), hand, 2.0));
+        s.fixed.push(still(&m.1, Mat4::trs(hand + up * height, q, v3(k, 2.4 - 1.4 * k, k) * p.scale), hand, 1.5));
     }
     /// Chests, waystones and whatever else stands around in the open.
     fn things<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {

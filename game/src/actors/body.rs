@@ -205,7 +205,7 @@ impl Body {
             Frame { hip: v3(0.088, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.184 + m * 0.028, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
         };
         let dwarf = b.race == Race::Dwarf;
-        if dwarf { at.shoulder.x *= 1.10; at.upper *= 0.94; at.fore *= 0.95; }
+        if dwarf { at.hip.x *= 1.12; at.shoulder.x *= 1.19; at.upper *= 0.94; at.fore *= 0.95; }
         let leg = b.stature * 0.15 - if dwarf { 0.095 } else { 0. };
         at.thigh += leg * 0.52;
         at.shin += leg * 0.48;

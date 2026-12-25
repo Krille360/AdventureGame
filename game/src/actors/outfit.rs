@@ -833,6 +833,21 @@ fn own_top(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Vec<G
     // anything short ends below the bust, however large it is
     let low = if f { (b.low() - 0.014).min(0.296) } else { 0.296 };
     match wear.top {
+        34 => {
+            // Quilted wool, a split hide apron, brass edging and hammered cuffs.
+            let copper = hex(0xd69a50);
+            w.push(shirt(main.lit(0.75), -0.055, 0.047, long, 0.014));
+            let apron = move |s: &Spot| {
+                (s.p.x - 0.117 - 0.045 * ease(0.30, 0.0, s.y)).max(-s.p.z)
+                    .max(s.y - sh + 0.093).max(-0.115 - s.y + 0.25 * s.p.x)
+            };
+            w.push(garment(LEATHER, 0.022, apron).snug(0.06));
+            w.push(garment(copper, 0.024, move |s| apron(s).abs() - 0.006).trim().of(mat::METAL));
+            collar(wear.accent, n - 0.012, w);
+            bracers(b, LEATHER, copper, mat::METAL, w);
+            belt(waist - 0.04, w, DARK, b);
+            for j in 0..3 { button(b, sh - 0.12 - j as f32 * 0.042, w); }
+        }
         31..=33 => {
             let sleeve = match wear.top {31=>l-0.12,32=>0.21,_=>0.045};
             let hem = if wear.top==32 {-0.060} else {0.032};

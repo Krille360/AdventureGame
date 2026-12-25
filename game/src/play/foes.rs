@@ -524,7 +524,7 @@ impl Play {
         match self.foes[i].sort {
             Sort::Dragon(_) => self.dragon_dies(i, earned),
             Sort::Animal(_) => {
-                self.foes[i].c.corpse = 70.0;
+                self.foes[i].c.corpse = lore::prey::CARVING;
                 self.foes[i].c.air = 0.0;
             }
             Sort::Dummy(_) => return,
@@ -536,8 +536,8 @@ impl Play {
                 f.fly = None;
                 f.play(if second { &DIE } else { &DIE2 }, 1.0);
                 f.express(crate::actors::face::SHUT, 99.0);
-                f.c.corpse = if f.c.boss { 90.0 } else { 50.0 };
-                f.respawn = if shared || !f.camp.is_empty() || f.deep || f.born > 0 { 1e9 } else { 95.0 };
+                f.c.corpse = lore::prey::CARVING;
+                f.respawn = if shared || !f.camp.is_empty() || f.deep || f.born > 0 { 1e9 } else { lore::prey::CARVING };
                 let (camp, leader, deep) = (f.camp, f.leader, f.deep);
                 if deep {
                     self.deep_death(id, earned);
@@ -1467,7 +1467,7 @@ impl Play {
         if f.c.corpse > 0.0 {
             f.c.corpse -= dt;
             f.c.active = far < 80.0;
-            f.c.physics(dt, Vec3::ZERO, &self.w.solids);
+            if f.c.dead_t < 4.0 { f.c.physics(dt, Vec3::ZERO, &self.w.solids); }
             if f.c.corpse < 1.2 {
                 f.c.pos.y -= (1.2 - f.c.corpse) * 1.1;
             }

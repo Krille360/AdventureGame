@@ -30,7 +30,7 @@ const KEPT: [&str; 47] = [
     // whole names
     "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.ss", "kills", "run", "win", "quest", "arena", "cups", "relic.dew", "rod",
 ];
-const ALSO: [&str; 7] = ["skins", "vigor", "boots", "spell.skywalk", "quiver.spent", "duels.w", "born"];
+const ALSO: [&str; 9] = ["adventurer", "merchant", "skins", "vigor", "boots", "spell.skywalk", "quiver.spent", "duels.w", "born"];
 /// Whether a number is one of those the server keeps itself.
 pub fn kept(k: &str) -> bool {
     KEPT.iter().any(|p| if p.ends_with(['.', ':']) { k.starts_with(p) } else { k == *p }) || ALSO.contains(&k) || k.starts_with("wyrm.") && (k.ends_with(".riddle") || k.ends_with(".scale"))
@@ -94,11 +94,8 @@ impl Mind {
     }
     fn recall(&mut self) {
         let now = self.now;
-        self.kills.retain(|k| now - k.at < 420.0);
+        self.kills.retain(|k| now - k.at < crate::prey::CARVING as f64);
         self.opened.retain(|k| now - k.1 < 20.0);
-        if self.kills.len() > 200 {
-            self.kills.drain(..100);
-        }
     }
     /// Somebody has died near by.
     pub fn witness(&mut self, f: Fallen) {
@@ -174,6 +171,25 @@ fn larder(h: &Hero, k: &str) -> Vec<String> {
     let mut l: Vec<(String, u32)> = h.list("bag.").into_iter().filter_map(|(id, _)| item(&id).map(|i| (id, i))).filter(|(id, i)| i.raw && if k == "@fish" { i.fish && !i.cook.is_empty() } else { i.kind == "meat" && id != "dragon" }).map(|(id, i)| (id, i.sell)).collect();
     l.sort_by_key(|q| q.1);
     l.into_iter().map(|q| q.0).collect()
+}
+pub fn wall_time() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as f64
+}
+
+pub fn recipe(kit: &str, class: &str, leaves: u32) -> Option<Vec<(&'static str, u32)>> {
+    match kit {
+        "tent" => Some(vec![("hide", 3), ("stick", 5)]),
+        "waterskin" => Some(vec![("hide", 2)]),
+        "campfire" => {
+            let mut list = vec![("stick", 3), ("stone", 4)];
+            if class != "mage" {
+                let used = leaves.min(2);
+                list.extend([("leaf", used), ("bark", 2 - used)]);
+            }
+            Some(list)
+        }
+        _ => None,
+    }
 }
 fn spend(h: &mut Hero, l: &[(&str, u32)]) -> Done {
     let have = |k: &str| if k.starts_with('@') { larder(h, k).iter().map(|id| h.u(&format!("bag.{id}"))).sum() } else { h.u(&format!("bag.{k}")) };
@@ -263,7 +279,7 @@ fn plot(m: &Mind, w: &impl Books, what: &str, k: &str) -> Done {
     let Some((x, z, n)) = at else { return lie("nothing grows there") };
     let (cx, cz) = ((x as f32 + 0.5) * TILE, (z as f32 + 0.5) * TILE);
     need(n < 4000 && m.near(cx, cz, TILE * 0.71 + 24.0), "nothing one can reach grows there")?;
-    if w.on(&format!("{what}.{k}")) { late("somebody has been there already") } else { Ok(()) }
+    if w.get(&format!("{what}.{k}")) > 0.0 { late("somebody has been there already") } else { Ok(()) }
 }
 /// Somebody's level in the ranking of adventurers.
 fn rival(w: &impl Books, r: usize) -> Result<u32, No> {
@@ -279,6 +295,9 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
     let day = w.get("day");
     let lucky = |h: &Hero, n: f32| (n * luck(h) + 1.0).floor() as f64;
     m.recall();
+    if matches!(p[0], "accept" | "claim" | "promote" | "crown") && !h.on("adventurer") {
+        return late("join the Adventure Guild first");
+    }
     match p[0] {
         // ---------- fighting ----------
         "kill" => {
@@ -448,7 +467,8 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                 "tree" => vec![("leaf", lucky(h, 3.0)), ("stick", 1.0), ("bark", lucky(h, 2.0))],
                 _ => return lie("nothing to pick there"),
             };
-            w.set(&format!("picked.{k}"), day + 1.0);
+            let until = if arg(1) == "glowcap" { wall_time() + 1200.0 } else { day + 1.0 };
+            w.set(&format!("picked.{k}"), until);
             for (id, n) in l {
                 give(h, id, t.upto(&format!("bag.{id}"), n));
             }
@@ -497,19 +517,37 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             h.add(&k, 1.0);
             h.add("exp", (6 + ((item(id).map_or(0, |i| i.sell) as f32).sqrt() * 4.0) as u32) as f64);
         }
+        "craft" => {
+            let kit = arg(1);
+            let Some(cost) = recipe(kit, cls(h).id, h.u("bag.leaf")) else { return lie("unknown recipe") };
+            if kit == "waterskin" && h.u("skins") >= 4 { return late("four are enough"); }
+            spend(h, &cost)?;
+            if kit == "waterskin" { h.add("skins", 1.0); } else { give(h, kit, 1.0); }
+        }
         "tent" => {
-            spend(h, &[("hide", 3), ("stick", 5)])?;
+            if h.on("tent.until") && h.get("tent.until") <= wall_time() {
+                h.forget("tent.");
+            }
+            need(h.list("tent.").is_empty() && m.near(t.n("tent.x") as f32, t.n("tent.z") as f32, 6.0), "invalid tent site")?;
+            spend(h, &[("tent", 1)])?;
+            h.set("tent.until", wall_time() + 7200.0);
             for k in ["tent.x", "tent.z", "tent.r"] {
                 h.set(k, h.get(k) + t.n(k));
             }
+        }
+        "decay" => {
+            if h.get("tent.until") > wall_time() { return late("the tent still stands"); }
+            h.forget("tent.");
         }
         "strike" => {
             if h.list("tent.").is_empty() {
                 return late("there is no tent");
             }
+            if !m.near(h.get("tent.x") as f32, h.get("tent.z") as f32, 6.0) { return late("too far from the tent"); }
+            let expired = h.on("tent.until") && h.get("tent.until") <= wall_time();
             h.forget("tent.");
-            give(h, "hide", 3.0);
-            give(h, "stick", 4.0);
+            if expired { return late("the tent has decayed"); }
+            give(h, "tent", 1.0);
         }
 
         // ---------- making things ----------
@@ -581,10 +619,23 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         }
 
         // ---------- trade ----------
+        "join" => {
+            let guild = arg(1);
+            need(matches!(guild, "adventurer" | "merchant"), "unknown guild")?;
+            need(m.near(-22.2, 41.5, 9.0) || m.near(-424.6, 114.7, 9.0)
+                || guild == "merchant" && m.near(-82., -19., 18.), "visit the guild desk")?;
+            h.set(guild, 1.0);
+        }
         "buy" | "sell" => {
             let (kind, city, id) = (arg(1), arg(2), arg(3));
             need(matches!(kind, "kitchen" | "apothecary" | "smithy" | "guild") || goods(kind).is_some(), "there is no such shop")?;
-            need(m.town() == Some(city) || kind == "guild" && m.town().is_some(), "that shop is somewhere else")?;
+            if kind == "guild" {
+                need(p[0] == "sell" && (h.on("merchant") || h.on("adventurer")), "members only")?;
+                need(m.near(-22.2, 41.5, 10.) || m.near(-424.6, 114.7, 10.)
+                    || h.on("merchant") && m.near(-82., -19., 18.), "visit the guild desk")?;
+            } else {
+                need(m.town() == Some(city) || city == "empire" && m.near(-430., 110., 28.), "that shop is somewhere else")?;
+            }
             need(gear_of(id).is_some_and(|g| g.2 < COST.len()) || item(id).is_some(), "there is no such thing")?;
             let k = open_books(w, kind, city);
             if p[0] == "buy" {
@@ -599,7 +650,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                 give(h, id, 1.0);
             } else {
                 need(takes(kind, id), "they do not buy that")?;
-                let c = sell_price(w, &k, kind, id, cls(h).id) as f64;
+                let c = sell_price(w, &k, kind, id, cls(h).id, h.on("merchant")) as f64;
                 if h.u(&format!("bag.{id}")) == 0 || w.get(&format!("store.{k}")) < c {
                     return late("they cannot pay for it");
                 }
@@ -964,10 +1015,6 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             let mut bad = None;
             for (k, v) in t.list {
                 let gone = |a: &str| k.starts_with(a) && h.get(k) + v <= 0.0;
-                if k.starts_with("tent.") && (h.get(k) + v).abs() < 1e-3 {
-                    h.set(k, 0.0);
-                    continue;
-                }
                 let ok = if burden(k) { *v >= 0.0 } else if k.starts_with("job.") || k.starts_with("taken.") { gone("job.") || gone("taken.") } else { *v <= 0.0 && (k == "gold" || k.starts_with("bag.")) };
                 if ok {
                     let n = (h.get(k) + v).max(0.0);
@@ -1007,7 +1054,7 @@ pub fn fate(cls: &str, roll: &mut dyn FnMut() -> f64) -> Vec<(&'static str, &'st
         }
         n += 1;
     }
-    let mut pool: Vec<&'static str> = LIBRARY.iter().filter(|t| t.cls == cls).map(|t| t.id).collect();
+    let mut pool: Vec<&'static str> = LIBRARY.iter().filter(|t| t.cls == cls && t.id != "knight.rmb").map(|t| t.id).collect();
     let mut out = Vec::new();
     for _ in 0..n {
         if pool.is_empty() {
@@ -1020,4 +1067,87 @@ pub fn fate(cls: &str, roll: &mut dyn FnMut() -> f64) -> Vec<(&'static str, &'st
         out.push((id, rank));
     }
     out
+}
+
+#[cfg(test)]
+mod frontier_tests {
+    use super::*;
+
+    fn act(h: &mut Hero, w: &mut Hero, m: &mut Mind, why: &str) -> Done {
+        judge(h, w, m, &Told { why, list: &[], words: &[] })
+    }
+
+    #[test]
+    fn the_knight_keeps_both_a_gift_and_the_shield() {
+        let gifts = fate("knight", &mut || 0.5);
+        assert_eq!(gifts.len(), 1);
+        assert_ne!(gifts[0].0, "knight.rmb");
+        assert!(LIBRARY.iter().filter(|t| t.cls == "knight").all(|t| t.bindings().all(|k| k != "rmb")));
+    }
+
+    #[test]
+    fn only_a_paid_for_tent_can_be_recovered_once_and_locally() {
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        for why in ["craft tent", "craft campfire", "craft waterskin", "craft gold", "tent", "strike"] {
+            assert!(act(&mut h, &mut w, &mut m, why).is_err());
+        }
+        assert_eq!(h.u("bag.tent") + h.u("bag.campfire") + h.u("skins"), 0);
+        h.set("bag.hide", 3.);
+        h.set("bag.stick", 5.);
+        act(&mut h, &mut w, &mut m, "craft tent").unwrap();
+        assert_eq!((h.u("bag.hide"), h.u("bag.stick"), h.u("bag.tent")), (0, 0, 1));
+        let site = [("tent.x".into(), -2.), ("tent.z".into(), 1.)];
+        let pitch = Told { why: "tent", list: &site, words: &[] };
+        m.pos = [45., 45.];
+        assert!(judge(&mut h, &mut w, &mut m, &pitch).is_err());
+        m.pos = [0., 0.];
+        judge(&mut h, &mut w, &mut m, &pitch).unwrap();
+        assert!((7198.0..=7200.0).contains(&(h.get("tent.until") - wall_time())));
+        assert!(act(&mut h, &mut w, &mut m, "decay").is_err());
+        m.pos = [20., 0.];
+        assert!(act(&mut h, &mut w, &mut m, "strike").is_err());
+        m.pos = [0., 0.];
+        act(&mut h, &mut w, &mut m, "strike").unwrap();
+        assert!(act(&mut h, &mut w, &mut m, "strike").is_err());
+        assert_eq!(h.u("bag.tent"), 1);
+        judge(&mut h, &mut w, &mut m, &pitch).unwrap();
+        h.set("tent.until", 1.);
+        assert!(Hero::read(&h.text()).unwrap().list("tent.").is_empty());
+        assert!(act(&mut h, &mut w, &mut m, "strike").is_err());
+        assert_eq!(h.u("bag.tent"), 0);
+    }
+
+    #[test]
+    fn guilds_are_optional_and_earned_at_the_desk() {
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        h.set("bag.hide", 2.);
+        for guild in ["adventurer", "merchant"] {
+            assert!(kept(guild) && !h.on(guild));
+            assert!(act(&mut h, &mut w, &mut m, &format!("join {guild}")).is_err());
+        }
+        m.pos = [-22.2, 41.5];
+        assert!(act(&mut h, &mut w, &mut m, "sell guild empire hide").is_err());
+        act(&mut h, &mut w, &mut m, "join merchant").unwrap();
+        assert!(act(&mut h, &mut w, &mut m, "accept 1").is_err());
+        act(&mut h, &mut w, &mut m, "sell guild empire hide").unwrap();
+        assert_eq!(h.u("bag.hide"), 1);
+        act(&mut h, &mut w, &mut m, "join adventurer").unwrap();
+        assert!(h.on("merchant") && h.on("adventurer"));
+    }
+
+    #[test]
+    fn a_glowcap_cannot_be_harvested_twice_or_from_afar() {
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        let pick = Told { why: "pick glowcap 0,0.1", list: &[("bag.shroom".into(), 1.)], words: &[] };
+        m.pos = [500., 0.];
+        assert!(judge(&mut h, &mut w, &mut m, &pick).is_err());
+        m.pos = [48., 48.];
+        judge(&mut h, &mut w, &mut m, &pick).unwrap();
+        assert!(judge(&mut h, &mut w, &mut m, &pick).is_err());
+        assert_eq!(h.u("bag.shroom"), 1);
+        assert!((1198.0..=1200.0).contains(&(w.get("picked.0,0.1") - wall_time())));
+    }
 }

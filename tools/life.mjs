@@ -58,6 +58,26 @@ const look = o => {
 }
 const all = [...L.folk.map(f => ({ ...f.o, x: f.x, z: f.z, y: f.y, yaw: f.yaw, realm: f.realm, net: f.net })), ...L.crowd.map(r => ({ y: 0, yaw: 0, realm: 'empire', ...r.o, net: r.o.net ?? r.o.realm ?? 'empire' }))]
 const lines = all.map(o => `    F { name: ${q(o.name ?? 'Townsperson')}, title: ${q(o.title)}, shop: ${q(o.shop)}, sign: ${q(o.sign)}, role: ${q(o.role)}, realm: ${q(o.realm)}, net: ${q(o.net)}, walk: ${q(o.walk)}, job: ${q(o.job)}, stance: ${q(o.look.weapon ?? o.stance)}, ruler: ${q(o.ruler)}, court: ${q(o.court)}, elder: ${q(o.elder)}, x: ${n(o.x)}, z: ${n(o.z)}, y: ${n(o.up)}, yaw: ${n(o.yaw)}, pace: ${n(o.pace ?? 1.7)}, keeper: ${!!o.keeper}, named: ${!!o.named}, always: ${!!o.always}, sit: ${!!o.sit}, royal: ${!!o.royal}, hollow: ${!!o.hollow}, look: ${look(o)} },`)
+// Append to preserve the identifiers of previously discovered shops.
+for (const [name, title, shop, job, x, z, yaw, pace, look] of [
+  ["Bruni", "Forge · weapons", "weapons", "smith", -1585, 1587, 1.571, 1.7, 9],
+  ["Alda", "Armour", "armour", "wipe", -1589, 1577, 1.571, 1.7, 10],
+  ["Hilda", "Copper Kettle · hot meals", "stewpot", "stir", -1555, 1587, -1.571, 1.7, 11],
+  ["Torin", "Remedies", "potions", "write", -1551, 1577, -1.571, 1.7, 8],
+  ["Orla", "Hearth bread", "bakery", "wipe", -1551, 1562, -1.571, 1.7, 10],
+  ["Keld", "Forge master", "lessons", "smith", -1589, 1562, 1.571, 1.7, 12],
+  ["Dagna", "", "", "", -1582, 1587, 0.0, 1.65, 8],
+  ["Borin", "", "", "", -1586, 1577, 0.0, 1.65, 9],
+  ["Edda", "", "", "", -1586, 1562, 0.0, 1.65, 10],
+  ["Odrin", "", "", "", -1576, 1551, 0.0, 1.65, 11],
+  ["Inga", "", "", "", -1563, 1551, 0.0, 1.65, 12],
+  ["Dori", "", "", "", -1554, 1562, 0.0, 1.65, 8],
+  ["Kora", "", "", "", -1554, 1577, 0.0, 1.65, 9],
+  ["Thrain", "", "", "", -1558, 1587, 0.0, 1.65, 10],
+  ["Vera", "", "", "", -1570, 1582, 0.0, 1.65, 11],
+]) {
+  lines.push(`    F { name: ${q(name)}, title: ${q(title)}, shop: ${q(shop)}, sign: ${q(title)}, role: "", realm: "dwarf", net: "empire", walk: "", job: ${q(job)}, stance: "", ruler: "", court: "", elder: "", x: ${n(x)}, z: ${n(z)}, y: 0., yaw: ${n(yaw)}, pace: ${n(pace)}, keeper: ${!!shop}, named: false, always: false, sit: false, royal: false, hollow: false, look: ${look} },`)
+}
 const nets = Object.entries(L.nets).map(([id, N]) => { const k = Object.keys(N.N); return `    Net { id: ${q(id)}, at: &[${k.map(a => `(${q(a)}, ${n(N.N[a][0])}, ${n(N.N[a][1])}, &[${(N.links[a] ?? []).map(b => k.indexOf(b)).join(', ')}])`).join(', ')}] },` })
 writeFileSync('game/src/play/people.rs', `//! Everyone who lives in the world, where they stand and what they look like. Made by tools/life.mjs.\n\nuse super::folk::{F, L, Net};\nuse crate::actors::{body::Race, hair::Style, outfit::Outfit};\n\npub static PEOPLE: [F; ${lines.length}] = [\n${lines.join('\n')}\n];\npub static LOOKS: [L; ${uniq.length}] = [\n${uniq.map(u => '    ' + u + ',').join('\n')}\n];\npub static NETS: [Net; ${nets.length}] = [\n${nets.join('\n')}\n];\n`)
 console.log(lines.length, 'people,', uniq.length, 'looks,', nets.length, 'nets'); process.exit()

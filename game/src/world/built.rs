@@ -412,7 +412,10 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
         let top = s.x.max(s.y).max(s.z);
         let m = stuff(k, lit, c, s);
         if k == 5 && s.x > 75. && s.y > 60. && (2040.0..2350.0).contains(&p.flat()) {
-            offshore(cell(cells, p, false), p, s, c);
+            // The old ring of distant peaks now crosses the new, playable coast.
+            if shore(p.x as f64, p.z as f64) < -(s.x as f64 * 1.24) {
+                offshore(cell(cells, p, false), p, s, c);
+            }
             continue;
         }
         let curved = (1..=7).contains(&k) && top < 10.;
@@ -593,6 +596,7 @@ impl Built {
         }
         clear_doorways(&mut heap, &mut solids, &mut lamps, &porches, &doors, &mut spots);
         pave(&heap, &mut solids);
+        masonry(&mut cells, &mut solids, &mut lamps);
         tell(0.04);
         let laid = lay_out(&mut heap);
         tell(0.14);
@@ -862,6 +866,107 @@ fn pave(h: &Heap, solids: &mut Solids) {
         solids.pave(Slab { x: p.x, z: p.z, a: s.x * 0.5, b: s.z * 0.5, side: q.rot(v3(1., 0., 0.)), round: k == 6 });
     }
 }
+/// Kerbs stop at junctions, the plaza and doorways. They are low enough
+/// to step over without feeding a new height into the camera every stride.
+fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
+    for [x, z, end_x, end_z, width] in super::data::STREETS {
+        let delta = v3(end_x - x, 0., end_z - z);
+        let dir = delta.norm();
+        let side = v3(dir.z, 0., -dir.x);
+        let count = delta.len().round() as usize;
+        for i in 0..count {
+            let mid = v3(x, CITY.h + 0.057, z) + dir * (i as f32 + 0.5);
+            for sign in [-1., 1.] {
+                let p = mid + side * (sign * (width + 0.08));
+                if street(p.x, p.z) < -0.02 || solids.blocked(p.x, p.z, 0.23) { continue; }
+                let size = if dir.x.abs() > 0.5 { v3(0.984, 0.15, 0.27) } else { v3(0.27, 0.15, 0.984) };
+                let c = hex([0x99949a, 0xa39ca0, 0x8e8a91][i % 3]);
+                cell(cells, p, false).next().cube(p, size, c, mat::STONE);
+            }
+        }
+    }
+
+    // Cast-iron lanterns flank the approaches to the fountain.
+    for sign in [-1., 1.] {
+        for (x, z) in [(5.8, 16.8), (5.8, -5.), (12., 5.)] {
+            let p = v3(sign * x, CITY.h, z);
+            if solids.blocked(p.x, p.z, 0.26) { continue; }
+            let iron = hex(0x46323a);
+            let b = cell(cells, p, false);
+            b.next().lathe(p, &[(0.31,0.),(0.31,0.2),(0.17,0.4),(0.1,0.9),(0.07,2.42),(0.34,2.54)], 8, iron, mat::METAL);
+            b.next().lathe(p, &[(0.22,2.54),(0.29,3.21)], 6, hex(0xffba57), mat::GLOW);
+            b.next().lathe(p, &[(0.4,3.21),(0.4,3.28),(0.09,3.56),(0.,3.8)], 6, iron, mat::METAL);
+            for j in 0..6 {
+                let q = p + Vec3::heading(j as f32 * TAU / 6.) * 0.26;
+                b.next().cube(q + Vec3::Y * 2.88, v3(0.044,0.68,0.044), iron, mat::METAL);
+            }
+            lamps.push(Lamp { pos: p + Vec3::Y * 2.86, street: true });
+            solids.block(Block { x: p.x, z: p.z, a: 0.22, b: 0.22, h: 3.5, round: true });
+        }
+    }
+
+    // Khazrun. Concentric terraces of basalt halls around a copper beacon.
+    let x = -1570.;
+    let z = 1570.;
+    let centre = v3(x, soil(x, z), z);
+    let stone = hex(0x514f59);
+    let copper = hex(0xb46739);
+    let ember = hex(0xffbe55);
+    for (count, radius) in [(12, 31.), (20, 72.)] {
+        for i in 0..count {
+            let angle = (i as f32 + 0.5) * TAU / count as f32;
+            let p = centre + Vec3::heading(angle) * radius;
+            let h = 4.6 + (i % 3) as f32 * 1.3;
+            let b = cell(cells, p, false);
+            b.push(Mat4::trs(p, Quat::axis(Vec3::Y, angle + PI), Vec3::ONE));
+            b.next().cube(v3(0., h/2., 0.), v3(9.,h,8.), stone, mat::STONE);
+            b.next().cube(v3(0., 1.56, 4.05), v3(2.4,3.12,0.2), hex(0x532d24), mat::WOOD);
+            for j in 0..4 {
+                let size = 10. - j as f32 * 1.7;
+                b.next().cube(v3(0., h + j as f32 * 0.64, 0.), v3(size,0.7,size-0.8), if j%2==0 { copper } else { stone }, mat::METAL);
+            }
+            for side in [-1., 1.] {
+                b.next().cube(v3(side*3.,2.65,4.05), v3(1.,1.4,0.12), ember, mat::GLOW);
+                for dx in [1.46, 4.24] {
+                    b.next().cube(v3(side*dx,h/2.,4.18), v3(0.53,h,0.56), hex(0x827c80), mat::STONE);
+                    for y in [0.47, h-0.61] {
+                        b.next().cube(v3(side*dx,y,4.18), v3(0.75,0.42,0.77), copper, mat::METAL);
+                    }
+                }
+            }
+            b.pop();
+            solids.block(Block { x:p.x, z:p.z, a:5.4, b:5.4, h, round:true });
+            lamps.push(Lamp { pos:p - Vec3::heading(angle) * 5. + Vec3::Y * 3., street:true });
+        }
+    }
+    for sign in [-1., 1.] {
+        for (dx, dz) in [(15., 17.), (19., 7.), (19., -8.)] {
+            let p = centre + v3(dx * sign, 0., dz);
+            let b = cell(cells, p, false);
+            for side in [-1., 1.] {
+                b.next().cube(p + v3(0., 1.24, side * 1.9), v3(0.19, 2.48, 0.19), stone, mat::STONE);
+            }
+            b.next().cube(p + Vec3::Y * 2.52, v3(3.2, 0.23, 4.6), copper, mat::METAL);
+            b.next().cube(p + Vec3::Y * 2.71, v3(2.6, 0.17, 4.), stone, mat::STONE);
+            let q = p + v3(-sign, 0., 0.);
+            b.next().cube(q + Vec3::Y * 0.39, v3(0.62, 0.78, 3.6), hex(0x74422b), mat::WOOD);
+            b.next().cube(q + Vec3::Y * 0.81, v3(0.78, 0.09, 3.8), copper, mat::METAL);
+            solids.block(Block { x: q.x, z: q.z, a: 0.34, b: 1.8, h: 0.85, round: false });
+            let light = q + v3(0., 2.13, 1.4);
+            b.next().cube(light, v3(0.26, 0.6, 0.26), ember, mat::GLOW);
+            lamps.push(Lamp { pos: light, street: true });
+        }
+    }
+    let b = cell(cells, centre, false);
+    b.next().lathe(centre, &[(5.,0.),(5.,0.6),(4.,0.8),(3.,1.5),(2.,2.),(1.,9.),(2.,10.),(0.,10.)], 8, stone, mat::STONE);
+    b.next().lathe(centre, &[(0.,10.),(1.25,12.),(0.,15.)], 6, ember, mat::GLOW);
+    for y in [2.,5.,8.,10.] {
+        let r = 2.45 - y * 0.10;
+        b.next().lathe(centre, &[(r,y),(r,y+0.35),(0.,y+0.35)], 8, copper, mat::METAL);
+    }
+    solids.block(Block { x, z, a:5., b:5., h:10., round:true });
+}
+
 /// Water in a basin, over the lips of bowls, and in arcs.
 fn fountain(b: &mut Builder, v: [f32; 8], bowls: &[[f32; 4]], jets: &[[f32; 6]]) -> Basin {
     let [x, y, z, ox, oz, foam, r, level] = v;

@@ -32,7 +32,7 @@ pub fn counted(k: &str) -> bool {
 pub fn over(k: &str, v: f64, day: f64) -> bool {
     if k.starts_with("picked.") {
         // told as the day after, since nought is the same as nothing
-        return v + 1.0 <= day;
+        return v > 0.0 && v + 1.0 <= day;
     }
     among(&["mined.", "loot.", "lid.", "felled."], k) && v <= day
 }

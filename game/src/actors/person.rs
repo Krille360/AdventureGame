@@ -128,7 +128,13 @@ impl Default for Look {
 impl Look {
     /// Someone with the whole head of an animal has fur all over.
     fn whole(mut self) -> Look {
-        self.build.stature = self.tall - 0.5;
+        self.build.stature = self.effective_height() - 0.5;
+        if self.build.race == Race::Dwarf {
+            self.build.wide = 0.48 + 0.52 * self.build.wide;
+            self.build.muscle = 0.38 + 0.62 * self.build.muscle;
+            self.build.waist = 0.32 + 0.68 * self.build.waist;
+            self.build.jaw = 0.38 + 0.62 * self.build.jaw;
+        }
         if self.extra.full && self.extra.kin > 0 {
             self.build.muzzle = true;
             if !self.extra.shaved { self.skin = self.extra.fur; }
@@ -148,17 +154,26 @@ impl Look {
     pub fn held(&self) -> Hold {
         self.whole().build.hold
     }
+    fn effective_height(&self) -> f32 {
+        if self.build.race == Race::Dwarf { 0.08 + 0.52 * self.tall.clamp(0., 1.) } else { self.tall }
+    }
+    pub fn height_cm(&self) -> u32 {
+        let crown = if self.build.female { 1.80 } else { 1.89 };
+        (100. * (crown + (self.effective_height() - 0.5) * 0.15
+            - if self.build.race == Race::Dwarf { 0.095 } else { 0. }) * self.scale()).round() as u32
+    }
     /// Relative to the standard stature, including the leg adjustment in Body::new.
     pub fn stature_ratio(&self) -> f32 {
-        let leg = (self.tall - 0.5) * 0.15 - if self.build.race == Race::Dwarf { 0.095 } else { 0. };
+        let leg = (self.effective_height() - 0.5) * 0.15 - if self.build.race == Race::Dwarf { 0.095 } else { 0. };
         self.scale() / 1.12 * (1. + leg / 1.80)
     }
     pub fn scale(&self) -> f32 {
-        let k = 1.085 + self.tall * 0.07 - (0.5-self.tall).max(0.)*0.39;
+        let height = self.effective_height();
+        let k = 1.085 + height * 0.07 - (0.5-height).max(0.)*0.39;
         k * match self.build.race {
             Race::Orc => 1.10,
             Race::Goblin => 0.64,
-            Race::Dwarf => 0.78,
+            Race::Dwarf => 0.72,
             _ => 1.0,
         }
     }
@@ -523,8 +538,9 @@ impl Person {
                     Some(Pack { a: q.point(v3(0., -0.30, 0.)), b: q.point(v3(0., 0.30, 0.)), r: 0.060, depth: 0.048, back })
                 }
                 2 => {
-                    let c = m[CHEST].point(v3(0., 0.08, -0.17));
-                    Some(Pack { a: c, b: c, r: 0.40, depth: 0.012, back })
+                    let c = m[CHEST].point(v3(0., 0.05, -0.255));
+                    let axis = m[CHEST].dir(Vec3::Y) * 0.22;
+                    Some(Pack { a: c - axis, b: c + axis, r: 0.36, depth: 0.054, back })
                 }
                 _ => None,
             };
@@ -534,12 +550,13 @@ impl Person {
                     under = Some(d.shell(&m));
                 }
             }
-            if let Some(p) = pack.filter(|p| (p.a - p.b).len() > 0.1) {
+            if let Some(p) = pack.filter(|_| self.anim.load == 1) {
                 body.push(Limb { a: p.a, b: p.b, r0: 0.052, r1: 0.052 });
             }
             if let Some(s) = &mut self.strands {
                 let on = Back { body: &self.cast.body, solid: &body, chest: m[CHEST], hips: m[HIPS], capes: self.drapes.iter().filter(|d| d.kind == Kind::Cape).collect() };
-                s.step(dt, &m[HEAD], &on, wind, &mut self.loose);
+                let flutter = 1.0 + 0.22 * (time * 4.1 + self.pos.x * 0.7).sin();
+                s.step(dt, &m[HEAD], &on, wind * (2.1 * flutter), &mut self.loose);
             }
         } else {
             self.loose.fill(m[HEAD]);

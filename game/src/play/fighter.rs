@@ -273,7 +273,7 @@ impl Fighter {
     fn recover_energy(&mut self, dt: f32) {
         self.recovery_delay = (self.recovery_delay - dt).max(0.);
         if self.sprint && self.mount.is_none() && self.wish.is_some() {
-            self.energy = (self.energy - dt * if self.rush { 8.5 } else { 6. }).max(0.);
+            self.energy = (self.energy - dt * if self.rush { 15. } else { 10. }).max(0.);
             self.recovery_delay = 0.6;
             if self.energy < 1. { (self.sprint, self.rush) = (false, false); }
         } else if self.recovery_delay <= 0. && !self.busy() && self.dash.is_none() && self.draw.is_none() && self.guard <= 0.01 {
@@ -437,6 +437,15 @@ impl Play {
     }
     /// Someone's keys, from what they have learned.
     pub fn refit(&mut self) {
+        // Preserve an old secondary binding when reserving RMB for the shield.
+        if self.s.cls() == "knight" && self.s.word("slot.knight.rmb") != "knight.rmb" {
+            if let Some(old) = tome(self.s.word("slot.knight.rmb")) {
+                if let Some(k) = old.bindings().find(|k| self.s.word(&format!("slot.knight.{k}")).is_empty()) {
+                    self.s.say(&format!("slot.knight.{k}"), old.id);
+                }
+            }
+            self.s.say("slot.knight.rmb", "knight.rmb");
+        }
         // Older saves could contain a birth gift without a key binding.
         // Repair once, preserving any bindings the player already chose.
         if !self.s.on("gifts.bound") {
@@ -483,6 +492,7 @@ impl Play {
         let f = self.m(id);
         match key {
             "knife" if f.is("hunter") => Some(("hunter.knife", Skill { name:"Hunter knife", icon:"sword", cost:0., cd:0.52, desc:"Close-range slash.", support:false, ult:false, instant:false, passive:false })),
+            "rmb" if f.is("knight") => tome("knight.rmb").map(|t| (t.id, t.skill)),
             "lmb" => Some((basic(f.cls.id), f.cls.basic)),
             "dodge" => Some((dodge(f.cls.id), f.cls.dodge)),
             _ => {
@@ -602,6 +612,7 @@ impl Play {
         }
     }
     pub fn heal(&mut self, id: u32, n: f32, quiet: bool) {
+        if !self.can_heal(id) { return; }
         let f = self.mm(id);
         if f.id != id {
             return;
@@ -724,7 +735,7 @@ impl Play {
         if id == 0 {
             n *= (1.0 - craft as f32 * 0.008) * (1.0 - tough);
         }
-        for (b, k) in [("ward", 0.7), ("oath", 0.5), ("stone", 0.55), ("hide", 0.8), ("bryn", 0.75)] {
+        for (b, k) in [("bastion", 0.2), ("ward", 0.7), ("oath", 0.5), ("stone", 0.55), ("hide", 0.8), ("bryn", 0.75)] {
             if f.buff(b) {
                 n *= k;
             }
@@ -867,6 +878,7 @@ impl Play {
             return self.helper(id, dt);
         }
         let me = id == 0;
+        let can_heal = self.can_heal(id);
         let hungry = me && (self.s.get("food") < 20.0 || self.s.get("water") < 20.0);
         let (mend, regen, run) = if me { (self.s.mend(), self.s.regen(), self.s.run_speed() * if self.s.on("boots") { 1.12 } else { 1.0 }) } else { (1.0, 1.0, 1.0) };
         let recovery = if me { self.s.f("relic.dew").min(3.0) * 0.5 } else { 0.0 };
@@ -926,19 +938,19 @@ impl Play {
         } else {
             f.gain(f.cls.regen * regen * dt * calm);
         }
-        if f.calm > 7.0 && !hungry {
+        if can_heal && f.calm > 7.0 && !hungry {
             f.life += f.max * 0.048 * dt * mend * if f.buff("rested") { 1.25 } else { 1.0 };
         }
-        if f.buff("renew") {
+        if can_heal && f.buff("renew") {
             f.life += f.max * 0.035 * dt;
         }
-        if f.buff("fed") {
+        if can_heal && f.buff("fed") {
             f.life += f.max * 0.02 * dt;
         }
         f.life = f.life.min(f.max);
         // the shield goes up as long as the button is held
         if f.is("knight") {
-            let want = f.held.contains_key("rmb") && !f.busy();
+            let want = f.buff("bastion") || (f.held.contains_key("rmb") && !f.busy());
             f.guard = if want { (f.guard + dt * 8.0).min(1.0) } else { (f.guard - dt * 9.0).max(0.0) };
         }
         let mut again = None;
@@ -1230,7 +1242,7 @@ impl Play {
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);
-            p.update(dt, time, gait, wind - vel * 0.18, near);
+            p.update(dt, time, gait, wind - vel * 0.40, near);
             if p.anim.trailing() && class.blade[1] > 0.0 && near {
                 let end = if class.id=="swordsman" { 0.76*p.gear_ratio() } else { class.blade[1] };
                 let begin = class.blade[0]*end/class.blade[1];

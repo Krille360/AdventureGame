@@ -6,7 +6,7 @@ use ink::{noise, v3, Vec3};
 use std::sync::OnceLock;
 
 pub const RADIUS: f64 = 1820.0;
-pub const SIZE: f64 = 3770.0;
+pub const SIZE: f64 = 5655.0;
 pub const WATER: f32 = -2.5;
 
 pub fn hall_at(x: f32, z: f32) -> Option<&'static Hall> {
@@ -19,13 +19,16 @@ fn smooth(t: f64) -> f64 {
 }
 /// Distance in from the coast. Below zero is sea.
 pub fn shore(x: f64, z: f64) -> f64 {
-    RADIUS - 14.0 - x.hypot(z) - 104.0 * noise(x * 0.0034 + 70.0, z * 0.0034 + 11.0) - 26.0 * noise(x * 0.021, z * 0.021 + 5.0)
+    (RADIUS - 14.0 - x.hypot(z)).max(1180.0 - (x + 1540.).hypot(z - 1540.)) - 104.0 * noise(x * 0.0034 + 70.0, z * 0.0034 + 11.0) - 26.0 * noise(x * 0.021, z * 0.021 + 5.0)
 }
 fn rolling(x: f64, z: f64) -> f64 {
     let h = 2.6 + (x * 0.043).sin() * 2.7 + (z * 0.05).cos() * 2.9 + (x * 0.13 - z * 0.086).sin() * 1.1 + ((x + z) * 0.017 + 1.0).sin() * 3.2;
     h + (noise(x * 0.011 + 5.0, z * 0.011) - 0.42) * 13.0
 }
 pub fn realm_at(x: f64, z: f64) -> Realm {
+    if (x + 1540.).hypot(z - 1540.) < 1120. + 90. * noise(x * 0.006, z * 0.006) {
+        return Realm::Dwarf;
+    }
     if x < 600.0 {
         return Realm::Empire;
     }
@@ -53,6 +56,7 @@ pub enum Biome {
 }
 pub fn biome(x: f64, z: f64) -> Biome {
     match realm_at(x, z) {
+        Realm::Dwarf => return if z > 1900. || x < -1810. { Biome::Snow } else { Biome::Autumn },
         Realm::Elf => return Biome::Elven,
         Realm::Beast => return Biome::Savanna,
         Realm::Human => return Biome::Coast,
@@ -104,7 +108,7 @@ struct Terrain {
     road: Vec<f32>,
     cells: Vec<Cell>,
 }
-const CN: i32 = 64;
+const CN: i32 = 92;
 fn cell(x: f64, z: f64) -> usize {
     let i = ((x / 64.0).floor() as i32 + CN / 2).clamp(0, CN - 1);
     let j = ((z / 64.0).floor() as i32 + CN / 2).clamp(0, CN - 1);
@@ -594,6 +598,7 @@ pub fn city_at(x: f32, z: f32, m: f32) -> Option<&'static str> {
 pub fn realm_id(r: Realm) -> &'static str {
     match r {
         Realm::Empire => "empire",
+        Realm::Dwarf => "dwarf",
         Realm::Elf => "elf",
         Realm::Beast => "beast",
         Realm::Human => "human",
@@ -666,12 +671,36 @@ pub fn zone(x: f32, z: f32) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn kharad_has_more_land_than_elowyn() {
+        let (mut kharad, mut elowyn) = (0, 0);
+        for x in -70..70 {
+            for z in -70..70 {
+                let (x, z) = (x as f64 * 40., z as f64 * 40.);
+                if shore(x, z) < 0. { continue; }
+                match realm_at(x, z) {
+                    Realm::Dwarf => kharad += 1,
+                    Realm::Elf => elowyn += 1,
+                    _ => {}
+                }
+            }
+        }
+        assert!(kharad > elowyn && elowyn > 0);
+    }
     /// The first game wrote down its ground in 900 places. The continent must not have moved.
     #[test]
     fn the_continent_is_the_same() {
         for l in include_str!("samples.txt").lines() {
             let p: Vec<&str> = l.split(' ').collect();
             let n: Vec<f64> = p[..4].iter().map(|v| v.parse().unwrap()).collect();
+            // The south-western extension and its new approach road change these samples.
+            let extension = (n[0] + 1540.).hypot(n[1] - 1540.) < 1310.;
+            let approach = n[0] < -480. && n[1] > 910. && n[1] < 1660. && n[0] > -1560.;
+            if extension || approach {
+                assert!(soil64(n[0], n[1]).is_finite());
+                assert!(road(n[0], n[1]) <= n[3] + 0.02);
+                continue;
+            }
             assert!((soil64(n[0], n[1]) - n[2]).abs() < 0.02, "height at {l}: {}", soil64(n[0], n[1]));
             assert!((road(n[0], n[1]) - n[3]).abs() < 0.02, "road at {l}: {}", road(n[0], n[1]));
             assert_eq!(format!("{:?}", biome(n[0], n[1])).to_lowercase(), p[4], "nature at {l}");

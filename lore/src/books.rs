@@ -67,13 +67,26 @@ impl Books for Hero {
         self.t.retain(|k, _| !k.starts_with(start));
     }
 }
+/// The home waystone of a new character, shared with the client.
+pub fn home_stone(people: &str) -> usize {
+    let name = match people {
+        "elf" => "Sylvanor",
+        "beast" => "Thornfang",
+        "dwarf" => "Khazrun",
+        "demon" | "orc" => "Cinderhollow",
+        _ => "Lightholm",
+    };
+    crate::lands::SHRINES.iter().position(|s| s.0 == name).unwrap_or(0)
+}
+
 impl Hero {
     /// Somebody who has just been thought of.
     pub fn fresh(name: &str, cls: &str, people: &str) -> Hero {
         let mut h = Hero { name: name.into(), ..Default::default() };
-        for (k, v) in [("gold", 60.), ("bag.potion", 3.), ("food", 100.), ("water", 100.), ("warmth", 100.), ("clock", 0.08), ("found.0", 1.), ("pact", 1.), ("pvp", 1.)] {
+        for (k, v) in [("gold", 60.), ("bag.potion", 3.), ("food", 100.), ("water", 100.), ("warmth", 100.), ("clock", 0.08), ("pact", 1.), ("pvp", 1.)] {
             h.set(k, v);
         }
+        h.set(&format!("found.{}", home_stone(people)), 1.);
         for (k, v) in [("cls", cls), ("people", people), ("rank", "F"), ("quick.0", "potion"), ("quick.1", "mana")] {
             h.say(k, v);
         }
@@ -105,6 +118,18 @@ impl Hero {
             if h.n.len() + h.t.len() > MOST {
                 return None;
             }
+        }
+        if !h.list("tent.").is_empty() {
+            let now = crate::deeds::wall_time();
+            if !h.on("tent.until") {
+                h.set("tent.until", now + 7200.);
+            } else if h.get("tent.until") <= now {
+                h.forget("tent.");
+            }
+        }
+        // Preserve the status of established adventurers from before enrolment.
+        if h.on("done") || h.on("rank") || !h.list("job.").is_empty() {
+            h.set("adventurer", 1.0);
         }
         (!h.name.is_empty()).then_some(h)
     }

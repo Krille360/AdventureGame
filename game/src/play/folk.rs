@@ -283,6 +283,14 @@ impl Play {
                 name = n[r.below(n.len())].to_string();
             }
         }
+        if d.realm == "dwarf" {
+            look.build.race = Race::Dwarf;
+            look.wear.chosen = true;
+            look.wear.own = 2;
+            look.wear.top = 34;
+            look.wear.bottom = 11;
+            look.wear.shoes = 1;
+        }
         let guard = d.role == "guard";
         let p = v3(d.x, self.height(d.x, d.z) + d.y, d.z);
         // whoever has no counter or chair to stand at gets a place that is free: not in a wall, and not in somebody
@@ -505,6 +513,26 @@ impl Play {
             }
         } else if let Some(way) = going {
             (v, y) = way;
+        } else if (f.hollow || f.realm == "dwarf") && !f.d.keeper && !f.d.sit && f.line.is_none() {
+            // Stagger visits to the stalls and the fire. Pause to work or talk at each stop.
+            let phase = self.time + f.i as f32 * 4.73;
+            let route: &[(f32, f32)] = if f.hollow {
+                &[(-436., 107.), (-433., 115.), (-426., 115.), (-424., 109.), (-428., 104.), (-435., 104.)]
+            } else {
+                &[(-1582., 1587.), (-1586., 1577.), (-1586., 1562.), (-1576., 1551.),
+                  (-1563., 1551.), (-1554., 1562.), (-1554., 1577.), (-1558., 1587.), (-1570., 1582.)]
+            };
+            let stop = ((phase / 13.).floor() as usize + f.i) % route.len();
+            let (x, z) = route[stop];
+            let to = v3(x, f.c.pos.y, z);
+            if (to - f.c.pos).flat() > 0.85 && phase.rem_euclid(13.) < 10.5 {
+                if job(f.d.job).is_some_and(|j| f.playing(j)) { self.folk[i].stop(); }
+                let f = &self.folk[i];
+                v = f.d.pace;
+                y = self.walks(i, to, dt);
+            } else {
+                y = self.post(i, dt, d, hero);
+            }
         } else if !f.d.walk.is_empty() {
             (v, y) = self.stroll(i, dt, d, hero);
         } else if (f.c.home - f.c.pos).flat() > if f.away { 0.35 } else { 1.2 } {

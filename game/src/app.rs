@@ -597,10 +597,11 @@ impl App {
         self.bird_t -= dt;
         if self.bird_t < 0.0 && !self.ear.inside && !self.ear.deep && self.ear.rain < 0.4 && self.ear.high < 0.7 {
             let night = p.night > 0.5;
-            self.bird_t = if night { r(5.0, 14.0) } else { r(1.2, if self.ear.city { 7.0 } else { 5.0 }) };
+            self.bird_t = if night { r(80.0, 170.0) } else { r(1.2, if self.ear.city { 7.0 } else { 5.0 }) };
+            if night && self.ear.city { return; }
             let sea = self.ear.water < 20.0 && !self.ear.city && r(0.0, 1.0) < 0.6;
             let pan = r(-0.7, 0.7);
-            self.bank.play(&self.audio, if sea { "gull" } else if night { "owl" } else { "bird" }, r(0.2, 0.7) * self.set.effects, pan, 1.0);
+            self.bank.play(&self.audio, if sea { "gull" } else if night { "owl" } else { "bird" }, (if night { 0.12 } else { r(0.2, 0.7) }) * self.set.effects, pan, r(0.94, 1.06));
         }
     }
     fn mood(&self, p: &Play) -> &'static str {
@@ -687,7 +688,7 @@ pub fn demo(script: &str) {
     let code = |s: &str| match s {
         "W" => key::W, "A" => key::A, "S" => key::S, "D" => key::D, "E" => key::E, "F" => key::F, "Z" => key::Z, "X" => key::X, "C" => key::C, "M" => key::M,
         "R" => key::R, "G" => key::G, "V" => key::V, "T" => key::T, "Q" => key::Q, "Y" => key::Y, "U" => key::U, "O" => key::O, "I" => key::I, "K" => key::K, "B" => key::B, "J" => key::J, "P" => key::P,
-        "1" => key::N1, "5" => key::N5, "6" => key::N6, "7" => key::N7, "9" => key::N9,
+        "0" => 11, "H" => 35, "1" => key::N1, "5" => key::N5, "6" => key::N6, "7" => key::N7, "9" => key::N9,
         "SPACE" => key::SPACE, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "UP" => key::UP, "DOWN" => key::DOWN, "L" => key::L, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE, "TAB" => key::TAB,
         _ => panic!("no key {s}"),
     };
@@ -780,6 +781,9 @@ pub fn demo(script: &str) {
                 let mut s = Save::fresh(w[3], w[1], w[2]);
                 s.slot = 11;
                 s.look = lobby::model_of(kinds::class(w[1]).id);
+                if let Some(person) = lobby::PEOPLES.iter().find(|p| p.0 == w[2]) {
+                    s.look.build.race = person.1;
+                }
                 s.set("born", 1.0);
                 a.begin(s);
             }

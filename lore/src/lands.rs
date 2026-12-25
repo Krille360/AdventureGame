@@ -12,7 +12,7 @@ pub static PEAKS: [Hill; 8] = [
     Hill { x: -560., z: 560., h: 20., flat: 26., slope: 56. },
     Hill { x: -1300., z: 620., h: 88., flat: 25., slope: 118. },
 ];
-pub static RANGES: [Hill; 20] = [
+pub static RANGES: [Hill; 31] = [
     Hill { x: -883., z: -1056., h: 54., flat: 10., slope: 103. },
     Hill { x: -7., z: -1195., h: 58., flat: 11., slope: 103. },
     Hill { x: -1083., z: -1056., h: 75., flat: 12., slope: 136. },
@@ -33,8 +33,19 @@ pub static RANGES: [Hill; 20] = [
     Hill { x: 1286., z: 566., h: 34., flat: 16., slope: 104. },
     Hill { x: 796., z: 763., h: 43., flat: 9., slope: 138. },
     Hill { x: 788., z: 402., h: 48., flat: 8., slope: 139. },
+    Hill { x: -1920., z: 1280., h: 98., flat: 18., slope: 149. },
+    Hill { x: -1750., z: 1390., h: 75., flat: 18., slope: 149. },
+    Hill { x: -1370., z: 1280., h: 80., flat: 18., slope: 149. },
+    Hill { x: -1310., z: 1510., h: 65., flat: 18., slope: 149. },
+    Hill { x: -1900., z: 1730., h: 96., flat: 18., slope: 149. },
+    Hill { x: -1730., z: 1890., h: 80., flat: 18., slope: 149. },
+    Hill { x: -1520., z: 1980., h: 90., flat: 18., slope: 149. },
+    Hill { x: -1170., z: 1880., h: 75., flat: 18., slope: 149. },
+    Hill { x: -2100., z: 1620., h: 112., flat: 18., slope: 149. },
+    Hill { x: -2240., z: 1400., h: 94., flat: 18., slope: 149. },
+    Hill { x: -1460., z: 2310., h: 105., flat: 18., slope: 149. },
 ];
-pub static SEATS: [Seat; 8] = [
+pub static SEATS: [Seat; 9] = [
     Seat { name: "Sylvanor", realm: Elf, x: 1050., z: -540., r: 88., core: 18. },
     Seat { name: "Thornfang", realm: Beast, x: 1040., z: 800., r: 78., core: 16. },
     Seat { name: "Lastlight Keep", realm: Human, x: 1560., z: 30., r: 62., core: 13. },
@@ -43,6 +54,7 @@ pub static SEATS: [Seat; 8] = [
     Seat { name: "Barley Cross", realm: Empire, x: -558., z: 991., r: 58., core: 13. },
     Seat { name: "Whitby Hollow", realm: Empire, x: 392., z: 759., r: 58., core: 13. },
     Seat { name: "Lunareth", realm: Elf, x: 1048., z: -1263., r: 54., core: 13. },
+    Seat { name: "Khazrun", realm: Dwarf, x: -1570., z: 1570., r: 92., core: 24. },
 ];
 pub static STOPS: [Stop; 34] = [
     Stop { name: "East Camp", realm: Empire, x: 362., z: 108. },
@@ -131,7 +143,7 @@ pub static STREETS: [[f32; 5]; 10] = [
     [-132., 108., 132., 108., 2.7],
     [-132., -96., 132., -96., 2.7],
 ];
-pub static ROADS: [[f64; 4]; 381] = [
+pub static ROADS: [[f64; 4]; 389] = [
     [0., 172., 2., 374.],
     [164., 10., 212., 86.],
     [-164., 10., -250., -92.],
@@ -513,8 +525,16 @@ pub static ROADS: [[f64; 4]; 381] = [
     [985.4219511452965, -1245.4219511452966, 983.608334485138, -1254.1279420525937],
     [983.608334485138, -1254.1279420525937, 983., -1263.],
     [983., -1263., 1036.3, -1263.],
+    [-558., 991., -875., 1110.],
+    [-875., 1110., -1110., 1290.],
+    [-1110., 1290., -1220., 1400.],
+    [-1220., 1400., -1320., 1570.],
+    [-1320., 1570., -1480., 1570.],
+    [-1570., 1660., -1570., 1790.],
+    [-1570., 1790., -1400., 1950.],
+    [-1400., 1950., -1340., 2110.],
 ];
-pub static SHRINES: [(&str, f32, f32); 71] = [
+pub static SHRINES: [(&str, f32, f32); 74] = [
     ("Lightholm", 11., 25.),
     ("Westwood", -192., 24.),
     ("Sun Coast", 212., 98.),
@@ -586,6 +606,9 @@ pub static SHRINES: [(&str, f32, f32); 71] = [
     ("The Black Mire", -482., 606.),
     ("Stormhorn", -1214., 582.),
     ("Cinderhollow", -419., 116.),
+    ("Khazrun", -1561., 1579.),
+    ("Cinder Pass", -1100., 1280.),
+    ("Copper Vale", -1340., 2110.),
 ];
 pub static CHESTS: [[f32; 2]; 110] = [
     [-190., 152.],

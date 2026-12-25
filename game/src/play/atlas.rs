@@ -60,6 +60,7 @@ fn land_colour(r: Realm) -> Rgb {
         Realm::Empire => 0xa93a3f,
         Realm::Elf => 0x1f7f74,
         Realm::Beast => 0xb9641f,
+        Realm::Dwarf => 0xa96036,
         Realm::Human => 0x3a62a8,
     })
 }
@@ -372,7 +373,8 @@ impl Play {
                     "potions" => (0x4d7a5a, "P"),
                     "weapons" => (0x7a3f3a, "W"),
                     "armour" => (0x5b6577, "A"),
-                    "inn" => (0xa8643c, "I"),
+                    "inn" | "stewpot" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" => (0xb75c22, "F"),
+                    "reception" | "broker" => (0xa93a3f, "G"),
                     "yard" => (0x8a6a3c, "Y"),
                     "arena" => (0x8a6a3c, "×"),
                     "stable" => (0x8a6a3c, "H"),
@@ -436,10 +438,18 @@ impl Play {
         self.foes.iter().any(|f| matches!(&f.sort, Sort::Dragon(d) if d.i == i) && f.c.dead)
     }
     /// Shops and other places with a letter on the map.
+    // Townsfolk are unloaded outside the local area. A discovered address stays on the map.
+    fn known_shops(&self) -> impl Iterator<Item = &'static folk::F> + '_ {
+        self.s.all("visited.").filter_map(|(id, v)| {
+            let f = super::people::PEOPLE.get(id.parse::<usize>().ok()?)?;
+            (v > 0. && !f.shop.is_empty()).then_some(f)
+        })
+    }
     fn letters(&self) -> Vec<(&'static str, f32, f32)> {
         let mut l: Vec<(&'static str, f32, f32)> = HALLS.iter().map(|h| (h.id, h.x, h.z)).collect();
         l.extend([("yard", crate::world::map::YARD[0], crate::world::map::YARD[1]), ("arena", ARENA[0], ARENA[1]), ("stable", STABLE[0], STABLE[1])]);
-        l.extend(self.folk.iter().filter(|f| f.d.keeper && f.realm != "empire").map(|f: &folk::Folk| (f.d.shop, f.d.x, f.d.z)));
+        l.retain(|q| self.chart.knows(q.1, q.2));
+        l.extend(self.known_shops().map(|f| (f.shop, f.x, f.z)));
         l
     }
     /// The great map in a square on the screen. Gives the waystone that was chosen.
@@ -493,7 +503,7 @@ impl Play {
         if over && m.wheel != 0.0 {
             let q = to_world(a, m.pos);
             let old = a.zoom;
-            a.zoom = (a.zoom * if m.wheel > 0.0 { 1.25 } else { 0.8 }).clamp(1.0, 7.0);
+            a.zoom = (a.zoom * if m.wheel > 0.0 { 1.25 } else { 0.8 }).clamp(1.0, 48.0);
             for i in 0..2 {
                 a.at[i] = q[i] + (a.at[i] - q[i]) * old / a.zoom;
             }
@@ -587,9 +597,9 @@ impl Play {
         }
         if z < 3.2 {
             ui.fade = (3.4 - z).clamp(0.0, 1.0);
-            for (id, p, big) in [("empire", (-560.0, 640.0), 26.0), ("elf", (1010.0, -760.0), 21.0), ("beast", (1000.0, 960.0), 21.0), ("human", (1590.0, -330.0), 14.0)] {
+            for (id, p, big) in [("dwarf", (-1570., 1730.), 23.), ("empire", (-560.0, 640.0), 26.0), ("elf", (1010.0, -760.0), 21.0), ("beast", (1000.0, 960.0), 21.0), ("human", (1590.0, -330.0), 14.0)] {
                 // a land has a name on the map when one has been to any part of it
-                let seat = SEATS.iter().find(|s| match id { "elf" => s.name == "Sylvanor", "beast" => s.name == "Thornfang", _ => s.name == "Lastlight Keep" });
+                let seat = SEATS.iter().find(|s| match id { "dwarf" => s.name == "Khazrun", "elf" => s.name == "Sylvanor", "beast" => s.name == "Thornfang", _ => s.name == "Lastlight Keep" });
                 if !self.chart.knows(p.0, p.1) && !(if id == "empire" { self.chart.knows(0.0, 0.0) } else { seat.is_some_and(|s| known(s.x, s.z)) }) {
                     continue;
                 }
@@ -622,6 +632,16 @@ impl Play {
                 }
             }
             mark(ui, name, x, y - 11.0, 13.0, 0xffe9a8);
+        }
+        if z >= 4.0 {
+            for f in self.known_shops() {
+                let (x, y) = at(f.x, f.z);
+                let food = matches!(f.shop, "stewpot" | "inn" | "bakery" | "fishery" | "fruit" | "greens" | "dairy");
+                dot(ui, x, y, 4., tint(if food { 0xffaa44 } else { 0x74cde7 }, 1.), INK);
+                if (m.pos[0]-x).hypot(m.pos[1]-y) < 9. || z > 32. {
+                    mark(ui, if f.title.is_empty() { f.shop } else { f.title }, x, y - 9., 11.5, 0xffe6be);
+                }
+            }
         }
         if let Some(t) = self.pointer() {
             let (x, y) = at(t.x, t.z);

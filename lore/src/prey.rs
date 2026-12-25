@@ -17,6 +17,8 @@ pub const RIVAL: u32 = 440_000;
 pub const BELOW: u32 = 300_000;
 pub const EACH: u32 = 1000;
 pub const BROOD: u32 = 1 << 31;
+/// An uncarved body holds its lair for fifteen minutes.
+pub const CARVING: f32 = 15. * 60.;
 /// Seconds before a dragon is back on its mountain, and before Vesper has stopped sulking.
 pub const ABSENT: f32 = 2400.0;
 pub const SULKING: f32 = 1200.0;
@@ -89,7 +91,7 @@ pub struct Prey {
 }
 fn monster(id: &str, tier: i32) -> Prey {
     let (k, t) = (kind(id), tier.clamp(0, 3) as f32);
-    Prey { sort: Sort::Monster(k.id), max: (k.max * (1.0 + t * 0.5)).round(), xp: (k.xp as f32 * (1.0 + t * 0.65)).round() as u32, gold: (k.gold as f32 * (1.0 + t * 0.6)).round() as u32, yields: k.yields.to_vec(), boss: k.boss, camp: "", floor: None, back: 95.0, home: None }
+    Prey { sort: Sort::Monster(k.id), max: (k.max * (1.0 + t * 0.5)).round(), xp: (k.xp as f32 * (1.0 + t * 0.65)).round() as u32, gold: (k.gold as f32 * (1.0 + t * 0.6)).round() as u32, yields: k.yields.to_vec(), boss: k.boss, camp: "", floor: None, back: CARVING, home: None }
 }
 /// Who has this number. What was called up while somebody played says itself what it is, and is believed as long as it
 /// is nobody important.
@@ -102,7 +104,7 @@ pub fn prey(key: u32, kind_: u8, tier: u8) -> Option<Prey> {
     Some(match key {
         1..CAMP => {
             let l = LAIRS.get(key as usize - 1)?;
-            Prey { camp: if l.boss { l.camp } else { "" }, back: if l.camp.is_empty() { 95.0 } else { 420.0 }, home: Some([l.x, l.z]), ..monster(l.kind, l.tier) }
+            Prey { camp: if l.boss { l.camp } else { "" }, back: CARVING, home: Some([l.x, l.z]), ..monster(l.kind, l.tier) }
         }
         BELOW..HERD => {
             let (n, k) = (((key - BELOW) / EACH) as usize, ((key - BELOW) % EACH) as usize);
@@ -110,12 +112,12 @@ pub fn prey(key: u32, kind_: u8, tier: u8) -> Option<Prey> {
             let mobs = BELOWS[n].mobs;
             let last = k == mobs.len();
             let fl = &DUNGEONS[d].floors[f];
-            Prey { floor: last.then_some((d, f)), back: 600.0, ..monster(if last { fl.boss } else { mobs.get(k)? }, if last { 0 } else { fl.k }) }
+            Prey { floor: last.then_some((d, f)), back: CARVING, ..monster(if last { fl.boss } else { mobs.get(k)? }, if last { 0 } else { fl.k }) }
         }
         HERD..WYRM => {
             let h = HERDS.get((key - HERD) as usize)?;
             let b = BREEDS.iter().find(|b| b.name.eq_ignore_ascii_case(h.0))?;
-            Prey { sort: Sort::Animal, max: b.max, xp: b.xp, gold: 0, yields: b.yields.to_vec(), boss: false, camp: "", floor: None, back: 140.0, home: None }
+            Prey { sort: Sort::Animal, max: b.max, xp: b.xp, gold: 0, yields: b.yields.to_vec(), boss: false, camp: "", floor: None, back: CARVING, home: None }
         }
         WYRM..SOUL => {
             let i = (key - WYRM) as usize;

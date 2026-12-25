@@ -48,17 +48,20 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | Key | |
 | --- | --- |
 | `W A S D`, mouse | walk and look |
-| `Space` / `F` | jump, twice for a flip or to get over a fence / dodge |
+| `Space` / `F` | jump, twice for a flip or to get over a fence / dodge or brace behind a Heavy Knight’s shield for seven seconds |
 | `Shift` | held: walk fast, or gallop. Twice while `W` is down: run. `Shift` again, or letting go of `W`, stops the run |
-| Left and right button | attack and second skill |
-| `Z` `X` `C` `R` `G` `V` `T`, `Q` | skills, and the ultimate |
+| Left and right button | attack and second skill. Heavy Knights always have shield block on the right button |
+| `Z` `X` `H` `R` `G` `V` `T`, `Q` | skills, and the ultimate |
 | `E` / `O` | talk, read, carve, gather / chop, fish, second choice |
-| `1`–`4`, `5`, `6`, `7`, `9` | potions, eat, camp, drink, umbrella |
+| `C` | craft campfires, tents and waterskins. Place kits from the bag and pack up a tent within two hours |
+| `1`–`9` / `0` | use assigned items / umbrella |
 | `Y` / `U` | horse / first or third person |
 | `I` `K` `B` `J` `P` `M` | stats, skills, bag, journal, party, map |
 | Wheel | camera distance |
 | `F11` / `Esc` | full screen / menu |
 | `Enter` / `Tab` | chat / who is here |
+
+New heroes start independent. Speak with Elsie in Lightholm or Rook in Cinderhollow to join either guild or both. The Adventure Guild offers contracts and ranks. The Merchant Guild pays better prices. Both buy a wider range of goods than street vendors.
 
 If the game runs slowly, lower **Sharpness** in the menu: it draws the picture in fewer points. Nothing is lowered by itself.
 

@@ -138,6 +138,15 @@ impl Realm {
     pub fn roll(&mut self) -> f64 {
         self.random()
     }
+    /// Positive real-time deadlines hide harvested caps. On regrowth keep
+    /// the negated timestamp as the shared seed for the next position.
+    pub fn regrow(&mut self, now: f64) {
+        let due: Vec<_> = self.numbers.range("picked.".to_string()..)
+            .take_while(|(k, _)| k.starts_with("picked."))
+            .filter(|(_, t)| **t > 1e9 && **t <= now)
+            .map(|(k, t)| (k.clone(), -*t)).collect();
+        for (k, t) in due { self.set(&k, t); }
+    }
     /// Time passes. Gives whether the weather has turned, and what is over since the sun came up.
     pub fn tick(&mut self, dt: f64) -> (bool, Vec<String>) {
         self.clock += dt / DAY;
@@ -168,6 +177,18 @@ impl Realm {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mushroom_deadlines_survive_dawn_and_turn_into_location_seeds() {
+        let mut r = Realm::new(5);
+        let key = "picked.0,0.1";
+        r.set(key, 1_800_001_200.);
+        r.tick(DAY);
+        r.regrow(1_800_001_199.);
+        assert_eq!(r.get(key), 1_800_001_200.);
+        r.regrow(1_800_001_200.);
+        r.tick(DAY);
+        assert_eq!(r.get(key), -1_800_001_200.);
+    }
     #[test]
     fn time_goes_round_and_everything_is_remembered() {
         let mut r = Realm::new(5);

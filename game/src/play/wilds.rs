@@ -195,12 +195,26 @@ impl Play {
     pub fn can_fire(&self) -> bool {
         self.s.have("stick") >= 3 && self.s.have("stone") >= 4 && (self.kindling() >= 2 || self.men[0].is("mage"))
     }
+    pub fn make_kit(&mut self, kit: &str) {
+        let Some(recipe) = lore::deeds::recipe(kit, self.men[0].cls.id, self.s.have("leaf")) else { return };
+        if !self.stocked(&recipe) || kit == "waterskin" && self.s.u("skins") >= 4 { return; }
+        self.s.why(format!("craft {kit}"));
+        for (id, count) in recipe { self.give(id, -(count as i32)); }
+        if kit == "waterskin" {
+            self.s.add("skins", 1.0);
+            self.tell("Fill your waterskin at a well or lake.");
+        } else {
+            self.give(kit, 1);
+            self.tell("Open your bag to place it.");
+        }
+        self.store();
+    }
     pub fn build_fire(&mut self) {
         if self.men[0].calm < 3.0 || !self.hands_free() {
             return self.tell("Not now.");
         }
-        if !self.can_fire() {
-            return self.tell("A fire needs 3 sticks, 4 stones and 2 leaves or bark to light it.");
+        if self.s.have("campfire") == 0 || self.camp.fire.is_some() {
+            return self.tell("You need a campfire kit and no other fire burning.");
         }
         let p = self.men[0].front(1.5, 0.0);
         let g = self.ground(p);
@@ -229,8 +243,8 @@ impl Play {
         if self.men[0].calm < 3.0 || !self.hands_free() {
             return self.tell("Not now.");
         }
-        if self.s.have("hide") < 3 || self.s.have("stick") < 5 {
-            return self.tell("A tent needs 3 hides and 5 sticks.");
+        if self.s.have("tent") == 0 || self.camp.tent.is_some() {
+            return self.tell("You need a tent in your bag and no other tent pitched.");
         }
         let g = self.ground(self.men[0].front(2.6, 0.0));
         if haven(g.x, g.z) < -2.0 || g.x > DEPTH || self.w.solids.blocked(g.x, g.z, 1.6) || g.y < WATER + 0.3 {
@@ -244,16 +258,28 @@ impl Play {
         }
         self.camp.tent = Some((p, yaw));
     }
-    pub fn strike_tent(&mut self, refund: bool) {
+    fn clear_tent(&mut self) {
         let Some((p, yaw)) = self.camp.tent.take() else { return };
         for q in [-1.0f32, 1.0] {
             self.w.solids.unblock(p.x + yaw.cos() * q * 1.25, p.z - yaw.sin() * q * 1.25);
         }
-        self.s.why(if refund { "strike" } else { "" });
+    }
+    /// Rebuild collision and visuals together when the server corrects a placement.
+    pub fn sync_tent(&mut self) {
+        self.clear_tent();
+        if self.s.get("tent.until") > lore::deeds::wall_time() {
+            let at = v3(self.s.f("tent.x"), 0., self.s.f("tent.z"));
+            self.pitch(self.ground(at), self.s.f("tent.r"));
+        }
+    }
+    pub fn strike_tent(&mut self, refund: bool) {
+        let Some((p, _)) = self.camp.tent else { return };
+        if refund && (p - self.men[0].pos).flat() > 4.0 { return; }
+        self.clear_tent();
+        self.s.why(if refund { "strike" } else { "decay" });
         self.s.forget("tent.");
         if refund {
-            self.give("hide", 3);
-            self.give("stick", 4);
+            self.give("tent", 1);
         }
         self.store();
     }
@@ -347,7 +373,9 @@ impl Play {
                 self.w.flora.pick(&g, day);
                 let sort = match g.kind { Plant::Bush => "bush", Plant::Glowcap => "glowcap", Plant::Pebble | Plant::Rock => "stone", _ => "tree" };
                 self.s.why(format!("pick {sort} {},{}.{}", g.key.0, g.key.1, g.n));
-                self.show_growth(&g, "picked", day + 1.0);
+                self.show_growth(&g, "picked", if g.kind == Plant::Glowcap {
+                    lore::deeds::wall_time() + 1200.0
+                } else { day + 1.0 });
                 let r = [self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f()];
                 self.snd("pickup", Some(p), 1.0);
                 match g.kind {
@@ -473,13 +501,8 @@ impl Play {
             }
             ("do.coffer", Work::Coffer(i)) => self.loot_coffer(i),
             ("do.fire", Work::Fire(g)) => {
-                self.give("stick", -3);
-                self.give("stone", -4);
-                if !self.men[0].is("mage") {
-                    let l = self.s.have("leaf").min(2) as i32;
-                    self.give("leaf", -l);
-                    self.give("bark", l - 2);
-                }
+                if self.s.have("campfire") == 0 { return; }
+                self.give("campfire", -1);
                 self.douse();
                 self.camp.fire = Some((g, 420.0));
                 self.snd("fire", Some(p), 1.0);
@@ -488,17 +511,17 @@ impl Play {
                 self.store();
             }
             ("do.tent", Work::Tent(g)) => {
-                self.strike_tent(false);
+                if self.s.have("tent") == 0 || self.camp.tent.is_some() { return; }
                 self.pitch(g, yaw + PI);
                 self.s.why("tent");
-                self.give("hide", -3);
-                self.give("stick", -5);
+                self.give("tent", -1);
+                self.s.set("tent.until", lore::deeds::wall_time() + 7200.0);
                 for (k, v) in [("tent.x", g.x), ("tent.z", g.z), ("tent.r", yaw + PI)] {
                     self.s.set(k, v as f64);
                 }
                 self.snd("land", Some(p), 1.0);
                 self.fx.puff(g + v3(0., 0.5, 0.), &[0xcbb99c], Cloud { n: 14, size: 0.5, speed: 2.0, ..Default::default() });
-                self.tell("Your tent is up. Step inside to keep warm, or save and log out.");
+                self.tell("Your tent is up. Pack it up before it decays in two hours.");
                 self.store();
             }
             ("do.water", Work::Water(w, clean)) => {
@@ -730,6 +753,10 @@ impl Play {
         }
     }
     pub fn wilds_update(&mut self, dt: f32) {
+        if self.camp.tent.is_some() && self.s.on("tent.until") && self.s.get("tent.until") <= lore::deeds::wall_time() {
+            self.strike_tent(false);
+            self.tell("Your tent has decayed.");
+        }
         let p = self.men[0].pos;
         // a blow in the middle of work: pick up the weapon again
         if self.men[0].action.is_none() && self.angling.is_none() && !self.men[0].tool.is_empty() {

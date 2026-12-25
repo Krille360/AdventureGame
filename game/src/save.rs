@@ -52,9 +52,10 @@ pub fn school(place: &str) -> (f32, u32, f32, u32) {
 impl Save {
     pub fn fresh(name: &str, cls: &str, people: &str) -> Save {
         let mut s = Save { name: name.into(), ..Default::default() };
-        for (k, v) in [("gold", 60.), ("bag.potion", 3.), ("food", 100.), ("water", 100.), ("warmth", 100.), ("clock", 0.08), ("found.0", 1.), ("pact", 1.), ("pvp", 1.)] {
+        for (k, v) in [("gold", 60.), ("bag.potion", 3.), ("food", 100.), ("water", 100.), ("warmth", 100.), ("clock", 0.08), ("pact", 1.), ("pvp", 1.)] {
             s.n.insert(k.into(), v);
         }
+        s.set(&format!("found.{}", lore::books::home_stone(people)), 1.);
         for (k, v) in [("cls", cls), ("people", people), ("rank", "F"), ("quick.0", "potion"), ("quick.1", "mana")] {
             s.t.insert(k.into(), v.into());
         }
@@ -296,7 +297,7 @@ impl Save {
         }
     }
     pub fn knows(&self, id: &str) -> bool {
-        self.on(&format!("learned.{id}"))
+        id == "knight.rmb" || self.on(&format!("learned.{id}"))
     }
     /// Born with a skill, it can be weaker or far stronger than what a teacher gives.
     pub fn gift(&self, id: &str) -> f32 {

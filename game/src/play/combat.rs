@@ -386,6 +386,7 @@ impl Play {
             o.dir = Some(v3(d.x, 0., d.z).norm());
         }
         let dealt = self.take(w, n, o)?;
+        let can_heal = self.can_heal(id);
         let f = self.mm(id);
         f.crit_next = false;
         match f.cls.id {
@@ -393,7 +394,7 @@ impl Play {
                 if !o.skill {
                     f.gain(9.0);
                 }
-                if f.buff("haste") {
+                if can_heal && f.buff("haste") {
                     f.life = (f.life + f.max * 0.018).min(f.max);
                 }
             }

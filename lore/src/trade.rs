@@ -43,6 +43,7 @@ pub fn purse_of(kind: &str) -> (f64, f64, f64) {
 }
 pub fn takes(kind: &str, id: &str) -> bool {
     match kind {
+        "flowers" | "stewpot" | "pots" => false,
         "kitchen" => is_food(id),
         "apothecary" => is_potion(id) || matches!(id, "herb" | "shroom" | "jelly" | "rune"),
         "smithy" => is_metal(id),
@@ -134,8 +135,14 @@ pub fn buy_price(b: &impl Books, k: &str, id: &str) -> u32 {
     ((base * (1.35 - stock(b, k, id) * 0.05).clamp(0.85, 1.35)).round() as u32).max(1)
 }
 /// What they give for it. A craftsman gets more from those who know the trade.
-pub fn sell_price(b: &impl Books, k: &str, kind: &str, id: &str, cls: &str) -> u32 {
-    let d = if kind == "guild" { 0.85 } else { (1.3 - stock(b, k, id) * 0.07).clamp(0.55, 1.3) };
+pub fn sell_price(b: &impl Books, k: &str, kind: &str, id: &str, cls: &str, merchant: bool) -> u32 {
+    let d = if kind == "guild" {
+        if merchant { 1.10 } else { 0.85 }
+    } else if goods(kind).is_some() {
+        (0.65 - stock(b, k, id) * 0.025).clamp(0.30, 0.65)
+    } else {
+        (1.3 - stock(b, k, id) * 0.07).clamp(0.55, 1.3)
+    };
     let own = matches!((kind, cls), ("apothecary", "alchemist") | ("kitchen", "hunter") | ("smithy", "smith"));
     ((worth(id) as f32 * d * if own { 1.15 } else { 1.0 }).round() as u32).max(1)
 }

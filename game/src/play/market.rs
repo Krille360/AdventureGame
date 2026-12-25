@@ -268,8 +268,8 @@ impl Play {
             Page::Forge(cls, weapon) => self.forge_page(cls, weapon),
             Page::Rest(guest) => Sheet::new("Rest and log out", vec![Block::P(if guest && !self.s.on("inn.used") {
                 "Return with full health and class resource, plus 25% faster health recovery outside combat for ten minutes. Once per rental. Time will not skip ahead."
-            } else { "Save here and return to the title screen. Time will not skip ahead." }.into())],
-                vec![button("Save and log out", move |p| p.bed_logout(guest)), button("Stay awake", |p| p.close())]),
+            } else { "Exit to the title screen. Time will not skip ahead." }.into())],
+                vec![button("Exit", move |p| p.bed_logout(guest)), button("Stay awake", |p| p.close())]),
             Page::Lot(l) => self.lot_page(l),
             Page::EndLease(l) => Sheet::new("End the lease?", vec![Block::P("Your goods and the till come with you. The furniture stays.".into())], vec![button("Keep the shop", |p| p.back()), button("End it", move |p| {
                 p.leave_shop(l);
@@ -294,7 +294,20 @@ impl Play {
             }
         };
         if !guild {
-            body.push(Block::Tabs(vec![button("Buy", turn(false)).on(!sell), button("Sell", turn(true)).on(sell)]));
+            if matches!(kind, "stewpot" | "flowers" | "pots") {
+                body.push(Block::Soft("This stall only sells goods.".into()));
+            } else {
+                body.push(Block::Tabs(vec![button("Buy", turn(false)).on(!sell), button("Sell", turn(true)).on(sell)]));
+            }
+            let p = self.men[0].pos;
+            if (p.x + 82.).hypot(p.z + 19.) < 16. && lore::trade::goods(kind).is_some() {
+                let member = self.s.on("merchant");
+                body.push(Block::Tabs(vec![if member {
+                    button("Merchant Guild · sell goods", |p| p.go(Page::Trade("guild", "Merchant Guild".into(), "We buy across trades at member prices.".into(), true)))
+                } else {
+                    button("Join Merchant Guild · sell at member prices", |p| p.join_guild("merchant"))
+                }]));
+            }
         }
         let mut cards = Vec::new();
         if !sell {
@@ -652,22 +665,24 @@ impl Play {
             f(p);
         }).off(!ok);
         let mut l = vec![
-            make("Campfire", "Warms, cooks and keeps the night away", fire, self.can_fire(), Play::build_fire),
-            make("Tent", "Shelter from the cold, and somewhere to sleep", tent, self.stocked(&[("hide", 3), ("stick", 5)]), Play::build_tent),
+            make("Campfire", "Warms, cooks and keeps the night away", fire, self.can_fire(), |p| p.make_kit("campfire")),
+            make("Tent", "Shelter from the cold, and somewhere to sleep", tent, self.stocked(&[("hide", 3), ("stick", 5)]), |p| p.make_kit("tent")),
+            make("Waterskin", "Fill at a well or lake · carry up to four", need_text(self, &[("hide", 2)]),
+                 self.s.have("hide") >= 2 && self.s.u("skins") < 4, |p| p.make_kit("waterskin")),
         ];
-        if let Some((_, fuel)) = self.camp.fire {
+        if let Some((_, fuel)) = self.camp.fire.filter(|f| (f.0 - self.men[0].pos).flat() < 4.0) {
             l.push(row("Feed the fire", "A log lasts longer than a stick", format!("{} min left", (fuel / 60.0).ceil()), |p| {
                 p.close();
                 p.feed_fire();
             }).off(self.s.have("log") + self.s.have("stick") == 0));
         }
-        if self.camp.tent.is_some() {
-            l.push(row("Pack up your tent", "You get the hides back", "", |p| {
+        if self.camp.tent.is_some_and(|t| (t.0 - self.men[0].pos).flat() < 4.0) {
+            l.push(row("Pack up your tent", "Return the tent to your bag", "", |p| {
                 p.close();
                 p.strike_tent(true);
             }));
         }
-        Sheet::new("Make camp", vec![Block::P("Nights in the wild are cold, and the things that hunt in the dark dislike fire. Pick up stones by the rocks, sticks and leaves from the trees, and take hides from what you hunt.".into()), Block::List(l)], vec![])
+        Sheet::new("Crafting", vec![Block::P("Open your bag with B to place a crafted kit. Pack up your tent within two hours, even if you leave the server.".into()), Block::List(l)], vec![])
     }
 
     // ---------- the ring ----------
@@ -824,7 +839,14 @@ impl Play {
         if let Some(p) = self.progress().filter(|p| p.3) {
             opts.push(button(format!("Claim rank {}", p.0), |p| p.promote()));
         }
-        opts.push(button("Look at the notes", |p| p.go(Page::Board)));
+        if !self.s.on("adventurer") {
+            opts.push(button("Join Adventure Guild · contracts", |p| p.join_guild("adventurer")));
+        } else {
+            opts.push(button("Look at the notes", |p| p.go(Page::Board)));
+        }
+        if !self.s.on("merchant") {
+            opts.push(button("Join Merchant Guild · better prices", |p| p.join_guild("merchant")));
+        }
         opts.push(button("A letter from Mira", |p| p.go(Page::Story)));
         if self.s.u("quest") >= 2 {
             opts.push(button("A letter from Sir Leon", |p| p.go(Page::Knight)));
@@ -840,7 +862,9 @@ impl Play {
             }));
         }
         opts.push(button("Sleep in a spare tent", |p| p.go(Page::Rest(false))));
-        opts.push(button("Sell what you carry", |p| p.go(Page::Trade("guild", "Rook’s blanket".into(), "“The Guild pays. I just know a crow.”".into(), true))));
+        if self.s.on("adventurer") || self.s.on("merchant") {
+            opts.push(button("Sell what you carry", |p| p.go(Page::Trade("guild", "Rook’s blanket".into(), "“The Guild pays. I just know a crow.”".into(), true))));
+        }
         Sheet::new("Rook, broker of odd jobs", body, opts)
     }
 

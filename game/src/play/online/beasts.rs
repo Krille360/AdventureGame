@@ -81,10 +81,8 @@ impl Play {
         let secs = match &f.sort {
             Sort::Dragon(d) if d.i == 3 => SULKING,
             Sort::Dragon(_) => ABSENT,
-            Sort::Animal(_) => 140.0,
-            _ if f.key >= BELOW => 600.0,
-            _ if !f.camp.is_empty() => 420.0,
-            _ => 95.0,
+            // The corpse owns its lair key until the carving window ends.
+            _ => lore::prey::CARVING,
         };
         f.respawn = 1e9;
         // it may have died before anybody was told that it was there
@@ -436,7 +434,7 @@ impl Play {
         }
         if let Some(n) = &mut self.net {
             // until the server says more, nobody new is expected here for a while
-            n.until.insert(key, time + if (WYRM..SOUL).contains(&key) { SULKING } else { 95.0 });
+            n.until.insert(key, time + if (WYRM..SOUL).contains(&key) { SULKING } else { lore::prey::CARVING });
         }
         if let Some(i) = self.keyed(key).filter(|i| self.foes[*i].ghost.is_some()) {
             let w = self.foes[i].who();

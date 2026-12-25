@@ -144,7 +144,7 @@ impl Arrival {
 }
 impl Online {
     pub fn new(link: Link, w: &Welcome, a: &Arrival) -> Online {
-        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 5.0, pinged: None, ms: 0, card: None, camp: None };
+        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None };
         n.note("", format!("You are on {}. Enter to write, Tab to see who is here.", w.server));
         if !w.motd.is_empty() {
             n.note(&w.server, w.motd.clone());
@@ -344,7 +344,7 @@ impl Play {
         }
         let save = n.save_t <= 0.0;
         if save && self.s.away.as_ref().is_some_and(|a| a.due.replace(false)) {
-            n.save_t = 5.0;
+            n.save_t = 1.0;
             l.push(Say::Save { text: self.s.text() });
         }
         if moves {
@@ -573,9 +573,11 @@ impl Play {
     /// The server has other numbers in its books than the game, and the server is right.
     fn truth(&mut self, numbers: Vec<(String, f64)>, words: Vec<(String, String)>) {
         let level = self.s.level();
+        let tent = numbers.iter().any(|(k, _)| k.starts_with("tent."));
         for (k, v) in numbers.into_iter().filter(|k| lore::deeds::kept(&k.0) && k.1.is_finite()) {
             self.s.put(&k, v);
         }
+        if tent { self.sync_tent(); }
         for (k, v) in words.into_iter().filter(|k| lore::deeds::kept_word(&k.0)) {
             self.s.say_quietly(&k, &v);
         }

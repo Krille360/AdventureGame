@@ -1545,7 +1545,7 @@ impl Play {
         self.d(i).act = None;
         self.d(i).down = 0.0;
         let p = self.foes[i].c.pos;
-        self.foes[i].c.corpse = 240.0;
+        self.foes[i].c.corpse = lore::prey::CARVING;
         self.foes[i].respawn = 1e9;
         if self.net.is_none() {
             let age = self.s.get("age").max(1.0);

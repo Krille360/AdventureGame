@@ -64,7 +64,7 @@ vec3 dent(vec3 n,float h,float k){
 float paving(vec2 q,out vec2 id,out vec2 f){
   q.x+=.5*mod(floor(q.y),2.); id=floor(q); f=fract(q)-.5;
   float r=hash(id),s=hash(id+19.7),round_=.05+.09*s;
-  vec2 d=abs(f)-(.468-.024*r-round_);
+  vec2 d=abs(f)-(.487-.009*r-round_);
   float e=length(max(d,0.))+min(max(d.x,d.y),0.)-round_+.034*(noise(q*5.3+id)-.5);
   float h=1.-smoothstep(-.082,.010,e);
   h*=.90+.10*r+dot(f,vec2(r,s)-.5)*.20-.14*dot(f,f);
@@ -90,7 +90,7 @@ void main(){
     if(uShow.w>0.){ vec3 a=uShow.xyz-uEye; float l=length(a), t=dot(vPos-uEye,a)/(l*l); if(t<.93){ float r=length(vPos-uEye-a*t); if(r<uShow.w*(.35+.65*max(t,0.))*(.80+.45*noise(vPos.xz*4.+vPos.y*5.))) discard; } }
   }
   vec3 n=dot(vNorm,vNorm)>1e-8?normalize(vNorm):vec3(0.,1.,0.); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
-  float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart;
+  float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart, pavement=0.;
   float range=length(vPos-uEye);
   float quality=min(uSurfaces/3.,1.);
   float detail=quality*(1.-smoothstep(12.,56.+14.*uSurfaces,range));
@@ -185,8 +185,8 @@ void main(){
       c=mix(c,mix(vec3(.40,.30,.23),vec3(.55,.60,.70),pale)*(.85+.3*st),(1.-smoothstep(.80,.93,up0))*.62);
       c+=pale*near*visible(p*26.)*step(.9965,hash(floor(p*26.)))*.28*(1.-uNight*.5);
     } else { // laid stones, each with its own shade
-      vec2 q=p*1.25+bw*.25; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q),f=fract(q)-.5; float far=smoothstep(14.,46.,l),e=max(abs(f.x),abs(f.y));
-      float edge=e+.038*noise(p*8.);
+      vec2 q=p*vec2(.88,1.14)+bw*.047; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q),f=fract(q)-.5; float far=smoothstep(14.,46.,l),e=max(abs(f.x),abs(f.y));
+      float edge=e+.018*noise(p*8.);
       float aa=clamp(max(length(dFdx(p)),length(dFdy(p)))*.80,.022,.13);
       float grout=smoothstep(.455-aa,.455+aa,edge);
       c*=mix(.88+.2*hash(id),1.,far)*mix(1.-.34*grout,.95,far);
@@ -198,7 +198,7 @@ void main(){
       if(close>0.&&fine>0.&&up0>.7){
         // Follow the look down between the stones until it meets something.
         vec3 flat_=c; vec3 whole=normalize(vNorm);
-        vec2 q0=p*1.25+bw*.25; float deep=(.040+.014*fine)*close;
+        vec2 q0=p*vec2(.88,1.14)+bw*.047; float deep=(.020+.009*fine)*close;
         int steps=fine>1.5?16:9; float s=1./float(steps),t=0.,was=1.,h=1.;
         vec2 dq=-v.xz/max(v.y,.16)*deep*1.25; dq*=min(1.,.55/max(length(dq),1e-5));
         for(int i=0;i<steps;i++){ h=paving(q0+dq*t,id,f); if(1.-t<=h) break; was=1.-t-h; t+=s; }
@@ -232,7 +232,10 @@ void main(){
       c*=1.+detail*(.16*grit+.18*patch);
       c=mix(c,c*vec3(.69,.78,.85),uWet*smoothstep(.46,.79,n2)*detail);
     }
-    gloss=uWet*(.22+.56*smoothstep(.46,.79,n2));
+    pavement=at*smoothstep(.70,.97,up0);
+    float film=mix(.38,.95,smoothstep(.17,.72,n2+.16*n1));
+    gloss=uWet*mix(.19,film,pavement);
+    c*=mix(vec3(1.),vec3(.41,.50,.66),uWet*pavement);
   } else if(vMat==9.){
     if(close<1.) c*=mix(.94+.10*noise(vec2(vPos.y*9.+vPos.x*2.,vPos.z*2.+vPos.x*7.)),1.,close);
     if(close>0.){
@@ -546,14 +549,38 @@ void main(){
     }
   }
   vec3 lamp=vec3(0.);
-  for(int i=0;i<(uLighting<.5?3:8);i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d); float a=1.-smoothstep(0.,uLamp[i].w,l); lamp+=vec3(1.,.73,.46)*a*a*(.45+.55*max(dot(n,d/l),0.))*1.25; }
+  vec3 reflected=vec3(0.);
+  vec2 ripple=vec2(0.);
+  if(pavement*uWet>.01){
+    vec2 p=vPos.xz;
+    ripple=vec2(noise(p*vec2(4.,12.)+uTime*.19),noise(p*vec2(7.,17.)-uTime*.23))-.5;
+  }
+  for(int i=0;i<(uLighting<.5?4:8);i++) if(abs(uLamp[i].w)>.01){
+    vec3 d=uLamp[i].xyz-vPos;
+    float l=max(length(d),.001), radius=abs(uLamp[i].w);
+    bool blue=uLamp[i].w<0.;
+    vec3 tint=blue?vec3(.11,.88,1.26):vec3(1.34,.69,.27);
+    float a=1.-smoothstep(0.,radius,l);
+    lamp+=tint*a*a*(.45+.55*max(dot(n,d/l),0.))*1.52;
+    // The projected light footprint broadens along the viewing direction.
+    if(pavement*uWet>.01 && d.y>0. && l<36.){
+      vec2 ray=normalize(-v.xz+vec2(.0001));
+      float side=dot(d.xz,vec2(-ray.y,ray.x))+ripple.x*(.24+.055*l);
+      float along=dot(d.xz,ray);
+      float err=(along*v.y-d.y*length(v.xz))+ripple.y*.47;
+      float width=(blue?.85:.28)+l*.019;
+      float streak=exp(-side*side/(width*width)-err*err*.27);
+      float halo=exp(-side*side/(width*width*9.)-err*err*.12);
+      reflected+=tint*(streak*1.65+halo*.32)*smoothstep(-.4,.4,along)*(1.-smoothstep(12.,36.,l));
+    }
+  }
   // many lamps in one room add up, but not without end
   light+=lamp/(1.+.36*max(lamp.r,0.));
   vec3 o=c*light;
   if(skin){ float nv=clamp(dot(n,v),0.,1.); o*=mix(vec3(1.),vec3(1.,.82,.79),pow(1.-nv,3.)*.4); o+=c*vec3(.10,.03,.02)*(1.-sh); }
-  if(uSurfaces>2.5 && uWet>.02 && gloss>.08 && n.y>.78 && range<48.
+  if(pavement>.5 && uWet>.02 && n.y>.68 && range<48.
      && (vMat==7. || vMat==8. || (vMat>=16. && vMat<=18.))){
-    float pool=smoothstep(.27,.73,gloss)*smoothstep(.78,.97,n.y)*(1.-smoothstep(24.,48.,range));
+    float pool=gloss*smoothstep(.68,.95,n.y)*(1.-smoothstep(24.,48.,range));
     vec2 cell=vPos.xz*1.6;
     float seed=hash(floor(cell));
     vec2 delta=fract(cell)-.5+.23*vec2(seed-.5,fract(seed*17.)-.5);
@@ -564,7 +591,15 @@ void main(){
     vec3 skyLight=mix(uSkyLow,uSkyTop,smoothstep(.0,.63,mirrored.y));
     float angle=1.-clamp(dot(n,v),0.,1.);
     o=mix(o,skyLight,pool*(.16+.46*angle*angle));
-    o+=pool*(.16*drops+uSunCol*sh*pow(max(dot(mirrored,uSun),0.),110.));
+    o+=pool*(reflected*(.86+.58*ripple.y)+.22*drops+uSunCol*sh*pow(max(dot(mirrored,uSun),0.),110.));
+  }
+  if(skin){
+    float facing=clamp(dot(n,v),0.,1.);
+    o+=c*(vec3(.085,.044,.035)+vec3(.15,.072,.054)*pow(1.-facing,2.));
+  }
+  if(vMat==2. || vMat==21.){
+    float seam=pow(1.-clamp(dot(v,n),0.,1.),3.);
+    o+=seam*mix(uSkyLow,vec3(.70,.75,1.),.3)*.17;
   }
   vec3 h=normalize(v+uSun);
   if(uLighting>1.5){
@@ -608,12 +643,21 @@ void main(){
     c+=detail*(.1*stripe+.12*pow(1.-min(abs(dot(n,v)),1.),3.));
     c+=vec3(.19,.072,.012)*uNight;
   }
+  if(vMat==5.) c=mix(c,vec3(1.25,.68,.21),.55*uRain);
   o=mix(o,c*1.12,glow);
   o=mix(o,uFlash.rgb,max(uFlash.a,0.));
-  if(vMat==14.){ float s=noise(vec2(vPos.x*5.+vPos.z*7.,vPos.y*2.6+uTime*6.)),t=noise(vec2(vPos.x*9.-vPos.z*5.,vPos.y*1.5+uTime*8.)); o=mix(vec3(.55,.80,.88),vec3(1.),step(.55,s)*.6+.35*step(.62,t))*mix(uShade,uSunCol,.6); see=mix(.45,.85,step(.5,s)); if(s*.6+t*.5<.28) discard; }
+  if(vMat==14.){
+    vec2 flow=vec2(vPos.x*4.+vPos.z*6.,vPos.y*3.+uTime*4.);
+    float streak=noise(flow)+.44*noise(flow*2.7);
+    float edge=pow(1.-abs(dot(n,v)),2.);
+    o=mix(vec3(.12,.70,.99),vec3(.89,1.16,1.42),smoothstep(.52,1.13,streak)+.18*edge);
+    see=.64+.29*edge;
+  }
   if(vMat==15.){ vec2 p=vPos.xz; float a=noise(p*1.9+vec2(uTime*.5,uTime*.2)),b=noise(p*2.6-vec2(uTime*.4,-uTime*.3)); vec3 w=normalize(vec3((a-.5)*.4,1.,(b-.5)*.4)); float fr=pow(1.-max(dot(w,v),0.),3.);
     if(uWater>1.5) w=normalize(w+vec3(sin(9.*p.x+uTime*2.+b*4.),0.,cos(p.y*8.-uTime+a*3.))*.045);
-    o=mix(vec3(.30,.62,.70),vec3(.88,.97,1.),vCol.r*vCol.r*vCol.r*.0)*mix(uShade,uSunCol,.7); o=mix(o,sky(reflect(-v,w)),.22+.5*fr); o+=smoothstep(.07,.02,abs(a-b))*.22; see=.90; }
+    o=mix(vec3(.30,.62,.70),vec3(.88,.97,1.),vCol.r*vCol.r*vCol.r*.0)*mix(uShade,uSunCol,.7); o=mix(o,sky(reflect(-v,w)),.22+.5*fr); o=mix(o,vec3(.055,.65,.89),.59);
+    o+=(1.-smoothstep(.014,.069,abs(a-b)))*vec3(.40,.73,.85);
+    o+=vec3(.08,.31,.40)*fr; see=.94; }
   float d=length(vPos-uEye); float f=1.-exp(-pow(d*uFog,1.6));
   vec3 fd=normalize(vPos-uEye); fd.y=max(fd.y,.0)*.5+.02;
   if(range>160. && length(vPos.xz)>1870.) {
@@ -633,4 +677,6 @@ void main(){
   o=mix(o,haze+uBolt*vec3(.35,.36,.42),clamp(f,0.,1.));
   oCol=vec4(o,uGlass>0.?see*uGlass:1.);
   oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+(skin?1.:vMat)*.137));
+  // Reserve the highest normal-buffer ID for wet horizontal paving.
+  oNorm.a=pavement>.5 && gloss>.045 && n.y>.76 ? 1. : min(.98,oNorm.a);
 }

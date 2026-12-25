@@ -476,7 +476,7 @@ impl Hub {
         let done = judge(h, &mut self.realm, m, &Told { why, list, words });
         p.new = true;
         // what did not come out as the game thought is put right
-        let numbers: Vec<(String, f64)> = want.into_iter().filter(|(k, v)| (h.get(k) - v.max(0.0)).abs() > 0.02).map(|(k, _)| { let v = h.get(&k); (k, v) }).collect();
+        let numbers: Vec<(String, f64)> = want.into_iter().filter(|(k, v)| (h.get(k) - if k.starts_with("tent.") { *v } else { v.max(0.0) }).abs() > 0.02).map(|(k, _)| { let v = h.get(&k); (k, v) }).collect();
         let wrong = !numbers.is_empty();
         if wrong || done.is_err() {
             self.tell(id, &Hear::Truth { numbers, words: vec![] });
@@ -1254,6 +1254,10 @@ impl Hub {
     /// Twenty times a second.
     pub fn tick(&mut self, dt: f64) {
         self.beat += 1;
+        if self.beat.is_multiple_of(20) {
+            self.realm.regrow(lore::deeds::wall_time());
+            self.spread();
+        }
         let day = self.realm.day;
         let (turned, gone) = self.realm.tick(dt);
         if turned || self.realm.day != day || self.beat.is_multiple_of(100) {

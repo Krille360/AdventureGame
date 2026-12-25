@@ -6,7 +6,7 @@ use crate::world::data::SEATS;
 use ink::noise;
 
 /// Squares to a side. Each is about forty metres.
-const SIDE: usize = 96;
+const SIDE: usize = 144;
 const CELL: f32 = SIZE as f32 / SIDE as f32;
 /// Points to a side of the paper that lies over what is unknown.
 pub const SHEET: usize = 480;
@@ -20,10 +20,14 @@ pub struct Chart {
 impl Chart {
     pub fn read(t: &str) -> Chart {
         let mut known = vec![false; SIDE * SIDE];
+        // Old charts had 96 cells at the same metres per cell, centred at (0,0).
+        let old = t.len() == 96 * 96 / 4;
         for (i, c) in t.chars().enumerate() {
             let v = c.to_digit(16).unwrap_or(0);
             for k in 0..4 {
-                if let Some(q) = known.get_mut(i * 4 + k) {
+                let j = i * 4 + k;
+                let index = if old { (j / 96 + 24) * SIDE + j % 96 + 24 } else { j };
+                if let Some(q) = known.get_mut(index) {
                     *q = v >> k & 1 == 1;
                 }
             }
@@ -96,6 +100,12 @@ impl Play {
             return;
         }
         self.chart.last = p;
+        for (i, f) in super::people::PEOPLE.iter().enumerate() {
+            if !f.shop.is_empty() && (p.x - f.x).hypot(p.z - f.z) < 22.0 {
+                let key = format!("visited.{i}");
+                if !self.s.on(&key) { self.s.set(&key, 1.0); }
+            }
+        }
         let view = (112.0 - 34.0 * self.night) * (1.0 - 0.25 * self.sky.rain.min(1.0)) + ((p.y - 8.0).max(0.0) * 1.9).min(150.0);
         self.chart.reveal(p.x, p.z, view);
         if let Some(b) = self.buddy.and_then(|id| self.men.iter().find(|m| m.id == id)).map(|b| b.pos) {
@@ -135,6 +145,16 @@ impl Play {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn old_charts_are_still_centred_on_lightholm() {
+        let mut old = "0".repeat(96 * 96 / 4);
+        let centre = (48 * 96 + 48) / 4;
+        old.replace_range(centre..centre+1, "1");
+        let chart = Chart::read(&old);
+        assert!(chart.knows(1., 1.));
+        assert!(!chart.knows(-1., 1.));
+        assert!(Chart::read(&chart.text()).knows(1., 1.));
+    }
     #[test]
     fn the_map_is_blank_until_one_walks() {
         let mut c = Chart::read("");

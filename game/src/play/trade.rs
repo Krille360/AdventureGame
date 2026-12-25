@@ -53,11 +53,14 @@ impl Play {
     }
     pub fn sell_price(&mut self, kind: &str, id: &str) -> u32 {
         let k = self.books(kind, self.town());
-        sell_price(&self.s, &k, kind, id, self.men[0].cls.id)
+        sell_price(&self.s, &k, kind, id, self.men[0].cls.id, self.s.on("merchant"))
     }
     /// Sells some. Gives how many the buyer could pay for, and what it came to.
     pub fn sell_to(&mut self, kind: &str, id: &str, n: u32) -> (u32, u32) {
         let k = self.books(kind, self.town());
+        if !takes(kind, id) || kind == "guild" && !self.s.on("adventurer") && !self.s.on("merchant") {
+            return (0, 0);
+        }
         let (mut sold, mut sum) = (0, 0);
         while sold < n && self.s.have(id) > 0 {
             let c = self.sell_price(kind, id);
