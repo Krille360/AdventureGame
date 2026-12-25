@@ -57,6 +57,35 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
     o
 }
 
+/// Something carried on the back, over the cape: a rod, or a disc if both ends are the same. The cape lies flat under it.
+#[derive(Clone, Copy)]
+pub struct Pack {
+    pub a: Vec3,
+    pub b: Vec3,
+    /// How far to the side it reaches, and how far in from its middle the side towards the wearer is.
+    pub r: f32,
+    pub depth: f32,
+    pub back: Vec3,
+}
+impl Pack {
+    /// Where cloth lies under it: out of the back it covers, straight in from it, and never slid aside. The number says
+    /// how much of the cloth's own way is left to it.
+    fn press(&self, p: Vec3, solid: &[Limb]) -> (Vec3, f32) {
+        let d = self.b - self.a;
+        let t = ((p - self.a).dot(d) / d.dot(d).max(1e-6)).clamp(0.0, 1.0);
+        let q = p - (self.a + d * t);
+        let out = q.dot(self.back);
+        let aside = (q - self.back * out).len();
+        let k = ease(self.r + 0.06, self.r, aside);
+        if k <= 0.0 {
+            return (p, 0.0);
+        }
+        let from = p - self.back * (out + 0.5);
+        let body = [6, 7, 10].iter().fold(-0.5f32, |m, &i| m.max(exit(from, self.back, &solid[i], 0.010) - 0.5));
+        let to = out.min(-self.depth - 0.006).max(body);
+        (p + self.back * ((to - out) * k), k)
+    }
+}
 /// The outside of a skirt, row by row: height above the hips, and how far each column reaches.
 pub struct Shell {
     c: Vec3,
@@ -158,6 +187,22 @@ impl Drape {
             }
         }
     }
+    /// Lays something on the outside of a cape. `back` is the way out from the wearer.
+    pub fn over(&self, p: Vec3, back: Vec3, gap: f32) -> Vec3 {
+        // how deep the cape lies under this place: the nearest points as seen from behind, weighed together
+        let (mut sum, mut all) = (0.0, 0.0);
+        for q in &self.p[self.cols..] {
+            let d = *q - p;
+            let depth = d.dot(back);
+            let aside = (d - back * depth).len();
+            if aside < 0.075 && depth.abs() < 0.30 {
+                let k = 1.0 - aside / 0.075;
+                sum += depth * k;
+                all += k;
+            }
+        }
+        if all < 0.05 { p } else { p + back * (sum / all + gap).clamp(0.0, 0.16) }
+    }
     /// How far below its waist and inside its cloth a place on the body lies when nothing moves: from 0 at the waist
     /// to 1 at the hem, or nothing if the skirt does not cover it.
     pub fn covers(&self, p: Vec3, hip: f32) -> Option<f32> {
@@ -257,7 +302,7 @@ impl Drape {
         }
         o
     }
-    pub fn step(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32, under: Option<&Shell>) {
+    pub fn step(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32, under: Option<&Shell>, pack: Option<Pack>) {
         let m = &bones[self.bone];
         let (w, h) = (self.cols, self.rows);
         let far = self.p[0] - m.point(self.pins[0]);
@@ -371,11 +416,20 @@ impl Drape {
                         p = home.lerp(p, 0.2 + 0.8*free);
                         p += front * ((home-p).dot(front) - 0.006*free).max(0.0);
                     } else {
-                        for s in solid {
-                            p = s.push(p, 0.018);
+                        let mut held = 0.0;
+                        if let Some(k) = pack {
+                            (p, held) = k.press(p, solid);
                         }
-                        if let Some(u) = under {
-                            p = u.push(p, 0.035);
+                        if held < 0.5 {
+                            for s in solid {
+                                p = s.push(p, 0.018);
+                            }
+                            if let Some(u) = under {
+                                p = u.push(p, 0.035);
+                            }
+                        } else {
+                            // it does not slide about under there
+                            self.old[i] = self.old[i].lerp(p, 0.4 * held);
                         }
                     }
                     p.y = p.y.max(floor + 0.02);
@@ -487,6 +541,37 @@ fn exit(o: Vec3, d: Vec3, s: &Limb, gap: f32) -> f32 {
     best
 }
 
+/// What hair lies on: the back in its clothes, and a cape over that.
+pub struct Back<'a> {
+    pub body: &'a Body,
+    pub solid: &'a [Limb],
+    pub chest: Mat4,
+    pub hips: Mat4,
+    pub capes: Vec<&'a Drape>,
+}
+impl Back<'_> {
+    /// Clothes and half a lock of hair lie between the skin and the middle of the lock.
+    const THICK: f32 = 0.027;
+    fn lay(&self, p: Vec3) -> Vec3 {
+        let at = &self.body.at;
+        let up = v3(0., at.chest, 0.);
+        let q = self.chest.inv_rigid().point(p) + up;
+        let mut p = if q.y > at.chest {
+            self.chest.point(self.body.off_back(q, Self::THICK) - up)
+        } else {
+            let up = v3(0., at.hip.y, 0.);
+            let q = self.hips.inv_rigid().point(p) + up;
+            self.hips.point(self.body.off_back(q, Self::THICK) - up)
+        };
+        if q.z < 0.02 {
+            let back = self.chest.dir(v3(0., 0., -1.)).norm();
+            for c in &self.capes {
+                p = c.over(p, back, 0.024);
+            }
+        }
+        p
+    }
+}
 /// Strings of points that carry long hair.
 pub struct Strands {
     rest: Vec<Vec<Vec3>>,
@@ -501,7 +586,8 @@ impl Strands {
         Strands { p: rest.clone(), old: rest.clone(), rest, fresh: true }
     }
     /// Moves the hair and gives the matrix for each of its bones.
-    pub fn step(&mut self, dt: f32, head: &Mat4, solid: &[Limb], wind: Vec3, out: &mut [Mat4]) {
+    pub fn step(&mut self, dt: f32, head: &Mat4, on: &Back, wind: Vec3, out: &mut [Mat4]) {
+        let solid = on.solid;
         if self.fresh || self.p.first().is_some_and(|c| (c[0] - head.point(self.rest[0][0])).len() > 1.5) {
             self.fresh = false;
             for (p, r) in self.p.iter_mut().zip(&self.rest) {
@@ -547,6 +633,7 @@ impl Strands {
                                 ribs.r0 = 0.079;
                                 ribs.r1 = 0.086;
                                 p[i] = ribs.push(p[i], 0.011);
+                                p[i] = on.lay(p[i]);
                             } else {
                                 p[i] = s.push(p[i], 0.013);
                             }
@@ -592,7 +679,8 @@ mod tests {
             pose[HEAD] = Quat::axis(Vec3::Y, (i as f32 * 0.07).sin()*0.95);
             let m = rig.solve(&pose, Vec3::ZERO, Mat4::ID);
             let solid = limbs(&b,&m);
-            strands.step(1./60.,&m[HEAD],&solid,v3(2.,0.,-9.),&mut out);
+            let on = Back { body: &b, solid: &solid, chest: m[CHEST], hips: m[HIPS], capes: Vec::new() };
+            strands.step(1./60.,&m[HEAD],&on,v3(2.,0.,-9.),&mut out);
             assert!((strands.p[0][0]-m[HEAD].point(strands.rest[0][0])).len()<0.00001);
             for p in &strands.p[0][1..] { assert!(p.z > 0.0 && p.len().is_finite()); }
         }

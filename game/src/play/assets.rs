@@ -257,19 +257,21 @@ fn prop(p: Prop) -> Builder {
 }
 /// A round shield, seen from the front along z.
 fn shield(b: &mut Builder) {
-    let n = 22;
-    let at = |i: usize, r: f32, z: f32| {
-        let a = i as f32 / n as f32 * TAU;
-        v3(a.sin() * r, a.cos() * r, z)
-    };
-    for i in 0..n {
-        for (r0, z0, r1, z1) in [(0.0, 0.10, 0.22, 0.085), (0.22, 0.085, 0.40, 0.03)] {
-            b.quad([at(i, r0, z0), at(i, r1, z1), at(i + 1, r1, z1), at(i + 1, r0, z0)], WHITE, mat::WOOD);
-            b.quad([at(i + 1, r0, z0 - 0.02), at(i + 1, r1, z1 - 0.02), at(i, r1, z1 - 0.02), at(i, r0, z0 - 0.02)], hex(0x6d4634), mat::WOOD);
-        }
-        b.next().bar(at(i, 0.40, 0.02), at(i + 1, 0.40, 0.02), 0.026, 0.026, 6, hex(0xdba544), mat::METAL);
+    let n = 72;
+    b.push(Mat4::trs(Vec3::ZERO, Quat::axis(v3(1., 0., 0.), PI * 0.5), Vec3::ONE));
+    // a shallow dome, painted in front and bare wood behind
+    b.next().lathe(Vec3::ZERO, &[(0.40, 0.028), (0.36, 0.044), (0.30, 0.062), (0.225, 0.079)], n, WHITE, mat::CLOTH);
+    b.next().lathe(Vec3::ZERO, &[(0.225, 0.079), (0.219, 0.087), (0.212, 0.087), (0.206, 0.083)], n, hex(0xdba544), mat::METAL);
+    b.next().lathe(Vec3::ZERO, &[(0.206, 0.083), (0.15, 0.092), (0.09, 0.098), (0.0, 0.102)], n, hex(0x9aa3b4), mat::CLOTH);
+    b.next().lathe(Vec3::ZERO, &[(0.0, 0.080), (0.10, 0.078), (0.22, 0.060), (0.34, 0.030), (0.40, 0.008)], n, hex(0x6d4634), mat::WOOD);
+    // the rim is one ring, held by rivets
+    b.next().lathe(Vec3::ZERO, &[(0.385, 0.002), (0.402, -0.006), (0.420, 0.002), (0.427, 0.020), (0.420, 0.037), (0.402, 0.045), (0.385, 0.038)], n, hex(0xdba544), mat::METAL);
+    for i in 0..18 {
+        let (s, c) = (i as f32 / 18.0 * TAU).sin_cos();
+        b.next().ball(v3(s * 0.405, 0.044, c * 0.405), v3(0.0085, 0.006, 0.0085), hex(0xf0cf7a), mat::METAL, 8);
     }
-    b.next().ball(v3(0., 0., 0.10), v3(0.10, 0.10, 0.05), hex(0xdba544), mat::METAL, 8);
+    b.next().lathe(Vec3::ZERO, &[(0.112, 0.094), (0.110, 0.103), (0.100, 0.105), (0.093, 0.118), (0.074, 0.138), (0.045, 0.152), (0.0, 0.158)], n, hex(0xdba544), mat::METAL);
+    b.pop();
 }
 /// Paper on bamboo ribs, painted by the square. The canopy sits around its own middle, a little below its top.
 fn parasol(paper: u32, ring: u32, mark: &str) -> (gl::Mesh, gl::Mesh) {
@@ -561,12 +563,31 @@ impl Assets {
             s.next().bar(v3(0.,y,0.), v3(0.,y,0.09), 0.013,0.017,8,hex(0xc59751),mat::METAL);
         }
         let mut q = Builder::new();
-        q.bar(v3(0., -0.24, 0.), v3(0., 0.24, 0.), 0.06, 0.075, 10, hex(0x7a4c30), mat::WOOD);
+        // stitched leather, with a rim of its own and two bands around it
+        let hide = hex(0x7a4c30);
+        q.lathe(Vec3::ZERO, &[(0.0, -0.245), (0.048, -0.243), (0.058, -0.232), (0.061, -0.18), (0.066, 0.05), (0.073, 0.225), (0.076, 0.240), (0.071, 0.244), (0.067, 0.235), (0.060, 0.10), (0.0, 0.09)], 30, hide, mat::CLOTH);
+        for (y, r, c) in [(-0.205, 0.0605, 0x4a2f22), (0.02, 0.0665, 0x4a2f22), (0.222, 0.0750, 0xc99a45)] {
+            let m = if c == 0xc99a45 { mat::METAL } else { mat::CLOTH };
+            q.next().lathe(v3(0., y, 0.), &[(r, -0.011), (r + 0.004, -0.008), (r + 0.004, 0.008), (r, 0.011)], 30, hex(c), m);
+        }
+        for i in 0..14 {
+            let y = -0.165 + i as f32 * 0.027;
+            q.next().block(v3(0.0665 + 0.006 * (y + 0.17), y, 0.), v3(0.004, 0.013, 0.005), v3(0.5, 0., 0.), hex(0xd8b98a), mat::CLOTH);
+        }
         let empty_quiver=q.upload();
         for i in 0..6 {
             let a = i as f32 * 2.4;
             let p = v3(a.sin() * 0.035, 0.2, a.cos() * 0.035);
-            q.next().bar(p, p + v3(0., 0.22, 0.), 0.006, 0.006, 4, hex(0xd8c8a0), mat::WOOD).next().cube(p + v3(0., 0.20, 0.), v3(0.03, 0.09, 0.004), hex(0xc0453f), mat::CLOTH);
+            q.next().bar(p, p + v3(0., 0.25, 0.), 0.0052, 0.0052, 9, hex(0xd8c8a0), mat::WOOD);
+            // three feathers each, cut slanting at the front
+            for k in 0..3 {
+                let a = k as f32 * TAU / 3.0 + i as f32;
+                let e = |d: f32, y: f32| p + v3(a.sin() * d, y, a.cos() * d);
+                let c = if k == 0 { hex(0xe8d8b8) } else { hex(0xc0453f) };
+                let f = [e(0.004, 0.150), e(0.021, 0.172), e(0.021, 0.236), e(0.004, 0.243)];
+                q.next().quad(f, c, mat::CLOTH);
+                q.quad([f[3], f[2], f[1], f[0]], c.lit(0.9), mat::CLOTH);
+            }
         }
         let mut stairs = Builder::new();
         for j in 0..12 {

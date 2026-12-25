@@ -1187,6 +1187,7 @@ impl Play {
             }
             p.walls = walls;
             p.anim.sheath = class.id == "swordsman" && !riding;
+            p.anim.load = match class.id { "hunter" => 1, "knight" if riding || !f.eats.is_empty() || !f.tool.is_empty() || !(f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0) => 2, _ => 0 };
             if class.id=="hunter" && f.eats.is_empty() && f.tool.is_empty() {
                 p.anim.grip=knife;
                 p.anim.handle=if knife {0.015}else{0.007};

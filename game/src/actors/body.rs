@@ -338,6 +338,22 @@ impl Body {
         let (a, l) = (self.to_arm(q), self.to_leg(q));
         Spot { off: a.x.hypot(a.z) - self.arm_at(-a.y), hole: self.armpit(q), p: q, y: p.y - self.at.hip.y, arm: { let d = self.armpit(q); (-a.y).min(if d > 0.0 { d * 12.0 } else { d * 3.0 }) }, leg: if p.y < self.at.hip.y { -l.y } else { self.at.hip.y - p.y }, round: q.x.atan2(p.z), side: p.x.signum() }
     }
+    /// Moves a place at the back out to a hand's thickness from the trunk, in the measures the body was sculpted in.
+    pub fn off_back(&self, p: Vec3, gap: f32) -> Vec3 {
+        let y = p.y - self.at.hip.y;
+        if y > self.at.shoulder.y - self.at.hip.y + 0.05 || y < -0.20 {
+            return p;
+        }
+        let [w, _, b] = self.trunk.at(y);
+        let (w, b) = (w + gap, b + gap);
+        let u = p.x / w;
+        if p.z >= 0.0 || u.abs() >= 1.0 {
+            return p;
+        }
+        // straight back, along the outline between an ellipse and a box
+        let z = -b * (1.0 - u.abs().powf(2.6)).max(0.0).powf(1.0 / 2.6);
+        if p.z > z { v3(p.x, p.y, z) } else { p }
+    }
     fn trunk(&self, p: Vec3, snug: f32) -> f32 {
         let y = p.y - self.at.hip.y;
         let [w, f, b] = self.trunk.at(y);

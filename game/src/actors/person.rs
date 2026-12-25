@@ -353,7 +353,7 @@ impl Person {
     }
     pub fn bow_ratio(&self) -> f32 { 0.79 * self.gear_ratio() }
     pub fn quiver_mount(&self) -> Mat4 {
-        Mat4::trs(v3(-0.066,0.075,-0.165), Quat::axis(v3(0.,0.,1.),0.39),
+        Mat4::trs(v3(-0.066,0.075,-0.180), Quat::axis(v3(0.,0.,1.),0.39),
             Vec3::ONE * (0.82*self.gear_ratio()))
     }
     /// `near` people have cloth and hair that move for real, the others keep theirs still.
@@ -516,14 +516,30 @@ impl Person {
         let floor = self.pos.y / self.scale;
         if near {
             let mut under = None;
+            let back = m[CHEST].dir(v3(0., 0., -1.)).norm();
+            let pack = match self.anim.load {
+                1 => {
+                    let q = m[CHEST] * self.quiver_mount();
+                    Some(Pack { a: q.point(v3(0., -0.30, 0.)), b: q.point(v3(0., 0.30, 0.)), r: 0.060, depth: 0.048, back })
+                }
+                2 => {
+                    let c = m[CHEST].point(v3(0., 0.08, -0.17));
+                    Some(Pack { a: c, b: c, r: 0.40, depth: 0.012, back })
+                }
+                _ => None,
+            };
             for d in &mut self.drapes {
-                d.step(dt, &m, &body, wind, floor, under.as_ref());
+                d.step(dt, &m, &body, wind, floor, under.as_ref(), pack);
                 if d.kind == Kind::Skirt {
                     under = Some(d.shell(&m));
                 }
             }
+            if let Some(p) = pack.filter(|p| (p.a - p.b).len() > 0.1) {
+                body.push(Limb { a: p.a, b: p.b, r0: 0.052, r1: 0.052 });
+            }
             if let Some(s) = &mut self.strands {
-                s.step(dt, &m[HEAD], &body, wind, &mut self.loose);
+                let on = Back { body: &self.cast.body, solid: &body, chest: m[CHEST], hips: m[HIPS], capes: self.drapes.iter().filter(|d| d.kind == Kind::Cape).collect() };
+                s.step(dt, &m[HEAD], &on, wind, &mut self.loose);
             }
         } else {
             self.loose.fill(m[HEAD]);
