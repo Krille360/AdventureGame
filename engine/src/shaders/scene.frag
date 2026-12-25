@@ -364,8 +364,17 @@ void main(){
       float l=noise3(w*vec3(2.3,3.1,2.3)),m=noise3(w*11.),k=1.-smoothstep(20.,60.,range);
       c*=1.+k*(.20*(l-.5)+.16*(m-.5));
       if(fine>0.&&close>0.){
-        float s=noise3(w*43.),seam=abs(noise3(w*vec3(1.7,4.1,1.7)+3.)-.5),crack=1.-smoothstep(.0,.020,seam);
-        crack*=smoothstep(.42,.62,noise3(w*.9+7.));
+        float s=noise3(w*43.),crack=0.;
+        if(own){
+          // cut stone: blocks as long as an arm, set in courses
+          vec2 q=vAt/vec2(1.14,.46); q.x+=.5*mod(floor(q.y),2.); vec2 e=(.5-abs(fract(q)-.5))*vec2(1.14,.46);
+          float gap=min(e.x,e.y)-.0016*(noise(vAt*23.)-.5);
+          crack=1.-smoothstep(.0035,.0085,gap); c*=1.+close*(.15*(hash(floor(q)+vPart*41.)-.5));
+          c*=1.-close*.10*(1.-smoothstep(.0,.05,gap));
+        } else {
+          crack=1.-smoothstep(.0,.013,abs(noise3(w*vec3(1.7,4.1,1.7)+3.)-.5));
+          crack*=smoothstep(.55,.70,noise3(w*.9+7.));
+        }
         c*=1.+close*(.20*(s-.5)-.42*crack);
         // lichen where the rain falls
         float grow=smoothstep(.60,.72,noise3(w*3.3+11.)+.12*(s-.5))*smoothstep(.1,.7,n.y);

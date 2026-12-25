@@ -183,7 +183,8 @@ pub fn stuff(kind: u8, lit: bool, c: Rgb, s: Vec3) -> u8 {
         return mat::METAL;
     }
     if warm && sat > 0.26 && hi < 185.0 && g < 0.86 * r {
-        return mat::WOOD;
+        // nobody turns balls out of wood
+        return if matches!(kind, 1..=4) { mat::CRUST } else { mat::WOOD };
     }
     let big = s.x.max(s.z) > 2.0 && s.y > 1.4 || kind == 6 && s.x > 2.0;
     if sat < 0.21 && hi > 95.0 && hi < 215.0 && big && (kind == 0 || kind == 6) {
@@ -564,8 +565,8 @@ impl Built {
                 for y in [0.25, 0.75] {
                     b.next().cube(v3(x, h * y, 0.), v3(w * 0.9, 0.14, d + 0.05), iron, mat::METAL);
                 }
-                b.next().ball(v3(-s * (w - 0.16), 1.15, d * 0.5 + 0.05), Vec3::ONE * 0.07, GOLD, mat::METAL, 5);
-                b.next().ball(v3(-s * (w - 0.16), 1.15, -d * 0.5 - 0.05), Vec3::ONE * 0.07, GOLD, mat::METAL, 5);
+                b.next().ball(v3(-s * (w - 0.16), 1.15, d * 0.5 + 0.05), Vec3::ONE * 0.07, GOLD, mat::METAL, 14);
+                b.next().ball(v3(-s * (w - 0.16), 1.15, -d * 0.5 - 0.05), Vec3::ONE * 0.07, GOLD, mat::METAL, 14);
                 door_mesh.push(b.upload());
                 made.push(key);
                 made.len() - 1
@@ -703,6 +704,10 @@ enum Small {
     Posy,
     Plate(usize),
     Jar,
+    Goblet,
+    Mug,
+    Dish,
+    Bird,
 }
 fn lay_out(h: &mut Heap) -> Vec<Still> {
     const FLOWERS: [Rgb; 5] = [hex(0xd9737c), hex(0xe8b44c), hex(0xb7a0d0), hex(0xefe6d2), hex(0xe7a3ad)];
@@ -748,6 +753,16 @@ fn lay_out(h: &mut Heap) -> Vec<Still> {
             (Small::Plate(if c == hex(0x7fa356) { 0 } else if c == hex(0x9a5a34) { 1 } else { 2 }), p - Vec3::Y * 0.07)
         } else if k == 6 && is(s, 0.3, 0.34, 0.3) {
             (Small::Jar, p - Vec3::Y * 0.17)
+        } else if k == 12 && is(s, 0.14, 0.24, 0.14) {
+            (Small::Goblet, p - Vec3::Y * 0.12)
+        } else if k == 12 && (is(s, 0.22, 0.3, 0.22) || is(s, 0.2, 0.26, 0.2)) {
+            (Small::Mug, p - Vec3::Y * (s.y * 0.5 - 0.118))
+        } else if k == 12 && is(s, 0.5, 0.05, 0.5) {
+            (Small::Dish, p - Vec3::Y * 0.025)
+        } else if k == 6 && is(s, 1.1, 0.7, 0.8) {
+            (Small::Bird, p - Vec3::Y * 0.35)
+        } else if k == 2 && is(s, 0.26, 0.2, 0.26) && c == hex(0x9a5a34) {
+            (Small::Plate(1), p - Vec3::Y * 0.08)
         } else {
             continue;
         };
@@ -785,6 +800,14 @@ fn lay_out(h: &mut Heap) -> Vec<Still> {
                     b.pop();
                 },
                 Small::Jar => wares::pot(&mut b, 4, 0.19, c, care),
+                Small::Goblet => wares::goblet(&mut b, c, care),
+                Small::Mug => if let Some(m) = wares::held("mug", care) {
+                    b.push(Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * 2.36));
+                    b.append(&m.mesh.verts, &m.mesh.idx);
+                    b.pop();
+                },
+                Small::Dish => wares::dish(&mut b, 0.25, c, care),
+                Small::Bird => wares::bird(&mut b, 1.0, seed, care),
             }
             b.pop();
         }

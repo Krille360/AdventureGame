@@ -388,6 +388,49 @@ pub fn roast(b: &mut Builder, seed: f32, care: Care) {
     b.next().lathe(Vec3::ZERO, &[(0.013, 0.06), (0.011, 0.155), (0.019, 0.168), (0.017, 0.186), (0.0, 0.190)], pick(care, [4, 8, 14]), hex(0xeee2cc), mat::PEEL);
     b.pop();
 }
+/// A goblet on a foot.
+pub fn goblet(b: &mut Builder, c: Rgb, care: Care) {
+    let n = pick(care, [6, 16, 40]);
+    b.next().lathe(Vec3::ZERO, &[(0.0, 0.0), (0.052, 0.0), (0.054, 0.006), (0.040, 0.014), (0.014, 0.026), (0.011, 0.050), (0.020, 0.062), (0.012, 0.074), (0.030, 0.092), (0.056, 0.124), (0.064, 0.170), (0.062, 0.216), (0.058, 0.216), (0.058, 0.186)], n, c, mat::METAL);
+    b.next().lathe(v3(0., 0.186, 0.), &[(0.058, 0.0), (0.0, 0.001)], n, hex(0x6a1f34), mat::GILL);
+}
+/// A plate with a rim.
+pub fn dish(b: &mut Builder, r: f32, c: Rgb, care: Care) {
+    let n = pick(care, [9, 26, 56]);
+    b.next().lathe(Vec3::ZERO, &[(0.0, 0.0), (r * 0.58, 0.0), (r * 0.66, 0.010), (r * 0.98, 0.036), (r, 0.042), (r * 0.98, 0.046), (r * 0.70, 0.024), (r * 0.62, 0.014), (0.0, 0.012)], n, c, mat::GLAZE);
+    if care > 0 {
+        b.next().lathe(Vec3::ZERO, &[(r * 0.955, 0.0445), (r * 0.90, 0.0405)], n, hex(0x5b7fae), mat::GLAZE);
+    }
+}
+/// A whole roast bird, legs up, on its own fat.
+pub fn bird(b: &mut Builder, k: f32, seed: f32, care: Care) {
+    let (n, sides) = (pick(care, [5, 12, 24]), pick(care, [7, 18, 40]));
+    let skin = |t: f32, a: f32| hex(0xb0632c).mix(hex(0x6e3418), (0.5 + 0.5 * (a * 2.0 + t * 7.0 + seed).sin()) * 0.5);
+    let part = |b: &mut Builder, p: Vec3, q: Quat, r: Vec3| {
+        b.push(Mat4::trs(p, q, r));
+        turned(b, &arc(n, |a| (a.sin(), -a.cos())), sides, mat::CRUST, skin, None);
+        b.pop();
+    };
+    let x = v3(1., 0., 0.);
+    part(b, v3(0., 0.20, 0.) * k, Quat::axis(x, 0.10), v3(0.27, 0.205, 0.36) * k);
+    part(b, v3(0., 0.25, 0.15) * k, Quat::ID, v3(0.225, 0.17, 0.22) * k);
+    for s in [-1.0f32, 1.0] {
+        // drumsticks, tied at the ankles
+        part(b, v3(s * 0.205, 0.20, -0.17) * k, Quat::axis(x, -0.55) * Quat::axis(Vec3::Y, s * 0.3), v3(0.105, 0.115, 0.185) * k);
+        let (from, to) = (v3(s * 0.165, 0.28, -0.29) * k, v3(s * 0.055, 0.37, -0.44) * k);
+        b.next().bar(from, to, 0.050 * k, 0.024 * k, pick(care, [4, 8, 18]), hex(0x9a5228), mat::CRUST);
+        b.next().ball(to, Vec3::ONE * 0.034 * k, hex(0xeee2cc), mat::PEEL, pick(care, [3, 6, 12]));
+        part(b, v3(s * 0.265, 0.20, 0.13) * k, Quat::axis(Vec3::Y, -s * 0.5), v3(0.055, 0.08, 0.17) * k);
+    }
+    // greens around it
+    for i in 0..pick(care, [6, 16, 30]) {
+        let a = i as f32 * 2.39996;
+        let at = v3(a.sin() * 0.30, 0.012, a.cos() * 0.40) * k;
+        b.push(Mat4::trs(at, Quat::axis(Vec3::Y, a), Vec3::ONE));
+        leaf(b, Vec3::ZERO, 0.0, 0.17 * k, 0.055 * k, hex(0x5f8f45).lit(0.85 + 0.3 * (a * 3.0).sin().abs()), care.max(1));
+        b.pop();
+    }
+}
 /// An umbrella rolled up tight, lying down.
 fn umbrella(b: &mut Builder, c: Rgb, care: Care) {
     let sides = pick(care, [6, 16, 40]);
