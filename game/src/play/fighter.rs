@@ -1101,7 +1101,14 @@ impl Play {
         f.drop = f.drop.max(f.air);
         // small steps up and down are smoothed so that stairs do not jolt
         let y = if f.air > 0.0 || (y0 - ground).abs() > 0.8 { ground } else { damp(y0, ground, 24.0, dt) };
+        // A narrow kerb can be crossed before stair smoothing catches up.
+        // Plant the feet on its lip immediately, still easing the descent.
         f.pos.y = y + f.air;
+        if f.pos.y < ground {
+            if let Some(top) = self.w.solids.kerb_top(f.pos.x, f.pos.z) {
+                f.pos.y = f.pos.y.max(top);
+            }
+        }
         let speed = f.vel.flat();
         let locked = f.busy();
         let from = f.yaw;

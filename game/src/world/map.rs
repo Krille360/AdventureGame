@@ -363,6 +363,7 @@ const HURDLE: f32 = 1.75;
 /// What stands in the way, sorted into squares so that few have to be asked.
 #[derive(Default)]
 pub struct Solids {
+    pub(super) kerbs: std::collections::HashMap<(i32,i32),Vec<super::kerb::Kerb>>,
     blocks: std::collections::HashMap<(i32, i32), Vec<Block>>,
     decks: std::collections::HashMap<(i32, i32), Vec<Deck>>,
     slabs: std::collections::HashMap<(i32, i32), Vec<Slab>>,
@@ -405,7 +406,9 @@ impl Solids {
     }
     /// Is there a slab here for grass to break its neck on?
     pub fn paved(&self, x: f32, z: f32, m: f32) -> bool {
-        self.slabs.get(&((x / 12.0).floor() as i32, (z / 12.0).floor() as i32)).is_some_and(|l| l.iter().any(|s| s.has(x, z, m)))
+        let cell = ((x / 12.).floor() as i32, (z / 12.).floor() as i32);
+        self.kerbs.get(&cell).is_some_and(|l| l.iter().any(|k| k.supports(x,z))) ||
+        self.slabs.get(&cell).is_some_and(|l| l.iter().any(|s| s.has(x, z, m)))
     }
     /// Takes away everything east of a line, blocks and floors.
     pub fn raze(&mut self, x0: f32) {
@@ -512,8 +515,14 @@ impl Solids {
             p.y + r >= floor && p.y - r <= floor + b.h
         })
     }
+    pub fn kerb_top(&self, x: f32, z: f32) -> Option<f32> {
+        let cell = ((x / 12.).floor() as i32, (z / 12.).floor() as i32);
+        self.kerbs.get(&cell)?.iter().filter(|k| k.supports(x, z))
+            .map(|k| k.top).max_by(f32::total_cmp)
+    }
     pub fn height(&self, x: f32, z: f32) -> f32 {
         let mut h = soil(x, z);
+        if let Some(top) = self.kerb_top(x, z) { h = h.max(top); }
         let cell = ((x / 12.).floor() as i32, (z / 12.).floor() as i32);
         let Some(decks) = self.decks.get(&cell) else { return h };
         for d in decks {

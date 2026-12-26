@@ -582,11 +582,11 @@ fn golem(f: &Frame, name: &str) -> Vec<Clay> {
         let mut c = clay(0.032, m, move |s| {
             // every face a little lighter or darker, and something that grows on top
             let face = ((s.n.x * 7.0).floor() + (s.n.y * 5.0).floor() * 1.7 + (s.n.z * 6.0).floor() * 2.3).sin();
-            let edge = 1.0 + 0.22 * ease(0.98, 1.0, s.open) * 0.0;
+            let edge = 0.86 + 0.24 * ease(0.72, 1.0, s.open);
             if s.n.y > 0.62 && speck(s.p, 5.0) > if rune { -0.12 } else { 0.30 } && tint != moss {
                 return row(moss).lit(1.0 + 0.10 * face);
             }
-            row(tint).lit((1.0 + 0.075 * face) * edge)
+            row(tint).lit((1.0 + 0.095 * face + 0.08 * speck(s.p, 13.)) * edge)
         });
         seat(&mut c);
         let (mid, r) = ((p.lo + p.hi) * 0.5, (p.hi - p.lo) * 0.5);

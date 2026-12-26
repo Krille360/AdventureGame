@@ -133,11 +133,32 @@ void main(){
     // painted ground: broad matt strokes, short ones close by, bare earth where it slopes, and roads whose edges fray
     vec2 p=vPos.xz, bw=vec2(noise(p*1.7),noise(p.yx*1.7+31.))-.5; part=0.; float up0=n.y; float n2=noise(p*.6+vec2(9.,0.)), n1=noise(p*.11), l=length(vPos-uEye);
     bool town=vMat!=8., city=abs(p.x)<158.&&p.y>-276.&&p.y<166.;
-    float d=vCol.a*12.+dot(bw,vec2(.55)), at=0.;
-    if(town){ if(d<0.){ bool alt=n2+n1*.5>.85; at=vMat==18.?0.:1.;
-        c=vMat==16.?(alt?vec3(.737,.788,.784):vec3(.839,.855,.839)):vMat==17.?(alt?vec3(.580,.604,.639):vec3(.663,.678,.702)):vMat==18.?(alt?vec3(.659,.451,.290):vec3(.753,.541,.353)):(alt?vec3(.682,.631,.557):vec3(.761,.714,.635)); } }
-    else if(city){ d+=(n2-.5)*.4; if(d<0.){ at=1.; c=n2+n1*.5>.85?vec3(.682,.631,.557):vec3(.761,.714,.635); } else if(d<1.4) c=vec3(.725,.561,.384); }
-    else { d+=(n2-.5)*.9; if(d<3.) c=d>2.3||n2>.7?vec3(.725,.561,.384):vec3(.804,.651,.451); else if(d<6.5) c=mix(c,vec3(.725,.561,.384),.34*(1.-(d-3.)/3.5)*(.5+n2)); }
+    vec3 soil=c;
+    bool laid=(town||city)&&vMat!=18.;
+    // Keep the paving under the lip of the kerb. Dirt breaks into the
+    // grass over a much wider band, with stones showing through the soil.
+    float grainEdge=noise(p*5.7+bw);
+    float d=vCol.a*12.+dot(bw,vec2(laid?.10:.55)), at=0.;
+    float coverage=1.;
+    if(laid){
+      float feather=clamp(fwidth(d),.045,.24);
+      coverage=1.-smoothstep(-.09-feather,.14+feather,d+.08*(grainEdge-.5));
+      float verge=1.-smoothstep(.10,1.05,d+.64*(n2-.5)+.39*(grainEdge-.5));
+      vec3 loam=mix(vec3(.47,.37,.26),vec3(.69,.58,.40),n2);
+      loam=mix(loam,soil,.42*smoothstep(.35,.68,n1+dot(bw,vec2(.5))));
+      soil=mix(soil,loam,verge);
+      soil*=1.-.26*(1.-smoothstep(.16,.42,d));
+      if(coverage>.001){
+        at=1.;
+        c=vMat==16.?vec3(.80,.83,.81):vMat==17.?vec3(.63,.65,.68):vec3(.74,.69,.61);
+        c*=.93+.09*n2+.048*n1;
+      } else c=soil;
+    } else {
+      float edge=town?0.:2.8;
+      d+=(n2-.5)*.9;
+      vec3 path=mix(vec3(.70,.51,.34),vec3(.81,.66,.46),n2);
+      c=mix(path,c,smoothstep(edge-.44,edge+1.12,d+.27*(grainEdge-.5)));
+    }
     float st=noise(vec2(p.x*.55+p.y*.35,p.y*1.9-p.x*.8)); c*=.965+.07*smoothstep(.54,.58,st)-.05*smoothstep(.76,.8,noise(p*.42+4.));
     float near=1.-smoothstep(9.,30.,l), pale=smoothstep(.62,.8,dot(c,vec3(.333)));
     if(at<.5){
@@ -182,10 +203,15 @@ void main(){
       c+=pale*near*visible(p*26.)*step(.9965,hash(floor(p*26.)))*.28*(1.-uNight*.5);
     } else { // laid stones, each with its own shade
       vec2 q=p*vec2(.88,1.14)+bw*.047; q.x+=.5*mod(floor(q.y),2.); vec2 id=floor(q),f=fract(q)-.5; float far=smoothstep(14.,46.,l),e=max(abs(f.x),abs(f.y));
-      float edge=e+.018*noise(p*8.);
+      vec2 bevelDist=abs(f)-vec2(.385);
+      float corner=length(max(bevelDist,0.))+min(max(bevelDist.x,bevelDist.y),0.)+.385;
+      float edge=mix(corner,e,far)+.029*(noise(p*8.)-.44);
+
       float aa=clamp(max(length(dFdx(p)),length(dFdy(p)))*.80,.022,.13);
       float grout=smoothstep(.455-aa,.455+aa,edge);
       c*=mix(.88+.2*hash(id),1.,far)*mix(1.-.34*grout,.95,far);
+      float moss=smoothstep(.57,.84,n2+.36*(grainEdge-.5));
+      c=mix(c,vec3(.32,.36,.19),moss*grout*(1.-far)*.62);
       if(detail>0.){
         vec2 bevel=sign(f)*smoothstep(vec2(.365),vec2(.48),abs(f));
         n=normalize(n+detail*vec3(bevel.x,0.,bevel.y)*.65*(1.-grout));
@@ -228,7 +254,12 @@ void main(){
       c*=1.+detail*(.16*grit+.18*patch);
       c=mix(c,c*vec3(.69,.78,.85),uWet*smoothstep(.46,.79,n2)*detail);
     }
-    pavement=at*smoothstep(.70,.97,up0);
+    if(laid && at>.5){
+      c=mix(soil,c,coverage);
+      n=normalize(mix(normalize(vNorm),n,coverage));
+      inset=mix(1.,inset,coverage);
+    }
+    pavement=at*coverage*smoothstep(.70,.97,up0);
     if(at<.5 && l<48. && (city||town?d>.5:d>3.)){
       float sod=noise(p*2.7)*.29+n2*.46+n1*.25;
       float turf=smoothstep(.02,.12,c.g-c.r)*(1.-smoothstep(24.,48.,l));
@@ -242,6 +273,16 @@ void main(){
     float film=mix(.38,.95,smoothstep(.17,.72,n2+.16*n1));
     gloss=uWet*mix(.19,film,pavement);
     c*=mix(vec3(1.),vec3(.31,.41,.61),uWet*pavement);
+    // WATER is -2.5 m. Fine ripples and a darker tide mark on exposed sand.
+    if(vMat==8. && vPos.y < -1.35){
+      float height=vPos.y+2.5;
+      float wet=1.-smoothstep(.04,.69,height+.24*bw.x+.08*(grainEdge-.5));
+      float sand=1.-smoothstep(.45,1.13,height);
+      float ribs=sin(dot(p,vec2(11.,23.))+5.*n2+1.8*st);
+      c*=mix(vec3(1.),vec3(.62,.69,.74),wet);
+      c*=1.+sand*near*(.09*ribs*visible(p*5.)+.19*(grainEdge-.5));
+      gloss=max(gloss,.51*wet);
+    }
   } else if(vMat==9.){
     if(close<1.) c*=mix(.94+.10*noise(vec2(vPos.y*9.+vPos.x*2.,vPos.z*2.+vPos.x*7.)),1.,close);
     if(close>0.){
@@ -335,6 +376,9 @@ void main(){
     // rows of rounded scales, every other row shifted by half
     vec2 q=vec2(vUv.x*5.2,vUv.y*4.2); float w=max(fwidth(q.x),fwidth(q.y)), k=1.-smoothstep(.12,.45,w);
     float r=floor(q.y); q.x+=mod(r,2.)*.5; vec2 f=vec2(fract(q.x)-.5,fract(q.y)); float e=length(vec2(f.x*1.05,f.y-.10));
+    float ridge=1.-smoothstep(.015,.095,abs(e-.62));
+    c+=k*ridge*vec3(.092,.069,.035);
+    gloss+=k*(.08+.14*ridge);
     c*=1.+k*(.10*(f.y-.4)-.34*smoothstep(.70-.08,.70,e)+.10*(noise(vec2(floor(q.x),r)*1.7)-.5));
   }
   else if(vMat==24.){ c*=1.+(noise(vPos.xy*3.)-.5)*.05; }
@@ -438,7 +482,9 @@ void main(){
       float motif=1.-smoothstep(.016,.052,abs(diamond-.46));
       motif+=1.-smoothstep(.04,.12,diamond);
       c+=detail*visible(loom*2.)*motif*(.10*c+vec3(.018,.012,.007));
-      gloss=.055*detail;
+      float rib=sin(6.283*(thread.x+thread.y)*.5)*visible(thread*.5);
+      c*=1.+detail*.048*rib;
+      gloss=detail*(.064+.026*rib);
       if(border){
         // A scalloped double border with pendant diamonds. Derivatives
         // fade fine stitches before they can shimmer in a walking shot.
@@ -559,6 +605,13 @@ void main(){
   // on snow and other pale things the shade is greyer, or it looks painted blue
   vec3 dusk=mix(uShade,vec3(dot(uShade,vec3(.3,.5,.2))),.55*smoothstep(.62,.88,min(c.r,min(c.g,c.b))));
   vec3 amb=mix(dusk*.92,mix(dusk,uSkyTop,.25)+.06,up);
+  // Strong sunshine deepens outdoor shade. Keep a little sky blue in it.
+  float clearDay=(1.-uNight)*(1.-uMoon)*smoothstep(.18,.70,uSun.y)
+                *(1.-smoothstep(.08,.75,max(uCloud,uRain)));
+  if(uShow.w>0.){
+    float grey=dot(amb,vec3(.2126,.7152,.0722));
+    amb=mix(amb,.78*mix(amb,vec3(grey),.32),clearDay);
+  }
   vec3 sun=uSunCol;
   vec3 light=mix(amb,sun,sh);
   if(uLighting>1.5){

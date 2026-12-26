@@ -174,6 +174,10 @@ pub fn sew(model: &mut Model, body: &Body, look: &Look, fine: f32) {
         mat::METAL,
         6,
     );
+    let pin = crate::world::built::frontier::model(include_bytes!("../../assets/sunpin.mesh"), None);
+    b.push(Mat4::trs(centre, Quat::ID, Vec3::ONE * scale));
+    b.append(&pin.verts, &pin.idx);
+    b.pop();
     let base = model.verts.len() as u32;
     model.verts.extend(b.verts.into_iter().map(|v| {
         let (bones, weights) = body.weights(v.pos);

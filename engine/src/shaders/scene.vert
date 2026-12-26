@@ -39,14 +39,14 @@ void main(){
   vec4 p=m*vec4(aPos,1.); vNorm=mat3(m)*aNorm.xyz;
   // Face coordinates are in a 170 mm square. Keep the silhouette and
   // painted features registered, adding relief along the skull's forward axis.
-  if(uSurfaces>4.5 && vMat==1. && all(lessThan(abs(aUv-.5),vec2(.5)))){
+  if(uSurfaces>0.5 && vMat==1. && all(lessThan(abs(aUv-.5),vec2(.5)))){
     vec2 q=vec2(abs(aUv.x-.5),aUv.y-.5)*170.;
     vec2 cheek=(q-vec2(36.,37.))/vec2(19.,14.);
     vec2 socket=(q-vec2(33.,19.))/vec2(18.,12.);
     vec2 nose=(q-vec2(0.,35.))/vec2(8.,17.);
     float relief=1.65*exp(-dot(cheek,cheek))-1.35*exp(-dot(socket,socket))
                  +2.15*exp(-dot(nose,nose));
-    p.xyz+=mat3(m)[2]*relief*(uSurfaces-4.)*.001;
+    p.xyz+=mat3(m)[2]*relief*clamp(.24*uSurfaces,.35,1.6)*.001;
   }
   // Only palm, phalanges and thumb can contact the handle. Apply after
   // blending bones so transitional poses and shadow meshes use the same limit.

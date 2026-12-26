@@ -112,6 +112,12 @@ fn detail(b: &mut Builder, item: Detail, seed: f32, fine: bool) {
                 let angle = if side { PI * (0.5 + j as f32) } else { 0. };
                 b.push(Mat4::trs(Vec3::ZERO, Quat::axis(Vec3::Y, angle), Vec3::ONE));
                 let at = |x, y, z| v3(x, y, d + z);
+                if large || seed.abs() as usize % 3 == 0 {
+                    let arch = super::built::frontier::model(include_bytes!("../../assets/tracery.mesh"), None);
+                    b.push(Mat4::trs(at(0.,0.,0.067), Quat::ID, v3(w/0.55,h/0.56,1.)));
+                    b.append(&arch.verts, &arch.idx);
+                    b.pop();
+                }
                 b.cube(at(0., h, 0.06), v3(2. * w + 0.26, 0.13, 0.39), dark, mat::WOOD);
                 b.cube(at(0., h + 0.073, 0.115), v3(2. * w + 0.32, 0.065, 0.42), enamel, mat::WOOD);
                 b.cube(at(0., -h, 0.06), v3(2. * w + 0.24, 0.105, 0.43), oak, mat::WOOD);
@@ -239,6 +245,10 @@ fn detail(b: &mut Builder, item: Detail, seed: f32, fine: bool) {
             }
         }
         Door => {
+            let ring = super::built::frontier::model(include_bytes!("../../assets/knocker.mesh"), None);
+            b.push(Mat4::trs(v3(0.42,0.28,0.065),Quat::ID,Vec3::ONE));
+            b.append(&ring.verts, &ring.idx);
+            b.pop();
             for y in [-1.19, 0., 1.19] {
                 b.cube(v3(0., y, 0.055), v3(1.48, 0.097, 0.067), dark, mat::WOOD);
                 b.cube(v3(-0.49, y, 0.098), v3(0.52, 0.075, 0.04), brass, mat::METAL);

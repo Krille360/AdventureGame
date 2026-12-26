@@ -32,7 +32,7 @@ def rod(a,b,r,t,c,m,n=7):
         face([a+r*v,a+r*w,b+t*w,b+t*v],c,m)
     face([b+t*v for v in d],c,m)
     face([a+r*v for v in reversed(d)],c,m)
-def save(name,offset):
+def save(name,offset,pivot=0):
     mesh=bpy.data.meshes.new(name)
     mesh.from_pydata(vertices,[],faces)
     mesh.update()
@@ -54,7 +54,7 @@ def save(name,offset):
             f.write(bytes([m,c>>16,c>>8&255,c&255]))
             for v in tri.vertices:
                 x,y,z=mesh.vertices[v].co
-                f.write(struct.pack('<3h',round(x*1000),round(z*1000),round(-y*1000)))
+                f.write(struct.pack('<3h',round(x*1000),round((z-pivot)*1000),round(-y*1000)))
     vertices.clear(); faces.clear(); colors.clear()
 
 # Pavilion in eight bays with a two-metre opening, folded valance and ridge cap.
@@ -80,44 +80,11 @@ for i in range(16):
 rod((0,4.84,0),(0,5.48,0),.32,.01,honey,bronze)
 save('pavilion',0)
 
-# Buttressed emergent tree. Two meshes share the same crown silhouette.
-for near in (False,True):
-    rng.seed(991)
-    def crown(origin,r):
-        for i in range(7):
-            a,b=i*tau/7,(i+1)*tau/7
-            p=origin+ring(a,r)
-            q=origin+ring(b,r)
-            face([p,q,origin+up*r*.48],0x829576,leaf)
-            face([q,p,origin-up*r*.38],0x475f55,leaf)
-    rod((0,-.8,0),(0,10,0),.52,.31,bark,wood)
-    for i in range(7):
-        a=i*2.4
-        d=ring(a,1)
-        tip=d*(2.65-i*.23)+up*(8.1+i*.93)
-        rod(up*(5+i*.67),tip,.28,.09,0x765040,wood,5)
-        crown(tip,2.35)
-        if not near: continue
-        for sign in (-1,1):
-            crown(tip+ring(a+sign,1.45)+up*rng.random(),1.42)
-        rod(d*1.24-up*.35,up*2.55,.16,.28,bark,wood,5)
-        # Hanging lianas, orchids and an understory of curved lanceolate leaves
-        last=tip
-        for j in range(1,8):
-            p=tip+ring(j*.85+a,.32)-up*j*(.68+.12*(i%3))
-            rod(last,p,.035,.027,0x44643a,wood,4)
-            last=p
-        base=d*(1.15+.75*(i%3))
-        for k in range(9):
-            u=ring(k*2.4,1)
-            w=ring(k*2.4+1.57,.18)
-            mid=base+u*.44+up*(.46+.16*(k%4))
-            end=base+u*1.02+up*(.25+.17*(k%4))
-            for side in (-1,1):
-                face([base,mid+w*side,end,mid][::side],0x769650 if side==1 else 0x518450,leaf)
-        for k in range(5):
-            rod(base+up*.7,base+up*.88+ring(k*tau/5,.16),.024,.055,0xec6e67,2,4)
-    save('rainforest' if near else 'canopy',15 if near else 30)
+# Other forests, the world tree and the city kit use this same binary format.
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sylvanor
+sylvanor.build(save, face, rod, ring)
 
 # Ruined octagonal pillar with a stepped foot and a missing section at its crown.
 for y,h,r,t,c in [(-1,.16,1,.95,0x515362),(.16,.42,.85,.82,0x948c86),(.42,.56,.75,.66,0x5e5960),(.56,2.3,.62,.56,0x87837f),(2.3,2.48,.61,.6,honey)]:
@@ -129,5 +96,94 @@ for i in range(8):
     face([top(a),top(b),up*3.23],0x617445,stone)
     rod(ring(a,.59)+up*.57,ring(a,.54)+up*2.3,.071,.061,0xb1a497,stone,5)
 save('ruin',43)
+# Folded leaf sprays. Neutral values take the biome dye on the GPU.
+for i in range(7):
+    a=i*2.4
+    foot=up*(i*.041)
+    tip=foot+ring(a,.22-.012*i)+up*(.115+.013*i)
+    ridge=foot.lerp(tip,.53)+up*.044
+    for s,c in [(1,0x899277),(-1,0xa9ad88)]:
+        edge=ridge+ring(a+s*tau/4,.061)-up*.038
+        face([foot,edge,ridge],0x686f59,leaf)
+        face([ridge,edge,tip],c,leaf)
+    if i<6:
+        face([foot,foot+ring(a,.014),up*((i+1)*.041)],0x615842,leaf)
+save('spray',46)
+
+# Bent awns, each pair of seeds points further up towards the tip.
+def stem(t): return Vector((.13*t*t,.54*t,.043*t))
+for i in range(3):
+    a,b=stem(i/3),stem((i+1)/3)
+    face([a+ring(1,.007),a-ring(1,.007),b-ring(1,.005),b+ring(1,.005)],0x8e8952,leaf)
+for i in range(8):
+    a=stem(.76+i*.031)
+    d=ring(i*2.4,.026-.001*i)
+    tip=a+d+up*.068
+    w=ring(i*2.4+1.57,.013)
+    face([a,a+d+w+up*.026,tip,a+d-w+up*.026],0xd4ac62 if i%2 else 0xb7a262,leaf)
+save('awns',47)
+
+# A pointed arch with paired lancets and a quatrefoil in the spandrel.
+def xy(x,y,z=0): return Vector((x,y,z))
+def hoop(x,y,z,r,w,n,c):
+    def point(i): return xy(x+r*cos(tau*i/n),y+r*sin(tau*i/n),z)
+    for i in range(n):
+        rod(point(i),point(i+1),w,w,c,bronze,5)
+for s in [-1,1]:
+    def arch(t): return xy(s*(.48-.48*t*t),-.44+.9*t)
+    for j in range(5):
+        rod(arch(j/5),arch((j+1)/5),.028,.028,0x59372c,wood,5)
+    if s>0: rod(xy(0,-.52),xy(0,.15),.018,.018,0x573736,wood,5)
+    rod(xy(s*.48,-.31),xy(0,.14),.014,.014,0x885029,bronze,5)
+for i in range(4):
+    hoop(.075*sin(i*tau/4),.165+.075*cos(i*tau/4),.022,.066,.012,8,honey)
+save('tracery',49)
+
+# Cast bronze lift ring with a hammered shield backplate.
+for r,t,a,b,c in [(.148,.126,0,.033,0x48302a),(.128,.102,.033,.049,honey),(.1,.065,.049,.075,0x875133)]:
+    rod(xy(0,0,a),xy(0,0,b),r,t,c,bronze,8)
+hoop(0,-.121,.097,.127,.022,16,0xd18d42)
+rod(xy(0,0,.061),xy(0,0,.145),.052,.036,0xe5a44c,bronze)
+save('knocker',51)
+
+# Eight pointed foliate setting around the garment's coloured stone.
+for i in range(8):
+    a=i*tau/8
+    def jewel(r,z,t=0): return xy(sin(a+t)*r,cos(a+t)*r*1.25,z)
+    root=jewel(.019,.007)
+    tip=jewel(.044 if i%2==0 else .034,.008)
+    ridge=jewel(.029,.015)
+    for s,c in [(1,0xffdb83),(-1,0xb66a32)]:
+        side=jewel(.028,.008,s*.25)
+        face([root,side,ridge],c,bronze)
+        face([ridge,side,tip],c,bronze)
+save('sunpin',52)
+
+# Paired fan-shaped cheek fins, in the dragon's head space.
+for s in [-1,1]:
+    root=xy(.26*s,.08,.04)
+    for i in range(5):
+        tip=xy(s*(.58+.21*sin(i*.75)),.55-.172*i,-.56+.04*i)
+        rod(root,tip,.052,.007,0xdba866,bronze,6)
+        if i:
+            mid=root.lerp((last+tip)*.5,.77)+xy(.04*s,0)
+            face([root,last,mid],0x763344,cloth)
+            face([root,mid,tip],0xb94f36,cloth)
+        last=tip
+save('frill',54)
+
+# Water-worn beach flint. The lower ring sinks into sloping sand.
+for i in range(8):
+    def pebble(j):
+        a=j*tau/8
+        edge=xy(.15*sin(a),.018*cos(3*a),.095*cos(a))
+        return (edge-up*.098, edge+up*.028, edge*.69+up*.076)
+    a,b,c=pebble(i)
+    d,e,f=pebble(i+1)
+    face([a,d,e,b],0x575250,35)
+    face([b,e,f,c],0x888684,35)
+    face([c,f,xy(.016,.093)],0xa69f94,35)
+save('flint',56)
+
 if '--' in sys.argv:
     bpy.ops.wm.save_as_mainfile(filepath=str(Path(sys.argv[-1]).resolve()))

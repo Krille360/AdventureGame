@@ -9,7 +9,7 @@ uniform float uWater, uRain;
 uniform vec4 uWakes[6];
 in float vSwell;
 void main(){
-  float depth=max(0.,vCol.r*6.+vSwell);
+  float depth=max(0.,(vCol.r-vCol.g)*6.+vSwell);
   vec2 p=vPos.xz;
   float t=uTime, d=length(vPos-uEye);
   float near=1.-smoothstep(15.,70.+uWater*22.,d);
@@ -20,6 +20,8 @@ void main(){
     slope+=vec2(.085,.044)*cos(dot(p,vec2(1.7,.86))-t*1.72+b*1.4);
     slope+=vec2(-.024,.058)*cos(dot(p,vec2(-1.3,3.2))-t*2.15+a*1.3);
   }
+  float chop=sin(dot(p,vec2(5.1,-3.3))+2.7*a+t*2.35);
+  slope+=near*vec2(.043,-.027)*chop;
   float rings=0.;
   if(uWater>1.5&&near>0.){
     vec2 ripple=vec2(noise(p*4.+vec2(t*.72,t*.18)),noise(p*6.-t*.62));
@@ -46,7 +48,9 @@ void main(){
   vec3 v=normalize(uEye-vPos), n=normalize(vec3(slope.x,1.,slope.y));
   vec3 reflection=reflect(-v,n);
   float fr=pow(1.-clamp(mix(v.y,dot(n,v),near),0.,1.),4.);
-  vec3 c=mix(vec3(.32,.76,.70),vec3(.055,.242,.395),1.-exp(-.65*depth));
+  vec3 shoal=mix(vec3(.61,.78,.64),vec3(.09,.62,.62),smoothstep(.0,1.42,depth));
+  vec3 c=mix(shoal,vec3(.032,.19,.34),1.-exp(-.49*depth));
+  c+=vec3(.02,.07,.07)*(a-b)*near;
   float caustic=1.-smoothstep(.012,.065,abs(a-b));
   if(uWater>2.5) caustic+=.7*(1.-smoothstep(.01,.07,abs(noise(p*2.8+t*.3)-a)));
   c+=vec3(.17,.24,.21)*caustic*near*exp(-depth*.64);
@@ -55,9 +59,19 @@ void main(){
   float fade=1.-smoothstep(48.,190.,d);
   reflection=normalize(mix(reflect(-v,vec3(0.,1.,0.)),reflection,fade));
   c=mix(c,sky(reflection),.13+.73*fr);
-  float wave=noise(p*2.2+t*.4)+.44*sin(9.*depth-t*2.+3.*a);
-  float foam=1.-smoothstep(.06,.48,depth+(wave-.5)*.34);
-  if(uWater>1.5) foam+=.38*(1.-smoothstep(.015,.072,abs(depth-.54-.19*wave)))*near;
+  // Incoming broken wave fronts follow bottom contours, even in coves.
+  float wave=noise(p*2.2+t*.4)+.44*sin(9.*depth+t*2.+3.*a);
+  float surge=.16+.096*sin(1.63*t+3.*a)+.064*(b-.5);
+  float fringe=depth-surge+.093*(wave-.5);
+  float foam=1.-smoothstep(.012,.105,abs(fringe));
+  foam+=.39*(1.-smoothstep(.015,.19,depth));
+  if(near>0. && depth<1.6){
+    float lace=noise(p*8.6+vec2(b,a)*2.+t*.37);
+    float run=abs(fract(depth*1.35+t*.28+a*.34+.13*lace)-.5);
+    float breaker=1.-smoothstep(.016,.11,run);
+    foam*=mix(1.,.34+.91*smoothstep(.19,.75,lace),near);
+    foam+=near*breaker*smoothstep(.24,.62,lace)*(1.-smoothstep(.28,1.6,depth))*.7;
+  }
   if(uWater>2.5 && near>0.){
     // Translucent crests catch the sun above the darker troughs.
     float crest=smoothstep(.04,.21,vSwell);
@@ -69,6 +83,6 @@ void main(){
   float sun=clamp(dot(reflection,uSun),0.,1.);
   c+=uSunCol*(.21*pow(sun,40.)+1.15*pow(sun,450.))*(1.-uNight)*(1.-.7*uCloud);
   c=mix(c,uSkyLow,1.-exp(-pow(d*uFog,1.6)));
-  oCol=vec4(c,min(1.,mix(.54,.96,smoothstep(0.,2.4,depth))+foam*.26+.26*fr));
+  oCol=vec4(c,min(1.,mix(.22,.97,1.-exp(-1.3*depth))+foam*.56+.26*fr));
   oNorm=vec4(n*.5+.5,.31);
 }

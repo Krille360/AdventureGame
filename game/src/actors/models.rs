@@ -403,6 +403,16 @@ impl Model {
                         }));
                         tri.extend(s.idx.iter().map(|i| i + base));
                     }
+                    if self.name == "dragon" {
+                        let head = self.bone("head").unwrap();
+                        let fins = crate::world::built::frontier::model(include_bytes!("../../assets/frill.mesh"), None);
+                        let base = v.len() as u32;
+                        v.extend(fins.verts.into_iter().map(|mut v| {
+                            v.pos += self.world[head];
+                            SkinVert { v, bones: [head as u8; 4], weights: [255,0,0,0], uv: [-9.;2] }
+                        }));
+                        tri.extend(fins.idx.into_iter().map(|i| i + base));
+                    }
                     if std::env::var("COUNT").is_ok() {
                         eprintln!("{} has {} triangles", self.name, tri.len() / 3);
                     }

@@ -1,5 +1,6 @@
 pub mod built;
 mod joinery;
+mod kerb;
 pub use lore::lands as data;
 pub mod flora;
 pub mod ground;

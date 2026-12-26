@@ -27,6 +27,21 @@ pub const BOULDER: f32 = 0.6;
 /// Leaves scattered over a few balls. Each leaf is lit as if it were the ball, which gives soft, whole crowns.
 /// With `fine` there are more of them, smaller, each with a point and a fold along the middle.
 fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f32, fine: bool, r: &mut Rng) {
+    // Let long shoots break up the outline of the clipped leaf masses.
+    if leaves >= 300 {
+        let shoot = super::built::frontier::model(include_bytes!("../../assets/spray.mesh"), None);
+        for &[x,y,z,radius] in balls {
+            for i in 0..if fine { 9 } else { 5 } {
+                let yaw = i as f32 * 2.4 + x * 3.7 + z;
+                let u = (0.32 + 0.19 * (i % 4) as f32).min(0.94);
+                let d = Vec3::heading(yaw) * (1.-u*u).sqrt() + Vec3::Y * (flat*u);
+                let rot = Quat::axis(Vec3::Y,yaw) * Quat::axis(v3(1.,0.,0.),1.1-u);
+                b.push(Mat4::trs(v3(x,y,z) + d*(radius*0.86), rot, Vec3::ONE * radius * 0.9));
+                b.append(&shoot.verts,&shoot.idx);
+                b.pop();
+            }
+        }
+    }
     let total: f32 = balls.iter().map(|q| q[3] * q[3]).sum();
     let (leaves, size) = if fine { (leaves * 13 / 5, size * 0.66) } else { (leaves, size) };
     b.next();
@@ -49,7 +64,7 @@ fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f3
             let s = size * r.range(0.75, 1.25);
             // deep inside the crown it is darker
             let inside = if fine { 0.90 + 0.12 * ease(0.74, 1.0, ((p - c).len() / q[3]).min(1.0)) } else { 1.0 };
-            let tone = Rgb(128, 128, 128).lit((0.80 + 0.26 * (u * 0.5 + 0.5) + r.range(-0.07, 0.07)) * inside);
+            let tone = Rgb(134, 132, 118).lit((0.69 + 0.43 * (u * 0.5 + 0.5) + r.range(-0.07, 0.07)) * inside);
             let vein = (n * 0.72 + tilt * 0.28).norm();
             let i = b.verts.len() as u32;
             if fine {
@@ -98,12 +113,6 @@ pub fn shrub(b: &mut Builder, r: Vec3, c: Rgb, seed: f32) {
     b.push(Mat4::trs(Vec3::ZERO, Quat::ID, r));
     b.append(&one.verts, &one.idx);
     b.pop();
-}
-/// The crown of the tree that a whole city lives under.
-pub fn great_crown(b: &mut Builder) {
-    let at = b.verts.len();
-    crown(b, &[[0., 34., 0., 9.5], [10., 29., 3., 7.5], [-9., 30., -4., 8.], [2., 28., -11., 7.5], [-3., 28., 11., 7.5], [8., 26., -8., 5.5], [-9., 25., 8., 5.5]], 4200, 1.15, 0.9, false, &mut Rng::new(77));
-    paint(&mut b.verts[at..], hex(0x7cc4a8));
 }
 /// A trunk that stands on its roots: they run out from it as ridges, and the bark is furrowed all the way up.
 fn trunk(b: &mut Builder, h: f32, r: f32, c: Rgb, care: usize, seed: f32) {
@@ -182,12 +191,11 @@ fn shape(k: Kind, care: usize) -> Builder {
     let q = |n: usize| if near { n } else { n / 14 };
     let s = |v: f32| if near { v } else { v * 3.0 };
     match k {
-        Kind::Broad => {
-            let l = [[0., 4.6, 0., 1.75], [1.25, 3.9, 0.3, 1.25], [-1.1, 4.0, -0.5, 1.3], [0.2, 3.8, -1.25, 1.15], [-0.3, 3.7, 1.2, 1.15], [0.6, 5.4, -0.3, 1.0]];
-            trunk(&mut b, 3.9, 0.29, hex(0x7a5a48), care, 0.4);
-            branches(&mut b, 2.1, 0.29, &l, hex(0x7a5a48), care, &mut r);
-            crown(&mut b, &l, q(2300), s(0.165), 0.92, fine, &mut r);
-        }
+        Kind::Broad => return super::built::frontier::model(match care {
+            0 => include_bytes!("../../assets/oak_far.mesh"),
+            1 => include_bytes!("../../assets/oak.mesh"),
+            _ => include_bytes!("../../assets/oak_close.mesh"),
+        }, None),
         Kind::Glowcap => {
             for (x, z, h, w) in [(0.0, 0.0, 0.30, 0.17), (0.16, 0.08, 0.20, 0.11), (-0.12, 0.12, 0.15, 0.09)] {
                 b.next().bar(v3(x, 0., z), v3(x, h, z), 0.035, 0.025, [6, 8, 18][care], hex(0xe6e2ea), mat::PLAIN);
@@ -195,6 +203,10 @@ fn shape(k: Kind, care: usize) -> Builder {
             }
         }
         Kind::Pine => {
+            if near {
+                let boughs = super::built::frontier::model(include_bytes!("../../assets/pine_sprigs.mesh"), None);
+                b.append(&boughs.verts, &boughs.idx);
+            }
             trunk(&mut b, 5.4, 0.25, hex(0x674a40), care, 1.9);
             // boughs in storeys
             let n = [4, 7, 11][care];
@@ -238,12 +250,16 @@ fn shape(k: Kind, care: usize) -> Builder {
                 }
             }
         }
-        Kind::Silver => return super::built::frontier::model(if near {
-            include_bytes!("../../assets/rainforest.mesh")
-        } else {
-            include_bytes!("../../assets/canopy.mesh")
-        },None),
+        Kind::Silver => return super::built::frontier::model(match care {
+            0 => include_bytes!("../../assets/canopy.mesh"),
+            1 => include_bytes!("../../assets/rainforest.mesh"),
+            _ => include_bytes!("../../assets/rainforest_close.mesh"),
+        }, None),
         Kind::Acacia => {
+            if near {
+                let forks = super::built::frontier::model(include_bytes!("../../assets/acacia_forks.mesh"), None);
+                b.append(&forks.verts, &forks.idx);
+            }
             let l = [[0., 4.9, 0., 1.9], [1.7, 4.7, 0.4, 1.4], [-1.6, 4.75, -0.5, 1.5], [0.3, 4.7, -1.6, 1.3], [-0.4, 4.75, 1.6, 1.3]];
             trunk(&mut b, 4.8, 0.25, hex(0x7a5540), care, 4.1);
             branches(&mut b, 2.9, 0.26, &l, hex(0x7a5540), care, &mut r);
@@ -284,6 +300,10 @@ fn shape(k: Kind, care: usize) -> Builder {
 /// A tuft of grass, or a flower.
 fn tuft(flower: bool, ultra: bool) -> Builder {
     let mut b = Builder::new();
+    if !flower {
+        let seed = super::built::frontier::model(include_bytes!("../../assets/awns.mesh"), None);
+        b.append(&seed.verts, &seed.idx);
+    }
     let mut r = Rng::new(77);
     let n = if flower { 3 } else if ultra { 13 } else { 9 };
     for i in 0..n {
@@ -291,7 +311,7 @@ fn tuft(flower: bool, ultra: bool) -> Builder {
         let d = r.range(0.02, 0.20);
         let o = v3(a.sin() * d, 0., a.cos() * d);
         let h = r.range(0.24, 0.48) * if flower { 0.85 } else { 1.0 };
-        let lean = v3(a.sin(), 0., a.cos()) * r.range(0.04, 0.16);
+        let lean = v3(a.sin(), 0., a.cos()) * r.range(0.055, 0.22);
         let side = v3(a.cos(), 0., -a.sin()) * if flower { 0.010 } else { 0.021 };
         let i0 = b.verts.len() as u32;
         let green = |k: f32| if flower { hex(0x6a9a4a).lit(k) } else { Rgb(128, 128, 128).lit(k) };
@@ -315,7 +335,7 @@ fn tuft(flower: bool, ultra: bool) -> Builder {
             continue;
         }
         let stem = if flower { mat::CLOTH } else { mat::LEAVES };
-        for (p, k) in [(o - side, 0.80), (o + side, 0.80), (o + lean * 0.4 - side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean * 0.4 + side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean + v3(0., h, 0.), 1.16)] {
+        for (p, k) in [(o - side, 0.63), (o + side, 0.63), (o + lean * 0.4 - side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean * 0.4 + side * 0.8 + v3(0., h * 0.55, 0.), 1.0), (o + lean + v3(0., h, 0.), 1.16)] {
             let normal = (Vec3::Y - lean * (k * 2.7) + (p - o) * 0.45).norm();
             b.verts.push(vert(p, normal, green(k), stem, 0));
         }
@@ -405,11 +425,12 @@ pub struct Flora {
     grass: gl::Mesh,
     meadow: gl::Mesh,
     flower: gl::Mesh,
+    flint: gl::Mesh,
     tiles: HashMap<(i32, i32), Vec<Plant>>,
-    lawn: HashMap<(i32, i32), [Vec<Inst>; 2]>,
+    lawn: HashMap<(i32, i32), [Vec<Inst>; 3]>,
     batches: Vec<[Vec<Inst>; 3]>,
-    blades: [Vec<Inst>; 2],
-    patches: [Vec<Cluster>; 2],
+    blades: [Vec<Inst>; 3],
+    patches: [Vec<Cluster>; 3],
     prepared: Option<(Vec3, [u8; 2], f32)>,
     city: Vec<[f32; 2]>,
     pub reach: f32,
@@ -450,6 +471,7 @@ impl Flora {
             grass: up(tuft(false,false)),
             meadow: up(tuft(false,true)),
             flower: up(tuft(true,false)),
+            flint: up(super::built::frontier::model(include_bytes!("../../assets/flint.mesh"),None)),
             tiles: HashMap::new(),
             lawn: HashMap::new(),
             batches: (0..KINDS.len()).map(|_| Default::default()).collect(),
@@ -575,14 +597,34 @@ impl Flora {
         }
         o
     }
-    fn lawn(&self, i: i32, j: i32, solids: &Solids) -> [Vec<Inst>; 2] {
+    fn lawn(quality: u8, i: i32, j: i32, solids: &Solids) -> [Vec<Inst>; 3] {
         let mut r = Rng::new((i as u32).wrapping_mul(73_856_093) ^ (j as u32).wrapping_mul(19_349_663));
-        let mut o = [Vec::new(), Vec::new()];
-        for n in 0..if self.quality >= 6 { 148 } else { 110 } {
+        let mut o: [Vec<Inst>; 3] = Default::default();
+        // Decorative shingle has its own random stream and never changes
+        // harvest indices or the distribution of flowers.
+        let mut shingle = r.clone();
+        let coast = (i as f32 * PATCH).hypot(j as f32 * PATCH) > 1480.;
+        for n in 0..if quality >= 6 { 148 } else { 110 } {
             let (x, z) = ((i as f32 + r.f()) * PATCH, (j as f32 + r.f()) * PATCH);
             let (dx, dz) = (x as f64, z as f64);
             let h = soil64(dx, dz);
             let city = in_city(x, z, 3.0);
+            if coast && n % 6 == 0 && (WATER as f64 - 0.4..0.6).contains(&h)
+                && (-12.0..5.0).contains(&shore(dx,dz)) && !solids.paved(x,z,0.3) {
+                let palette = [0x6a6566, 0x948170, 0xc0ad98, 0x575964];
+                let colour = hex(palette[(n / 6) % palette.len()]);
+                let count = if noise(dx*0.21,dz*0.21)>0.58 { 5 } else { 1 };
+                for k in 0..count {
+                    let x = x + shingle.range(-0.49,0.49);
+                    let z = z + shingle.range(-0.49,0.49);
+                    o[2].push(Inst {
+                        pos: v3(x,soil(x,z),z),
+                        scale: shingle.range(0.52,1.67)/(1.+0.34*k as f32),
+                        yaw: shingle.f()*TAU,
+                        tint: tint(colour),
+                    });
+                }
+            }
             // no grass on stone, on roads, on sand or under water
             if h < WATER as f64 + 0.9 || h > 30.0 || (if city { street(x, z) < 0.5 } else { road(dx, dz) < 3.6 }) || solids.blocked(x, z, 0.12) || solids.paved(x, z, 0.16) {
                 continue;
@@ -607,7 +649,8 @@ impl Flora {
                 let c = hex([0xf4eee2, 0xe88aa0, 0xf2c94e, 0xb59be0, 0x8ab4e8][(bloom * 40.0) as usize % 5]);
                 o[1].push(Inst { pos: v3(x, h as f32, z), scale: r.range(0.8, 1.2), yaw: r.f() * TAU, tint: [c.0, c.1, c.2, 0] });
             } else if thick + 0.13 > r.f() * 0.55 {
-                let c = c.mix(hex(0xa6b553), bloom * 0.18).lit(0.94 + thick * 0.17);
+                let c = c.mix(hex(0xdfb865), ease(0.52, 0.86, bloom) * 0.31)
+                    .lit(0.87 + thick * 0.23 + 0.1 * noise(dx*1.7,dz*1.7) as f32);
                 o[0].push(Inst { pos: v3(x, h as f32 - 0.02, z), scale: r.range(0.75, 1.25) * (0.7 + thick * 0.6), yaw: r.f() * TAU, tint: [c.0, c.1, c.2, 0] });
             }
         }
@@ -661,7 +704,7 @@ impl Flora {
                         continue;
                     }
                     left -= 1;
-                    let g = self.lawn(i, j, solids);
+                    let g = Self::lawn(self.quality, i, j, solids);
                     self.lawn.insert((i, j), g);
                 }
             }
@@ -691,8 +734,7 @@ impl Flora {
         for i in f(p.x) - r..=f(p.x) + r {
             for j in f(p.z) - r..=f(p.z) + r {
                 let Some(g) = self.lawn.get(&(i,j)) else { continue };
-                l[0].extend_from_slice(&g[0]);
-                l[1].extend_from_slice(&g[1]);
+                for (out, patch) in l.iter_mut().zip(g) { out.extend_from_slice(patch); }
             }
         }
         if self.lawn.len() > 900 {
@@ -847,8 +889,38 @@ impl Flora {
             }
         }
         let grass = if s.graphics.surfaces >= 3 { &self.meadow } else { &self.grass };
-        for (i, mesh) in [grass, &self.flower].into_iter().enumerate() {
+        for (i, mesh) in [grass, &self.flower, &self.flint].into_iter().enumerate() {
+            if self.blades[i].is_empty() { continue; }
             s.crowds.push(Crowd { clusters: &self.patches[i], mesh, instances: &self.blades[i], height: 0.25, radius: 1.1, shadow: false });
+        }
+    }
+}
+
+#[test]
+fn beach_flint_follows_the_sand_at_every_preset() {
+    let solids = Solids::default();
+    for quality in 2..=6 {
+        let [_, _, stones] = Flora::lawn(quality, 215, 0, &solids);
+        assert!(!stones.is_empty());
+        for stone in stones {
+            assert_eq!(stone.pos.y, soil(stone.pos.x, stone.pos.z));
+        }
+    }
+}
+
+#[test]
+fn forest_detail_levels_keep_their_height_and_fit_the_draw_bounds() {
+    for (kind, centre, radius) in [(Kind::Broad, 3., 5.2), (Kind::Silver, 7.2, 10.1)] {
+        let mut previous = 0;
+        let mut top = 0.0;
+        for care in 0..3 {
+            let b = shape(kind, care);
+            assert!(b.idx.len() > previous);
+            previous = b.idx.len();
+            assert!(b.verts.iter().all(|v| (v.pos - Vec3::Y * centre).len() < radius));
+            let height = b.verts.iter().map(|v| v.pos.y).fold(0.0, f32::max);
+            assert!(care == 0 || (height - top).abs() < 0.1);
+            top = height;
         }
     }
 }

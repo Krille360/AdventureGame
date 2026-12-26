@@ -29,9 +29,9 @@ pub fn colour(x: f64, z: f64, h: f64) -> Rgb {
     let n2 = noise(x * 0.6 + 9.0, z * 0.6);
     let wob = (n2 - 0.5) * 1.8;
     let sand = hex(0xe9d2a0);
-    if x.hypot(z) > 1500.0 && shore(x, z) < 11.0 + wob * 2.0 {
-        return sand;
-    }
+    let beach = if x.hypot(z) > 1500.0 { shore(x,z) - wob*2.0 } else { 99. };
+    let sand = sand.mix(hex(0xc3a470), (0.36*n + 0.21*n2) as f32);
+    if beach < 5. { return sand; }
     let (fx, fz) = (x as f32, z as f32);
     if in_city(fx, fz, 4.0) {
         let dusty = (fx - ARENA[0]).hypot(fz - ARENA[1]) < ARENA[2] || (fx - YARD[0]).abs() < YARD[2] && (fz - YARD[1]).abs() < YARD[3];
@@ -52,7 +52,7 @@ pub fn colour(x: f64, z: f64, h: f64) -> Rgb {
         return hex(0x8d8a96).mix(hex(0x726f80), ease(0.3, 0.7, n as f32));
     }
     if h < WATER as f64 + 0.7 + wob * 0.3 {
-        return sand.lit(if h < WATER as f64 { 0.74 } else { 0.95 });
+        return sand;
     }
     let t = tones(biome(x + wob * 3.0, z + wob * 3.0));
     let mut c = t[0].mix(t[1], ease(0.38, 0.62, (n + (n2 - 0.5) * 0.3) as f32));
@@ -63,7 +63,7 @@ pub fn colour(x: f64, z: f64, h: f64) -> Rgb {
     } else if p < 0.30 {
         c = c.mix(t[3], ((0.30 - p) * 2.4).min(0.40));
     }
-    c
+    sand.mix(c, ease(5., 16., beach as f32))
 }
 struct Patch {
     verts: Vec<Vert>,
@@ -129,8 +129,10 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
         for b in 0..=m {
             for a in 0..=m {
                 let (x, z) = (x0 + a as f64 * s2, z0 + b as f64 * s2);
-                let d = ((WATER as f64 - soil64(x, z)) / 6.0).clamp(0.0, 1.0);
-                v.push(vert(v3(x as f32, WATER, z as f32), Vec3::Y, Rgb((d * 255.0) as u8, 0, 0), 0, 0));
+                // Keep the signed distance on the dry side too. Clamping it
+                // before interpolation pins foam to the edges of grid cells.
+                let d = ((WATER as f64 - soil64(x, z)) * (255. / 6.)).round();
+                v.push(vert(v3(x as f32, WATER, z as f32), Vec3::Y, Rgb(d as u8, (-d) as u8, 0), 0, 0));
             }
         }
         let w = m as u32 + 1;
@@ -165,7 +167,7 @@ pub struct Ground {
 /// How many squares of the finest kind a tile is cut into at a distance in tiles.
 fn detail(d: i32) -> usize {
     match d {
-        0..=1 => 40,
+        0..=1 => 64,
         2 => 20,
         3..=4 => 10,
         5..=8 => 5,

@@ -3,6 +3,8 @@
 
 #[path = "frontier.rs"]
 pub(crate) mod frontier;
+#[path = "sylvanor.rs"]
+mod sylvanor;
 use super::map::*;
 use super::joinery;
 use super::wares::{self, Trade};
@@ -360,6 +362,49 @@ fn heap(f: &mut Bin) -> Heap {
     size.iter_mut().for_each(|p| p.z = f.i32() as f32 / 1000.0);
     Heap { kind, tint, place, turn, size }
 }
+/// Imported ruins use one flat datum for a twelve-metre ring. Move the
+/// shaft and capital with their own plinth, retaining the original joints.
+fn ground_ruins(h: &mut Heap) {
+    let key = |p: Vec3| (p.x.to_bits(), p.z.to_bits());
+    let mut offsets = HashMap::new();
+    for (i, &p) in h.place.iter().enumerate() {
+        if h.tint[i] == hex(0x8f867d) && h.size[i] == v3(1.6, 0.4, 1.6) {
+            offsets.insert(key(p), soil(p.x, p.z) + 0.2 - p.y);
+        }
+    }
+    for (i, p) in h.place.iter_mut().enumerate() {
+        let c = h.tint[i];
+        if c == hex(0x8f867d) || c == hex(0xa59c92) {
+            if let Some(dy) = offsets.get(&key(*p)) {
+                p.y += dy;
+                if c == hex(0x8f867d) {
+                    // Extend the buried portion on the downhill side.
+                    h.size[i].y += 0.65;
+                    p.y -= 0.325;
+                }
+            }
+        } else if c == hex(0x988f86) && h.size[i] == v3(1.4, 0.5, 0.8) {
+            p.y = soil(p.x, p.z) + 0.14;
+        } else if c == hex(0x6f8a4c) && h.size[i] == v3(5., 0.3, 4.) {
+            p.y = soil(p.x, p.z) - 0.08;
+        }
+    }
+}
+
+#[test]
+fn ruin_shafts_rest_on_local_ground() {
+    let mut h = heap(&mut Bin::new(include_bytes!("../../assets/world.bin")));
+    ground_ruins(&mut h);
+    let mut count = 0;
+    for (i, p) in h.place.iter().enumerate() {
+        if h.tint[i] == hex(0xa59c92) && h.kind[i] >> 1 == 6 {
+            assert!((p.y - h.size[i].y * 0.5 - soil(p.x, p.z)).abs() < 0.005);
+            count += 1;
+        }
+    }
+    assert!(count > 400);
+}
+
 /// A curved piece, remembered so that it can be made again with more care.
 struct Piece {
     kind: u8,
@@ -642,6 +687,7 @@ impl Built {
         spire.v.iter_mut().for_each(|v| v.1 = v3(f.f32(), f.f32(), f.f32()));
         spire.i = f.list(|f| f.i16() as u16 as u32);
         for (v, c) in f.list(|f| (f.floats::<5>(), f.rgb())) {
+            if sylvanor::old_spire(&v) { continue; }
             let b = cell(&mut cells, v3(v[0], v[1], v[2]), false);
             b.next();
             // The imported 14-sided spire has an open underside.
@@ -675,7 +721,7 @@ impl Built {
         let hangs = f.list(|f| (f.text(), f.floats::<4>(), f.rgb()));
         let mut solids = Solids::default();
         for b in f.list(|f| f.floats::<7>()) {
-            if b[6] == 0.0 && !frontier::replaced(b[0],b[1]) {
+            if b[6] == 0.0 && !sylvanor::old_block(&b) && !frontier::replaced(b[0],b[1]) {
                 solids.block(Block { x: b[0], z: b[1], a: b[2], b: b[3], h: b[4], round: b[5] > 0.0 });
             }
         }
@@ -735,9 +781,13 @@ impl Built {
             spots.insert(k, Spot { pos: v3(v[0], y, v[2]), yaw: v[3], r: v[4] });
         }
         clear_doorways(&mut heap, &mut solids, &mut lamps, &porches, &doors, &mut spots);
-        let removed:Vec<_>=heap.place.iter().map(|p|frontier::replaced(p.x,p.z)).collect();
+        let removed: Vec<_> = heap.place.iter().zip(&heap.size)
+            .map(|(&p, &size)| frontier::replaced(p.x,p.z) || sylvanor::old_part(p,size)).collect();
         discard(&mut heap,&removed);
+        ground_ruins(&mut heap);
         pave(&heap, &mut solids);
+        sylvanor::walls(&mut cells, &mut solids);
+        let tree = sylvanor::tree(&mut solids);
         masonry(&mut cells, &mut solids, &mut lamps);
         tell(0.04);
         let mut laid = lay_out(&mut heap);
@@ -749,15 +799,9 @@ impl Built {
             spots.insert(k.to_string(), Spot { pos: v3(x, y, z), yaw: 0.0, r: 0.0 });
         }
         assert!(f.done(), "the world does not add up");
-        // the crown of the world tree in Sylvanor
-        let e = &super::data::SEATS.iter().find(|s| s.name == "Sylvanor").expect("Sylvanor");
-        let mut b = Builder::new();
-        super::flora::great_crown(&mut b);
-        let up = v3(e.x as f32, soil(e.x as f32, e.z as f32), e.z as f32);
-        b.verts.iter_mut().for_each(|v| v.pos += up);
         still.extend(stills(cells));
         still.extend(cloth.into_values().map(|b| Still::new(b, 330.0, true)));
-        still.push(Still::new(b, 1100.0, true));
+        still.push(Still::new(tree, 1100.0, true));
         let pools = wet.into_values().map(|b| Still::new(b, 260.0, true)).collect();
         // the sails of the mills, turned as one
         let mut b = Builder::new();
@@ -1023,15 +1067,25 @@ fn pave(h: &Heap, solids: &mut Solids) {
         solids.pave(Slab { x: p.x, z: p.z, a: s.x * 0.5, b: s.z * 0.5, side: q.rot(v3(1., 0., 0.)), round: k == 6 });
     }
 }
-fn edging(cells: &mut Cells, solids: &Solids, seat: Option<&Seat>, p: Vec3, yaw: f32, length: f32) {
-    let edge = seat.map_or_else(|| street(p.x,p.z), |s| seat_street(s,p.x as f64,p.z as f64) as f32);
-    if edge < -0.02 || solids.blocked(p.x,p.z,0.23) { return; }
-    let b = cell(cells,p,false);
-    let at = v3(p.x, soil(p.x,p.z)+0.045,p.z);
-    b.push(Mat4::trs(at,Quat::axis(Vec3::Y,yaw),Vec3::ONE));
-    let stone = if seat.is_some_and(|s| s.realm==Realm::Elf) { hex(0xc3d2c9) } else { hex(0x99949a) };
-    b.next().cube(Vec3::ZERO,v3(length-0.014,0.17,0.27),stone,mat::STONE);
-    b.pop();
+fn edging(cells: &mut Cells, solids: &mut Solids, seat: Option<&Seat>, p: Vec3, yaw: f32, length: f32, radius: f32) {
+    let Some(k) = solids.fit_kerb(seat, p, yaw, length, radius) else { return };
+    let b = cell(cells, p, false).next();
+    let stone = if seat.is_some_and(|s| s.realm == Realm::Elf) { hex(0xc3d2c9) } else { hex(0xa59c92) };
+    let c = stone.lit(0.94 + 0.065 * (p.x * 17. + p.z * 31.).sin());
+    let base = k.corners.map(|q| v3(q.x, k.top - 0.22, q.z));
+    let rim = base.map(|q| q + Vec3::Y * 0.195);
+    let top = std::array::from_fn(|i| {
+        let q = rim[i];
+        let along = (rim[3-i] - q).norm();
+        let across = (rim[i^1] - q).norm();
+        q + along * 0.012 + across * 0.024 + Vec3::Y * 0.025
+    });
+    b.quad(top, c, mat::STONE);
+    for i in 0..4 {
+        let j = (i + 1) % 4;
+        b.quad([base[i],base[j],rim[j],rim[i]], c.lit(0.79), mat::STONE);
+        b.quad([rim[i],rim[j],top[j],top[i]], c.lit(1.09), mat::STONE);
+    }
 }
 
 fn canopy(cells: &mut Cells, solids: &mut Solids, p: Vec3, i: usize) {
@@ -1039,19 +1093,16 @@ fn canopy(cells: &mut Cells, solids: &mut Solids, p: Vec3, i: usize) {
     let bark = hex(0x654332);
     let h = 6.4 + (i%4) as f32*0.86;
     let crown = p+Vec3::Y*h;
-    b.next().lathe(p,&[(1.55,-0.4),(0.96,1.3),(0.67,h-2.),(1.2,h)],10,bark,mat::WOOD);
-    solids.block(Block{x:p.x,z:p.z,a:1.04,b:1.04,h,round:true});
-    for k in 0..6 {
-        let d = Vec3::heading(k as f32*TAU/6.+i as f32);
-        let tip = crown + d*3.65 + Vec3::Y*(3.6+(k%3) as f32);
-        let elbow = crown + d*3.2 - Vec3::Y*0.52;
-        b.next().tube(&[(crown-Vec3::Y*3.6,0.52,bark),(elbow,0.31,bark),(tip,0.13,bark)],7,mat::WOOD);
-        b.next().ball(tip,v3(2.93,1.72,2.52),hex([0x317459,0x598d55,0x498872][k%3]),mat::LEAVES,5);
-    }
+    let base = frontier::model(include_bytes!("../../assets/balcony_tree.mesh"),None);
+    b.next().push(Mat4::trs(p,Quat::axis(Vec3::Y,i as f32*2.4),v3(1.,h/7.,1.)));
+    b.append(&base.verts,&base.idx);
     if i%3==0 {
-        b.next().ball(crown+Vec3::Y*5.8,v3(4.,2.,4.),hex(0x719e57),mat::LEAVES,6);
-        return;
+        let top = frontier::model(include_bytes!("../../assets/balcony_crown.mesh"),None);
+        b.append(&top.verts,&top.idx);
     }
+    b.pop();
+    solids.block(Block{x:p.x,z:p.z,a:1.04,b:1.04,h,round:true});
+    if i%3==0 { return; }
     b.next().lathe(crown,&[(0.,-0.43),(2.65,-0.43),(3.48,-0.15),(3.48,0.),(0.,0.)],16,bark,mat::WOOD);
     b.next().lathe(crown,&[(2.24,0.),(2.09,2.74)],16,hex(0xe2d6af),mat::WOOD);
     b.next().lathe(crown,&[(0.,2.71),(3.1,2.71),(3.1,2.83),(1.73,3.54),(0.72,4.7),(0.,6.38)],16,hex(0x307e79),mat::ROOF);
@@ -1066,8 +1117,7 @@ fn canopy(cells: &mut Cells, solids: &mut Solids, p: Vec3, i: usize) {
     b.next().lathe(crown,&[(3.36,0.94),(3.42,1.),(3.36,1.06),(3.3,1.),(3.36,0.94)],12,GOLD,mat::METAL);
 }
 
-/// Kerbs stop at junctions, the plaza and doorways. They are low enough
-/// to step over without feeding a new height into the camera every stride.
+/// Use the same stone profile on straight streets, end caps and ring roads.
 fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
     for [x, z, end_x, end_z, width] in super::data::STREETS {
         let delta = v3(end_x - x, 0., end_z - z);
@@ -1078,17 +1128,14 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
         for (end,angle) in [(v3(x,0.,z),dir.yaw()+PI),(v3(end_x,0.,end_z),dir.yaw())] {
             for j in 0..steps {
                 let yaw=angle+PI*((j as f32+0.5)/steps as f32-0.5);
-                edging(cells,solids,None,end+Vec3::heading(yaw)*(width+0.08),yaw,PI*(width+0.08)/steps as f32);
+                edging(cells,solids,None,end+Vec3::heading(yaw)*(width+0.08),yaw,PI*(width+0.08)/steps as f32,width+0.08);
             }
         }
         for i in 0..count {
-            let mid = v3(x, CITY.h + 0.057, z) + dir * (i as f32 + 0.5);
+            let mid = v3(x, 0., z) + dir * (i as f32 + 0.5);
             for sign in [-1., 1.] {
                 let p = mid + side * (sign * (width + 0.08));
-                if street(p.x, p.z) < -0.02 || solids.blocked(p.x, p.z, 0.23) { continue; }
-                let size = if dir.x.abs() > 0.5 { v3(0.984, 0.15, 0.27) } else { v3(0.27, 0.15, 0.984) };
-                let c = hex([0x99949a, 0xa39ca0, 0x8e8a91][i % 3]);
-                cell(cells, p, false).next().cube(p, size, c, mat::STONE);
+                edging(cells, solids, None, p, side.yaw(), 1., 0.);
             }
         }
     }
@@ -1101,15 +1148,15 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
             let count=(TAU*radius).ceil();
             for i in 0..count as usize {
                 let yaw=i as f32*TAU/count;
-                edging(cells,solids,seat,origin+Vec3::heading(yaw)*radius,yaw,TAU*radius/count);
+                edging(cells,solids,seat,origin+Vec3::heading(yaw)*radius,yaw,TAU*radius/count,radius);
             }
         }
         let Some(s)=seat else {continue};
         let width=if s.realm==Realm::Elf {2.68} else {3.08};
         for i in -(r as i32+4)..r as i32+4 {
             for side in [-width,width] {
-                edging(cells,solids,seat,origin+v3(i as f32+0.5,0.,side),0.,1.);
-                edging(cells,solids,seat,origin+v3(side,0.,i as f32+0.5),PI*0.5,1.);
+                edging(cells,solids,seat,origin+v3(i as f32+0.5,0.,side),0.,1.,0.);
+                edging(cells,solids,seat,origin+v3(side,0.,i as f32+0.5),PI*0.5,1.,0.);
             }
         }
         if s.realm==Realm::Elf {
