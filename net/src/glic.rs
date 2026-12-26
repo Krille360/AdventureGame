@@ -5,23 +5,45 @@
 use crate::curve::Key;
 use crate::json::Json;
 use crate::secret::{b64, chance, un64};
-use crate::web::{ask, Reply};
+use crate::web::{ask, trusted, Reply};
 use std::path::Path;
+use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Where GLic lives unless somebody says otherwise. The address and the product can be given when the game is built, and
-/// a launcher says it in its `launcher-settings.json`.
-pub const HOME: &str = match option_env!("GLIC_URL") { Some(u) if !u.is_empty() => u, _ => "http://10.100.1.56:8080" };
-/// What this game is called there.
-pub const PRODUCT: &str = match option_env!("GLIC_PRODUCT") { Some(p) if !p.is_empty() => p, _ => "eldoria" };
+/// a launcher says it when it starts the game, or in its `launcher-settings.json`.
+pub const HOME: &str = match option_env!("GLIC_URL") { Some(u) if !u.is_empty() => u, _ => "https://glic.natverkstjanst.se" };
+/// What this game is called there. It is not the name people know it by: GLic answers 404 to that one.
+pub const PRODUCT: &str = match option_env!("GLIC_PRODUCT") { Some(p) if !p.is_empty() => p, _ => "adventuregame" };
 
 pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
+/// What a launcher puts in the environment when it starts the game: where its GLic is, and what shows GLic who plays.
+const WHERE: [&str; 2] = ["GLIC_AUTH_API_URL", "GLIC_AUTH_URL"];
+const WHO: &str = "GLIC_ACCESS_TOKEN";
+static HANDED: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
+/// Takes what the launcher has handed over, and puts it where no program that the game starts gets to see it. Has to be
+/// called before there is more than one thread.
+pub fn take_over() {
+    let took = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    HANDED.get_or_init(|| (WHERE.iter().find_map(|k| took(k)).map(|u| tidy(&u)).filter(|u| trusted(u)), took(WHO)));
+    std::env::remove_var(WHO);
+}
+fn handed() -> (Option<String>, Option<String>) {
+    HANDED.get().cloned().unwrap_or_default()
+}
 /// Where to log in: what the launcher that started the game says, or what was decided when it was built.
 pub fn home() -> String {
-    let said = std::env::var("ELDORIA_GLIC").ok();
-    tidy(&said.or_else(|| launcher("authApiUrl")).unwrap_or_else(|| HOME.into()))
+    let said = std::env::var("ELDORIA_GLIC").ok().or_else(|| handed().0);
+    let written = || launcher("authApiUrl").map(|u| tidy(&u)).filter(|u| trusted(u));
+    tidy(&said.or_else(written).unwrap_or_else(|| HOME.into()))
+}
+/// Whoever is logged in in the launcher, if it has said so. What one GLic has given is for no other, so it has to say
+/// which one that was.
+pub fn from_launcher(home: &str) -> Option<Session> {
+    let (at, token) = handed();
+    at.filter(|a| a == home).and(token).and_then(|t| Session::handed(&t))
 }
 /// What the launcher has written about something in its own settings.
 fn settled(d: &Path, what: &str) -> Option<String> {
@@ -64,6 +86,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "ticket_used" | "invalid_ticket" | "ticket_mismatch" | "ticket_expired" => "Your ticket was not good any more. Try again.",
         "server_revoked" => "GLic does not vouch for this server any more.",
         "clock_skew" => "The server's clock is wrong. Tell whoever runs it.",
+        "host_hint_required" => "GLic was not told where the server is.",
         "invalid_server_signature" | "server_key_in_use" | "unknown_server" => "GLic does not recognise this server. Tell whoever runs it.",
         _ => return None,
     })
@@ -129,7 +152,7 @@ pub fn who(j: &Json) -> (Option<String>, Option<String>) {
 pub struct Session {
     /// Says who one is, for a while.
     pub access: String,
-    /// Gets a new one when that while is over. It is good once.
+    /// Gets a new one when that while is over. It is good once. A launcher gives none: it needs its own.
     pub refresh: String,
     pub until: u64,
     pub tag: String,
@@ -142,6 +165,16 @@ impl Session {
         let tag = who(j).1.or(who(&inside).1).unwrap_or_default();
         let until = j.num(&["expiresAtUnix"]).or_else(|| inside.num(&["expiresAtUnix", "exp"])).unwrap_or(now() as f64 + 300.0) as u64;
         Some(Session { access, refresh: j.word(&["refreshToken"]).unwrap_or_default(), until, tag })
+    }
+    /// What a launcher has handed over.
+    pub fn handed(token: &str) -> Option<Session> {
+        let j = peek(token)?;
+        let (Some(_), Some(tag)) = who(&j) else { return None };
+        Some(Session { access: token.into(), refresh: String::new(), until: j.num(&["expiresAtUnix", "exp"])? as u64, tag })
+    }
+    /// The number of the account, as far as it is known.
+    pub fn account(&self) -> Option<String> {
+        who(&peek(&self.access)?).0.map(|a| a.to_lowercase())
     }
     /// Whether it is good for a while yet.
     pub fn fresh(&self) -> bool {
@@ -178,12 +211,16 @@ pub struct Official {
 }
 pub fn servers(home: &str, product: &str) -> Result<Vec<Official>, Trouble> {
     let j = call("GET", home, &format!("/v1/servers/official?product={}", escape(product)), None, None)?.1;
-    let l = j.get("servers").or_else(|| j.get("items")).unwrap_or(&j);
-    Ok(l.list().iter().filter_map(|s| {
-        let (id, host) = (s.word(&["serverId", "id"])?, s.word(&["hostHint", "host", "address"])?);
-        let name = s.word(&["displayName", "name"]).unwrap_or_else(|| id.clone());
-        Some(Official { id: crate::clean(&id, 100), name: crate::clean(&name, 40), host: crate::clean(&host, 100) })
-    }).take(100).collect())
+    // something else than a list is not the same as a list with nothing in it
+    let Json::List(l) = j.get("servers").or_else(|| j.get("items")).unwrap_or(&j) else { return Err(Trouble::plain(ODD)) };
+    Ok(l.iter().filter_map(official).take(100).collect())
+}
+fn official(s: &Json) -> Option<Official> {
+    let (id, host) = (s.word(&["serverId", "id"])?, s.word(&["hostHint", "host", "address"])?);
+    let name = s.word(&["displayName", "name"]).unwrap_or_else(|| id.clone());
+    // the address may come without a port, and then the port stands beside it
+    let port = s.num(&["gamePort"]).filter(|p| (1.0..=65535.0).contains(p)).map_or(crate::PORT, |p| p as u16);
+    Some(Official { id: crate::clean(&id, 100), name: crate::clean(&name, 40), host: crate::place(&crate::clean(&host, 255), port) })
 }
 fn escape(t: &str) -> String {
     t.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
@@ -249,21 +286,22 @@ pub struct Beat {
     pub stay: Option<Vec<String>>,
     /// How GLic sees the server: `public`, `public_unreachable`, `local` or `unknown`. Only the first is shown to all.
     pub seen: String,
+    /// The address the server came from, if it says. The server may not know that itself.
+    pub from: String,
 }
-/// Tells GLic who is there, and where the server can be found: its port, and its address if it has one of its own.
+/// Tells GLic who is there, and where the server can be found from outside: its port, and its address, which GLic goes by
+/// when it decides whether to show the server to all.
 pub fn beat(home: &str, server: &str, accounts: &[String], port: u16, host: &str, sign: &dyn Fn(&str) -> String) -> Result<Beat, Trouble> {
     let at = now();
     let by = sign(&beating(server, at, accounts));
-    let mut l = vec![
+    let l = [
         ("serverId", server.into()),
         ("timestampUnix", Json::Num(at as f64)),
         ("serverSignature", by.as_str().into()),
         ("accountIds", Json::List(accounts.iter().map(|a| a.as_str().into()).collect())),
         ("gamePort", Json::Num(port as f64)),
+        ("hostHint", host.into()),
     ];
-    if !host.is_empty() {
-        l.push(("hostHint", host.into()));
-    }
     let j = call("POST", home, "/v1/servers/heartbeat", None, Some(Json::map(&l)))?.1;
     if !j.yes("ok") {
         let code = j.word(&["errorCode"]).unwrap_or_default();
@@ -271,7 +309,7 @@ pub fn beat(home: &str, server: &str, accounts: &[String], port: u16, host: &str
         return Err(Trouble { text, http: 0, code });
     }
     let stay = j.get("licensedAccounts").map(|l| l.list().iter().filter_map(|a| if let Json::Text(t) = a { Some(t.to_lowercase()) } else { None }).collect());
-    Ok(Beat { stay, seen: j.word(&["exposure"]).unwrap_or_default() })
+    Ok(Beat { stay, seen: j.word(&["exposure"]).unwrap_or_default(), from: j.word(&["activeIp"]).unwrap_or_default() })
 }
 
 #[cfg(test)]
@@ -289,5 +327,26 @@ mod tests {
         assert!(no(400, r#"{"message":"Too short"}"#).text == "Too short" && no(500, "<html>").text.contains("500") && no(429, "").text.contains("Wait"));
         assert_eq!((tidy("glic.example.se/"), tidy("http://10.0.0.1:80/")), ("https://glic.example.se".into(), "http://10.0.0.1:80".into()));
         assert!((16..=64).contains(&nonce().len()) && nonce() != nonce());
+    }
+    /// As they stand in GLic's guide, and without what it says can be missing.
+    #[test]
+    fn a_server_is_found_at_the_port_it_has_outside() {
+        let at = |t: &str| official(&Json::read(t).unwrap()).map(|s| (s.name, s.host));
+        let is = |n: &str, h: &str| Some((n.to_string(), h.to_string()));
+        assert_eq!(at(r#"{"id":"eu-1-a1b2c3","name":"Official EU #1","productId":"adventuregame","hostHint":"eu1.example.com:7777","isOfficial":true,"isPublic":true,"exposure":"public","gamePort":7777,"portReachable":true,"lastHeartbeatAt":"2026-12-25T15:30:00Z"}"#), is("Official EU #1", "eu1.example.com:7777"));
+        assert_eq!(at(r#"{"id":"a","name":"A","hostHint":"eu1.example.com","gamePort":25570}"#), is("A", "eu1.example.com:25570"));
+        assert_eq!(at(r#"{"id":"a","hostHint":"203.0.113.7","gamePort":null}"#), is("a", "203.0.113.7:4747"));
+        // the way the real one has been seen to write it, without a port in the address
+        assert_eq!(at(r#"{"id":"official-eu-2-229378","name":"Official EU #2","productId":"adventuregame","hostHint":"203.0.113.39","isOfficial":true,"isPublic":true,"exposure":"public","gamePort":4748,"portReachable":true,"lastHeartbeatAt":"2026-12-26T12:41:33.182079Z"}"#), is("Official EU #2", "203.0.113.39:4748"));
+        assert_eq!(at(r#"{"id":"a","name":"A"}"#), None);
+    }
+    #[test]
+    fn a_launcher_says_who_plays() {
+        let t = |j: &str| format!("{}.x", b64(j.as_bytes()));
+        let s = Session::handed(&t(r#"{"AccountId":"A-1","DisplayName":"Krille","Entitlements":["adventuregame"],"IssuedAtUnix":1,"ExpiresAtUnix":4102444800}"#)).unwrap();
+        assert_eq!((s.tag.as_str(), s.refresh.as_str(), s.until, s.account().as_deref()), ("Krille", "", 4102444800, Some("a-1")));
+        for bad in ["", "x", "a.b", &t("{}"), &t(r#"{"displayName":"Krille","expiresAtUnix":4102444800}"#), &t(r#"{"accountId":"a","expiresAtUnix":1}"#)] {
+            assert_eq!(Session::handed(bad), None, "{bad}");
+        }
     }
 }

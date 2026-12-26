@@ -38,6 +38,10 @@ pub fn near(ip: IpAddr) -> bool {
         IpAddr::V6(i) => i.is_loopback() || i.to_ipv4_mapped().is_some_and(|i| near(i.into())) || i.segments()[0] & 0xfe00 == 0xfc00 || i.segments()[0] & 0xffc0 == 0xfe80,
     }
 }
+/// Whether somebody else may say that this is where one logs in: only `https`, or a server on this very computer.
+pub fn trusted(url: &str) -> bool {
+    parts(url).is_some_and(|u| u.safe || u.host == "localhost" || u.host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|i| i.is_loopback()))
+}
 /// Asks, and waits for the answer. `key` says who one is.
 pub fn ask(way: &str, url: &str, key: Option<&str>, body: Option<&str>) -> Result<Reply, String> {
     let u = parts(url).ok_or_else(|| format!("{url} is no address."))?;
@@ -305,6 +309,9 @@ mod tests {
         }
         for (ip, n) in [("10.100.1.56", true), ("127.0.0.1", true), ("192.168.3.4", true), ("8.8.8.8", false), ("::1", true), ("fd00::1", true), ("2001:db8::1", false), ("172.32.0.1", false)] {
             assert_eq!(near(ip.parse().unwrap()), n, "{ip}");
+        }
+        for (u, t) in [("https://glic.example.se", true), ("http://127.0.0.1:8099", true), ("http://localhost:5000", true), ("http://[::1]:80", true), ("http://10.0.0.5:8080", false), ("http://glic.example.se", false), ("http://localhost.example.se", false), ("file:///etc", false), ("", false)] {
+            assert_eq!(trusted(u), t, "{u}");
         }
         assert!(ask("GET", "http://8.8.8.8/", None, None).err().unwrap().contains("https"), "nothing is said in the clear outside the house");
     }

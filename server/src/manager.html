@@ -132,7 +132,7 @@ for (const [k, name, type] of SETTINGS) {
   if (k === 'name') i.placeholder = 'What GLic calls it';
   if (k === 'password') i.placeholder = 'Everybody gets in';
   if (k === 'download') i.placeholder = 'https://…';
-  if (k === 'host') i.placeholder = 'Where GLic sees the server';
+  if (k === 'host') i.placeholder = 'Worked out by the server';
   i.onchange = () => order(`set ${k} ${type === 'checkbox' ? (i.checked ? 'on' : 'off') : i.value.trim()}`);
   $('settings').append(l, i);
 }

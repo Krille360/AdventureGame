@@ -44,8 +44,8 @@ enum Event {
     /// What GLic says about a ticket, and about those who are here.
     Guest(u32, Result<Guest, Trouble>),
     Beat(Vec<String>, Result<glic::Beat, String>),
-    /// What GLic calls this server.
-    Called(String),
+    /// What GLic shows of this server in the game's list, or nothing when it is not there.
+    Listed(Option<glic::Official>),
     Order(String),
     /// The manager wants something, and waits for an answer.
     Ask(Ask, manager::Answer),
@@ -200,6 +200,11 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
     }
     // whether GLic has been told who is here, when, and what came of it the last time
     let (mut told, mut asking, mut well, mut seen) = (None::<Instant>, false, true, String::new());
+    // where it stands in the game's list, once that is known
+    let mut listed = None::<Option<String>>;
+    // where the panel says that the server is, and where GLic has seen it come from
+    let (panel, mut from) = (std::env::var("SERVER_IP").unwrap_or_default(), String::new());
+    let six = h.conf.address.contains(':');
     let mut desk = Desk::default();
     keep(&h);
     let mut sockets: HashMap<u32, TcpStream> = HashMap::new();
@@ -243,20 +248,35 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
                 }
                 well = r.is_ok();
                 if let Ok(b) = r {
-                    if b.seen != seen {
-                        guild::seen(&b.seen, h.conf.port).iter().for_each(|l| log(l));
-                        seen = b.seen;
+                    // GLic may know better than the server where it is. The first time that is told at once
+                    let before = guild::standing(&panel, &from, six);
+                    let new = std::mem::replace(&mut from, b.from).is_empty();
+                    let again = new && h.conf.host.is_empty() && before != guild::standing(&panel, &from, six);
+                    if again {
+                        told = None;
+                    }
+                    if b.seen != seen && !again {
+                        let (port, at) = h.conf.outside(&guild::standing(&panel, &from, six));
+                        guild::seen(&b.seen, port, &at).iter().for_each(|l| log(l));
+                        (seen, listed) = (b.seen, None);
                     }
                     if let Some(good) = b.stay {
                         h.sift(&asked, &good).iter().for_each(|l| log(l));
                     }
                 }
             }
-            Ok(Event::Called(n)) => {
-                if h.conf.called != n && h.conf.name.is_empty() {
-                    log(&format!("GLic calls this server {n}"));
+            Ok(Event::Listed(one)) => {
+                let at = one.as_ref().map(|s| s.host.clone());
+                if listed.as_ref() != Some(&at) {
+                    log(&guild::shown_to_all(one.as_ref()));
+                    listed = Some(at);
                 }
-                h.conf.called = n;
+                if let Some(s) = one.filter(|s| s.name != s.id) {
+                    if h.conf.called != s.name && h.conf.name.is_empty() {
+                        log(&format!("GLic calls this server {}", s.name));
+                    }
+                    h.conf.called = s.name;
+                }
             }
             Ok(Event::Order(t)) => {
                 let a = desk.order(&mut h, &t);
@@ -284,14 +304,13 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
         let then = desk.tick(&mut h);
         if let Some(g) = guild.clone().filter(|_| !asking && told.is_none_or(|t| t.elapsed().as_secs() >= BEAT)) {
             (told, asking) = (Some(now), true);
-            let (l, port, host, to) = (h.accounts(), h.conf.port, h.conf.host.clone(), back.clone());
-            let unnamed = h.conf.name.is_empty();
+            let ((port, host), l, to) = (h.conf.outside(&guild::standing(&panel, &from, six)), h.accounts(), back.clone());
             std::thread::spawn(move || {
                 let r = g.beat(&l, port, &host);
-                let listed = r.as_ref().is_ok_and(|b| b.seen == "public");
+                let public = r.as_ref().is_ok_and(|b| b.seen == "public");
                 let _ = to.send(Event::Beat(l, r));
-                if let Some(n) = if unnamed && listed { g.listed() } else { None } {
-                    let _ = to.send(Event::Called(n));
+                if let Some(Ok(one)) = public.then(|| g.listed()) {
+                    let _ = to.send(Event::Listed(one));
                 }
             });
         }
@@ -530,6 +549,43 @@ mod tests {
         p.logout();
         assert!(p.tag().is_none() && game().tag().is_none() && g.state.lock().unwrap().refresh.is_empty());
     }
+    /// Whoever is logged in in the launcher is logged in in the game, for as long as GLic goes by what it handed over.
+    #[test]
+    fn the_launcher_logs_one_in() {
+        use wire::glic::Session;
+        use wire::purse::Purse;
+        let dir = store::scratch("launcher");
+        let (at, g) = open(Config { dir: dir.clone(), ..Default::default() });
+        let (home, f) = (format!("http://{}", g.at), dir.join("login.txt"));
+        let handed = |who: &str| Session::handed(&pass(&g, who).access).unwrap();
+        let game = || Purse::open(f.clone(), home.clone());
+        // nobody has logged in here, and there is nothing to write down
+        let p = game();
+        p.hand(handed("Anna"));
+        assert_eq!((p.tag().as_deref(), p.enter(&at, "", &|_| {}).map_err(|e| format!("{e:?}")).unwrap().1.tag.as_str()), (Some("Anna"), "Anna"));
+        assert!(!f.exists());
+        // when it is over one is told what to do
+        let e = p.access(true).unwrap_err();
+        assert!(e.text.contains("from the launcher") && p.tag().is_none());
+        // Bo has logged in here himself once. Anna does not become him when hers is over, and he stays logged in
+        game().register("bosse@example.org", "Bo", "hemligt!").unwrap();
+        let p = game();
+        p.hand(handed("Anna"));
+        assert_eq!(p.tag().as_deref(), Some("Anna"));
+        assert!(p.access(true).is_err() && p.tag().is_none());
+        assert_eq!((game().tag().as_deref(), game().access(false).is_ok()), (Some("Bo"), true));
+        // but whoever has done both goes on
+        let p = game();
+        p.login("anna@example.org", "hemligt!").unwrap();
+        p.hand(handed("Anna"));
+        assert!(p.access(true).is_ok() && p.tag().as_deref() == Some("Anna"));
+        // logging out here does not log the launcher out
+        let before = g.state.lock().unwrap().refresh.len();
+        let p = Purse::open(dir.join("other.txt"), home.clone());
+        p.hand(handed("Anna"));
+        p.logout();
+        assert_eq!((p.tag(), g.state.lock().unwrap().refresh.len()), (None, before + 1));
+    }
     #[test]
     fn glic_says_who_may_stay() {
         let dir = store::scratch("beat");
@@ -537,14 +593,25 @@ mod tests {
         let g = small::open("127.0.0.1:0", &dir, "x");
         let guild = Guild::load(&c).unwrap();
         g.state.lock().unwrap().unlicensed.insert("b".into());
-        assert_eq!(guild.beat(&["a".into(), "b".into()], 4747, "spel.example.se"), Ok(glic::Beat { stay: Some(vec!["a".to_string()]), seen: "local".into() }));
+        // it is told where the server is, or it does not listen
+        assert!(guild.beat(&[], 4747, "").unwrap_err().contains("where the server is"));
+        // what the server says of itself is what counts: a private address is in nobody's list, and the server is told so
+        assert_eq!(guild.beat(&[], 4747, "10.0.0.5:4747").unwrap().seen, "local");
+        assert!(guild.listed().unwrap().is_none() && guild::seen("local", 1, "10.0.0.5:4747").unwrap().contains("10.0.0.5:4747"));
+        assert_eq!(guild.beat(&["a".into(), "b".into()], 4747, "spel.example.se"), Ok(glic::Beat { stay: Some(vec!["a".to_string()]), seen: "public".into(), from: "127.0.0.1".into() }));
         assert_eq!(g.state.lock().unwrap().beat, ["a", "b"]);
         assert_eq!(g.state.lock().unwrap().place, (4747, "spel.example.se".to_string()));
-        assert!(guild::seen("public_unreachable", 4801).unwrap().contains("4801") && guild::seen("unknown", 1).is_none());
+        assert!(guild::seen("public_unreachable", 4801, "").unwrap().contains("4801") && guild::seen("unknown", 1, "").is_none());
+        assert_eq!(guild.listed().unwrap().unwrap().host, "spel.example.se:4747");
+        g.state.lock().unwrap().unofficial = true;
+        assert!(guild.listed().unwrap().is_none() && guild::shown_to_all(None).contains("official"));
+        // the game asks for itself by the name it has at GLic, which knows no other
+        assert!(glic::servers(&guild.home, glic::PRODUCT).is_ok());
+        assert_eq!(glic::servers(&guild.home, "eldoria").unwrap_err().http, 404);
         // a key that is not this server's own is worth nothing
         small::open("127.0.0.1:0", &dir, "x");
         let other = Guild::load(&Config { glic: format!("http://{}", g.at), ..c }).unwrap();
-        assert!(other.beat(&[], 1, "").unwrap_err().contains("recognise"));
+        assert!(other.beat(&[], 1, "10.0.0.5:1").unwrap_err().contains("recognise"));
         assert_eq!(other.redeem("t", "0123456789abcdef").unwrap_err().code, "invalid_server_signature");
     }
     /// Nobody has to write the name of a server twice: it has one at GLic.
@@ -563,7 +630,9 @@ mod tests {
         let guild = Guild::load(&c).unwrap();
         assert_eq!(guild.called, "Krilles värld");
         // once GLic sees it from the internet it is in the list, and what stands there is newer
-        assert_eq!(guild.listed().as_deref(), Some("Lightholm"));
+        assert!(guild.listed().unwrap().is_none());
+        guild.beat(&[], 4747, "spel.example.se").unwrap();
+        assert_eq!(guild.listed().unwrap().unwrap().name, "Lightholm");
         g.state.lock().unwrap().public = true;
         let c = Config { called: guild.called.clone(), ..c };
         let store = Store::open(&c.database, &c.dir).unwrap();
@@ -575,6 +644,22 @@ mod tests {
             name() == "Lightholm"
         }));
     }
+    /// Nobody has written where it is, and still GLic gets to know it.
+    #[test]
+    fn a_server_works_out_where_it_is() {
+        let of = |panel: &str, from: &str, six| guild::standing(panel, from, six);
+        assert_eq!((of("203.0.113.7", "203.0.113.9", false), of("10.0.0.5", "203.0.113.9", false)), ("203.0.113.7".into(), "203.0.113.9".into()));
+        assert_eq!((of("0.0.0.0", "::ffff:203.0.113.9", false), of("", "2a00:1450::1", true)), ("203.0.113.9".into(), "2a00:1450::1".into()));
+        // it does not listen there, and the last one is shared with half a town
+        assert!(of("", "2a00:1450::1", false) != "2a00:1450::1" && !guild::public("100.64.0.1".parse().unwrap()));
+        let dir = store::scratch("standing");
+        let (_, g) = open(Config { dir, port: 4801, ..Default::default() });
+        g.state.lock().unwrap().active = "203.0.113.9".into();
+        assert!((0..50).any(|_| {
+            std::thread::sleep(Duration::from_millis(100));
+            g.state.lock().unwrap().place == (4801, "203.0.113.9:4801".to_string())
+        }), "{:?}", g.state.lock().unwrap().place);
+    }
     #[test]
     fn a_receipt_says_who_it_is_for() {
         use p256::ecdsa::{signature::Signer, Signature, SigningKey};
@@ -582,9 +667,9 @@ mod tests {
         let k = SigningKey::from_slice(&[7; 32]).unwrap();
         let glic = wire::curve::Key::pem(&k.verifying_key().to_public_key_pem(Default::default()).unwrap()).unwrap();
         let read = |account: &str, until: u64| {
-            let said = wire::secret::b64(format!(r#"{{"accountId":"{account}","serverId":"s","clientNonce":"n","requiredEntitlement":"eldoria","expiresAtUnix":{until}}}"#).as_bytes());
+            let said = wire::secret::b64(format!(r#"{{"accountId":"{account}","serverId":"s","clientNonce":"n","requiredEntitlement":"adventuregame","expiresAtUnix":{until}}}"#).as_bytes());
             let by: Signature = k.sign(said.as_bytes());
-            wire::glic::receipt(&format!("{said}.{}", wire::secret::b64(&by.to_bytes())), &glic, "s", "n", "eldoria")
+            wire::glic::receipt(&format!("{said}.{}", wire::secret::b64(&by.to_bytes())), &glic, "s", "n", "adventuregame")
         };
         let later = wire::glic::now() + 60;
         assert!(read("6f1d3c1e-0000-4000-8000-000000000001", later).is_ok());

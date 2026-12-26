@@ -26,7 +26,7 @@ pub struct Config {
     pub lease: u32,
     /// Where the right version of the game can be found, for those who have another.
     pub download: String,
-    /// Where the server is found from outside, if it has a name of its own there.
+    /// Where the server is found from outside, if it has a name of its own there or cannot work it out.
     pub host: String,
     /// Where the manager answers, or nothing when there is none.
     pub manager: String,
@@ -51,7 +51,7 @@ eldoria-server [options]
   --glic URL        where GLic is, if server-identity.json does not say it
   --product ID      what the game is called at GLic, if server-identity.json does not say it
   --port N          the port to listen on (4747)
-  --host A:PORT     where players find the server, if it is not the address GLic sees it come from
+  --host A:PORT     where players find the server, if it cannot work that out itself
   --address A       the address to listen on (0.0.0.0, or :: for IPv6)
   --name TEXT       what the server is called, if not what GLic calls it
   --motd TEXT       a greeting to everybody who arrives
@@ -114,6 +114,12 @@ impl Config {
     /// What the server is called: what somebody here has decided, or else what GLic calls it.
     pub fn title(&self) -> &str {
         [&self.name, &self.called].into_iter().find(|n| !n.is_empty()).map_or("Eldoria", |n| n)
+    }
+    /// Where players find the server, the way GLic is told: the port out there, which a router may have changed, and the
+    /// address with that port. `found` is where the server is as far as it knows, when nobody has said it.
+    pub fn outside(&self, found: &str) -> (u16, String) {
+        let at = wire::place(if self.host.is_empty() { found } else { &self.host }, self.port);
+        (at.rsplit_once(':').and_then(|(_, p)| p.parse().ok()).unwrap_or(self.port), at)
     }
     /// Everything that lies in the database, by name.
     pub fn all(&self) -> Vec<(&'static str, String)> {
@@ -215,6 +221,10 @@ mod tests {
         assert_eq!(c.title(), "Mitt rike");
         c.set("name", "").unwrap();
         assert_eq!(c.title(), "Lightholm");
+        // the port that counts is the one players go to
+        let at = |host: &str| Config { port: 25570, host: host.into(), ..Default::default() }.outside("203.0.113.9");
+        assert_eq!((at(""), at("spel.example.se")), ((25570, "203.0.113.9:25570".into()), (25570, "spel.example.se:25570".into())));
+        assert_eq!((at("spel.example.se:4747"), at("2001:db8::1")), ((4747, "spel.example.se:4747".into()), (25570, "[2001:db8::1]:25570".into())));
         assert!(Config::read(&args(&["--players", "900"])).is_err() && Config::read(&args(&["--colour", "blue"])).is_err());
     }
 }

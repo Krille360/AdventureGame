@@ -23,6 +23,8 @@ fn main() {
         let _ = std::fs::create_dir_all(&d);
         let _ = std::fs::write(d.join("crash.txt"), format!("Eldoria {}\n{i}\n", env!("CARGO_PKG_VERSION")));
     }));
+    // whoever is logged in in the launcher is logged in here
+    wire::glic::take_over();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("--lab") => lab::run(&args),

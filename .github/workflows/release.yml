@@ -68,7 +68,8 @@ jobs:
       - name: Publish
         run: |
           case "$GLIC_URL" in
-            https://*) ;;
+            # left empty it is https://glic.natverkstjanst.se
+            "" | https://*) ;;
             *) echo "::warning::GLIC_URL is not an https address. Without a launcher this game only finds GLic on a private network." ;;
           esac
           version="${TAG#client-}"

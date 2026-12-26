@@ -23,7 +23,7 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 ## GLic
 
 - **Must:** go by GLic's own guide, *Utveckla produkter med GLic*, and its `AuthModels.cs`. They are the owner's and not in this repository. [docs/glic.md](docs/glic.md) says which day's it is written after. When the owner has newer ones, compare all of it and change it together: `docs/glic.md`, `net/src/glic.rs`, `server/src/guild.rs`, the egg and `server/examples/glic.rs`. What neither of them says is not made up: ask, or write in `docs/glic.md` that it has not been seen.
-- GLic stands on a private network. Nobody outside it can try anything against the real one, so do not look for it: use the small one, and say that it was the small one.
+- GLic is at `https://glic.natverkstjanst.se`, and the game is called `adventuregame` there. What it answers without a login may be looked at (`/v1/auth/jwks`, `/v1/servers/official?product=adventuregame`, `/v1/store/products`). Never make accounts, tickets or heartbeats there to try something out: use the small one, and say that it was the small one.
 - **Must:** log in, make accounts, get tickets and list servers through GLic only (`net/src/glic.rs`, `net/src/purse.rs`). The server lets somebody in only after GLic has said yes to their ticket (`server/src/guild.rs`, `Hub::guest`).
 - **Must:** know a player by their account's number at GLic. The gamertag is for people to read and can change.
 - **Must:** send the names of fields and sign the texts exactly as in [docs/glic.md](docs/glic.md). One sign too many, and GLic refuses everything.
@@ -39,6 +39,7 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 - **Never:** put `server-private.pem`, `server-identity.json`, `login.txt`, `manager.txt`, `server.txt` or a database in the repository, a release or a test. The repository is public.
 - **Never:** speak plain `http` to anything but a private network. `net/src/web.rs` sees to that; do not work around it.
 - **Must:** get a server's program, identity and key from GLic in the egg, with an install token the first time and the server's own signature after that (`bootstrap-install`, then `update-download`). An update never touches the identity or the key. Never a way to install without a token, and never a key in the egg, an image or the repository.
+- **Must:** take only an `accessToken` from the launcher, in the environment and [as written](docs/glic.md#logged-in-by-the-launcher), and only for the GLic it came from. It is not written down anywhere.
 - What one logs in again with (`refreshToken`) is good once. Write the new one down before anything else is done.
 - **Must:** play on a server. Playing alone has been taken away: there is no button for it and no hero is read from the computer, and it is not put back unless the owner asks for it. What the code still does without a server is for the scripts of `--demo`, which GitHub Actions uses to try the game out.
 
@@ -82,6 +83,6 @@ cargo run --release -p eldoria-server -- --dir my-server
 ELDORIA_GLIC=http://127.0.0.1:8099 cargo run --release -p eldoria
 ```
 
-The first is the small GLic. It writes an identity in `my-server/`, keeps nothing and protects nothing. Never let it be reached from outside. Given a server's program and a tag as well, it also hands out servers for the install tokens `install-me` and `install-me-again`, to try the egg against.
+The first is the small GLic. With `local` in place of the address it shows no servers, the way the real one does with a server on a private network. It writes an identity in `my-server/`, keeps nothing and protects nothing. Never let it be reached from outside. Given a server's program and a tag as well, it also hands out servers for the install tokens `install-me` and `install-me-again`, to try the egg against.
 
 GitHub Actions has to be green on both Windows and Linux before anything is released. Code for Windows can seldom be tried anywhere else.

@@ -35,7 +35,7 @@ Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria
 
 ## Play
 
-Press **Play** on the title page, log in with your GLic account and choose a server. The computer remembers you after that. Heroes and the world they share are saved on the server, so you can log in on any computer. Eldoria is always played on a server.
+Press **Play** on the title page, log in with your GLic account and choose a server. The computer remembers you after that. Started from a launcher that says who you are, you are logged in already. Heroes and the world they share are saved on the server, so you can log in on any computer. Eldoria is always played on a server.
 
 To run a server, on Windows or Linux, make one in GLic and put its `server-identity.json` and `server-private.pem` in the server's folder:
 

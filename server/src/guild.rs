@@ -4,8 +4,9 @@
 use crate::config::Config;
 use p256::ecdsa::{signature::Signer, Signature, SigningKey};
 use p256::pkcs8::DecodePrivateKey;
+use std::net::{IpAddr, UdpSocket};
 use std::path::Path;
-use wire::glic::{self, Trouble};
+use wire::glic::{self, Official, Trouble};
 use wire::json::Json;
 use wire::secret::b64;
 
@@ -63,24 +64,46 @@ impl Guild {
         // written as .NET writes a Guid, since that is what is signed in the heartbeat
         Ok(Guest { account: wire::clean(&account, 90).to_lowercase(), tag: a.1.or(b.1), receipt, odd })
     }
-    /// What GLic calls this server today. It only says so of official servers that it sees from the internet.
-    pub fn listed(&self) -> Option<String> {
-        let l = glic::servers(&self.home, &self.product).ok()?;
-        l.into_iter().find(|s| s.id == self.id && s.name != s.id).map(|s| s.name)
+    /// What everybody sees of this server in the game's list today, if it is there: only official servers are that GLic
+    /// sees from the internet.
+    pub fn listed(&self) -> Result<Option<Official>, Trouble> {
+        Ok(glic::servers(&self.home, &self.product)?.into_iter().find(|s| s.id == self.id))
     }
     /// Tells GLic who is here, and where here is.
     pub fn beat(&self, accounts: &[String], port: u16, host: &str) -> Result<glic::Beat, String> {
         glic::beat(&self.home, &self.id, accounts, port, host, &|t| self.sign(t)).map_err(|e| e.text)
     }
 }
-/// What it means to whoever runs the server how GLic sees it.
-pub fn seen(how: &str, port: u16) -> Option<String> {
+/// Whether an address can be reached from everywhere, by the rules GLic goes by.
+pub fn public(ip: IpAddr) -> bool {
+    // the third kind is shared by all who have the same provider
+    let odd = matches!(ip, IpAddr::V4(i) if i.octets()[0] == 0 || i.octets()[0] == 100 && i.octets()[1] & 0xc0 == 64);
+    !(odd || wire::web::near(ip) || ip.is_unspecified() || ip.is_multicast())
+}
+/// Where the server is, as far as it can tell when nobody has written it in `host`: what the panel it runs in says, where
+/// GLic has seen it come from, or else what this computer is called on its own network. One that can be reached from
+/// everywhere comes before one that cannot. `six` is whether it listens to addresses of the new kind.
+pub fn standing(panel: &str, from: &str, six: bool) -> String {
+    // nothing is sent: the system only says which way it would go
+    let own = || UdpSocket::bind("0.0.0.0:0").and_then(|s| s.connect("192.0.2.1:9").and(s.local_addr())).ok().map(|a| a.ip());
+    let l: Vec<IpAddr> = [panel.trim().parse().ok(), from.trim().parse().ok(), own()].into_iter().flatten().map(|i: IpAddr| i.to_canonical()).filter(|i| !i.is_unspecified() && (six || i.is_ipv4())).collect();
+    l.iter().find(|i| public(**i)).or(l.first()).map_or("127.0.0.1".into(), |i| i.to_string())
+}
+/// What it means to whoever runs the server how GLic sees it. `at` is where the server has said that it is.
+pub fn seen(how: &str, port: u16, at: &str) -> Option<String> {
     Some(match how {
-        "public" => "GLic sees this server from the internet. If it is an official one, everybody finds it in the game's list".into(),
-        "public_unreachable" => format!("GLic cannot get through to port {port} from the internet, so the server is not in the game's list. Open the port in the router and the firewall"),
-        "local" => "GLic sees this server on a private network, so it is not in the game's list. Those on the same network write its address instead".into(),
+        "public" => "GLic sees this server from the internet".into(),
+        "public_unreachable" => format!("GLic cannot get through to port {port} at {at} from the internet, so the server is not in the game's list. Open the port in the router and the firewall"),
+        "local" => format!("GLic was told that this server is at {at}. That is on a private network, so it is not in the game's list, and those on the same network write its address instead. If it can be reached from the internet, say where: set host ADDRESS:PORT"),
         _ => return None,
     })
+}
+/// What it means whether it is in the game's list, once GLic sees it from the internet.
+pub fn shown_to_all(one: Option<&Official>) -> String {
+    match one {
+        Some(s) => format!("Everybody finds this server in the game's list, at {}", s.host),
+        None => "GLic has not put this server in the game's list. Only official servers are there: see to it in GLic, in /admin under Servrar".into(),
+    }
 }
 fn shown(d: &Path) -> String {
     std::fs::canonicalize(d).unwrap_or(d.into()).display().to_string().trim_start_matches(r"\\?\").to_string()

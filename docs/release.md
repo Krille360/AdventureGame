@@ -23,7 +23,7 @@ What the tag (`-m`) or the release says is what players read in the launcher, so
 
 | | |
 | --- | --- |
-| Id | `eldoria` |
+| Id | `adventuregame`. The game asks for its servers by it, so it has to be the same as `PRODUCT` in `net/src/glic.rs` |
 | Tag prefix | `client-` |
 | File | `Eldoria-Client-{runtime}.zip` |
 | Program | `eldoria.exe`, and `eldoria` on Linux |
@@ -41,6 +41,6 @@ GLic does not mind what a product is written in, but its launchers do not do the
 
 ## Where the game looks for GLic
 
-First in the environment variable `ELDORIA_GLIC`, then in `authApiUrl` in the `launcher-settings.json` of the launcher that installed it (in the game's own folder or up to four above it), and then at the address it was built with. That is `http://10.100.1.56:8080` until the repository has a variable called `GLIC_URL` (**Settings → Secrets and variables → Actions → Variables**), for instance `https://glic.natverkstjanst.se`. `GLIC_PRODUCT` changes the product's id in the same way.
+First in the environment variable `ELDORIA_GLIC`, then in `GLIC_AUTH_API_URL` or `GLIC_AUTH_URL`, which a launcher can [set when it starts the game](glic.md#logged-in-by-the-launcher), then in `authApiUrl` in the `launcher-settings.json` of the launcher that installed it (in the game's own folder or up to four above it), and then at the address it was built with. What the launcher says only counts when it is `https`, or `http` on the same computer. That is `https://glic.natverkstjanst.se`, unless the repository has a variable called `GLIC_URL` (**Settings → Secrets and variables → Actions → Variables**) that says something else. `GLIC_PRODUCT` changes the product's id in the same way.
 
 If the launcher has a `defaultServerId`, that server is chosen in the list the first time.

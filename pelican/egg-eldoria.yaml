@@ -2,7 +2,7 @@ _comment: 'Eldoria for Pelican. See docs/server.md in the repository.'
 meta:
   version: PLCN_v3
   update_url: 'https://raw.githubusercontent.com/Krille360/AdventureGame/server/pelican/egg-eldoria.yaml'
-exported_at: '2026-12-25T22:00:00+00:00'
+exported_at: '2026-12-26T12:00:00+00:00'
 name: Eldoria
 author: Krille360@users.noreply.github.com
 uuid: 3d431fd4-6053-5278-90ec-a9329377037b
@@ -86,7 +86,8 @@ scripts:
       # puts what came in its place
       unpack() {
         local tag from
-        tag=$(tr -d '\r' < .fetched/head | sed -n 's/^x-civauth-server-tag: *//Ip' | tail -n 1)
+        # GLic had another name once, and one that has not been updated still says it
+        tag=$(tr -d '\r' < .fetched/head | sed -nE 's/^x-(glic|civauth)-server-tag: *//Ip' | tail -n 1)
         mkdir .fetched/new
         if ! unzip -qo .fetched/answer -d .fetched/new; then
           say "What GLic sent is not a zip."
@@ -207,7 +208,7 @@ variables:
     name: 'GLic address'
     description: 'Where GLic is. The node has to reach it.'
     env_variable: GLIC_URL
-    default_value: 'http://10.100.1.56:8080'
+    default_value: 'https://glic.natverkstjanst.se'
     user_viewable: true
     user_editable: true
     rules:
@@ -229,7 +230,7 @@ variables:
     sort: 3
   -
     name: 'Public address'
-    description: 'Empty: the address GLic sees the server come from, with its port. Otherwise a name of its own, such as spel.example.se:4747.'
+    description: 'Where players find the server, which GLic has to be told. Empty: the address the panel has given it if that is a public one, or else the one GLic sees it come from. Otherwise a name or an address of its own, such as spel.example.se:4747, with the port players go to if it is another than the server has here.'
     env_variable: PUBLIC_ADDRESS
     default_value: ''
     user_viewable: true

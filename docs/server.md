@@ -6,13 +6,22 @@ One program, for Windows and Linux, that lets people play together. It needs no 
 
 The server has to be known to GLic, or nobody can come in:
 
-1. In GLic, under `/admin` → **Produkter**, there has to be a product for the game. The game asks for the one called `eldoria`.
+1. In GLic, under `/admin` → **Produkter**, there has to be a product for the game. The game asks for the one with the id `adventuregame`, and finds no servers for any other.
 2. Under **Servrar → Ny server**, make a server for that product and provision it. In Pelican, make an **Install-token** instead and go on [there](#in-pelican).
 3. Put the two files that come out of it, `server-identity.json` and `server-private.pem`, in the server's folder. The second is the server's own key: give it to nobody, and never use it for two servers at once.
 
-The server reads its id, its product and GLic's address from `server-identity.json` (`serverId`, `productId` and `authApiUrl`). What is missing there can be said with `--product` and `--glic`. Without either, GLic is at `http://10.100.1.56:8080`, or wherever was decided when the program was built.
+The server reads its id, its product and GLic's address from `server-identity.json` (`serverId`, `productId` and `authApiUrl`). What is missing there can be said with `--product` and `--glic`. Without either, GLic is at `https://glic.natverkstjanst.se`, or wherever was decided when the program was built.
 
-An official server that GLic can reach from the internet is shown in everybody's list. The server tells GLic its port every minute, and GLic tries it: the log says whether it got through. A server on a private network is never in the list, and those who are near it write its address instead.
+An official server that GLic can reach from the internet is shown in everybody's list. The server tells GLic its port every minute, and GLic tries it: the log says whether it got through, and whether the server is in the list. The server works out its address itself, or is told in `host`. A server that only has a private address is never in the list, and those who are near it write its address instead.
+
+**If the list is empty**, the game says so when GLic did not answer or does not know the game. Otherwise look in the server's log:
+
+| It says | |
+| --- | --- |
+| GLic was told that this server is at … on a private network | the server could not work out its public address. Say it in `host`, or **Public address** in Pelican: `spel.example.se:4747` |
+| GLic cannot get through to port … | open the port in the router and the firewall. If the router has another port outside, write it in `host`: `spel.example.se:4800` |
+| GLic has not put this server in the game's list | it is not an official one. See to that in GLic, in `/admin` under **Servrar** |
+| GLic could not be told who is here | GLic does not answer, or does not accept what the server says. What is wrong stands after it |
 
 The server is called what it is called in GLic, so the name need not be written again. It stands in `server-identity.json` if GLic has put it there (`name`), and otherwise comes with the list a minute after GLic has seen the server from the internet. On a private network, where there is no list, the log says so if the name is missing, and `set name` gives it one.
 
@@ -35,7 +44,7 @@ chmod +x eldoria-server
 ./eldoria-server
 ```
 
-It listens on **TCP port 4747**. For players outside your own network, forward that port in the router to the computer the server runs on, and let it through the firewall (`sudo ufw allow 4747/tcp`, for instance). The players' computers have to reach GLic as well: as long as it is at an address like `10.…`, only those on the same network can log in.
+It listens on **TCP port 4747**. For players outside your own network, forward that port in the router to the computer the server runs on, and let it through the firewall (`sudo ufw allow 4747/tcp`, for instance). The players' computers have to reach GLic as well, at `https://glic.natverkstjanst.se`.
 
 ## In Pelican
 
@@ -51,7 +60,7 @@ It listens on **TCP port 4747**. For players outside your own network, forward t
 | **GLic install token** | may stay where it is once it is used up. A reinstall with the same token keeps the server's key and fetches the newest server. With a new token the server gets a new key |
 | **GLic address** | has to begin with `https`, unless it is on a private network. The node has to reach it |
 | **Update at start** | fetches a newer server from GLic whenever it starts. After a release, press **Restart** in the panel, or let a schedule do it every night: until then nobody who has the new game gets in |
-| **Public address** | the setting `host`: only if players should find the server under a name of its own |
+| **Public address** | the setting `host`: if players should find the server under a name of its own, or if the log says that GLic was told a private address |
 | **Name** | empty: what the server is called in GLic. Only write here if it is to be called something else. A name given with `set name` in the console comes before GLic's: write `set name` and nothing more to be rid of it |
 | **Password**, **Players** | win over what `set` has written down. Leave them empty to decide with `set` in the console |
 | **Database** | empty for SQLite, or the JDBC connection string of a database made in the panel |
@@ -63,7 +72,7 @@ If a server from an older egg says that it needs a token, make one and reinstall
 
 ## Join it
 
-Press **Play** on the title page and log in with your GLic account, the same as in the launcher, or make a **New account** there. This is asked for once: the computer remembers who you are until you press **Log out**. Your password is not written down anywhere.
+Press **Play** on the title page and log in with your GLic account, the same as in the launcher, or make a **New account** there. A launcher that [says who you are](glic.md#logged-in-by-the-launcher) saves you that. Otherwise it is asked for once: the computer remembers who you are until you press **Log out**. Your password is not written down anywhere.
 
 Then choose a server from the list, or write the address of another one: `127.0.0.1` on the same computer, the computer's address on the same network (`192.168.…`), or a public address or domain name. Add `:port` if it is not 4747. **Server password** is only for servers that have one.
 
@@ -95,7 +104,7 @@ All settings lie in the database. Change them in the [manager](#the-manager), or
 | `loud off` | `--loud` | whether the log tells of everything that did not add up, down to a loaf two people bought at once |
 | `lease 14` | `--lease` | how many days, as people outside count them, a rented shop waits for a tenant who does not come. 0 is for ever |
 | `download` | `--download` | where to find the right version, if it is not in the launcher. It is told to everybody who has another |
-| `host` | `--host` | where players find the server, such as `spel.example.se:4747`, if that is not the address GLic sees it come from |
+| `host` | `--host` | where players find the server, such as `spel.example.se:4747`, if the server [does not find that out itself](glic.md#what-the-server-asks). Without a port, it is the one the server listens on |
 | `manager 127.0.0.1:4748` | `--manager` | where the manager answers, or `off` |
 | `glic`, `product` | `--glic`, `--product` | where GLic is and what the game is called there, if `server-identity.json` does not say it or is wrong |
 | | `--database` | see below |
@@ -228,7 +237,7 @@ To come in, the game asks GLic for a ticket. It is good once, for a short while,
 
 Once a minute the server tells GLic which accounts are there, and sends away those GLic says may not play any more. When GLic is out of reach nobody new gets in, and those who are inside play on.
 
-The game keeps what it needs to log in again in `login.txt` among its other files. Windows locks that file to whoever is logged in there, and on Linux only the user can read it.
+What a launcher hands over when it starts the game is not written down. When one logs in in the game itself, it keeps what it needs to log in again in `login.txt` among its other files. Windows locks that file to whoever is logged in there, and on Linux only the user can read it.
 
 After twelve wrong server passwords or tickets in ten minutes an address has to wait.
 

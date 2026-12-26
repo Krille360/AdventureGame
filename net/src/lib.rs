@@ -398,16 +398,20 @@ pub fn clean(t: &str, most: usize) -> String {
 }
 /// An address as people write it, with the usual port when none is given.
 pub fn address(t: &str) -> String {
+    place(t, PORT)
+}
+/// An address as people write it, and the port to go to when it does not say one itself.
+pub fn place(t: &str, port: u16) -> String {
     let t = t.trim();
     // an address of the new kind has colons of its own and needs brackets before a port
     if t.starts_with('[') {
-        if t.contains("]:") { t.into() } else { format!("{t}:{PORT}") }
+        if t.contains("]:") { t.into() } else { format!("{t}:{port}") }
     } else if t.matches(':').count() > 1 {
-        format!("[{t}]:{PORT}")
+        format!("[{t}]:{port}")
     } else if t.contains(':') {
         t.into()
     } else {
-        format!("{t}:{PORT}")
+        format!("{t}:{port}")
     }
 }
 
@@ -459,6 +463,7 @@ mod tests {
         assert_eq!(address("10.0.0.5:9000"), "10.0.0.5:9000");
         assert_eq!(address("::1"), "[::1]:4747");
         assert_eq!(address("[::1]:9000"), "[::1]:9000");
+        assert_eq!((place("spel.example.se", 25570), place("spel.example.se:4800", 25570)), ("spel.example.se:25570".into(), "spel.example.se:4800".into()));
     }
     #[test]
     fn lines_are_cleaned() {

@@ -17,7 +17,7 @@ use wire::json::Json;
 use wire::secret::{b64, chance, hex, un64};
 
 const SERVER: &str = "srv-test-1";
-const PRODUCT: &str = "eldoria";
+const PRODUCT: &str = "adventuregame";
 #[derive(Default)]
 pub struct State {
     /// By e-mail: account, gamertag, password.
@@ -29,8 +29,12 @@ pub struct State {
     pub unlicensed: HashSet<String>,
     pub beat: Vec<String>,
     pub place: (u16, String),
-    /// Whether the server is seen from the internet. Otherwise it stands on a private network, as it does at home.
+    /// Where servers come from, if it is not from here.
+    pub active: String,
+    /// Whether private addresses are taken for public ones, so that a server at home is in the list.
     pub public: bool,
+    /// Whether an administrator has left it out of the official ones.
+    pub unofficial: bool,
     /// The server's own key, which changes when it is installed. The program to hand out, what it is called, and the
     /// tokens it is handed out for.
     server: Option<VerifyingKey>,
@@ -70,6 +74,13 @@ fn token(k: &SigningKey, j: Json) -> String {
     let said = b64(j.to_string().as_bytes());
     let s: Signature = k.sign(said.as_bytes());
     format!("{said}.{}", b64(&s.to_bytes()))
+}
+/// How the real one would see a server that says that it is here.
+fn exposure(s: &State) -> &'static str {
+    let at = wire::address(&s.place.1);
+    let host = at.rsplit_once(':').map_or("", |h| h.0).trim_matches(['[', ']']);
+    let private = host == "localhost" || host.ends_with(".local") || host.parse().is_ok_and(wire::web::near);
+    if s.place.1.is_empty() { "unknown" } else if private && !s.public { "local" } else { "public" }
 }
 fn no(code: u16, t: &str) -> (u16, Json) {
     (code, Json::map(&[("errorCode", t.into())]))
@@ -113,7 +124,8 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, host: &str) -> s
     r.read_exact(&mut b)?;
     let j = Json::read(&String::from_utf8_lossy(&b)).unwrap_or(Json::Null);
     let w = |k: &str| j.word(&[k]).unwrap_or_default();
-    let path = first.split(' ').nth(1).unwrap_or("").split('?').next().unwrap_or("").to_string();
+    let to = first.split(' ').nth(1).unwrap_or("");
+    let (path, asked) = to.split_once('?').unwrap_or((to, ""));
     let mut s = s.lock().unwrap();
     // everything is put as in GLic.Shared, AuthModels.cs
     let session = |s: &mut State, email: &str| {
@@ -129,10 +141,10 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, host: &str) -> s
     let right = |t: String, by: String| un64(&by).and_then(|b| Signature::from_slice(&b).ok()).is_some_and(|s| server.is_some_and(|k| k.verify(t.as_bytes(), &s).is_ok()));
     // a server comes as it is and not as JSON
     let mut hand = |code: u16, tag: &str, b: &[u8]| {
-        c.write_all(format!("HTTP/1.1 {code} X\r\nContent-Type: application/zip\r\nX-CivAuth-Server-Tag: {tag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len()).as_bytes())?;
+        c.write_all(format!("HTTP/1.1 {code} X\r\nContent-Type: application/zip\r\nX-GLic-Server-Tag: {tag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len()).as_bytes())?;
         c.write_all(b)
     };
-    let (code, a) = match path.as_str() {
+    let (code, a) = match path {
         "/v1/auth/jwks" => {
             let pem = mine.verifying_key().to_public_key_pem(Default::default()).unwrap();
             (200, Json::map(&[("keys", Json::List(vec![Json::map(&[("algorithm", "ES256".into()), ("publicKeyPem", pem.as_str().into())])]))]))
@@ -159,8 +171,16 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, host: &str) -> s
             s.refresh.remove(&w("refreshToken"));
             (200, Json::map(&[("ok", Json::Bool(true))]))
         }
-        // the real one leaves out those it cannot see from the internet, which would be this one
-        "/v1/servers/official" => (200, Json::map(&[("servers", Json::List(vec![Json::map(&[("id", SERVER.into()), ("name", "Lightholm".into()), ("productId", PRODUCT.into()), ("hostHint", host.into()), ("isOfficial", Json::Bool(true)), ("exposure", "public".into())])]))])),
+        // like the real one it does not know a game by another name, and leaves out servers it cannot see from the internet
+        "/v1/servers/official" if asked.is_empty() => (200, Json::map(&[("servers", Json::List(vec![]))])),
+        "/v1/servers/official" if asked != format!("product={PRODUCT}") => no(404, "not_found"),
+        "/v1/servers/official" => {
+            let (port, said) = s.place.clone();
+            // the server at home may not know at which port one gets to it
+            let at = if s.public { host } else { &said };
+            let one = Json::map(&[("id", SERVER.into()), ("name", "Lightholm".into()), ("productId", PRODUCT.into()), ("hostHint", at.into()), ("isOfficial", Json::Bool(true)), ("isPublic", Json::Bool(true)), ("exposure", "public".into()), ("gamePort", if port > 0 { Json::Num(port as f64) } else { Json::Null })]);
+            (200, Json::map(&[("servers", Json::List(if exposure(&s) == "public" && !s.unofficial { vec![one] } else { vec![] }))]))
+        }
         "/v1/servers/bootstrap-install" => {
             if !s.tokens.remove(&w("token")) {
                 no(401, "invalid_install_token")
@@ -222,11 +242,14 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, host: &str) -> s
         }
         "/v1/servers/heartbeat" => {
             let l: Vec<String> = j.get("accountIds").map_or(vec![], |l| l.list().iter().map(|a| if let Json::Text(t) = a { t.clone() } else { String::new() }).collect());
-            if right(beating(SERVER, j.num(&["timestampUnix"]).unwrap_or(0.0) as u64, &l), w("serverSignature")) {
+            if w("hostHint").is_empty() {
+                no(400, "host_hint_required")
+            } else if right(beating(SERVER, j.num(&["timestampUnix"]).unwrap_or(0.0) as u64, &l), w("serverSignature")) {
                 let good = l.iter().filter(|a| !s.unlicensed.contains(*a)).map(|a| a.as_str().into()).collect();
                 s.beat = l;
                 s.place = (j.num(&["gamePort"]).unwrap_or(0.0) as u16, w("hostHint"));
-                (200, Json::map(&[("ok", Json::Bool(true)), ("licensedAccounts", Json::List(good)), ("isPublic", Json::Bool(s.public)), ("exposure", if s.public { "public" } else { "local" }.into())]))
+                let (how, from) = (exposure(&s), if s.active.is_empty() { "127.0.0.1" } else { &s.active });
+                (200, Json::map(&[("ok", Json::Bool(true)), ("activeIp", from.into()), ("licensedAccounts", Json::List(good)), ("isPublic", Json::Bool(how == "public")), ("exposure", how.into())]))
             } else {
                 no(400, "invalid_server_signature")
             }
@@ -239,8 +262,10 @@ fn serve(mut c: TcpStream, s: &Mutex<State>, mine: &SigningKey, host: &str) -> s
 #[allow(dead_code)]
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let [port, dir, ..] = &a[..] else { return eprintln!("glic PORT DIR [ADDRESS OF THE GAME SERVER [PROGRAM OF A SERVER [ITS TAG]]]") };
+    let [port, dir, ..] = &a[..] else { return eprintln!("glic PORT DIR [ADDRESS OF THE GAME SERVER, or local [PROGRAM OF A SERVER [ITS TAG]]]") };
     let g = open(&format!("127.0.0.1:{port}"), Path::new(dir), a.get(2).map_or("127.0.0.1:4747", |h| h));
+    // the real one would see that this is a private network, and show an empty list. So does this one when the address is `local`
+    g.state.lock().unwrap().public = a.get(2).is_none_or(|h| h != "local");
     if let Some(p) = a.get(3) {
         let mut s = g.state.lock().unwrap();
         s.package = std::fs::read(p).unwrap();

@@ -17,11 +17,17 @@ pub struct Purse {
 fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
+/// A launcher keeps what it logs in again with for itself.
+const SPENT: &str = "The login from the launcher is over. Start Eldoria from the launcher again, or log in here.";
 impl Purse {
     pub fn open(file: PathBuf, home: String) -> Purse {
         let p = Purse { file, home, now: Mutex::new(None), turn: Mutex::new(()) };
         *held(&p.now) = p.read();
         p
+    }
+    /// Whoever is logged in in the launcher plays, and not whoever was here the last time. Nothing of it is written down.
+    pub fn hand(&self, s: Session) {
+        *held(&self.now) = Some(s);
     }
     pub fn home(&self) -> &str {
         &self.home
@@ -37,10 +43,13 @@ impl Purse {
         let [home, tag, refresh] = l[..] else { return None };
         (home == self.home && !refresh.is_empty()).then(|| Session { refresh: refresh.into(), tag: tag.into(), ..Default::default() })
     }
-    fn keep(&self, s: Session) -> Session {
+    fn save(&self, s: &Session) {
         if let Some(b) = os::shut(format!("{}\n{}\n{}\n", self.home, s.tag, s.refresh).as_bytes()).filter(|_| !s.refresh.is_empty()) {
             let _ = write(&self.file, &b64(&b));
         }
+    }
+    fn keep(&self, s: Session) -> Session {
+        self.save(&s);
         *held(&self.now) = Some(s.clone());
         s
     }
@@ -60,7 +69,8 @@ impl Purse {
     pub fn logout(&self) {
         let _t = held(&self.turn);
         let s = self.read();
-        if let Some(s) = self.forget().map(|n| s.unwrap_or(n)) {
+        // the launcher stays logged in: that is its own business
+        if let Some(s) = self.forget().map(|n| s.unwrap_or(n)).filter(|s| !s.refresh.is_empty()) {
             glic::logout(&self.home, &s.refresh);
         }
     }
@@ -68,14 +78,28 @@ impl Purse {
     pub fn access(&self, anew: bool) -> Result<String, Trouble> {
         let _t = held(&self.turn);
         let Some(s) = held(&self.now).clone() else { return Err(Trouble { code: String::new(), http: 401, text: "Log in first.".into() }) };
-        if !anew && s.fresh() {
+        // what a launcher has handed over is good until GLic says that it is not
+        let given = s.refresh.is_empty();
+        if !anew && (given || s.fresh()) {
             return Ok(s.access);
         }
+        let spent = || {
+            held(&self.now).take();
+            Err(Trouble { code: String::new(), http: 401, text: SPENT.into() })
+        };
         // another game on this computer may have been here in between
-        let mut with = self.read().map_or(s.refresh, |s| s.refresh);
+        let mut with = self.read().map_or(s.refresh.clone(), |s| s.refresh);
+        if with.is_empty() {
+            return spent();
+        }
         for _ in 0..2 {
             match glic::refresh(&self.home, &with) {
                 Ok(mut n) => {
+                    // somebody may have logged in here themselves once, and need not be whoever the launcher spoke of
+                    if given && (n.account().is_none() || n.account() != s.account()) {
+                        self.save(&n);
+                        return spent();
+                    }
                     if n.tag.is_empty() {
                         n.tag = s.tag;
                     }
@@ -85,6 +109,9 @@ impl Purse {
                     Some(n) => with = n.refresh,
                     None => {
                         self.forget();
+                        if given {
+                            return spent();
+                        }
                         return Err(Trouble { text: glic::explain(&e.code).unwrap_or("Log in again.").into(), ..e });
                     }
                 },

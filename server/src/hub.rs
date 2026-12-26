@@ -1325,7 +1325,7 @@ impl Hub {
 pub fn trial(c: Config) -> Hub {
     let s = Store::open(&c.database, &c.dir).unwrap();
     let mut h = Hub::new(c, s, 5).unwrap();
-    h.known = ("srv".into(), "eldoria".into());
+    h.known = ("srv".into(), "adventuregame".into());
     h
 }
 #[cfg(test)]
