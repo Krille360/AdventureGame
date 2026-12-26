@@ -308,7 +308,7 @@ dependencies = [
 
 [[package]]
 name = "eldoria"
-version = "0.11.3"
+version = "0.11.4"
 dependencies = [
  "ink",
  "lore",
@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "eldoria-server"
-version = "0.11.3"
+version = "0.11.4"
 dependencies = [
  "lore",
  "mysql",
@@ -622,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "ink"
-version = "0.11.3"
+version = "0.11.4"
 
 [[package]]
 name = "io-enum"
@@ -676,7 +676,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "lore"
-version = "0.11.3"
+version = "0.11.4"
 
 [[package]]
 name = "lru"
@@ -1399,7 +1399,7 @@ dependencies = [
 
 [[package]]
 name = "wire"
-version = "0.11.3"
+version = "0.11.4"
 
 [[package]]
 name = "wit-bindgen"
