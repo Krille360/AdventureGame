@@ -1,6 +1,8 @@
 //! Everything people have put up: towns, castles, camps and what stands in them. The pieces come from
 //! tools/world.mjs, which reads them out of the first game, so every wall stands where it always stood.
 
+#[path = "frontier.rs"]
+pub(crate) mod frontier;
 use super::map::*;
 use super::joinery;
 use super::wares::{self, Trade};
@@ -13,12 +15,72 @@ use ink::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
+// Keep the regular model visible while the CPU builds nearby detail.
+// GL uploads stay on the drawing thread, one new detailed mesh per view.
+type Sculpt = Box<dyn FnOnce() -> Builder + Send>;
+type Request = (Sculpt, std::sync::mpsc::Sender<Builder>);
+struct DetailMesh {
+    plan: std::cell::RefCell<Option<Sculpt>>,
+    result: std::cell::OnceCell<std::sync::mpsc::Receiver<Builder>>,
+    mesh: std::cell::OnceCell<Pending>,
+}
+impl DetailMesh {
+    fn new(f: impl FnOnce() -> Builder + Send + 'static) -> Self {
+        Self { plan: std::cell::RefCell::new(Some(Box::new(f))), result: Default::default(), mesh: Default::default() }
+    }
+
+    fn poll(&self, upload: &mut bool) -> Option<&Pending> {
+        if let Some(mesh) = self.mesh.get() { return Some(mesh); }
+        if let Some(result) = self.result.get() {
+            if !*upload { return None; }
+            let model = result.try_recv().ok()?;
+            *upload = false;
+            return Some(self.mesh.get_or_init(|| Pending::new((model.verts, model.idx))));
+        }
+        static WORK: OnceLock<std::sync::mpsc::SyncSender<Request>> = OnceLock::new();
+        let work = WORK.get_or_init(|| {
+            let (send, jobs) = std::sync::mpsc::sync_channel::<Request>(8);
+            std::thread::spawn(move || {
+                for (make, reply) in jobs { let _ = reply.send(make()); }
+            });
+            send
+        });
+        let (send, result) = std::sync::mpsc::channel();
+        let mut plan = self.plan.borrow_mut();
+        match work.try_send((plan.take()?, send)) {
+            Ok(()) => { let _ = self.result.set(result); }
+            Err(std::sync::mpsc::TrySendError::Full((make, _))) => *plan = Some(make),
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {}
+        }
+        None
+    }
+}
+
+#[test]
+fn detail_is_prepared_once_and_waits_for_upload_budget() {
+    let model = DetailMesh::new(|| {
+        let mut b = Builder::new();
+        b.cube(Vec3::ZERO, Vec3::ONE, GOLD, mat::METAL);
+        b
+    });
+    let mut budget = true;
+    assert!(model.poll(&mut budget).is_none());
+    assert!(model.poll(&mut false).is_none());
+    let start = std::time::Instant::now();
+    while model.poll(&mut budget).is_none() {
+        assert!(start.elapsed().as_secs() < 5);
+        std::thread::yield_now();
+    }
+    assert!(!budget);
+    assert!(model.poll(&mut budget).unwrap().count > 0);
+}
+
 /// A piece of the world that does not move.
 pub struct Still {
     pub mesh: Pending,
     coarse: Option<Pending>,
     /// Made with more care, for the highest settings and only when one stands right by it.
-    fine: Option<Pending>,
+    fine: Option<DetailMesh>,
     pub centre: Vec3,
     pub radius: f32,
     /// How far away it is still worth drawing.
@@ -30,7 +92,7 @@ impl Still {
         let (lo, hi) = b.verts.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), v| (l.min(v.pos), h.max(v.pos)));
         Still { mesh: Pending::new((b.verts,b.idx)), coarse: None, fine: None, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
     }
-    pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, far: f32) {
+    pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, far: f32, upload: &mut bool) {
         let distance = (self.centre - eye).len() - self.radius;
         if distance < far.min(self.reach) {
             let item = |mesh, shadow| Fixed { mesh, model: Mat4::ID, centre: self.centre, radius: self.radius, shadow, two_sided: self.two_sided, flash: [0.0; 4] };
@@ -40,7 +102,7 @@ impl Still {
             // Ultra looks closely at what is near, Extreme at the whole street
             let close = match s.graphics.surfaces { 0..=4 => f32::MIN, 5 => 5.0, _ => 16.0 };
             let best = match &self.fine {
-                Some(fine) if visible && distance < close => fine,
+                Some(fine) if visible && distance < close => fine.poll(upload).unwrap_or(&self.mesh),
                 _ => &self.mesh,
             };
             if let Some(coarse) = &self.coarse {
@@ -208,6 +270,7 @@ pub fn room_at(x: f32, z: f32) -> Option<&'static Room> {
 }
 /// Under a roof: the height of its floor and how far up the ceiling is.
 pub fn indoors(x: f32, z: f32) -> Option<(f32, f32)> {
+    if frontier::shelter(x,z) { return Some((soil(x,z),3.7)); }
     hall_at(x, z).map(|h| (CITY.h, h.h)).or_else(|| room_at(x, z).map(|r| (r.y, r.h)))
 }
 
@@ -412,6 +475,49 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
         let q = turn[i];
         let q = Quat { x: q[0], y: q[1], z: q[2], w: q[3] }.norm();
         let top = s.x.max(s.y).max(s.z);
+        // Use the playable sword on the smith's wall and on Silverleaf's racks.
+        // Scroll placeholders at the elven armour counters become small suits on stands.
+        if k==6 && (s-v3(0.14,0.36,0.14)).len()<0.003 {
+            if let Some((_,yaw)) = [(v3(1031.12,0.,-521.12),8.639),(v3(1063.195,0.,-1278.195),-0.785)]
+                .into_iter().find(|(centre,_)| (p-*centre).flat()<3.8) {
+                let b=cell(cells,p,true);
+                b.push(Mat4::trs(p-Vec3::Y*0.1,Quat::axis(Vec3::Y,yaw),Vec3::ONE));
+                let metal=hex(if c.0>210 {0xb6cbd7} else {0x628f92});
+                b.next().lathe(Vec3::ZERO,&[(0.,0.),(0.142,0.),(0.142,0.035),(0.035,0.05),(0.035,0.22)],10,GOLD,mat::METAL);
+                b.next().lathe(Vec3::ZERO,&[(0.119,0.12),(0.097,0.2),(0.141,0.34),(0.067,0.4),(0.,0.4)],12,metal,mat::METAL);
+                for sign in [-1.,1.] {
+                    b.next().ball(v3(0.13*sign,0.33,0.),v3(0.059,0.06,0.095),metal,mat::METAL,4);
+                }
+                b.next().ball(v3(0.,0.47,0.),v3(0.087,0.102,0.086),metal,mat::METAL,5);
+                b.next().cube(v3(0.,0.481,0.078),v3(0.119,0.019,0.02),hex(0x282234),mat::METAL);
+                b.next().ball(v3(0.,0.31,0.134),v3(0.03,0.047,0.019),GOLD,mat::METAL,4);
+                b.pop();
+                continue;
+            }
+        }
+        let rack = k==0 && (s.x-0.14).abs()<0.001 && (s.z-0.05).abs()<0.001 && (1.19..1.81).contains(&s.y) && c==hex(0xcfd6da);
+        let leaf = k==8 && (s-v3(0.1,0.8,0.05)).len()<0.003 && c==hex(0xdfeef0);
+        if rack || leaf {
+            let b=cell(cells,p,true);
+            let scale=if leaf {0.64} else {s.y/0.89};
+            let at=p-Vec3::Y*(if leaf {0.14} else {s.y*0.5+0.125*scale});
+            b.push(Mat4::trs(at,Quat::axis(Vec3::Y,if leaf {p.x*0.3} else {0.}),Vec3::ONE*scale));
+            let sword=crate::actors::gear::Weapon::Sword.model();
+            b.append(&sword.verts,&sword.idx);
+            b.pop();
+            continue;
+        }
+        if k==7 && (s-v3(0.85,1.,0.6)).len()<0.003 {
+            let b=cell(cells,p,false);
+            b.push(Mat4::trs(p,q,v3(1.,1.,0.76)));
+            b.next().lathe(Vec3::ZERO,&[(0.,-0.5),(0.37,-0.5),(0.3,-0.27),(0.43,0.18),(0.42,0.34),(0.21,0.49),(0.,0.49)],16,c,mat::METAL);
+            for (y,r) in [(-0.49,0.38),(-0.31,0.33),(0.42,0.34)] {
+                b.next().lathe(Vec3::ZERO,&[(r,y),(r,y+0.045),(0.88*r,y+0.06)],16,GOLD,mat::METAL);
+            }
+            b.next().ball(v3(0.,0.25,0.42),v3(0.09,0.14,0.045),GOLD,mat::METAL,5);
+            b.pop();
+            continue;
+        }
         let m = stuff(k, lit, c, s);
         if k == 0 && q.x.abs()+q.z.abs() < 0.001 {
             if let Some(item) = joinery::module(s, lit, c) {
@@ -493,7 +599,7 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
         let near = kit.clone();
         Still {
             mesh: Pending::later(move || joinery::make(&kit,false)),
-            fine: Some(Pending::later(move || joinery::make(&near,true))),
+            fine: Some(DetailMesh::new(move || joinery::make(&near,true))),
             coarse: None, centre: (lo+hi)*0.5, radius: (hi-lo).len()*0.5,
             reach: 122., two_sided: true,
         }
@@ -502,7 +608,7 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
         let mut group = Still::new(b, if key.2 { 95. } else { 1e9 }, false);
         let proxy = simple.remove(&key).unwrap();
         group.coarse = Some(Pending::new((proxy.verts,proxy.idx)));
-        group.fine = closely.remove(&key).map(|l| Pending::later(move || carefully(&l)));
+        group.fine = closely.remove(&key).map(|l| DetailMesh::new(move || carefully(&l)));
         group
     })).collect()
 }
@@ -538,6 +644,11 @@ impl Built {
         for (v, c) in f.list(|f| (f.floats::<5>(), f.rgb())) {
             let b = cell(&mut cells, v3(v[0], v[1], v[2]), false);
             b.next();
+            // The imported 14-sided spire has an open underside.
+            let p = v3(v[0],v[1],v[2]);
+            let r = v[3]*0.5;
+            b.next().lathe(p, &[(0.,-0.09),(r,-0.09),(r+0.035,-0.04),(r,0.015),(0.,0.015)], 14, GOLD, mat::METAL);
+            b.next();
             spire.put(b, v3(v[0], v[1], v[2]), Quat::ID, v3(v[3], v[4], v[3]), c, mat::ROOF);
         }
         tell(0.02);
@@ -560,11 +671,11 @@ impl Built {
             }
             b.pop();
         }
-        let signs = f.list(|f| (f.text(), f.text(), f.floats::<6>()));
+        let mut signs = f.list(|f| (f.text(), f.text(), f.floats::<6>()));
         let hangs = f.list(|f| (f.text(), f.floats::<4>(), f.rgb()));
         let mut solids = Solids::default();
         for b in f.list(|f| f.floats::<7>()) {
-            if b[6] == 0.0 {
+            if b[6] == 0.0 && !frontier::replaced(b[0],b[1]) {
                 solids.block(Block { x: b[0], z: b[1], a: b[2], b: b[3], h: b[4], round: b[5] > 0.0 });
             }
         }
@@ -624,10 +735,13 @@ impl Built {
             spots.insert(k, Spot { pos: v3(v[0], y, v[2]), yaw: v[3], r: v[4] });
         }
         clear_doorways(&mut heap, &mut solids, &mut lamps, &porches, &doors, &mut spots);
+        let removed:Vec<_>=heap.place.iter().map(|p|frontier::replaced(p.x,p.z)).collect();
+        discard(&mut heap,&removed);
         pave(&heap, &mut solids);
         masonry(&mut cells, &mut solids, &mut lamps);
         tell(0.04);
-        let laid = lay_out(&mut heap);
+        let mut laid = lay_out(&mut heap);
+        laid.extend(frontier::build(&mut solids,&mut signs,&mut lamps,&mut spots));
         tell(0.14);
         let mut still = pieces(heap, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
         still.extend(laid);
@@ -743,6 +857,7 @@ enum Small {
     Blossoms,
     Posy,
     Plate(usize),
+    Flask,
     Jar,
     Goblet,
     Mug,
@@ -776,7 +891,7 @@ fn lay_out(h: &mut Heap) -> Vec<Still> {
         let mut s = Still::new(made(1), 130.0, true);
         let far = made(0);
         s.coarse = Some(Pending::new((far.verts, far.idx)));
-        s.fine = Some(Pending::later(move || made(2)));
+        s.fine = Some(DetailMesh::new(move || made(2)));
         out.push(s);
     }
     let mut small: HashMap<(i32, i32), Vec<(Small, Vec3, Rgb, f32)>> = HashMap::new();
@@ -785,7 +900,16 @@ fn lay_out(h: &mut Heap) -> Vec<Still> {
             continue;
         }
         let (k, p, s, c) = (h.kind[i], h.place[i], h.size[i], h.tint[i]);
-        let what = if k == 2 && is(s, 0.3, 0.28, 0.3) && FLOWERS.contains(&c) {
+        let what = if k&1==1 && (is(s,0.22,0.26,0.22) || is(s,0.2,0.26,0.2)) {
+            // Imported potion. Retire the separate neck and cork with the orb.
+            for j in i+1..(i+3).min(h.kind.len()) {
+                let v=h.size[j];
+                if (h.place[j]-p).flat()<0.01 && (is(v,0.08,0.16,0.08)||is(v,0.09,0.06,0.09)||is(v,0.08,0.12,0.08)) {
+                    gone[j]=true;
+                }
+            }
+            (Small::Flask,p-Vec3::Y*0.14)
+        } else if k == 2 && is(s, 0.3, 0.28, 0.3) && FLOWERS.contains(&c) {
             (Small::Blossoms, p - Vec3::Y * 0.02)
         } else if k == 2 && is(s, 0.26, 0.26, 0.26) && FLOWERS.contains(&c) {
             (Small::Posy, p - Vec3::Y * 0.02)
@@ -839,6 +963,7 @@ fn lay_out(h: &mut Heap) -> Vec<Still> {
                     wares::bread(&mut b, 2, 0.075, seed + k as f32, care);
                     b.pop();
                 },
+                Small::Flask => wares::flask(&mut b,0.182,c,care),
                 Small::Jar => wares::pot(&mut b, 4, 0.19, c, care),
                 Small::Goblet => wares::goblet(&mut b, c, care),
                 Small::Mug => if let Some(m) = wares::held("mug", care) {
@@ -857,9 +982,13 @@ fn lay_out(h: &mut Heap) -> Vec<Still> {
         let mut s = Still::new(all(&l, 1), 95.0, true);
         let far = all(&l, 0);
         s.coarse = Some(Pending::new((far.verts, far.idx)));
-        s.fine = Some(Pending::later(move || all(&l, 2)));
+        s.fine = Some(DetailMesh::new(move || all(&l, 2)));
         out.push(s);
     }
+    discard(h,&gone);
+    out
+}
+fn discard(h:&mut Heap,gone:&[bool]) {
     fn sift<T>(l: &mut Vec<T>, gone: &[bool]) {
         let mut i = 0;
         l.retain(|_| { i += 1; !gone[i - 1] });
@@ -868,8 +997,7 @@ fn lay_out(h: &mut Heap) -> Vec<Still> {
     sift(&mut h.tint, &gone);
     sift(&mut h.place, &gone);
     sift(&mut h.turn, &gone);
-    sift(&mut h.size, &gone);
-    out
+    sift(&mut h.size, gone);
 }
 /// How far the table at the inn was moved, for whoever sits at it.
 pub const TABLE: Vec3 = v3(-2.4, 0., 3.4);
@@ -895,6 +1023,49 @@ fn pave(h: &Heap, solids: &mut Solids) {
         solids.pave(Slab { x: p.x, z: p.z, a: s.x * 0.5, b: s.z * 0.5, side: q.rot(v3(1., 0., 0.)), round: k == 6 });
     }
 }
+fn edging(cells: &mut Cells, solids: &Solids, seat: Option<&Seat>, p: Vec3, yaw: f32, length: f32) {
+    let edge = seat.map_or_else(|| street(p.x,p.z), |s| seat_street(s,p.x as f64,p.z as f64) as f32);
+    if edge < -0.02 || solids.blocked(p.x,p.z,0.23) { return; }
+    let b = cell(cells,p,false);
+    let at = v3(p.x, soil(p.x,p.z)+0.045,p.z);
+    b.push(Mat4::trs(at,Quat::axis(Vec3::Y,yaw),Vec3::ONE));
+    let stone = if seat.is_some_and(|s| s.realm==Realm::Elf) { hex(0xc3d2c9) } else { hex(0x99949a) };
+    b.next().cube(Vec3::ZERO,v3(length-0.014,0.17,0.27),stone,mat::STONE);
+    b.pop();
+}
+
+fn canopy(cells: &mut Cells, solids: &mut Solids, p: Vec3, i: usize) {
+    let b = cell(cells,p,false);
+    let bark = hex(0x654332);
+    let h = 6.4 + (i%4) as f32*0.86;
+    let crown = p+Vec3::Y*h;
+    b.next().lathe(p,&[(1.55,-0.4),(0.96,1.3),(0.67,h-2.),(1.2,h)],10,bark,mat::WOOD);
+    solids.block(Block{x:p.x,z:p.z,a:1.04,b:1.04,h,round:true});
+    for k in 0..6 {
+        let d = Vec3::heading(k as f32*TAU/6.+i as f32);
+        let tip = crown + d*3.65 + Vec3::Y*(3.6+(k%3) as f32);
+        let elbow = crown + d*3.2 - Vec3::Y*0.52;
+        b.next().tube(&[(crown-Vec3::Y*3.6,0.52,bark),(elbow,0.31,bark),(tip,0.13,bark)],7,mat::WOOD);
+        b.next().ball(tip,v3(2.93,1.72,2.52),hex([0x317459,0x598d55,0x498872][k%3]),mat::LEAVES,5);
+    }
+    if i%3==0 {
+        b.next().ball(crown+Vec3::Y*5.8,v3(4.,2.,4.),hex(0x719e57),mat::LEAVES,6);
+        return;
+    }
+    b.next().lathe(crown,&[(0.,-0.43),(2.65,-0.43),(3.48,-0.15),(3.48,0.),(0.,0.)],16,bark,mat::WOOD);
+    b.next().lathe(crown,&[(2.24,0.),(2.09,2.74)],16,hex(0xe2d6af),mat::WOOD);
+    b.next().lathe(crown,&[(0.,2.71),(3.1,2.71),(3.1,2.83),(1.73,3.54),(0.72,4.7),(0.,6.38)],16,hex(0x307e79),mat::ROOF);
+    for k in 0..12 {
+        let d=Vec3::heading(k as f32*TAU/12.);
+        let at=crown+d*3.36;
+        b.next().bar(at,at+Vec3::Y,0.063,0.046,6,GOLD,mat::METAL);
+        if k%2==0 {
+            b.next().ball(crown+d*2.15+Vec3::Y*1.52,v3(0.35,0.78,0.35),hex(0x94ecdc),mat::GLOW,5);
+        }
+    }
+    b.next().lathe(crown,&[(3.36,0.94),(3.42,1.),(3.36,1.06),(3.3,1.),(3.36,0.94)],12,GOLD,mat::METAL);
+}
+
 /// Kerbs stop at junctions, the plaza and doorways. They are low enough
 /// to step over without feeding a new height into the camera every stride.
 fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
@@ -903,6 +1074,13 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
         let dir = delta.norm();
         let side = v3(dir.z, 0., -dir.x);
         let count = delta.len().round() as usize;
+        let steps=(PI*width).ceil() as usize;
+        for (end,angle) in [(v3(x,0.,z),dir.yaw()+PI),(v3(end_x,0.,end_z),dir.yaw())] {
+            for j in 0..steps {
+                let yaw=angle+PI*((j as f32+0.5)/steps as f32-0.5);
+                edging(cells,solids,None,end+Vec3::heading(yaw)*(width+0.08),yaw,PI*(width+0.08)/steps as f32);
+            }
+        }
         for i in 0..count {
             let mid = v3(x, CITY.h + 0.057, z) + dir * (i as f32 + 0.5);
             for sign in [-1., 1.] {
@@ -911,6 +1089,34 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
                 let size = if dir.x.abs() > 0.5 { v3(0.984, 0.15, 0.27) } else { v3(0.27, 0.15, 0.984) };
                 let c = hex([0x99949a, 0xa39ca0, 0x8e8a91][i % 3]);
                 cell(cells, p, false).next().cube(p, size, c, mat::STONE);
+            }
+        }
+    }
+
+    for seat in std::iter::once(None).chain(super::data::SEATS.iter().filter(|s| s.realm!=Realm::Beast).map(Some)) {
+        let (x,z,r,core) = seat.map_or((PLAZA[0],PLAZA[1],0.,PLAZA[2]),|s| (s.x as f32,s.z as f32,s.r as f32,s.core as f32));
+        let origin=v3(x,0.,z);
+        for radius in [core+0.08,r*0.62-2.08,r*0.62+2.08] {
+            if radius<3. {continue;}
+            let count=(TAU*radius).ceil();
+            for i in 0..count as usize {
+                let yaw=i as f32*TAU/count;
+                edging(cells,solids,seat,origin+Vec3::heading(yaw)*radius,yaw,TAU*radius/count);
+            }
+        }
+        let Some(s)=seat else {continue};
+        let width=if s.realm==Realm::Elf {2.68} else {3.08};
+        for i in -(r as i32+4)..r as i32+4 {
+            for side in [-width,width] {
+                edging(cells,solids,seat,origin+v3(i as f32+0.5,0.,side),0.,1.);
+                edging(cells,solids,seat,origin+v3(side,0.,i as f32+0.5),PI*0.5,1.);
+            }
+        }
+        if s.realm==Realm::Elf {
+            for i in 0..44 {
+                let p=origin+Vec3::heading(i as f32*2.39996)*r*[0.43,0.78,0.91][i%3];
+                if seat_street(s,p.x as f64,p.z as f64)<3.6 || solids.blocked(p.x,p.z,3.5) || solids.paved(p.x,p.z,2.8) {continue;}
+                canopy(cells,solids,v3(p.x,soil(p.x,p.z),p.z),i);
             }
         }
     }
@@ -1065,7 +1271,7 @@ type Hang = (String, [f32; 4], Rgb);
 #[allow(clippy::type_complexity)]
 fn painted(title: &Font, plain: &Font, signs: Vec<(String, String, [f32; 6])>, hangs: Vec<Hang>, tell: &mut dyn FnMut(f32)) -> (gl::Texture, Vec<(gl::Mesh, Vec3, f32)>, Vec<(Vec3, f32, gl::Mesh)>) {
     const W: usize = 2048;
-    let width = 512usize;
+    let width = 448usize;
     let mut done: Vec<(String, u32, [f32; 4])> = Vec::new();
     let (mut col, mut y) = (0, 0);
     // where each one goes on the sheet

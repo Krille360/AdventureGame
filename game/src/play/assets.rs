@@ -608,7 +608,15 @@ impl Assets {
         let mut stairs = Builder::new();
         for j in 0..12 {
             let h = (12-j) as f32 * 0.14;
-            stairs.next().cube(v3(0.,h*0.5,-(j as f32+0.5)/12.), v3(2.9,h,1./12.), hex(if j%2==0 {0x74695e} else {0x807467}), mat::PLAIN);
+            stairs.next().cube(v3(0.,h*0.5,-(j as f32+0.5)/12.), v3(2.9,h,1./12.), hex(if j%2==0 {0x74695e} else {0x807467}), mat::STONE);
+            let z=-(j as f32+0.5)/12.;
+            stairs.next().cube(v3(0.,h-0.017,z-0.037),v3(2.89,0.034,0.009),hex(0xbca17d),mat::METAL);
+            for side in [-1.,1.] {
+                stairs.next().cube(v3(side*1.52,h*0.5+0.12,z),v3(0.16,h+0.24,0.084),hex(0x443d49),mat::STONE);
+                if j%3==0 {
+                    stairs.next().cube(v3(side*1.52,h+0.25,z),v3(0.08,0.024,0.042),hex(0xf1ba67),mat::GLOW);
+                }
+            }
         }
         let mut room = Builder::new();
         let timber = hex(0x643a29);

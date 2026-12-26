@@ -694,6 +694,7 @@ pub fn demo(script: &str) {
         _ => panic!("no key {s}"),
     };
     let text = std::fs::read_to_string(script).unwrap();
+    let mut sample = Vec::new();
     let mut worst = (0.0f32, 0u32, 0.0f32);
     for l in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
         let w: Vec<&str> = l.split(' ').collect();
@@ -701,6 +702,20 @@ pub fn demo(script: &str) {
         let mut frames = 1;
         let mut fire: Vec<Event> = std::mem::take(&mut held);
         match w[0] {
+            "preset" => {
+                let level=(n(1) as u8).min(4);
+                a.set.graphics=Graphics::preset(level);
+                a.set.fine=settings::FINE[level as usize];
+            }
+            "measure" => {
+                if !sample.is_empty() {
+                    sample.sort_by(f32::total_cmp);
+                    let ms=|q:usize| sample[(sample.len()-1)*q/100]*1000.;
+                    println!("{} frames, median {:.2}, p95 {:.2}, p99 {:.2}, max {:.2} ms including swap",sample.len(),ms(50),ms(95),ms(99),ms(100));
+                    sample.clear();
+                }
+                continue;
+            }
             "wait" => frames = (n(1) * 30.0) as usize,
             "hold" => fire.push(Event::Key(code(w[1]), true)),
             "free" => fire.push(Event::Key(code(w[1]), false)),
@@ -1122,11 +1137,13 @@ pub fn demo(script: &str) {
                 ev.append(&mut fire);
             }
             input.take(&ev);
-            let t = std::time::Instant::now();
+            let start = std::time::Instant::now();
+            let t = start;
             a.frame(1.0 / 30.0, &input);
             let t = t.elapsed().as_secs_f32();
             worst = (worst.0.max(t), worst.1 + 1, worst.2 + t);
             a.win.swap();
+            sample.push(start.elapsed().as_secs_f32());
         }
     }
     println!("{} pictures, {:.1} ms each, the slowest {:.1} ms", worst.1, worst.2 / worst.1.max(1) as f32 * 1000.0, worst.0 * 1000.0);

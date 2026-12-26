@@ -5,7 +5,7 @@ use lobby::{INK, PAPER, PAPER2, RED};
 
 const LEVELS: [&str; 5] = ["Low", "Medium", "High", "Ultra", "Extreme"];
 const DETAIL: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
-const FINE: [f32; 5] = [0.5, 0.75, 1., 1., 1.];
+pub(super) const FINE: [f32; 5] = [0.5, 0.75, 1., 1., 1.];
 const GOLD: u32 = 0xe9be79;
 const MUTED: u32 = 0x726474;
 

@@ -191,6 +191,14 @@ pub const GRADES: [(&str, f32, f32); 4] = [("Watery ", 0.65, 0.55), ("", 1.0, 1.
 pub fn grade_of(id: &str) -> usize {
     id.split_once('~').and_then(|g| g.1.parse().ok()).unwrap_or(1)
 }
+/// Stable wardrobe IDs, names, prices and the two fabric dyes.
+pub const GARMENTS: [(&str, &str, u32, u32, u32); 4] = [
+    ("iris", "Iris evening gown", 95, 0x503869, 0xe7bd82),
+    ("fern", "Fern ranger leathers", 75, 0x295449, 0xae7849),
+    ("tide", "Tidewater coat", 55, 0x234567, 0x82c4bd),
+    ("wine", "Wine-red travel suit", 40, 0x813647, 0xd6a457),
+];
+
 /// Smithed goods are written `w.knight.3` or `a.mage.5`: what, for whom and which tier.
 pub fn gear_of(id: &str) -> Option<(char, &'static ClassDef, usize)> {
     let mut p = id.split('.');

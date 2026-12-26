@@ -184,6 +184,13 @@ pub fn street(x: f32, z: f32) -> f32 {
         d.min((x - a - u * t).hypot(z - b - v * t) - w)
     })
 }
+/// Signed distance shared by paving, edging and meadow placement.
+pub fn seat_street(s: &Seat, x: f64, z: f64) -> f64 {
+    let (dx, dz) = ((x - s.x).abs(), (z - s.z).abs());
+    let l = dx.hypot(dz);
+    let w = if s.realm == Realm::Elf { 2.6 } else { 3.0 };
+    (l - s.core).min(dx.min(dz) - w).min((l - s.r * 0.62).abs() - 2.0).max(l - s.r - 4.0)
+}
 /// The ground itself, without floors and stairs.
 pub fn soil64(x: f64, z: f64) -> f64 {
     let ch = CITY.h as f64;
@@ -198,6 +205,27 @@ pub fn soil64(x: f64, z: f64) -> f64 {
         return ch;
     }
     let mut h = rolling(x, z);
+    // Folded granite ridges fall away to the old valley floors along roads,
+    // settlement pads, waystones and the extension's coastline.
+    let radius=(x+1540.).hypot(z-1540.);
+    if radius<1110. {
+        let valley=smooth((road(x,z)-9.)/46.)*smooth(shore(x,z)/100.)*smooth((1110.-radius)/100.);
+        if valley>0. {
+            let ridge=1.-(noise(x*0.006+z*0.003,z*0.009)*2.-1.).abs();
+            let crag=1.-(noise(x*0.023,z*0.028)*2.-1.).abs();
+            let clear=SHRINES.iter().filter(|s|s.1 < -400. && s.2>360.).fold(1_f64,|m,s|
+                m.min(smooth(((x-s.1 as f64).hypot(z-s.2 as f64)-10.)/26.)));
+            h+=valley*clear*(11.+ridge*ridge*(52.+crag*18.));
+        }
+    }
+    // The Sunken Labyrinth opens west. Keep the existing threshold level.
+    let dx=x+910.851;
+    let dz=z-624.165;
+    if dx>3. && dx<109. && dz.abs()<52. {
+        let rise=smooth((dx-3.)/12.);
+        let ridge=smooth(1.-((dx-32.)/76.).hypot(dz/52.));
+        h+=rise*ridge*(34.+18.*noise(x*0.081,z*0.061))*smooth((road(x,z)-5.)/12.);
+    }
     let c = &terrain().cells[cell(x, z)];
     for f in &c.flats {
         let d = (x - f.x).hypot(z - f.z);
@@ -696,7 +724,7 @@ mod tests {
             // The south-western extension and its new approach road change these samples.
             let extension = (n[0] + 1540.).hypot(n[1] - 1540.) < 1310.;
             let approach = n[0] < -480. && n[1] > 910. && n[1] < 1660. && n[0] > -1560.;
-            if extension || approach {
+            if extension || approach || (n[0]+878.).hypot(n[1]-624.)<80. {
                 assert!(soil64(n[0], n[1]).is_finite());
                 assert!(road(n[0], n[1]) <= n[3] + 0.02);
                 continue;
@@ -705,6 +733,17 @@ mod tests {
             assert!((road(n[0], n[1]) - n[3]).abs() < 0.02, "road at {l}: {}", road(n[0], n[1]));
             assert_eq!(format!("{:?}", biome(n[0], n[1])).to_lowercase(), p[4], "nature at {l}");
         }
+    }
+    #[test]
+    fn khazrun_has_a_flat_home_and_high_ridges() {
+        let h=soil(-1570.,1570.);
+        assert!((h-soil(-1570.,1588.)).abs()<0.1);
+        let mut peaks=0;
+        for i in -28..=28 { for j in -28..=28 {
+            if soil(-1570.+i as f32*10.,1570.+j as f32*10.)>48. {peaks+=1;}
+        }}
+        assert!(peaks>100);
+        assert!(soil(-890.,624.)>soil(-911.,624.)+10.);
     }
     #[test]
     fn circular_corners_and_thin_walls() {

@@ -90,7 +90,7 @@ void main(){
     if(uShow.w>0.){ vec3 a=uShow.xyz-uEye; float l=length(a), t=dot(vPos-uEye,a)/(l*l); if(t<.93){ float r=length(vPos-uEye-a*t); if(r<uShow.w*(.35+.65*max(t,0.))*(.80+.45*noise(vPos.xz*4.+vPos.y*5.))) discard; } }
   }
   vec3 n=dot(vNorm,vNorm)>1e-8?normalize(vNorm):vec3(0.,1.,0.); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
-  float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart, pavement=0.;
+  float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart, pavement=0., meadow=0.;
   float range=length(vPos-uEye);
   float quality=min(uSurfaces/3.,1.);
   float detail=quality*(1.-smoothstep(12.,56.+14.*uSurfaces,range));
@@ -229,6 +229,16 @@ void main(){
       c=mix(c,c*vec3(.69,.78,.85),uWet*smoothstep(.46,.79,n2)*detail);
     }
     pavement=at*smoothstep(.70,.97,up0);
+    if(at<.5 && l<48. && (city||town?d>.5:d>3.)){
+      float sod=noise(p*2.7)*.29+n2*.46+n1*.25;
+      float turf=smoothstep(.02,.12,c.g-c.r)*(1.-smoothstep(24.,48.,l));
+      float relief=smoothstep(.3,.72,sod);
+      n=dent(n,.068*relief+.012*noise(p*6.),turf*detail);
+      c*=1.+turf*(relief-.5)*.37;
+      meadow=turf*smoothstep(.955,.997,up0)*(1.-smoothstep(.32,.465,sod))*smoothstep(.26,.9,uWet);
+      c*=mix(vec3(1.),vec3(.43,.56,.63),meadow);
+      n=normalize(mix(n,vec3(0.,1.,0.),meadow*.86));
+    }
     float film=mix(.38,.95,smoothstep(.17,.72,n2+.16*n1));
     gloss=uWet*mix(.19,film,pavement);
     c*=mix(vec3(1.),vec3(.31,.41,.61),uWet*pavement);
@@ -334,20 +344,20 @@ void main(){
     vec3 w=mod(vPos,64.); float near=1.-smoothstep(4.,14.,range),more=near*step(2.5,uSurfaces);
     if(vMat==29.){ // waxed skin, with a bloom on it and small pale dots
       wax=.42; polish=70.;
-      if(uSurfaces>2.5&&more>0.){ c*=1.+more*.16*(noise3(w*34.)-.5);
-        if(fine>0.) c=mix(c,c*1.18+.05,close*.55*smoothstep(.74,.84,noise3(w*330.))*visible(w.xy*200.)); }
+      if(uSurfaces>2.5&&more>0.){ c*=1.+more*.16*(fieldNoise(w*34.)-.5);
+        if(fine>0.) c=mix(c,c*1.18+.05,close*.55*smoothstep(.74,.84,fieldNoise(w*330.))*visible(w.xy*200.)); }
     } else if(vMat==30.){ // pores
       wax=.10; polish=18.;
-      if(uSurfaces>2.5&&more>0.){ float h=noise3(w*260.),a=visible(w.xy*170.); c*=1.+more*(.16*(h-.5)*a+.14*(noise3(w*41.)-.5)); if(fine>0.) n=dent(n,h*.0011,close*a); }
+      if(uSurfaces>2.5&&more>0.){ float h=fieldNoise(w*260.),a=visible(w.xy*170.); c*=1.+more*(.16*(h-.5)*a+.14*(fieldNoise(w*41.)-.5)); if(fine>0.) n=dent(n,h*.0011,close*a); }
     } else if(vMat==31.){ // wet scales
       wax=.80; polish=44.;
-      if(uSurfaces>2.5&&more>0.){ float h=noise3(w*210.),a=visible(w.xy*140.); c*=1.+more*.20*(h-.5)*a; if(fine>0.){ c+=close*.05*sin(h*9.+vec3(0.,2.1,4.2)); n=dent(n,h*.0010,close*a); } }
+      if(uSurfaces>2.5&&more>0.){ float h=fieldNoise(w*210.),a=visible(w.xy*140.); c*=1.+more*.20*(h-.5)*a; if(fine>0.){ c+=close*.05*sin(h*9.+vec3(0.,2.1,4.2)); n=dent(n,h*.0010,close*a); } }
     } else if(vMat==32.){ // crust, with flour left on it
-      if(uSurfaces>2.5&&more>0.){ float h=noise3(w*46.),m=noise3(w*120.); c*=1.+more*(.26*(h-.5)+.14*(m-.5));
-        if(fine>0.){ c=mix(c,vec3(.93,.88,.78),close*.34*smoothstep(.56,.78,noise3(w*27.+5.))*smoothstep(-.1,.7,n.y)); n=dent(n,h*.0050+m*.0014,close); } }
+      if(uSurfaces>2.5&&more>0.){ float h=fieldNoise(w*46.),m=fieldNoise(w*120.); c*=1.+more*(.26*(h-.5)+.14*(m-.5));
+        if(fine>0.){ c=mix(c,vec3(.93,.88,.78),close*.34*smoothstep(.56,.78,fieldNoise(w*27.+5.))*smoothstep(-.1,.7,n.y)); n=dent(n,h*.0050+m*.0014,close); } }
       wax=.05; polish=9.;
     } else if(vMat==33.){ // glaze that ran a little
-      wax=.70; polish=90.; if(uSurfaces>2.5&&more>0.) c*=1.+more*.16*(noise3(w*vec3(29.,9.,29.))-.5);
+      wax=.70; polish=90.; if(uSurfaces>2.5&&more>0.) c*=1.+more*.16*(fieldNoise(w*vec3(29.,9.,29.))-.5);
     } else if(vMat==34.&&uSurfaces<2.5) c*=.90+.20*noise(vec2((w.x+w.z)*9.,w.y*1.7));
     else if(vMat==35.&&uSurfaces<2.5) c*=.92+.16*noise(w.xz*1.7+w.y);
     else if(vMat==34.){ // bark
@@ -362,10 +372,10 @@ void main(){
       c=mix(c,vec3(.20,.18,.18),birch*k*.82*smoothstep(.71,.77,dash)); c*=1.+birch*k*.10*(chip-.5);
       if(close>0.) n=dent(n,mix(.011*r+.0035*chip,.0022*chip-.003*smoothstep(.70,.78,dash),birch),close);
     } else { // weathered stone
-      float l=noise3(w*vec3(2.3,3.1,2.3)),m=noise3(w*11.),k=1.-smoothstep(20.,60.,range);
+      float l=fieldNoise(w*vec3(2.3,3.1,2.3)),m=fieldNoise(w*11.),k=1.-smoothstep(20.,60.,range);
       c*=1.+k*(.20*(l-.5)+.16*(m-.5));
       if(fine>0.&&close>0.){
-        float s=noise3(w*43.),crack=0.;
+        float s=fieldNoise(w*43.),crack=0.;
         if(own){
           // cut stone: blocks as long as an arm, set in courses
           vec2 q=vAt/vec2(1.14,.46); q.x+=.5*mod(floor(q.y),2.); vec2 e=(.5-abs(fract(q)-.5))*vec2(1.14,.46);
@@ -373,12 +383,12 @@ void main(){
           crack=1.-smoothstep(.0035,.0085,gap); c*=1.+close*(.15*(hash(floor(q)+vPart*41.)-.5));
           c*=1.-close*.10*(1.-smoothstep(.0,.05,gap));
         } else {
-          crack=1.-smoothstep(.0,.013,abs(noise3(w*vec3(1.7,4.1,1.7)+3.)-.5));
-          crack*=smoothstep(.55,.70,noise3(w*.9+7.));
+          crack=1.-smoothstep(.0,.013,abs(fieldNoise(w*vec3(1.7,4.1,1.7)+3.)-.5));
+          crack*=smoothstep(.55,.70,fieldNoise(w*.9+7.));
         }
         c*=1.+close*(.20*(s-.5)-.42*crack);
         // lichen where the rain falls
-        float grow=smoothstep(.60,.72,noise3(w*3.3+11.)+.12*(s-.5))*smoothstep(.1,.7,n.y);
+        float grow=smoothstep(.60,.72,fieldNoise(w*3.3+11.)+.12*(s-.5))*smoothstep(.1,.7,n.y);
         c=mix(c,mix(vec3(.60,.61,.42),vec3(.72,.70,.62),step(.5,m)),close*.42*grow);
         n=dent(n,.0052*m+.0024*s-.012*crack+.0012*grow,close);
       }
@@ -578,28 +588,39 @@ void main(){
   for(int i=0;i<(uLighting<.5?4:8);i++) if(abs(uLamp[i].w)>.01){
     vec3 d=uLamp[i].xyz-vPos;
     float l=max(length(d),.001), radius=abs(uLamp[i].w);
-    bool blue=uLamp[i].w<0.;
-    vec3 tint=blue?vec3(.11,.88,1.26):vec3(1.34,.69,.27);
+    bool jewel=uLamp[i].w < -32.;
+    if(jewel) radius-=32.;
+    bool blue=uLamp[i].w<0. && !jewel;
+    vec3 tint=jewel?vec3(.57,1.19,1.06):blue?vec3(.11,.88,1.26):vec3(1.34,.69,.27);
     float a=1.-smoothstep(0.,radius,l);
     lamp+=tint*a*a*(.45+.55*max(dot(n,d/l),0.))*1.52;
     // The projected light footprint broadens along the viewing direction.
-    if(pavement*uWet>.01 && d.y>0. && l<36.){
+    if(max(pavement*uWet,meadow)>.01 && d.y>0. && l<36.){
       vec2 ray=normalize(-v.xz+vec2(.0001));
       float side=dot(d.xz,vec2(-ray.y,ray.x))+ripple.x*(.24+.055*l);
       float along=dot(d.xz,ray);
       float err=(along*v.y-d.y*length(v.xz))+ripple.y*.47;
       float width=(blue?.85:.28)+l*.019;
+      if(jewel){
+        // Narrow jewel lanterns taper above and below their luminous centre.
+        width=.09+.19*max(0.,1.-abs(err)*1.8)+l*.009;
+        err*=3.2;
+      }
       float streak=exp(-side*side/(width*width)-err*err*.27);
       float halo=exp(-side*side/(width*width*9.)-err*err*.12);
+      if(jewel){
+        float ring=length(vec2(side,err*.31))-.4;
+        reflected+=vec3(.92,.63,.24)*exp(-ring*ring*220.)*.48*smoothstep(0.,.5,along)*(1.-smoothstep(6.,22.,l));
+      }
       reflected+=tint*(streak*1.65+halo*.32)*smoothstep(-.4,.4,along)*(1.-smoothstep(12.,36.,l));
     }
   }
   // many lamps in one room add up, but not without end
   light+=lamp/(1.+.36*max(lamp.r,0.));
   vec3 o=c*light;
-  if(pavement>.5 && uWet>.02 && n.y>.68 && range<48.
+  if((pavement>.5 || meadow>.01) && uWet>.02 && n.y>.68 && range<48.
      && (vMat==7. || vMat==8. || (vMat>=16. && vMat<=18.))){
-    float pool=gloss*smoothstep(.68,.95,n.y)*(1.-smoothstep(24.,48.,range));
+    float pool=(pavement>.5?gloss:meadow*.86)*smoothstep(.68,.95,n.y)*(1.-smoothstep(24.,48.,range));
     vec2 cell=vPos.xz*1.6;
     float seed=hash(floor(cell));
     vec2 delta=fract(cell)-.5+.23*vec2(seed-.5,fract(seed*17.)-.5);
@@ -610,7 +631,7 @@ void main(){
     vec3 skyLight=mix(uSkyLow,uSkyTop,smoothstep(.0,.63,mirrored.y));
     float angle=1.-clamp(dot(n,v),0.,1.);
     o=mix(o,skyLight,pool*(.16+.46*angle*angle));
-    o+=pool*(reflected*(.86+.58*ripple.y)+.22*drops+uSunCol*sh*pow(max(dot(mirrored,uSun),0.),110.));
+    o+=pool*(mix(1.,.26,meadow)*reflected*(.86+.58*ripple.y)+.22*drops+uSunCol*sh*pow(max(dot(mirrored,uSun),0.),110.));
   }
   if(skin){
     // Wide, soft planes of colour, with a thin warmer band at the terminator.

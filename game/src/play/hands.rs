@@ -353,7 +353,11 @@ impl Play {
             }
             // the Guild
             offer(spot("guild.board"), 3.2, "Read the quest board", Deed::Board, false);
-            offer(spot("hollow.board"), 2.8, "Read the notes", Deed::Board, false);
+            for &(_,town,x,z) in &lore::places::BRANCHES {
+                offer(v3(x,0.,z),2.65,&format!("Adventure Guild · {town}"),Deed::Branch,false);
+            }
+            offer(v3(-435.,0.,123.),2.9,"Guest tent · rent or rest",Deed::Lodge,false);
+            offer(v3(-425.,0.,123.),2.9,"Mess tent · food and drink",Deed::Mess,false);
             if p.x > DEPTH {
                 offer(spot("office.door"), 2.2, "Go downstairs", Deed::StairDown, false);
             } else {
@@ -479,6 +483,9 @@ impl Play {
             }
             Deed::Chest(i) => self.open_chest(i),
             Deed::Stone(_) => self.open = Page::Map,
+            Deed::Branch => self.open=Page::Broker,
+            Deed::Lodge => self.open=Page::Lodge,
+            Deed::Mess => self.open=Page::Trade("kitchen","Cinderhollow mess".into(),"Hot meals and provisions for the road.".into(),false),
             Deed::Board => self.open = Page::Board,
             Deed::Forage => self.forage(),
             Deed::Chop => self.chop(),

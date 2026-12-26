@@ -157,6 +157,7 @@ pub enum Page {
     Steward,
     Tour,
     Broker,
+    Lodge,
     Guard,
     // ---------- making things ----------
     Kitchen(bool),
@@ -184,6 +185,7 @@ pub struct Notice {
 pub type Heard = (&'static str, Option<Vec3>, f32, f32);
 
 pub struct Play {
+    bag_selection: String,
     pub graphics: ink::render::Graphics,
     pub aspect: f32,
     views: [Option<ink::render::Frustum>; 2],
@@ -313,7 +315,7 @@ impl Play {
     pub fn new(s: Save, w: World, a: Rc<assets::Assets>) -> Play {
         let seed = (s.get("exp") as u32).wrapping_mul(31).wrapping_add(s.u("gold") * 7 + s.slot * 977 + 3) | 1;
         let cls = s.cls();
-        let mut hero = Fighter::new(0, &s.name, cls, s.look, false, s.level());
+        let mut hero = Fighter::new(0, &s.name, cls, s.dressed(), false, s.level());
         hero.measure(Some(&s));
         hero.life = hero.max;
         if s.on("energy.tracked") { hero.energy = s.f("energy").clamp(0.,100.); }
@@ -324,6 +326,7 @@ impl Play {
         let sky = needs::Weather::new(&s);
         let brains = brain::Brains::load(&s);
         let mut p = Play {
+            bag_selection: String::new(),
             graphics: Default::default(), aspect: 16./9., views: [None; 2],
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },

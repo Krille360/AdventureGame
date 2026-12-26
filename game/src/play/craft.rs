@@ -169,14 +169,21 @@ impl Play {
         let yaw = self.men[0].yaw;
         self.act(0, "do.smith", &clips::SMITH, Do { face: Some(yaw), walk: 0.0, lock: 1.6, at: vec![(0.4, 0), (0.95, 1), (1.5, 2)], ..Default::default() });
     }
-    /// Puts on something smithed, if it is for one's own class and better than what one has.
+    pub fn change_dress(&mut self, id: &str) {
+        self.s.say("dress.active",id);
+        self.men[0].look=self.s.dressed();
+    }
+    /// Exchange gear in the bag with the equipped item.
     pub fn wear(&mut self, id: &str) -> bool {
         let Some((slot, c, t)) = gear_of(id) else { return false };
-        if c.id != self.men[0].cls.id || self.s.gear(c.id, slot) >= t || self.s.level() < LEVEL[t] || self.s.have(id) == 0 {
+        if c.id != self.men[0].cls.id || self.s.gear(c.id, slot) == t || self.s.level() < LEVEL[t] || self.s.have(id) == 0 {
             return false;
         }
         self.s.why(format!("wear {id}"));
+        let previous=self.s.gear(c.id,slot);
         self.give(id, -1);
+        self.give(&format!("{slot}.{}.{previous}",c.id),1);
+        if slot=='a' { self.change_dress("armour"); }
         self.s.set(&format!("gear.{}.{slot}", c.id), t as f64);
         let k = self.men[0].life / self.men[0].max;
         self.refit();
@@ -526,7 +533,7 @@ impl Play {
     fn dye(&mut self) {
         let c = *self.rng.pick(&[0xd98a9b, 0x7a5ac0, 0x4f86b8, 0x4c8f7a, 0xb0403d, 0xefe6c8, 0xe0bb5c, 0x8fdc9a, 0xff9ad0, 0x6fd3e8, 0x2a2434, 0xf07a3a]);
         self.s.look.hair = hex(c);
-        self.men[0].look = self.s.look;
+        self.men[0].look = self.s.dressed();
         let p = self.men[0].pos;
         self.fx.puff(p + v3(0., 1.6, 0.), &[0xff9ad0, 0x8fdc9a, 0x6fd3e8, 0xffe27a], Cloud { n: 30, size: 0.35, speed: 3.0, ..Default::default() });
         self.snd("learn", Some(p), 0.7);

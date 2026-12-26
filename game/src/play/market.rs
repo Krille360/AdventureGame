@@ -192,7 +192,18 @@ impl Play {
                     r.umbrella = Some(id);
                     r
                 }).collect();
-                Sheet::new("The Dry Side", vec![Block::P("“Oiled paper, split bamboo and a great deal of patience. The rain hates me.”".into()), self.wallet(), Block::Soft("An umbrella keeps the rain off, so you stay warm for longer. Press 0 to open it or fold it. It folds by itself when a fight starts.".into()), Block::List(l)], vec![]).wide()
+                let clothes = GARMENTS.iter().map(|&(id,name,price,main,trim)| {
+                    let k=format!("wardrobe.{id}");
+                    let owned=self.s.on(&k);
+                    row(name,"Outfit",if owned {"In bag".into()} else {format!("{price} gold")},move |p| {
+                        if !p.s.on(&k) && p.buys(&k,price) {
+                            p.s.set(&k,1.);
+                            p.change_dress(id);
+                            p.store();
+                        }
+                    }).off(owned).gem(main,trim)
+                }).collect();
+                Sheet::new("The Dry Side", vec![self.wallet(),Block::Head("Tailoring".into()),Block::List(clothes),Block::Head("Umbrellas".into()),Block::P("“Oiled paper, split bamboo and a great deal of patience. The rain hates me.”".into()), Block::Soft("An umbrella keeps the rain off, so you stay warm for longer. Press 0 to open it or fold it. It folds by itself when a fight starts.".into()), Block::List(l)], vec![]).wide()
             }
             Page::Inn => Sheet::new("The Sleeping Griffin", vec![Block::P("“Follow me around the counter for your key. Log out at the guest bed for a rested bonus once per stay.”".into()), self.wallet()], vec![
                 button(if self.inn_key() { "Room rented · key in bag" } else { "Rent room · 24 game hours · 40 gold" }, Play::rent_inn)
@@ -259,6 +270,25 @@ impl Play {
                 let king = self.host_folk().is_none_or(|f| f.d.court == "empire");
                 let l: &[&str] = if king { &["“Straight ahead, the Grand Foyer. Beyond it the Throne Room, where the King sits and the Queen decides.”", "“To the west: the Banquet Hall, then the Royal Library, then the War Council. To the east: the Hall of Heroes, the Music Salon and the Royal Chambers. You did not hear about the chambers from me.”", "“The Treasury does not exist. It is behind the War Council.”"] } else { &["“The hall, the throne, a study and a bedroom. We are not the King. We manage.”"] };
                 Sheet::new("A short tour", l.iter().map(|t| Block::P(t.to_string())).collect(), vec![])
+            }
+            Page::Lodge => {
+                let rented=self.inn_key() && self.s.on("inn.camp");
+                let action=if rented {
+                    button("Rest and log out",|p|p.go(Page::Rest(true)))
+                } else {
+                    button("Rent a bed · 40 gold",|p| {
+                        if !p.at_lodge() || p.inn_key() || !p.hands_free() || !p.pay(40) {return;}
+                        let until=p.s.get("day")+p.s.get("clock")+1.;
+                        p.s.set("inn.camp",1.);
+                        p.s.set("inn.until",until);
+                        p.s.set("inn.used",0.);
+                        p.store();
+                    }).off(self.inn_key())
+                };
+                Sheet::new("Cinderhollow guest tent",vec![self.wallet(),Block::P(if rented {
+                    format!("Your bed is yours for another {:.1} hours.",self.inn_hours())
+                } else if self.inn_key() { "Your room at the Sleeping Griffin is still reserved.".into() }
+                else { "One bed for 24 game hours. Rest here to log out and wake refreshed.".into() })],vec![action])
             }
             Page::Broker => self.broker(),
             Page::Guard => self.guard_page(),
@@ -340,7 +370,7 @@ impl Play {
                 if n > 4 {
                     acts.push(button("Buy 5", buy(5)).off(low));
                 }
-                cards.push(Card { title: item_name(&id), note: format!("{n} left"), text, acts, quick: vec![], id });
+                cards.push(Card { title: item_name(&id), note: format!("{n} left"), text, acts, id });
             }
         } else {
             let mut l: Vec<(String, u32)> = self.s.all("bag.").filter(|i| i.1 > 0.0 && worth(i.0) > 0 && takes(kind, i.0)).map(|i| (i.0.to_string(), i.1 as u32)).collect();
@@ -364,7 +394,7 @@ impl Play {
                 if n > 1 {
                     acts.push(button(format!("Sell {n}"), sell(n)).off(purse < c as f64));
                 }
-                cards.push(Card { title: item_name(&id), note: String::new(), text: format!("{n} in your bag. They have {has} already."), acts, quick: vec![], id });
+                cards.push(Card { title: item_name(&id), note: String::new(), text: format!("{n} in your bag. They have {has} already."), acts, id });
             }
         }
         body.push(match (cards.is_empty(), sell) {
@@ -527,6 +557,8 @@ impl Play {
                 if SCALES[i] > 0 {
                     p.give("scale", -(SCALES[i] as i32));
                 }
+                p.give(&format!("{slot}.{}.{mine}",c.id),1);
+                if slot=='a' { p.change_dress("armour"); }
                 p.s.set(&format!("gear.{}.{slot}", c.id), i as f64);
                 let f = p.men[0].life / p.men[0].max;
                 p.men[0].measure(Some(&p.s));
@@ -551,7 +583,7 @@ impl Play {
             let rods = self.host_folk().is_some_and(|f| f.realm == "human" || !f.d.sign.is_empty() && f.realm == "elf");
             opts.push(button("Tools", move |p| p.go(Page::Tools(rods))));
         } else {
-            opts.push(button("Umbrellas", |p| p.go(Page::Draper)));
+            opts.push(button("Clothes & umbrellas", |p| p.go(Page::Draper)));
         }
         if c.id == "smith" {
             opts.push(button("Use the forge", move |p| p.go(Page::Forge(CLASSES.iter().position(|q| q.id == c.id).unwrap_or(0), weapon))));
@@ -578,7 +610,7 @@ impl Play {
             Card { title: item_name(&id), note: String::new(), text: if low { format!("Needs forging skill {lv}") } else { format!("Worth about {} gold.\n{}", money(worth(&id) as f64), need_text(self, &need)) }, acts: vec![button("Forge", move |p| {
                 p.close();
                 p.work_forge(c.id, t, slot);
-            }).off(low || !self.stocked(&need))], quick: vec![], id }
+            }).off(low || !self.stocked(&need))], id }
         }).collect();
         body.push(Block::Cards(cards));
         Sheet::new("The forge", body, vec![]).wide()
@@ -595,7 +627,7 @@ impl Play {
                 if let Some(id) = p.brew(r, bench as u32 as f32) {
                     p.tell(format!("{} × {}", r.n, item_name(&id)));
                 }
-            }).off(low || !self.stocked(r.need))], quick: vec![] }
+            }).off(low || !self.stocked(r.need))] }
         }).collect();
         Sheet::new(title, vec![Block::P(format!("Skill {k} of 20 in alchemy. {} Practice raises the quality from Watery to Masterwork.", if bench { "A proper bench gives finer brews." } else { "Brewing on your knee works, but a proper bench gives finer brews." })), Block::Cards(cards)], vec![]).wide()
     }
@@ -620,7 +652,7 @@ impl Play {
                 let t = ["Smells right.", "Perfect.", "Chef’s kiss.", "Nobody burned anything."][p.rng.below(4)];
                 p.tell(format!("{}. {t}", item_name(d.id)));
             }
-        }).off(!ok)], quick: vec![] }).collect();
+        }).off(!ok)] }).collect();
         body.push(Block::Cards(cards));
         let mut opts = vec![];
         if raw.len() > 1 {
@@ -826,7 +858,10 @@ impl Play {
     /// Rook: a board, wages, and letters from those in the city who do not mind horns.
     fn broker(&mut self) -> Sheet {
         let out = self.outcast();
-        let mut body = vec![Block::P(if out { "“Another one the city threw back. Good. The Guild posts work it is too polite to do, and Mira sends it out here with a crow. She counts results. Not horns.”" } else { "“A visitor from the clean side! Sit. Do not touch the tail. The Guild sends me the notes nobody wants.”" }.into()), Block::Soft(self.standing_line())];
+        let p=self.men[0].pos;
+        let town=lore::places::BRANCHES.iter().find(|b|(p.x-b.2).hypot(p.z-b.3)<4.5).map_or("Cinderhollow",|b|b.1);
+        let local=town!="Cinderhollow";
+        let mut body = vec![Block::P(if local { "Register here, collect contract rewards or read letters from the capital." } else if out { "“Another one the city threw back. Good. The Guild posts work it is too polite to do, and Mira sends it out here with a crow. She counts results. Not horns.”" } else { "“A visitor from the clean side! Sit. Do not touch the tail. The Guild sends me the notes nobody wants.”" }.into()), Block::Soft(self.standing_line())];
         if out {
             let l = ["empire", "elf", "beast", "human"].iter().map(|r| format!("{} {}", short(r), self.repute(r).round())).collect::<Vec<_>>().join(", ");
             body.push(Block::Soft(format!("Folk in the cities run from your kind, and the guards attack on sight. Slay what threatens them and finish quests: at a reputation of {PARDON} a country lets you walk in the open. {l}.")));
@@ -838,6 +873,17 @@ impl Play {
         let mut opts = vec![];
         if let Some(p) = self.progress().filter(|p| p.3) {
             opts.push(button(format!("Claim rank {}", p.0), |p| p.promote()));
+        }
+        if self.s.u("rank") == 5 {
+            let trials = self.trials();
+            let ready = trials.iter().all(|t| t.1);
+            body.push(Block::Trials(trials.into_iter().map(|t| (t.1, format!("{} {}", t.0, t.2))).collect()));
+            if ready {
+                opts.push(button("Accept rank S", |p| {
+                    p.close();
+                    p.crown_s();
+                }));
+            }
         }
         if !self.s.on("adventurer") {
             opts.push(button("Join Adventure Guild · contracts", |p| p.join_guild("adventurer")));
@@ -851,7 +897,7 @@ impl Play {
         if self.s.u("quest") >= 2 {
             opts.push(button("A letter from Sir Leon", |p| p.go(Page::Knight)));
         }
-        if !self.s.on("tools.glamour") {
+        if !local && !self.s.on("tools.glamour") {
             opts.push(button("Buy the Quiet Charm · 400 gold", |p| {
                 if p.buys("tools.glamour", lore::deeds::CHARM) {
                     p.s.set("tools.glamour", 1.0);
@@ -861,11 +907,11 @@ impl Play {
                 }
             }));
         }
-        opts.push(button("Sleep in a spare tent", |p| p.go(Page::Rest(false))));
+
         if self.s.on("adventurer") || self.s.on("merchant") {
-            opts.push(button("Sell what you carry", |p| p.go(Page::Trade("guild", "Rook’s blanket".into(), "“The Guild pays. I just know a crow.”".into(), true))));
+            opts.push(button("Sell what you carry", |p| p.go(Page::Trade("guild", "Guild counter".into(), "Sell goods at member prices.".into(), true))));
         }
-        Sheet::new("Rook, broker of odd jobs", body, opts)
+        Sheet::new(format!("{town} · Adventure Guild"), body, opts)
     }
 
     // ---------- a shop of one's own ----------
@@ -918,7 +964,7 @@ impl Play {
         body.push(if l_.is_empty() { Block::P("There is nothing on the shelves just now.".into()) } else {
             Block::Cards(l_.into_iter().map(|(id, n)| {
                 let (q, c) = (id.clone(), self.shelf_price(l, &id));
-                Card { title: item_name(&id), note: String::new(), text: format!("{n} left at {} gold each", money(c as f64)), acts: vec![button("Buy", move |p| p.buy_in(l, &q)).off(!inside || self.s.get("gold") < c as f64)], quick: vec![], id }
+                Card { title: item_name(&id), note: String::new(), text: format!("{n} left at {} gold each", money(c as f64)), acts: vec![button("Buy", move |p| p.buy_in(l, &q)).off(!inside || self.s.get("gold") < c as f64)], id }
             }).collect())
         });
         Sheet::new(self.shop_title(l), body, vec![]).wide()
@@ -927,7 +973,7 @@ impl Play {
         let free = self.room_in(l).saturating_sub(self.shelved(l));
         let on: Vec<Card> = self.shelf_stock(l).into_iter().map(|(id, n)| {
             let q = id.clone();
-            Card { title: item_name(&id), note: String::new(), text: format!("{n} for sale at {} each", money(self.shelf_price(l, &id) as f64)), acts: vec![button("Take back", move |p| p.unshelve(l, &q))], quick: vec![], id }
+            Card { title: item_name(&id), note: String::new(), text: format!("{n} for sale at {} each", money(self.shelf_price(l, &id) as f64)), acts: vec![button("Take back", move |p| p.unshelve(l, &q))], id }
         }).collect();
         let mut bag: Vec<(String, u32)> = self.s.all("bag.").filter(|i| i.1 > 0.0 && worth(i.0) > 0).map(|i| (i.0.to_string(), i.1 as u32)).collect();
         bag.sort_by_key(|i| std::cmp::Reverse(worth(&i.0)));
@@ -941,7 +987,7 @@ impl Play {
                     p.shelve(l, &c, 999);
                 }).off(free == 0));
             }
-            Card { title: item_name(&id), note: String::new(), text: format!("{n} in your bag. Would sell for {}.", money(self.shelf_price(l, &id) as f64)), acts, quick: vec![], id }
+            Card { title: item_name(&id), note: String::new(), text: format!("{n} in your bag. Would sell for {}.", money(self.shelf_price(l, &id) as f64)), acts, id }
         }).collect();
         let mut body = vec![Block::Soft(format!("{free} of {} places free. Customers pay more than the shops do.", self.room_in(l))), Block::Head("On the shelves".into())];
         body.push(if on.is_empty() { Block::P("Empty.".into()) } else { Block::Cards(on) });

@@ -238,12 +238,11 @@ fn shape(k: Kind, care: usize) -> Builder {
                 }
             }
         }
-        Kind::Silver => {
-            let l = [[0., 9.1, 0., 1.7], [1.7, 7.6, 0.5, 1.45], [-1.6, 7.9, -0.6, 1.5], [0.4, 6.9, -1.8, 1.35], [-0.5, 6.6, 1.7, 1.3], [1.0, 5.4, 1.0, 0.9]];
-            trunk(&mut b, 9.0, 0.36, hex(0xe2dde0), care, 2.8);
-            branches(&mut b, 4.6, 0.32, &l, hex(0xe2dde0), care, &mut r);
-            crown(&mut b, &l, q(2400), s(0.165), 0.8, fine, &mut r);
-        }
+        Kind::Silver => return super::built::frontier::model(if near {
+            include_bytes!("../../assets/rainforest.mesh")
+        } else {
+            include_bytes!("../../assets/canopy.mesh")
+        },None),
         Kind::Acacia => {
             let l = [[0., 4.9, 0., 1.9], [1.7, 4.7, 0.4, 1.4], [-1.6, 4.75, -0.5, 1.5], [0.3, 4.7, -1.6, 1.3], [-0.4, 4.75, 1.6, 1.3]];
             trunk(&mut b, 4.8, 0.25, hex(0x7a5540), care, 4.1);
@@ -417,6 +416,9 @@ pub struct Flora {
     pub lod: u8,
     /// How closely surfaces are looked at: at the two highest settings the nearest trees are made with more care.
     pub quality: u8,
+    dense: bool,
+    streaming: bool,
+    ring: Vec<(i32, i32)>,
     /// The day it is, for what grows back.
     pub today: f64,
     /// What others have cut down or picked on a server, by tile and number: the first is the day it is back, the
@@ -457,7 +459,7 @@ impl Flora {
             city,
             reach: 300.0,
             lod: 2,
-            quality: 3,
+            quality: 3, dense: false, streaming: false, ring: Vec::new(),
             today: 0.0,
             marks: HashMap::new(),
         }
@@ -559,12 +561,24 @@ impl Flora {
             let c = hex(wood(biome(dx, dz)).3).mix(hex(0xb8b2ac), r.f() * 0.35);
             o.push(Plant { origin: v3(x, h as f32, z), kind: Kind::Pebble, at: Inst { pos: v3(x, h as f32 - 0.01, z), scale: r.range(0.85, 1.35), yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
         }
+        // Append rather than interleave, keeping existing saved harvest indices stable.
+        if x0+TILE>590. && x0<1520. && z0<330. {
+            for _ in 0..105 {
+                let x=x0+r.f() as f64*TILE;
+                let z=z0+r.f() as f64*TILE;
+                if biome(x,z)!=Biome::Elven || shore(x,z)<13. || soil64(x,z)<0.3
+                    || !free(x,z,5.,solids) || crowded(&o,x,z,3.8) {continue;}
+                let scale=r.range(0.82,1.44);
+                let tint=hex(*r.pick(&SILVER));
+                put(&mut o,solids,&mut r,Kind::Silver,x as f32,z as f32,tint,scale);
+            }
+        }
         o
     }
     fn lawn(&self, i: i32, j: i32, solids: &Solids) -> [Vec<Inst>; 2] {
         let mut r = Rng::new((i as u32).wrapping_mul(73_856_093) ^ (j as u32).wrapping_mul(19_349_663));
         let mut o = [Vec::new(), Vec::new()];
-        for n in 0..110 {
+        for n in 0..if self.quality >= 6 { 148 } else { 110 } {
             let (x, z) = ((i as f32 + r.f()) * PATCH, (j as f32 + r.f()) * PATCH);
             let (dx, dz) = (x as f64, z as f64);
             let h = soil64(dx, dz);
@@ -579,7 +593,11 @@ impl Flora {
             if (x - ARENA[0]).hypot(z - ARENA[1]) < ARENA[2] || (x - YARD[0]).abs() < YARD[2] && (z - YARD[1]).abs() < YARD[3] {
                 continue;
             }
-            if flats(dx, dz).iter().any(|f| (dx - f.x).hypot(dz - f.z) < if matches!(f.kind, FlatKind::Stop(_)) { 11.0 } else { f.r }) || dx.hypot(dz) > 1500.0 && shore(dx, dz) < 13.0 {
+            if flats(dx, dz).iter().any(|f| match f.kind {
+                FlatKind::Seat(i) => seat_street(&super::data::SEATS[i], dx, dz) < 0.55,
+                FlatKind::Stop(_) => (dx - f.x).hypot(dz - f.z) < 11.0,
+                _ => (dx - f.x).hypot(dz - f.z) < f.r,
+            }) || dx.hypot(dz) > 1500.0 && shore(dx, dz) < 13.0 {
                 continue;
             }
             let c = colour(dx, dz, h);
@@ -588,8 +606,8 @@ impl Flora {
             if n % 9 == 0 && bloom > 0.55 && h < 24.0 {
                 let c = hex([0xf4eee2, 0xe88aa0, 0xf2c94e, 0xb59be0, 0x8ab4e8][(bloom * 40.0) as usize % 5]);
                 o[1].push(Inst { pos: v3(x, h as f32, z), scale: r.range(0.8, 1.2), yaw: r.f() * TAU, tint: [c.0, c.1, c.2, 0] });
-            } else if thick > r.f() * 0.55 {
-                let c = c.lit(1.02);
+            } else if thick + 0.13 > r.f() * 0.55 {
+                let c = c.mix(hex(0xa6b553), bloom * 0.18).lit(0.94 + thick * 0.17);
                 o[0].push(Inst { pos: v3(x, h as f32 - 0.02, z), scale: r.range(0.75, 1.25) * (0.7 + thick * 0.6), yaw: r.f() * TAU, tint: [c.0, c.1, c.2, 0] });
             }
         }
@@ -601,16 +619,25 @@ impl Flora {
         let n = (self.reach as f64 / TILE).ceil() as i32;
         // Reuse the populated rings until the observer moves. Never skip
         // outstanding streaming work, a graphics change or a felled tree.
-        if self.prepared.is_some_and(|(at, lod, reach)| {
+        let reuse = self.prepared.is_some_and(|(at, lod, reach)| {
             let d = p - at;
             lod == [self.lod, self.quality] && reach == self.reach && d.x*d.x + d.z*d.z < 2.25
-        }) { return; }
+        });
+        if reuse && !self.streaming { return; }
         let mut made = 0;
-        let mut ring: Vec<(i32, i32)> = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).collect();
-        ring.sort_by_key(|(i, j)| i * i + j * j);
-        for (i, j) in ring {
+        if self.dense != (self.quality >= 6) {
+            self.dense = !self.dense;
+            self.lawn.clear();
+        }
+        if self.ring.len() != ((2*n+1) as usize).pow(2) {
+            self.ring = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).collect();
+            self.ring.sort_by_key(|(i, j)| i * i + j * j);
+        }
+        for index in 0..self.ring.len() {
+            if made == budget { break; }
+            let (i,j) = self.ring[index];
             let k = (t(p.x) + i, t(p.z) + j);
-            if made < budget && !self.tiles.contains_key(&k) {
+            if !self.tiles.contains_key(&k) {
                 made += 1;
                 let l = self.sow(k.0, k.1, solids);
                 self.tiles.insert(k, l);
@@ -619,18 +646,38 @@ impl Flora {
                 }
             }
         }
-        self.prepared = (made < budget).then_some((p, [self.lod, self.quality], self.reach));
         let lod = self.lod.min(3) as usize;
+        self.streaming = made == budget;
+        let f = |v: f32| (v / PATCH).floor() as i32;
+        let r = [3, 4, 5, 7][lod];
+        // Crossing a patch boundary exposes an entire strip at once. Spread
+        // new grass across frames while the old strip is still fading out.
+        let mut left = if budget > 1 { usize::MAX } else { 1 };
+        for i in f(p.x) - r..=f(p.x) + r {
+            for j in f(p.z) - r..=f(p.z) + r {
+                if !self.lawn.contains_key(&(i, j)) {
+                    if left == 0 {
+                        self.streaming = true;
+                        continue;
+                    }
+                    left -= 1;
+                    let g = self.lawn(i, j, solids);
+                    self.lawn.insert((i, j), g);
+                }
+            }
+        }
+        // Streaming a distant strip need not repack every visible blade each frame.
+        // Refresh when the queue drains, after movement or on a local change.
+        if reuse && self.streaming && self.prepared.is_some() { return; }
+        self.prepared = Some((p, [self.lod, self.quality], self.reach));
         let close = match self.quality { 0..=4 => 0.0, 5 => 13.0, _ => 24.0 };
         if close > 0.0 && self.close.is_empty() {
             self.close = KINDS.iter().map(|k| shape(*k, 2).upload().instanced::<Inst>(&INSTANCE)).collect();
         }
         let lists = &mut self.batches;
         for batch in lists.iter_mut().flatten() { batch.clear(); }
-        for (k, l) in &self.tiles {
-            if (k.0 - t(p.x)).abs() > n || (k.1 - t(p.z)).abs() > n {
-                continue;
-            }
+        for &(i,j) in &self.ring {
+            let Some(l) = self.tiles.get(&(t(p.x)+i,t(p.z)+j)) else { continue };
             for q in l.iter().filter(|q| !q.gone || q.kind == Kind::Pebble && self.today >= q.day + 2.0) {
                 let d = (q.at.pos - p).flat();
                 if d < self.reach && (q.kind != Kind::Bush || d < 170.0) && (!matches!(q.kind, Kind::Glowcap | Kind::Pebble) || d < 95.0) {
@@ -639,25 +686,11 @@ impl Flora {
                 }
             }
         }
-        let f = |v: f32| (v / PATCH).floor() as i32;
-        let r = [3, 4, 5, 7][lod];
         let mut l = std::mem::take(&mut self.blades);
         for batch in &mut l { batch.clear(); }
-        // Crossing a patch boundary exposes an entire strip at once. Spread
-        // new grass across frames while the old strip is still fading out.
-        let mut left = if budget > 1 { usize::MAX } else { 3 };
         for i in f(p.x) - r..=f(p.x) + r {
             for j in f(p.z) - r..=f(p.z) + r {
-                if !self.lawn.contains_key(&(i, j)) {
-                    if left == 0 {
-                        self.prepared = None;
-                        continue;
-                    }
-                    left -= 1;
-                    let g = self.lawn(i, j, solids);
-                    self.lawn.insert((i, j), g);
-                }
-                let g = &self.lawn[&(i, j)];
+                let Some(g) = self.lawn.get(&(i,j)) else { continue };
                 l[0].extend_from_slice(&g[0]);
                 l[1].extend_from_slice(&g[1]);
             }
@@ -802,7 +835,7 @@ impl Flora {
         for (k, batch) in self.batches.iter().enumerate() {
             // Centre height and conservative radius in local metres, including wind.
             let (height, radius) = match KINDS[k] {
-                Kind::Silver => (5.0, 7.8),
+                Kind::Silver => (7.2, 10.1),
                 Kind::Pebble => (0.05, 0.5),
                 Kind::Bush | Kind::Rock | Kind::Glowcap => (0.7, 2.8),
                 _ => (3.0, 5.2),

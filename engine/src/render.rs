@@ -44,6 +44,7 @@ const FAR: f32 = 1400.0;
 /// The light and the weather.
 #[derive(Clone)]
 pub struct Env {
+    pub moon: bool,
     pub sun: Vec3,
     pub sun_col: Vec3,
     pub top: Vec3,
@@ -370,7 +371,7 @@ impl Renderer {
         self.half = Some((a, b));
     }
     fn light(p: &Program, e: &Env, eye: Vec3) {
-        p.bind().float("uTime", e.time).float("uNight", e.night).vec3("uSun", e.sun).vec3("uSunCol", e.sun_col);
+        p.bind().float("uTime", e.time).float("uNight", e.night).float("uMoon", if e.moon {1.} else {0.}).vec3("uSun", e.sun).vec3("uSunCol", e.sun_col);
         p.vec3("uSkyTop", e.top).vec3("uSkyLow", e.low).vec3("uShade", e.shade).vec3("uEye", eye).float("uFog", e.fog).float("uCloud", e.cloud).float("uBolt", e.flash).vec4("uCutA", e.cut[0]).vec4("uCutB", e.cut[1]).vec4("uShow", e.show);
     }
     /// Everything that casts a shadow or has a colour, drawn with one of two sets of programs.

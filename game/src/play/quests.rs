@@ -226,8 +226,11 @@ impl Play {
         let p = self.men[0].pos;
         HERDS.iter().filter(|h| wanted(h.0)).map(|h| v3(h.1, 0., h.2)).min_by(|a, b| (*a - p).flat().total_cmp(&(*b - p).flat()))
     }
+    pub fn branch(&self) -> Option<(&'static str, Vec3)> {
+        lore::places::home_branch(self.s.word("people")).map(|(name,x,z)| (name,v3(x,soil(x,z),z)))
+    }
     pub fn mira(&self) -> Vec3 {
-        if self.outcast() { self.w.built.spot("hollow.posts.broker").pos } else { self.w.built.spot("guild.mira").pos }
+        self.branch().map_or_else(||self.w.built.spot("guild.mira").pos, |b|b.1)
     }
     /// Where the marker points. Below ground, with something to do above it, it points at the stairs.
     pub fn goal(&self) -> Option<Vec3> {
@@ -241,7 +244,7 @@ impl Play {
         let me = self.men[0].pos;
         let close = |l: &mut dyn Iterator<Item = Vec3>| l.min_by(|a, b| (*a - me).flat().total_cmp(&(*b - me).flat()));
         let spot = |k: &str| self.w.built.spot(k).pos;
-        let desk = if self.outcast() { spot("hollow.posts.broker") } else { spot("guild.desk") };
+        let desk = self.branch().map_or_else(||spot("guild.desk"), |b|b.1);
         let chest = || close(&mut CHESTS.iter().enumerate().filter(|(i, _)| !self.s.on(&format!("chest.{i}"))).map(|(_, c)| v3(c[0], 0., c[1])));
         if let Some(c) = self.active() {
             if self.ready(&c) {
@@ -265,7 +268,7 @@ impl Play {
             2 if !s.on("run") => self.nearest_lair("golem"),
             3 if !s.on("win") => self.wyrm_at(3),
             4 => chest(),
-            q => Some(if q < 2 || self.outcast() { self.mira() } else { spot("throne.leon") }),
+            q => Some(if q < 2 || self.branch().is_some() { self.mira() } else { spot("throne.leon") }),
         }
     }
     pub fn wyrm_at(&self, i: usize) -> Option<Vec3> {
@@ -275,7 +278,7 @@ impl Play {
     pub fn tracker(&self) -> (String, String) {
         let hollow = self.outcast();
         if let Some(c) = self.active() {
-            let line = if !self.ready(&c) { format!("{}  {} / {}", c.action, self.count(&c), c.n) } else if hollow { "Collect your reward from Rook in Cinderhollow".into() } else { "Collect your reward from Elsie at the Guild".into() };
+            let line = if !self.ready(&c) { format!("{}  {} / {}", c.action, self.count(&c), c.n) } else if let Some((town,_))=self.branch() { format!("Collect your reward at the Guild in {town}") } else { "Collect your reward from Elsie at the Guild".into() };
             return (c.title, line);
         }
         let s = &self.s;
@@ -284,10 +287,14 @@ impl Play {
         let opened = s.all("chest.").count();
         let line = match q {
             0 if hollow => "Talk to Rook in Cinderhollow".into(),
+            0 if self.branch().is_some() => format!("Read Mira’s letter at the Guild in {}",self.branch().unwrap().0),
             0 => "Find Mira inside the Adventure Guild".into(),
             1 if s.u("kills") < 3 => format!("Defeat crowned slimes  {} / 3", s.u("kills")),
             1 if hollow => "Tell Rook it is done".into(),
+            1 if self.branch().is_some() => "Report to the local Adventure Guild".into(),
             1 => "Report back to Mira".into(),
+            2 if s.on("run") && self.branch().is_some() => "Send the rune to Leon from your Guild".into(),
+            3 if s.on("win") && self.branch().is_some() => "Report to Leon through your Guild".into(),
             2 if s.on("run") => "Bring the rune to Sir Leon at the castle".into(),
             2 => "Defeat a Rune Warden".into(),
             3 if s.on("win") => "Return to Sir Leon".into(),

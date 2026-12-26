@@ -30,7 +30,8 @@ impl World {
     /// Everything built, with doors ajar and sails turning.
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, time: f32, night: f32, deep: bool) {
         let b = &self.built;
-        b.still.iter().for_each(|q| q.draw(s, eye, 900.0));
+        let mut upload = true;
+        b.still.iter().for_each(|q| q.draw(s, eye, 900.0, &mut upload));
         let mut sheet = |mesh, p: Vec3, q: Quat, far: f32| {
             if s.sees(p, 7.) && (p - eye).flat() < far {
                 s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
@@ -229,7 +230,13 @@ impl Play {
         if let Some(d) = deep {
             l.extend(d.lamps.iter().filter(|q| near(**q)).map(|q| ((*q - p).len(), [q.x, q.y, q.z, 13.0 + (self.time * 9.0 + q.x).sin() * 0.6])));
         } else {
-            l.extend(self.w.built.lamps.iter().filter(|q| near(q.pos)).map(|q| ((q.pos - p).len() + if q.street == inside { 9. } else { 0. }, [q.pos.x, q.pos.y, q.pos.z, if inside { 13.0 } else { 16.0 } * dark])));
+            l.extend(self.w.built.lamps.iter().filter(|q| near(q.pos)).map(|q| {
+                let elven = q.street && lore::lands::SEATS.iter().any(|s| s.realm==lore::places::Realm::Elf && (q.pos.x as f64-s.x).hypot(q.pos.z as f64-s.z)<s.r+5.);
+                let radius = if inside {13.} else {16.} * dark;
+                let lamp = if elven && radius>0.01 { [q.pos.x,q.pos.y+0.3,q.pos.z,-32.-radius] }
+                           else { [q.pos.x,q.pos.y,q.pos.z,radius] };
+                ((q.pos-p).len()+if q.street==inside {9.} else {0.},lamp)
+            }));
             l.extend(self.room_lights().filter(|q| near(q.0)).map(|(q, fire)| ((q - p).len(), [q.x, q.y, q.z, if fire { 9.0 } else { 8.0 } * dark.max(0.35)])));
         }
         for (q, size) in self.fires().filter(|q| near(q.0)) {
@@ -505,7 +512,8 @@ impl Play {
             let at = at + Vec3::Y * (1.25 + 0.12 * (self.time * 2.0).sin());
             self.a.put(s, Prop::Star, Mat4::trs(at, Quat::axis(Vec3::Y,self.time),Vec3::ONE * 0.65), at, 2.0, hex(0x84eaff), 1.0);
         }
-        d.still.iter().for_each(|q| q.draw(s, eye, 90.0));
+        let mut upload = true;
+        d.still.iter().for_each(|q| q.draw(s, eye, 90.0, &mut upload));
         for n in &d.nodes {
             if (n.pos - eye).flat() < 60.0 {
                 s.fixed.push(still(self.a.mesh(&format!("vein.{}", n.kind), 0), Mat4::trs(n.pos, Quat::axis(Vec3::Y, n.yaw), Vec3::ONE * n.size), n.pos, 1.5));

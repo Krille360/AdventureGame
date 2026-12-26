@@ -93,3 +93,16 @@ pub const SHOPS_OF: [&str; 9] = ["elf", "beast", "human", "wintermere", "goosega
 pub fn in_city(x: f32, z: f32, m: f32) -> bool {
     x > CITY.x0 - m && x < CITY.x1 + m && z > CITY.back - m && z < CITY.z1 + m
 }
+
+/// Branch boards in the starting settlements. Also used by the server.
+pub const BRANCHES: [(&str, &str, f32, f32); 4] = [
+    ("elf", "Sylvanor", 1042., -533.),
+    ("beast", "Thornfang", 1033., 807.),
+    ("dwarf", "Khazrun", -1581., 1581.),
+    ("orc", "Cinderhollow", -419., 105.),
+];
+
+pub fn home_branch(people: &str) -> Option<(&'static str, f32, f32)> {
+    let race = if people == "demon" { "orc" } else { people };
+    BRANCHES.iter().find(|b| b.0 == race).map(|b| (b.1, b.2, b.3))
+}

@@ -447,6 +447,7 @@ impl Play {
                 if d < 2.3 && hero.z < 24.0 && self.men[0].alive {
                     if self.pay(40) {
                         let until = self.s.get("day") + self.s.get("clock") + 1.0;
+                        self.s.set("inn.camp",0.);
                         self.s.set("inn.until", until);
                         self.s.set("inn.used", 0.0);
                         self.inn_lock();

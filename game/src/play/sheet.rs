@@ -102,7 +102,6 @@ pub struct Card {
     pub note: String,
     pub text: String,
     pub acts: Vec<Button>,
-    pub quick: Vec<Button>,
 }
 /// A skill: icon, name, how much it has been practised, what it does, and something to press.
 #[derive(Default)]
@@ -164,6 +163,8 @@ pub enum Block {
     List(Vec<Row>),
     Two(Vec<Row>),
     Cards(Vec<Card>),
+    Hotbar(Vec<(String,Button)>),
+    Slots(Vec<(String,Button)>),
     Tabs(Vec<Button>),
     Craft(String, u32, f32),
     Arts(Vec<Art>, bool),
@@ -504,13 +505,13 @@ impl Pen<'_, '_> {
             let mut wide = Vec::new();
             let mut high = 58.0f32;
             for c in &line {
-                let bw = c.acts.iter().map(|b| self.size_of(&b.t, 13.0, 10.0)).fold(if c.quick.is_empty() { 0.0 } else { 82.0 }, f32::max);
+                let bw = c.acts.iter().map(|b| self.size_of(&b.t, 13.0, 10.0)).fold(0.0, f32::max);
                 let tw = cw - 20.0 - 52.0 - if bw > 0.0 { bw + 10.0 } else { 0.0 };
                 let mut o = Pen { ui: self.ui, look: self.skin.look(), skin: self.skin, done: self.done, draw: false };
                 let title = format!("{}{}", b(&c.title), if c.note.is_empty() { String::new() } else { faint(format!(" {}", c.note)) });
                 let th = o.rich(0., 0., tw, 14.0, 1.2, [0.0; 4], &title);
                 let sh = if c.text.is_empty() { 0.0 } else { o.rich(0., 0., tw, 12.0, 1.25, [0.0; 4], &c.text) };
-                let ah = c.acts.len() as f32 * 34.9 - 4.0 + if c.quick.is_empty() { 0.0 } else { 72.0 };
+                let ah = c.acts.len() as f32 * 34.9 - 4.0;
                 high = high.max(th + sh + 16.0).max(ah + 16.0);
                 wide.push((bw, tw, th, sh, ah, title));
             }
@@ -532,11 +533,6 @@ impl Pen<'_, '_> {
                     for a in c.acts {
                         self.press(rect(bx, by, m.0, 30.9), a, 13.0, false);
                         by += 34.9;
-                    }
-                    let n = 3.0;
-                    for (i, q) in c.quick.into_iter().enumerate() {
-                        let qw = (m.0 - 2.0 * (n - 1.0)) / n;
-                        self.chip(rect(bx + (i % 3) as f32 * (qw + 2.0), by + (i / 3) as f32 * 23.0, qw, 20.0), q, 11.0);
                     }
                 }
             }
@@ -927,6 +923,46 @@ impl Desk {
             }
             Block::List(l) => p.rows(x, y + 10.0, w, l, false) + 20.0,
             Block::Two(l) => p.rows(x, y + 10.0, w, l, true) + 20.0,
+            Block::Slots(slots) => {
+                let cols=((w/60.) as usize).clamp(4,14);
+                let step=w/cols as f32;
+                let rows=slots.len().div_ceil(cols).max(2);
+                if p.draw {
+                    let mut slots=slots.into_iter();
+                    for i in 0..rows*cols {
+                        let area=rect(x+(i%cols) as f32*step,y+6.+(i/cols) as f32*58.,step-4.,54.);
+                        p.ui.fill(area,tint(0x102944,0.78));
+                        p.ui.frame(area,0.,1.,tint(0x69acdf,0.32));
+                        if let Some((id,b))=slots.next() {
+                            goods(p.ui,rect(area.x+area.w*0.5-19.,area.y+4.,38.,38.),&id,1.);
+                            p.ui.text(area.x+area.w-5.,area.y+49.,BODY,12.,Align::Right,ink,&b.t);
+                            if b.on || p.ui.over(area) {p.ui.frame(area,0.,2.,tint(0x61cbff,1.));}
+                            p.hit(area,b.act);
+                        }
+                    }
+                }
+                rows as f32*58.+12.
+            }
+            Block::Hotbar(slots) => {
+                let step=(w/9.).min(66.);
+                let size=(step-5.).min(40.);
+                if p.draw {
+                    for (i,(id,b)) in slots.into_iter().enumerate() {
+                        let x=x+i as f32*step;
+                        let area=rect(x,y+5.,step-3.,size+26.);
+                        p.ui.fill(area,p.look.box_);
+                        if !id.is_empty() {
+                            goods(p.ui,rect(x+(step-size-3.)*0.5,y+7.,size,size),&id,1.);
+                        }
+                        p.ui.text(x+(step-3.)*0.5,y+size+23.,BODY,13.,Align::Mid,ink,&b.t);
+                        if !b.off {
+                            if b.on || p.ui.over(area) { p.ui.frame(area,0.,2.,tint(0x61cbff,1.)); }
+                            p.hit(area,b.act);
+                        }
+                    }
+                }
+                size+36.
+            }
             Block::Cards(l) => p.cards(x, y + 12.0, w, l) + 24.0,
             Block::Tabs(l) => p.buttons(x, y + 10.0, w, l, 14.0, [14.0, 7.0], false) + 14.0,
             Block::Craft(n, l, k) => p.craft(x, y + 8.0, w.min(420.0), &n, l, k) + 16.0,

@@ -20,10 +20,10 @@ pub fn env(hour: f32, time: f32) -> Env {
     let (a, b) = (&HOURS[i - 1], &HOURS[i]);
     let t = ease(a.0, b.0, hour);
     let c = |k: usize| hex(a.1[k]).vec().lerp(hex(b.1[k]).vec(), t);
-    let night = ease(18.8, 21.0, hour).max(1.0 - ease(4.6, 6.6, hour));
+    let night = ease(18.6, 20.2, hour).max(1.0 - ease(5.2, 6.8, hour));
     // the sun by day and the moon by night, never quite at the horizon
     let day = (hour - 6.0) / 13.4;
     let a = if (0.0..1.0).contains(&day) { day * PI } else { ((hour + 24.0 - 19.4) % 24.0) / 10.6 * PI };
-    let sun = v3(a.cos() * 0.85, a.sin().max(0.0) * 0.95 + 0.34, 0.42).norm();
-    Env { sun, sun_col: c(0) * lerp(1.06, 0.92, night), top: c(1), low: c(2), shade: c(3), night, fog: 0.00155, time, wind: [0.8, 0.45], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0.0, hurt: 0.0, cloud: 0.0, flash: 0.0, speed: 0.0, dim: 0.0, lamps: Vec::new(), push: [0.0; 4], ink: 1.0, cut: [[0.0; 4]; 2], show: [0.0; 4] }
+    let sun = v3(a.cos() * 0.85, a.sin().max(0.0) * 0.95 + 0.10, 0.42).norm();
+    Env { moon: !(0.0..1.0).contains(&day), sun, sun_col: c(0) * lerp(1.06, 0.92, night), top: c(1), low: c(2), shade: c(3), night, fog: 0.00155, time, wind: [0.8, 0.45], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0.0, hurt: 0.0, cloud: 0.0, flash: 0.0, speed: 0.0, dim: 0.0, lamps: Vec::new(), push: [0.0; 4], ink: 1.0, cut: [[0.0; 4]; 2], show: [0.0; 4] }
 }

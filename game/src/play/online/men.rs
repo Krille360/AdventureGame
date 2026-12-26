@@ -26,7 +26,7 @@ fn figure(c: &wire::Card) -> Look {
 }
 pub fn card(s: &Save) -> wire::Card {
     let c = s.cls();
-    wire::Card { name: s.name.clone(), class: c.into(), level: s.level() as u16, weapon: s.gear(c, 'w') as u8, armour: s.gear(c, 'a') as u8, might: s.power(c), look: look_text(&s.look) }
+    wire::Card { name: s.name.clone(), class: c.into(), level: s.level() as u16, weapon: s.gear(c, 'w') as u8, armour: s.gear(c, 'a') as u8, might: s.power(c), look: look_text(&s.dressed()) }
 }
 
 impl Play {

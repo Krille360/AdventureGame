@@ -532,6 +532,13 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             let top = sh - 0.012;
             w.push(garment(metal, 0.0, move |s| (0.198 - 0.022 * ease(0.8, 0.0, s.round) - s.y).max(s.y - top + 0.045 * bump(s.p.x, 0.0, 0.055)).max(s.hole + 0.010)).loose(move |s| 0.0145 + 0.006 * bump(s.p.x, 0.0, 0.020) * ease(0.0, 0.05, s.p.z)).snug(0.075).of(mat::METAL));
             w.push(garment(GOLD, 0.0, move |s| ((s.y - top + 0.045 * bump(s.p.x, 0.0, 0.055)).abs() - 0.0055).max(s.hole + 0.010)).loose(|s| 0.0168 + 0.006 * bump(s.p.x, 0.0, 0.020) * ease(0.0, 0.05, s.p.z)).snug(0.075).of(mat::METAL).trim());
+            // Paired inlaid chevrons follow the fitted shell, including its centre ridge.
+            for depth in [0.105,0.135] {
+                w.push(garment(edge,0.,move |s| {
+                    let x=s.p.x.abs();
+                    (s.y-top+depth-x*0.46).abs().max(x-0.144).max(0.045-s.p.z).max(s.hole+0.02)-0.004
+                }).loose(|s|0.017+0.006*bump(s.p.x,0.,0.020)).snug(0.075).of(mat::METAL).trim());
+            }
             pauldrons(b, metal, edge, &mut w);
             bracers(b, metal, edge, mat::METAL, &mut w);
             belt(waist - 0.045, &mut w, LEATHER, b);

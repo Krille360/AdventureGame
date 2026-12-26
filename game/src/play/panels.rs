@@ -445,9 +445,10 @@ impl Play {
         let uses = |id: &str| item(id).is_some_and(|i| i.uses);
         l.sort_by_key(|i| !uses(&i.0));
         let cls = self.men[0].cls;
-        let cards: Vec<Card> = l.iter().map(|(id, n)| {
+        let selected = l.iter().find(|(id,_)| *id==self.bag_selection);
+        let cards: Vec<Card> = selected.into_iter().map(|(id, n)| {
             let it = item(id);
-            let mut c = Card { id: id.clone(), title: format!("{} × {n}", item_name(id)), note: String::new(), text: item_desc(id), acts: vec![], quick: vec![] };
+            let mut c = Card { id: id.clone(), title: format!("{} × {n}", item_name(id)), note: String::new(), text: item_desc(id), acts: vec![] };
             if id == "tent" || id == "campfire" {
                 let tent = id == "tent";
                 c.acts.push(button("Place", move |p| {
@@ -464,27 +465,11 @@ impl Play {
                     c.acts.push(button(if i.kind == "posy" { "Give away" } else { "Drink" }, move |p| { p.close(); p.use_item(&q); }));
                 } else if i.heal > 0.0 { c.note = format!("{} ready", self.portions(id)); }
             }
-            {
-                if id == "waterskin" || it.is_some_and(|i| !i.raw && (i.uses || self.portions(id) > 0)) {
-                    for k in 0..9 {
-                        let q = id.clone();
-                        c.quick.push(button(self.bindings.label(&(k + 1).to_string()), move |p| {
-                            for j in 0..9 {
-                                if p.s.word(&format!("quick.{j}")) == q {
-                                    p.s.say(&format!("quick.{j}"), "");
-                                }
-                            }
-                            p.s.say(&format!("quick.{k}"), &q);
-                            p.store();
-                        }).on(s.word(&format!("quick.{k}")) == id));
-                    }
-                }
-            }
             if let Some((slot, g, t)) = gear_of(id).filter(|g| g.1.id == cls.id) {
                 let _ = g;
-                let (low, old) = (LEVEL[t] > s.level(), s.gear(cls.id, slot) >= t);
+                let (low, old) = (LEVEL[t] > s.level(), s.gear(cls.id, slot) == t);
                 let q = id.clone();
-                c.acts.push(button(if low { format!("Level {}", LEVEL[t]) } else if old { "Outgrown".into() } else { "Wear".into() }, move |p| {
+                c.acts.push(button(if low { format!("Level {}", LEVEL[t]) } else if old { "Equipped".into() } else { "Wear".into() }, move |p| {
                     let name = item_name(&q);
                     if p.wear(&q) {
                         p.tell(format!("{name} equipped."));
@@ -493,11 +478,40 @@ impl Play {
             }
             c
         }).collect();
-        let mut body = vec![Block::Soft(format!("{} gold. Buy or cook food. Assign meals and waterskins to 1–9. C opens crafting.", money(s.get("gold"))))];
+        let assign = selected.filter(|(id,_)| id=="waterskin" || item(id).is_some_and(|it| !it.raw && (it.uses || self.portions(id)>0)));
+        let help = if assign.is_some() { "Click a quick slot to assign or swap. Click the same slot again to clear." }
+                   else { "Select an item below. Click an occupied quick slot to clear it." };
+        let mut body=vec![Block::Soft(format!("{} gold · {help}",money(s.get("gold"))))];
+        body.push(Block::Hotbar((0..9).map(|i| {
+            let id=s.word(&format!("quick.{i}"));
+            let key=self.bindings.label(&(i+1).to_string());
+            let next=assign.map_or(String::new(),|a|a.0.clone());
+            let active=!next.is_empty() && id==next;
+            let disabled=next.is_empty() && id.is_empty();
+            (id.to_owned(), button(key,move |p| {
+                p.s.bind_item(i,&next);
+                p.bag_selection.clear();
+                p.store();
+            }).off(disabled).on(active))
+        }).collect()));
+        body.push(Block::Slots(l.iter().map(|(id,n)| {
+            let choice=id.clone();
+            let active=self.bag_selection==*id;
+            (id.clone(),button(n.to_string(),move |p| {
+                p.bag_selection=if active {String::new()} else {choice};
+            }).on(active))
+        }).collect()));
+        if !cards.is_empty() {body.push(Block::Cards(cards));}
+        if l.is_empty() {body.push(Block::Soft("Your bag is empty.".into()));}
+        let mut clothes=vec![("","Editor outfit"),("armour","Class armour")];
+        clothes.extend(GARMENTS.iter().filter(|g|s.on(&format!("wardrobe.{}",g.0))).map(|g|(g.0,g.1)));
+        body.push(Block::Head("Wardrobe · appearance only".into()));
+        body.push(Block::Tabs(clothes.into_iter().map(|(id,name)| {
+            button(name,move |p| {p.change_dress(id); p.snd("equip",None,1.); p.store();}).on(s.word("dress.active")==id)
+        }).collect()));
         if self.inn_key() {
-            body.push(Block::Soft(format!("Sleeping Griffin · brass room key · {:.1} game hours left", self.inn_hours())));
+            body.push(Block::Soft(format!("Guest lodging · brass key · {:.1} game hours left", self.inn_hours())));
         }
-        body.push(if cards.is_empty() { Block::P("Empty. Kill something, then press E beside it to carve it.".into()) } else { Block::Cards(cards) });
         let mut opts = vec![button("Crafting", |p| p.go(Page::Camp))];
         if cls.id == "hunter" {
             body.insert(1,Block::Soft(format!("Quiver {}/50 · Knife [{}] · Buy arrows at the weaponsmith.",s.arrows(),self.bindings.label("N"))));
@@ -509,7 +523,7 @@ impl Play {
         if cls.id == "alchemist" {
             opts.push(button("Brew potions", |p| p.go(Page::Brew(false))));
         }
-        Sheet::new("Bag", body, opts).tab(2)
+        Sheet::new("Bag", body, opts).wide().tab(2)
     }
 
     // ---------- the Guild ----------
@@ -523,7 +537,7 @@ impl Play {
     }
     fn board_page(&mut self) -> Sheet {
         if !self.s.on("adventurer") {
-            return Sheet::new("Adventure Guild", vec![Block::P("Members take contracts and earn ranks. Speak with Elsie or Rook to join. You can explore, trade and follow the story independently.".into())], vec![]);
+            return Sheet::new("Adventure Guild", vec![Block::P("Members take contracts and earn ranks. Join at any local Guild desk. You can explore, trade and follow the story independently.".into())], vec![]);
         }
         let l = self.board();
         let r = self.s.u("rank") as usize;
@@ -617,7 +631,7 @@ impl Play {
         let Some(q) = self.find_quest(id) else { return };
         let xp = self.claim(&q);
         self.tell(format!("+{} gold, +{} XP", money(q.gold as f64), money(xp as f64)));
-        if self.s.u("upstairs") == 1 && step(q.rank) >= 7 && !self.outcast() {
+        if self.s.u("upstairs") == 1 && step(q.rank) >= 7 && matches!(self.open, Page::Reception) {
             self.go(Page::Escort);
         }
     }
@@ -682,7 +696,7 @@ impl Play {
         if self.hunted() {
             return self.refused("Mira");
         }
-        let hollow = self.outcast();
+        let hollow = self.branch().is_some();
         let who = if hollow { "A letter from Mira" } else { "Mira" };
         let title = if hollow { who.to_string() } else { "Mira, Deputy Guildmaster".into() };
         let (q, kills) = (self.s.u("quest"), self.s.u("kills"));
@@ -1291,7 +1305,8 @@ impl Play {
 
     // ---------- party, map, menu ----------
     fn party_page(&mut self) -> Sheet {
-        let near = (self.w.built.spot("guild.mira").pos - self.men[0].pos).flat() < 18.0;
+        let p = self.men[0].pos;
+        let near = (self.w.built.spot("guild.mira").pos-p).flat()<18. || lore::places::BRANCHES.iter().any(|&(_,_,x,z)|(p-v3(x,0.,z)).flat()<5.);
         let team = self.team();
         let full = team.len() >= 2;
         let l = ROSTER.iter().enumerate().map(|(i, r)| {

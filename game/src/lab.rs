@@ -55,7 +55,7 @@ pub fn run(args: &[String]) {
     let mut g = Builder::new();
     g.cube(v3(0., -0.5, 0.), v3(60., 1., 60.), hex(0x9fae9a), mat::PLAIN);
     let ground = g.upload();
-    let e = Env { sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: 0., wind: [1., 0.], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2], show: [0.; 4] };
+    let e = Env { moon: false, sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: 0., wind: [1., 0.], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2], show: [0.; 4] };
     let yaws: Vec<f32> = get("yaw").map_or(if casts.len() > 1 { vec![0.35] } else { vec![0.0, 0.7, 1.57, PI] }, |v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let mut people = Vec::new();
     let gap = num("gap", if view == "face" { 0.42 } else { 0.95 });

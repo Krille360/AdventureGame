@@ -24,7 +24,8 @@ pub const SHARE: f32 = 25.0;
 const TILE: f32 = 96.0;
 
 /// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
-const KEPT: [&str; 47] = [
+const KEPT: [&str; 48] = [
+    "wardrobe.",
     "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "contract.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
     "conquered.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "sketch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
     // whole names
@@ -80,6 +81,9 @@ pub struct Mind {
 impl Mind {
     fn near(&self, x: f32, z: f32, r: f32) -> bool {
         self.place == 0 && (self.pos[0] - x).hypot(self.pos[1] - z) < r
+    }
+    fn guild_desk(&self) -> bool {
+        self.near(-22.2,41.5,10.) || crate::places::BRANCHES.iter().any(|&(_,_,x,z)|self.near(x,z,4.5))
     }
     /// So much of something at a time, and so much more of it every second.
     pub fn pail(&mut self, what: &'static str, n: f64, most: f64, rate: f64) -> bool {
@@ -219,6 +223,7 @@ fn once(h: &Hero, k: &str, to: f64) -> Result<(f64, f64), No> {
     let (a, b) = k.split_once('.').unwrap_or((k, ""));
     let c = cls(h).id;
     Ok(match a {
+        "wardrobe" if !h.on(k) && to==1.0 => (GARMENTS.iter().find(|g| g.0==b).ok_or_else(no)?.2 as f64,1.0),
         "tools" if b == "glamour" => (CHARM as f64, 1.0),
         "tools" => (TOOLS.iter().find(|t| t.0 == b && b != "waterskin").ok_or_else(no)?.2 as f64, 1.0),
         "skins" if h.get("skins") < 4.0 => (TOOLS.iter().find(|t| t.0 == "waterskin").ok_or_else(no)?.2 as f64, h.get("skins") + 1.0),
@@ -588,11 +593,13 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         "wear" => {
             let id = arg(1);
             let Some((slot, c, g)) = gear_of(id) else { return lie("nobody can wear that") };
-            need(g < COST.len() && c.id == cls(h).id && matches!(slot, 'w' | 'a') && gear(h, c.id, slot) < g && level(h) >= LEVEL[g], "that does not fit")?;
+            need(g < COST.len() && c.id == cls(h).id && matches!(slot, 'w' | 'a') && gear(h, c.id, slot) != g && id == format!("{slot}.{}.{g}", c.id) && level(h) >= LEVEL[g], "that does not fit")?;
             if h.u(&format!("bag.{id}")) == 0 {
                 return late("it is not in the bag");
             }
+            let previous = gear(h,c.id,slot);
             give(h, id, -1.0);
+            give(h, &format!("{slot}.{}.{previous}",c.id), 1.0);
             h.set(&format!("gear.{}.{slot}", c.id), g as f64);
         }
         "feast" => {
@@ -622,7 +629,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         "join" => {
             let guild = arg(1);
             need(matches!(guild, "adventurer" | "merchant"), "unknown guild")?;
-            need(m.near(-22.2, 41.5, 9.0) || m.near(-424.6, 114.7, 9.0)
+            need(m.guild_desk()
                 || guild == "merchant" && m.near(-82., -19., 18.), "visit the guild desk")?;
             h.set(guild, 1.0);
         }
@@ -631,7 +638,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             need(matches!(kind, "kitchen" | "apothecary" | "smithy" | "guild") || goods(kind).is_some(), "there is no such shop")?;
             if kind == "guild" {
                 need(p[0] == "sell" && (h.on("merchant") || h.on("adventurer")), "members only")?;
-                need(m.near(-22.2, 41.5, 10.) || m.near(-424.6, 114.7, 10.)
+                need(m.guild_desk()
                     || h.on("merchant") && m.near(-82., -19., 18.), "visit the guild desk")?;
             } else {
                 need(m.town() == Some(city) || city == "empire" && m.near(-430., 110., 28.), "that shop is somewhere else")?;
@@ -669,6 +676,10 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             let (c, v) = once(h, k, to)?;
             pay_for(h, c)?;
             if k.starts_with("gear.") {
+                let slot = k.chars().last().unwrap();
+                let class = cls(h).id;
+                let previous = gear(h,class,slot);
+                give(h, &format!("{slot}.{class}.{previous}"), 1.0);
                 give(h, "scale", -(SCALES[to as usize] as f64));
             }
             h.set(k, v);
@@ -1078,6 +1089,30 @@ mod frontier_tests {
     }
 
     #[test]
+    fn wardrobe_and_gear_are_conserved() {
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        let purchase = |id: &str, h: &mut Hero| {
+            let k = format!("wardrobe.{id}");
+            judge(h,&mut Hero::default(),&mut Mind::default(),&Told {why:&format!("own {k}"),list:&[(k,1.)],words:&[]})
+        };
+        assert!(purchase("invented",&mut h).is_err());
+        assert!(purchase("iris",&mut h).is_err());
+        assert!(purchase("wine",&mut h).is_ok());
+        assert_eq!(h.u("gold"),20);
+        assert!(purchase("wine",&mut h).is_err());
+        h.set("exp",1e6);
+        h.set("gold",500.);
+        let key = "gear.knight.a";
+        assert!(judge(&mut h,&mut w,&mut m,&Told{why:"own gear.knight.a",list:&[(key.into(),1.)],words:&[]}).is_ok());
+        assert_eq!(h.u("bag.a.knight.0"),1);
+        assert!(act(&mut h,&mut w,&mut m,"wear a.knight.2").is_err());
+        assert!(act(&mut h,&mut w,&mut m,"wear a.knight.0").is_ok());
+        assert!(act(&mut h,&mut w,&mut m,"wear a.knight.1").is_ok());
+        assert_eq!((h.u(key),h.u("bag.a.knight.1"),h.u("bag.a.knight.0")),(1,0,1));
+    }
+
+    #[test]
     fn the_knight_keeps_both_a_gift_and_the_shield() {
         let gifts = fate("knight", &mut || 0.5);
         assert_eq!(gifts.len(), 1);
@@ -1116,6 +1151,24 @@ mod frontier_tests {
         assert!(Hero::read(&h.text()).unwrap().list("tent.").is_empty());
         assert!(act(&mut h, &mut w, &mut m, "strike").is_err());
         assert_eq!(h.u("bag.tent"), 0);
+    }
+
+    #[test]
+    fn local_desks_allow_registration_only_on_the_surface() {
+        for race in ["elf","beast","orc","demon","dwarf"] {
+            let (_,x,z)=crate::places::home_branch(race).unwrap();
+            let mut h=Hero::fresh("Ash","hunter",race);
+            let (mut w,mut m)=(Hero::default(),Mind::default());
+            m.pos=[x,z];
+            m.place=1;
+            assert!(act(&mut h,&mut w,&mut m,"join adventurer").is_err());
+            m.place=0;
+            m.pos=[x+7.,z];
+            assert!(act(&mut h,&mut w,&mut m,"join adventurer").is_err());
+            m.pos=[x,z];
+            act(&mut h,&mut w,&mut m,"join adventurer").unwrap();
+            assert!(h.on("adventurer"));
+        }
     }
 
     #[test]

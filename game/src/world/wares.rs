@@ -485,6 +485,14 @@ pub fn pot(b: &mut Builder, sort: usize, r: f32, c: Rgb, care: Care) {
 pub fn flask(b: &mut Builder, r: f32, c: Rgb, care: Care) {
     let sides = pick(care, [6, 14, 28]);
     b.next().lathe(Vec3::ZERO, &[(0.0, 0.0), (r * 0.45, 0.0), (r * 0.80, r * 0.28), (r * 0.90, r * 0.66), (r * 0.74, r * 1.06), (r * 0.30, r * 1.36), (r * 0.24, r * 1.80), (r * 0.30, r * 1.86)], sides, c, mat::FRUIT);
+    if care>0 {
+        let brass=hex(0xd8ae64);
+        for (y,width) in [(0.23,0.80),(1.43,0.32),(1.78,0.34)] {
+            b.next().lathe(Vec3::Y*(y*r),&[(width*r*0.84,0.),(width*r,r*0.02),(width*r,r*0.09),(width*r*0.84,r*0.11)],sides,brass,mat::METAL);
+        }
+        b.next().ball(v3(0.,r*0.76,r*0.868),v3(r*0.27,r*0.35,r*0.065),brass,mat::METAL,4);
+        b.next().ball(v3(0.,r*0.76,r*0.91),v3(r*0.17,r*0.23,r*0.064),c.lit(1.45),mat::GLOW,4);
+    }
     b.next().lathe(v3(0., r * 1.84, 0.), &[(r * 0.22, 0.0), (r * 0.24, r * 0.26), (0.0, r * 0.28)], sides.min(12), hex(0xa07a50), mat::WOOD);
 }
 /// What grows in the boxes under the windows: a cushion of green with blossoms in it.

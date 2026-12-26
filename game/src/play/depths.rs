@@ -148,7 +148,7 @@ fn read(n: usize) -> Raw {
     let floats = |b: &mut Bin, w: usize| -> Vec<Vec<f32>> { (0..b.i32()).map(|_| (0..w).map(|_| b.f32()).collect()).collect() };
     let mut i = 0;
     loop {
-        let still = read_parts(&mut b, i == n);
+        let mut still = read_parts(&mut b, i == n);
         let blocks = floats(&mut b, 6);
         let lamps = floats(&mut b, 3);
         let nodes = (0..b.i32()).map(|_| (b.text(), std::array::from_fn(|_| b.f32()))).collect();
@@ -158,6 +158,7 @@ fn read(n: usize) -> Raw {
         let hall = std::array::from_fn(|_| b.f32());
         let grid = b.text();
         if i == n {
+            still.extend(crate::world::built::frontier::vaults(&grid,n));
             return Raw { still, blocks, lamps, nodes, chests, mobs, at, hall, grid };
         }
         i += 1;

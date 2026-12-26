@@ -88,6 +88,9 @@ pub enum Deed {
     Chest(usize),
     Stone(usize),
     Board,
+    Branch,
+    Lodge,
+    Mess,
     Forage,
     Chop,
     Quarry,
@@ -296,7 +299,7 @@ impl Play {
     pub fn inn_lock(&mut self) {
         let p = self.men[0].pos;
         // Never close the door on a guest or lock them inside after expiry.
-        let open = self.inn_key() || ((25.5..30.83).contains(&p.x) && (23.48..26.8).contains(&p.z) && self.inn_open);
+        let open = self.inn_key() && !self.s.on("inn.camp") || ((25.5..30.83).contains(&p.x) && (23.48..26.8).contains(&p.z) && self.inn_open);
         if open == self.inn_open { return; }
         self.inn_open = open;
         if open { self.w.solids.unblock(29.56,24.0); }
@@ -310,16 +313,20 @@ impl Play {
         self.inn_walk = 1;
         self.tell("Follow Old Tam around the counter. Pay 40 gold when he hands you the key.");
     }
+    pub fn at_lodge(&self) -> bool {
+        let p=self.men[0].pos;
+        (p.x+435.).hypot(p.z-123.)<3.0
+    }
     pub fn at_inn_bed(&self) -> bool {
         let p = self.men[0].pos;
-        self.inn_key() && (25.7..30.32).contains(&p.x) && (24.07..26.65).contains(&p.z)
+        self.inn_key() && !self.s.on("inn.camp") && (25.7..30.32).contains(&p.x) && (24.07..26.65).contains(&p.z)
             && (p - v3(27.27,0.,25.31)).flat() < 2.45
     }
     pub fn bed_logout(&mut self, guest: bool) {
         if !self.hands_free() || self.men[0].in_bout || self.foes.iter().any(|e| !e.c.dead && e.c.active && e.fighting()) {
             return self.tell("You cannot rest during a fight or another action.");
         }
-        if guest && !self.at_inn_bed() { return self.tell("You need a valid room key and must stand beside the guest bed."); }
+        if guest && !(self.at_inn_bed() || self.at_lodge() && self.s.on("inn.camp") && self.inn_key()) { return self.tell("You need a valid room key and must stand beside the guest bed."); }
         let bonus = guest && !self.s.on("inn.used");
         self.close();
         if bonus {

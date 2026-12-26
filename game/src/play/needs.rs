@@ -140,7 +140,7 @@ impl Play {
         let p = self.men[0].pos;
         let deep = p.x > DEPTH;
         let b = biome(p.x as f64, p.z as f64);
-        self.sky.inside = deep || hall_at(p.x, p.z).is_some();
+        self.sky.inside = deep || crate::world::built::indoors(p.x,p.z).is_some();
         self.sky.snow = !deep && (b == Biome::Snow || p.y > 34.0);
         self.sky.left -= dt;
         if self.net.is_some() {
@@ -203,7 +203,7 @@ impl Play {
     }
     /// How wet and windy it is for one who stands without a roof.
     pub fn exposure(&self, p: Vec3) -> f32 {
-        if p.x > DEPTH || hall_at(p.x, p.z).is_some() {
+        if p.x > DEPTH || crate::world::built::indoors(p.x,p.z).is_some() {
             return 0.0;
         }
         self.sky.rain * if self.sky.snow { 0.28 } else { 0.36 } + ((self.sky.wind - 3.0) / 9.0).clamp(0.0, 1.0) * 0.16
@@ -214,7 +214,7 @@ impl Play {
             return 1.0;
         }
         let deep = p.x > DEPTH;
-        if !deep && hall_at(p.x, p.z).is_some() {
+        if !deep && crate::world::built::indoors(p.x,p.z).is_some() {
             return 1.0;
         }
         let mut k: f32 = if deep { 0.35 } else if city_at(p.x, p.z, 0.0).is_some() || haven(p.x, p.z) < 0.0 { 0.45 } else { 0.0 };

@@ -48,7 +48,8 @@ impl Weapon {
             Weapon::Club => (0.35, 0.85),
         }
     }
-    pub fn build(self) -> gl::Mesh {
+    pub fn build(self) -> gl::Mesh { self.model().upload() }
+    pub fn model(self) -> Builder {
         let mut b = Builder::new();
         let (steel, gold, dark, wood) = (hex(0xd3dbe2), hex(0xdba544), hex(0x3a2c36), hex(0x7a5038));
         let blade = |b: &mut Builder, y0: f32, y1: f32, w: f32, t: f32, c: Rgb| {
@@ -79,7 +80,11 @@ impl Weapon {
                 b.next().ball(v3(0., -0.165, 0.), v3(0.028, 0.030, 0.028), gold, mat::METAL, 7);
                 b.next().bar(v3(-0.115, 0.125, 0.), v3(0.115, 0.125, 0.), 0.014, 0.014, 7, gold, mat::METAL);
                 for s in [-1.0, 1.0] {
-                    b.next().ball(v3(s * 0.12, 0.130, 0.), v3(0.022, 0.022, 0.020), gold, mat::METAL, 6);
+                    b.next().tube(&[(v3(s*0.036,0.12,0.),0.017,gold),
+                        (v3(s*0.106,0.13,0.),0.015,gold),
+                        (v3(s*0.148,0.166,0.),0.009,gold),
+                        (v3(s*0.158,0.205,0.),0.001,gold)],8,mat::METAL);
+                    b.next().ball(v3(0.,0.128,s*0.019),v3(0.017,0.025,0.009),hex(0x288888),mat::METAL,6);
                 }
                 b.next().ball(v3(0., 0.125, 0.), v3(0.026, 0.028, 0.020), hex(0x3f7fd0), mat::METAL, 6);
                 b.next();
@@ -142,6 +147,6 @@ impl Weapon {
                 }
             }
         }
-        b.upload()
+        b
     }
 }

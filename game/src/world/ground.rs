@@ -90,10 +90,7 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
         // the capitals of the lands: a square in the middle, streets in a cross, and one round about
         let seat = flats(x, z).iter().find_map(|f| if let FlatKind::Seat(i) = f.kind { Some(&SEATS[i]).filter(|s| (x - s.x).hypot(z - s.z) < s.r + 4.0) } else { None });
         let (d, m) = seat.map_or((d, mat::GROUND), |s| {
-            let (dx, dz) = ((x - s.x).abs(), (z - s.z).abs());
-            let l = dx.hypot(dz);
-            let w = if s.realm == Realm::Elf { 2.6 } else { 3.0 };
-            let q = (l - s.core).min(dx.min(dz) - w).min((l - s.r * 0.62).abs() - 2.0).max(l - s.r - 4.0);
+            let q = seat_street(s, x, z);
             (q as f32, match s.realm { Realm::Elf => mat::MOON, Realm::Beast => mat::CLAY, Realm::Human => mat::FLAG, _ => mat::COBBLES })
         });
         let mut v = vert(v3(x as f32, h[k] as f32 - drop, z as f32), nrm, c, m, 0);
@@ -237,7 +234,7 @@ impl Ground {
                 };
                 self.tiles.insert((i, j), tile);
             }
-            if !wait && t.elapsed().as_micros() > 850 {
+            if !wait && (n >= 80 || t.elapsed().as_micros() > 500) {
                 break;
             }
         }

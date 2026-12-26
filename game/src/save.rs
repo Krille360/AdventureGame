@@ -222,6 +222,34 @@ impl Save {
     pub fn free_points(&self) -> i32 {
         growth::free_points(self)
     }
+    /// Keep the editor look intact, including its individually chosen layers.
+    pub fn dressed(&self) -> Look {
+        let mut l = self.look;
+        let id = self.word("dress.active");
+        if id=="armour" {
+            l.wear.own=0;
+            l.wear.chosen=true;
+        } else if let Some(&(_,_,_,a,b))=GARMENTS.iter().find(|g| g.0==id && self.on(&format!("wardrobe.{id}"))) {
+            l.wear.own=0;
+            l.wear.chosen=false;
+            l.outfit=match id {"iris"=>Outfit::Gown,"fern"=>Outfit::Ranger,"tide"=>Outfit::Coat,_=>Outfit::Traveller};
+            l.main=hex(a);
+            l.second=hex(b);
+            l.extra.helm=false;
+            l.wear.hat=false;
+        }
+        l
+    }
+    pub fn bind_item(&mut self, slot: usize, id: &str) {
+        let target=format!("quick.{slot}");
+        let old=self.word(&target).to_owned();
+        if !id.is_empty() && id!=old {
+            if let Some(source)=(0..9).map(|i| format!("quick.{i}")).find(|k| self.word(k)==id) {
+                self.say(&source,&old);
+            }
+        }
+        self.say(&target,if old==id {""} else {id});
+    }
     pub fn gear(&self, cls: &str, slot: char) -> usize {
         growth::gear(self, cls, slot)
     }
@@ -515,6 +543,28 @@ mod tests {
         assert_eq!(s.look.build.drape, 0.5);
         assert!(!w.bra);
         assert_eq!(w.lingerie, [0; 2]);
+    }
+
+    #[test]
+    fn wardrobe_and_swapped_slots_survive_reload() {
+        let mut s=Save::fresh("Ash","hunter","human");
+        s.look.wear.own=2;
+        s.look.wear.chosen=true;
+        s.say("quick.0","potion");
+        s.say("quick.1","mana");
+        s.bind_item(1,"potion");
+        s.say("dress.active","iris");
+        assert!(s.dressed()==s.look);
+        s.set("wardrobe.iris",1.);
+        let mut s=Save::parse(&s.text());
+        assert_eq!((s.word("quick.0"),s.word("quick.1")),("mana","potion"));
+        assert_eq!(s.dressed().outfit,Outfit::Gown);
+        s.bind_item(1,"potion");
+        assert_eq!(s.word("quick.1"),"");
+        s.say("dress.active","armour");
+        assert_eq!(s.dressed().wear.own,0);
+        s.say("dress.active","");
+        assert_eq!(s.dressed().wear.own,2);
     }
 
     #[test]
