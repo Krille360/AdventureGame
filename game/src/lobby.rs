@@ -49,10 +49,10 @@ const SHOEC: [u32; 6] = [0x6d4634, 0x2a2434, 0x7c2f38, 0xd8dcd4, 0x35507f, 0xc08
 /// How a bust is held, and what one is told about it.
 const HELD: [(&str, &str); 7] = [("As the clothes are sewn", ""), ("Natural", "Nothing holds it. Lower, softer, a little apart."), ("Lifted", "Carried from below, full on top."), ("Pushed together", "Up and in, with a deep line between."), ("Banded", "A band straight across that it swells over."), ("Apart", "Each side for itself, with room between."), ("Bound flat", "Pressed close to the ribs. Good for archery.")];
 type List = &'static [(u8, &'static str)];
-const TOPS: [List; 2] = [&[(34, "Khazrun forge tunic"),
-    (25, "Velvet heart crop"), (26, "Laced crop vest"), (27, "Dancer bolero"),
+const TOPS: [List; 2] = [&[(35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),
+    (37, "Dawn petal crop"), (38, "Sable wrap crop"), (25, "Velvet heart crop"), (26, "Laced crop vest"), (27, "Dancer bolero"),
     (28, "Sun halter"), (29, "One-shoulder top"), (30, "Starlight cutout"),
-    (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(34, "Khazrun forge tunic"),(31, "Miner’s henley"), (32, "Guard tunic"), (33, "Sleeveless gambeson"), (10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
+    (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),(31, "Miner’s henley"), (32, "Guard tunic"), (33, "Sleeveless gambeson"), (10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
 const BOTTOMS: [List; 2] = [&[(0, "Pleated miniskirt"), (1, "Tartan miniskirt"), (2, "Swinging miniskirt"), (3, "Leather miniskirt"), (4, "Layered miniskirt"), (5, "Long skirt with slit"), (6, "Shorts"), (7, "High-cut shorts"), (8, "Sarong"), (9, "Ribbon briefs"), (10, "Battle skirt"), (12, "Bodysuit and train"), (13, "Wrap miniskirt"), (11, "Trousers")], &[(11, "Trousers"), (6, "Shorts"), (14, "Riding breeches"), (15, "Scout trousers")]];
 const LEGS: List = &[(0, "Bare"), (1, "Thigh-highs"), (2, "Garter straps"), (3, "Sheer tights"), (4, "Fishnet tights"), (7, "Fishnet thigh-highs"), (5, "Leather straps"), (6, "One stocking")];
 const SHOES: [List; 2] = [&[(0, "Ankle boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Pumps"), (6, "Strapped heels"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (0, "Short boots"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")]];
@@ -441,6 +441,27 @@ fn to_hsv(c: Rgb) -> [f32; 3] {
     let h = if d < 1e-4 { 0.0 } else if hi == r { ((g - b) / d).rem_euclid(6.0) } else if hi == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
     [h / 6.0, if hi > 0.0 { d / hi } else { 0.0 }, hi]
 }
+// Shared by the face tab and the full roll. Keep dye, hair, ears and body intact.
+pub(crate) fn randomize_face(l: &mut Look, r: &mut Rng) {
+    let b = &mut l.build;
+    let breadth = r.f();
+    let angle = r.f();
+    b.head = 0.21 + 0.69 * r.f();
+    b.width = breadth;
+    b.jaw = 0.38 * breadth + 0.62 * angle;
+    b.point = 0.54 * (1.0 - angle) + 0.46 * r.f();
+    b.cheeks = 0.30 * (1.0 - angle) + 0.70 * r.f();
+    b.chin = r.f();
+    b.nose = r.f();
+    b.gap = 0.12 + 0.76 * r.f();
+    b.eye_y = r.f();
+    b.mouth_y = 0.10 + 0.80 * r.f();
+    l.eyes = r.f();
+    l.tilt = r.f();
+    l.brows = r.f();
+    l.mouth = r.f();
+}
+
 impl Maker {
     pub fn new() -> Maker {
         let (coat, cape, _) = dyes("swordsman");
@@ -580,8 +601,9 @@ impl Maker {
         self.name = r.pick(NAMES[p][s]).to_string();
         let mut three = |k: f32| ((r.f() + r.f() + r.f() - 1.5) * 0.35 * k + 0.5).clamp(0.0, 1.0);
         let l = &mut self.look;
-        l.build = Build { female: f, race: PEOPLES[p].1, jaw: three(1.0), cheeks: three(1.0), nose: three(0.8) - 0.1, ears: three(1.0), chin: three(1.0), point: three(1.0), width: three(1.0), gap: three(1.0), eye_y: three(1.0), mouth_y: three(1.0), wide: three(1.4), waist: three(1.35), bust_width: three(1.4), projection: three(1.4), spacing: three(1.2), drape: three(1.4), ..Default::default() };
-        (l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (three(1.0), three(1.0), three(1.0), three(1.0), three(1.6));
+        l.build = Build { female: f, race: PEOPLES[p].1, ears: three(1.0), wide: three(1.4), waist: three(1.35), bust_width: three(1.4), projection: three(1.4), spacing: three(1.2), drape: three(1.4), ..Default::default() };
+        l.tall = three(1.6);
+        randomize_face(l, r);
         let b = &mut l.build;
         (b.bust, b.seat, b.hips, b.muscle) = (r.f() * 0.9, 0.1 + r.f() * 0.8, 0.2 + r.f() * 0.7, if f { r.f() * 0.6 } else { 0.2 + r.f() * 0.8 });
         l.skin = hex(skins(p)[r.below(6)]);
@@ -593,7 +615,7 @@ impl Maker {
         l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: !f && r.f() < 0.2, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
         let mut one = |l: List| l[r.below(l.len())].0;
         let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
-        l.wear = Wear { own: 2, jacket: if !matches!(top,8|9) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, bra: l.wear.bra, briefs: l.wear.briefs, lingerie: if f { [r.below(6) as u8, r.below(6) as u8] } else { [0;2] } };
+        l.wear = Wear { own: 2, jacket: if !matches!(top,8|9|35|36) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, bra: l.wear.bra, briefs: l.wear.briefs, lingerie: if f { [r.below(8) as u8, r.below(6) as u8] } else { [0;2] } };
         l.main = hex(*r.pick(&CLOTH));
         l.second = l.wear.cape.unwrap_or(hex(*r.pick(&CLOTH)));
         self.dyed = true;
@@ -754,6 +776,12 @@ impl Maker {
             }
             start+=6.;
             ui.fill(rect(r.x+18.,start,r.w-36.,1.),tint(INK,0.2));
+        }
+        if self.page == 1 {
+            if text_button(ui, rect(r.x + 21., start + 7., r.w - 48., 34.), "Randomize face", true, 1.) {
+                randomize_face(&mut self.look, &mut self.rng);
+            }
+            start += 44.;
         }
         let view = rect(r.x + 3.0, start, r.w - 6.0, foot - start - if self.err.is_empty() { 0.0 } else { 46.0 });
         let most = (self.high - view.h + 20.0).max(0.0);
@@ -989,8 +1017,10 @@ impl Maker {
         }
         if text_button(ui, rect(x, *y + 2.0, 120.0, 32.0), "Reset face", false, 1.0) {
             let (l, d) = (&mut self.look, Look::default());
-            let b = Build { female: f, race: l.build.race, bust: l.build.bust, bust_width: l.build.bust_width, projection: l.build.projection, spacing: l.build.spacing, drape: l.build.drape, muscle: l.build.muscle, hips: l.build.hips, seat: l.build.seat, waist:l.build.waist, wide: l.build.wide, ..Default::default() };
-            l.build = b;
+            let b = &mut l.build;
+            (b.jaw, b.cheeks, b.nose, b.ears) = (d.build.jaw, d.build.cheeks, d.build.nose, d.build.ears);
+            (b.chin, b.point, b.width, b.head) = (d.build.chin, d.build.point, d.build.width, d.build.head);
+            (b.gap, b.eye_y, b.mouth_y) = (d.build.gap, d.build.eye_y, d.build.mouth_y);
             (l.eyes, l.tilt, l.brows, l.mouth, l.lips) = (d.eyes, d.tilt, d.brows, d.mouth, d.lips);
         }
         *y += 40.0;
@@ -1109,4 +1139,23 @@ impl Maker {
 }
 fn styles(female: bool) -> &'static [(hair::Style, &'static str)] {
     if female { hair::WOMEN } else { hair::MEN }
+}
+
+#[test]
+fn face_roll_keeps_the_rest_of_the_character() {
+    let mut r = Rng::new(267);
+    let mut l = Look::default();
+    l.build.waist = 0.28;
+    l.wear.top = 36;
+    let old = l;
+    let mut range = (1.0_f32, 0.0_f32);
+    for _ in 0..64 {
+        randomize_face(&mut l, &mut r);
+        range.0 = range.0.min(l.build.width);
+        range.1 = range.1.max(l.build.width);
+        assert_eq!(l.wear, old.wear);
+        assert_eq!((l.skin, l.hair, l.style, l.seed), (old.skin, old.hair, old.style, old.seed));
+        assert_eq!((l.build.waist, l.build.bust, l.build.ears), (0.28, old.build.bust, old.build.ears));
+    }
+    assert!(range.1 - range.0 > 0.8);
 }

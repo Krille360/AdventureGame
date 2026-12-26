@@ -12,10 +12,10 @@ const UNDER: u8 = 7;
 const BRA: u8 = 8;
 const BRIEF: u8 = 9;
 const JACKET: u8 = 10;
-const BASE_STYLES: [[&str; 6]; 3] = [
-    ["Plum cotton", "Rose lace", "Midnight satin", "Ivory ribbon", "Athletic", "Garnet lingerie"],
-    ["Bralette", "Lace plunge", "Balconette", "Triangle bra", "Sports bra", "Longline lace"],
-    ["Classic briefs", "Lace thong", "Satin bikini", "G-string", "Boyshorts", "High-waist lace"],
+const BASE_STYLES: [&[&str]; 3] = [
+    &["Plum cotton", "Rose lace", "Midnight satin", "Ivory ribbon", "Athletic", "Garnet lingerie"],
+    &["Bralette", "Lace plunge", "Balconette", "Triangle bra", "Sports bra", "Longline lace", "Jade petal bra", "Midnight wrap bra"],
+    &["Classic briefs", "Lace thong", "Satin bikini", "G-string", "Boyshorts", "High-waist lace"],
 ];
 const PAGE: usize = 6;
 const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (JACKET, "Jackets"), (BOTTOM, "Bottoms"), (LEG, "Legwear"), (SHOE, "Shoes"), (UNDER, "Underwear"), (DYE, "Fit & dyes")];
@@ -50,10 +50,10 @@ struct Collection {
 }
 const SETS: [Collection; 6] = [
     Collection { id: "swordsman", name: "Rose duelist", pieces: [&[24, 0, 3, 5, 16, 23, 10, 25, 27, 29], &[0, 1, 2, 6, 13], &[1, 2, 6], &[0, 3]], mens: [10, 6, 0, 0], accent: 0x983957 },
-    Collection { id: "knight", name: "Dawn guard", pieces: [&[7, 2, 14, 19, 1, 26, 30], &[10, 3, 11], &[5, 1], &[2, 1]], mens: [1, 11, 0, 1], accent: 0x704055 },
-    Collection { id: "hunter", name: "Briar scout", pieces: [&[8, 4, 6, 12, 20, 26, 28, 29], &[13, 6, 7, 9], &[6, 5, 0], &[1, 0, 4]], mens: [8, 6, 0, 1], accent: 0x63402d },
-    Collection { id: "mage", name: "Starfall", pieces: [&[13, 3, 5, 9, 14, 18, 22, 25, 27, 30], &[4, 2, 5, 8, 12], &[7, 3, 4], &[3, 4]], mens: [9, 11, 0, 4], accent: 0x8770ad },
-    Collection { id: "alchemist", name: "Amber vial", pieces: [&[17, 0, 1, 9, 11, 21, 28, 30], &[1, 4, 8, 11, 12], &[3, 2, 7], &[0, 3]], mens: [9, 11, 0, 0], accent: 0x316763 },
+    Collection { id: "knight", name: "Dawn guard", pieces: [&[7, 36, 37, 2, 14, 19, 1, 26, 30], &[10, 3, 11], &[5, 1], &[2, 1]], mens: [1, 11, 0, 1], accent: 0x704055 },
+    Collection { id: "hunter", name: "Briar scout", pieces: [&[8, 38, 4, 6, 12, 20, 26, 28, 29], &[13, 6, 7, 9], &[6, 5, 0], &[1, 0, 4]], mens: [8, 6, 0, 1], accent: 0x63402d },
+    Collection { id: "mage", name: "Starfall", pieces: [&[13, 35, 36, 37, 3, 5, 9, 14, 18, 22, 25, 27, 30], &[4, 2, 5, 8, 12], &[7, 3, 4], &[3, 4]], mens: [9, 11, 0, 4], accent: 0x8770ad },
+    Collection { id: "alchemist", name: "Amber vial", pieces: [&[17, 35, 38, 0, 1, 9, 11, 21, 28, 30], &[1, 4, 8, 11, 12], &[3, 2, 7], &[0, 3]], mens: [9, 11, 0, 0], accent: 0x316763 },
     Collection { id: "smith", name: "Ember forge", pieces: [&[19, 8, 10, 15, 21, 26, 29], &[3, 6, 7, 11], &[5, 4, 0], &[0, 1]], mens: [1, 11, 0, 0], accent: 0x492f37 },
 ];
 impl Collection {
@@ -155,6 +155,7 @@ impl Item {
             (SET | UNDER, _) => Shot2::Ensemble,
             (BRA, _) => Shot2::Upper,
             (BRIEF, _) => Shot2::Waist,
+            (TOP, 35 | 36) => Shot2::Ensemble,
             (TOP | JACKET, _) => Shot2::Upper,
             (SHOE, _) => Shot2::Feet,
             (BOTTOM, 0..=4 | 6..=10 | 13) => Shot2::Waist,
@@ -190,7 +191,7 @@ fn try_on(look: &mut Look, cls: usize, item: Item) {
     if item.kind == JACKET {
         w.jacket = if selected { 0 } else { item.id };
         if w.jacket > 0 && w.own != 2 { w.own = 2; w.top = 10; w.bottom = 11; }
-        if w.jacket > 0 && matches!(w.top,8|9) { w.top = 10; }
+        if w.jacket > 0 && matches!(w.top,8|9|35|36) { w.top = 10; }
     } else if item.kind == UNDER {
         w.bra = true; w.briefs = true;
         w.lingerie = [item.id; 2];
@@ -216,7 +217,7 @@ fn try_on(look: &mut Look, cls: usize, item: Item) {
         }
     } else {
         w.own = 2;
-        if item.kind == TOP && matches!(item.id,8|9) { w.jacket = 0; }
+        if item.kind == TOP && matches!(item.id,8|9|35|36) { w.jacket = 0; }
         let i = (item.kind - TOP) as usize;
         let mut pieces = slots(*w);
         pieces[i] = if selected { EMPTY[i] } else { item.id };

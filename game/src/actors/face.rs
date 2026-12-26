@@ -73,7 +73,7 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
     let low = p.skin.mix(hex(0x8a3f48), 0.42);
     let soft = |x: f32, y: f32, rx: f32, ry: f32, col: Rgb, a: f32| Fill::Radial([x, y], [rx, ry], vec![(0.0, col, a), (0.45, col, a * 0.6), (1.0, col, 0.0)]);
     let lash = p.brow.mix(INK, 0.80);
-    let size = (0.90 + p.eyes * 0.20) * if f { 1.49 } else { 1.45 };
+    let size = (0.84 + p.eyes * 0.31) * if f { 1.49 } else { 1.45 };
     let ex = if f { 32.0 } else { 31.6 } + p.gap;
     let ey = if f { 21.5 } else { 18.5 } - p.eye_y;
     for side in [-1.0f32, 1.0] {
@@ -111,7 +111,7 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
         c.scale = [k * side, k];
         c.origin = [mid, mid];
         // brow
-        let by = ey - if f { 23.0 } else { 16.5 } - (p.brows - 0.5) * 6.0;
+        let by = ey - if f { 23.0 } else { 16.5 } - (p.brows - 0.5) * 8.0;
         let (a, b, d) = match mood {
             ANGRY => (5.5, 2.5, -1.0),
             PAIN => (-3.5, -1.0, 2.0),

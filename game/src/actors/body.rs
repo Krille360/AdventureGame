@@ -222,9 +222,9 @@ impl Body {
                 (-0.105, [0.030, 0.026, 0.036]),
                 (-0.080, [0.078, 0.058, 0.072]),
                 (-0.040, [0.140 + h * 0.030, 0.082, 0.094 + h * 0.016]),
-                (0.030, [0.158 + h * 0.044 + s * 0.010, 0.088, 0.102 + h * 0.020]),
-                (0.100, [0.143 + h * 0.030, 0.084, 0.084]),
-                (0.190, [0.108 + m * 0.012, 0.074, 0.066]),
+                (0.030, [0.160 + h * 0.052 + s * 0.010, 0.088, 0.102 + h * 0.020]),
+                (0.100, [0.145 + h * 0.033, 0.084, 0.084]),
+                (0.190, [0.104 + m * 0.012, 0.074, 0.066]),
                 (0.260, [0.106 + m * 0.012, 0.076, 0.066]),
                 (0.340, [0.121 + m * 0.016, 0.084, 0.077]),
                 (0.430, [0.136 + m * 0.020, 0.082, 0.085]),
@@ -259,7 +259,7 @@ impl Body {
         let k = at.thigh;
         let l = at.thigh + at.shin;
         let leg = if f {
-            Curve::new(&[(-0.02, [0.082 + h * 0.014, -0.004]), (0.05, [0.0900 + h * 0.018 + s * 0.006, -0.006]), (0.12, [0.0870 + h * 0.018 + s * 0.006, -0.002]), (0.24, [0.0750 + h * 0.012 + m * 0.006, 0.004]), (k - 0.07, [0.0550 + h * 0.004 + m * 0.004, 0.005]), (k, [0.0485 + m * 0.003, 0.004]), (k + 0.05, [0.0465 + m * 0.003, -0.003]), (k + 0.13, [0.0525 + m * 0.008, -0.012]), (k + 0.27, [0.0375 + m * 0.003, -0.007]), (l - 0.03, [0.0275, -0.002]), (l + 0.02, [0.0285, 0.])])
+            Curve::new(&[(-0.02, [0.082 + h * 0.014, -0.004]), (0.05, [0.0910 + h * 0.021 + s * 0.006, -0.006]), (0.12, [0.0870 + h * 0.018 + s * 0.006, -0.002]), (0.24, [0.0750 + h * 0.012 + m * 0.006, 0.004]), (k - 0.07, [0.0550 + h * 0.004 + m * 0.004, 0.005]), (k, [0.0485 + m * 0.003, 0.004]), (k + 0.05, [0.0465 + m * 0.003, -0.003]), (k + 0.13, [0.0525 + m * 0.008, -0.012]), (k + 0.27, [0.0375 + m * 0.003, -0.007]), (l - 0.03, [0.0275, -0.002]), (l + 0.02, [0.0285, 0.])])
         } else {
             Curve::new(&[(-0.02, [0.078 + m * 0.010, 0.]), (0.06, [0.0830 + m * 0.014, 0.]), (0.13, [0.0820 + m * 0.018, 0.002]), (0.25, [0.0750 + m * 0.016, 0.005]), (k - 0.06, [0.0610 + m * 0.008, 0.005]), (k, [0.0560 + m * 0.005, 0.003]), (k + 0.05, [0.0535 + m * 0.005, -0.004]), (k + 0.14, [0.0595 + m * 0.014, -0.012]), (k + 0.28, [0.0450 + m * 0.006, -0.007]), (l - 0.03, [0.0330, -0.002]), (l + 0.02, [0.0340, 0.])])
         };
@@ -281,7 +281,7 @@ impl Body {
             grip.slope += 0.21 * drop;
             (c, r)
         } else { bust };
-        let seat = (v3(0.0625 + s * 0.0085 + h * 0.008, -0.022 - s * 0.009, -0.040 - s * 0.016), if f { 0.0745 } else { 0.064 } + s * 0.0225);
+        let seat = (v3(0.0625 + s * 0.0085 + h * 0.008, -0.022 - s * 0.009, -0.040 - s * 0.016), if f { 0.0780 } else { 0.064 } + s * 0.0225);
         let big = match b.race {
             Race::Goblin => 1.35,
             Race::Orc => 1.06,
@@ -290,7 +290,7 @@ impl Body {
         };
         // slender or broad: everything but the bones
         let stout = (if dwarf { 1.12 } else { 1.0 }) + (b.wide - 0.5) * if f { 0.20 } else { 0.24 };
-        let big = big * (1.0 + (b.head - 0.5) * 0.10);
+        let big = big * (0.95 + b.head * 0.20 + b.head * b.head * 0.09);
         let mut trunk = trunk;
         trunk.v.iter_mut().for_each(|v| *v = [v[0] * (1.0 + (stout - 1.0) * 0.8), v[1] * stout, v[2] * stout]);
         let (lo, step) = (trunk.lo, 1. / trunk.k);
@@ -373,7 +373,9 @@ impl Body {
             let q = p - c;
             // Blend into the upper chest and carry more volume below the centre.
             let drop = (q.y / r).clamp(-1.0, 1.0);
-            let q = v3(q.x * (1.0 + 0.055 * drop), q.y, q.z * (1.0 + 0.085 * drop));
+            let weight = self.b.hold.give() * (0.4 + self.b.drape * 0.6);
+            let q = v3(q.x * (1.0 + (0.05 + 0.055 * weight) * drop), q.y,
+                q.z * (1.0 + (0.065 + 0.085 * weight) * drop));
             let g = &self.grip;
             let up = if q.y > 0.0 { 1.0 + g.tall * ease(0.0, r, q.y) } else { 1.0 };
             let e = egg(v3(q.x, q.y / up, q.z + if q.y > 0.0 { q.y * g.slope } else { 0.0 }), Vec3::ZERO, v3(r * (1.02 - (r - 0.07).max(0.0) * 3.0), r, r * (0.92 + self.b.bust * 0.12)).scale(g.size));
@@ -541,14 +543,14 @@ impl Body {
         let my = (b.mouth_y - 0.5) * 0.013 - long * 0.35;
         let f = b.female;
         let beast = matches!(b.race, Race::Orc | Race::Goblin);
-        let j = (b.jaw - 0.5) * 0.012 + if beast { 0.012 } else { 0.0 };
+        let j = (b.jaw - 0.5) * 0.019 + if beast { 0.012 } else { 0.0 };
         // men have a longer face and more jaw, everyone else a short one that narrows to a small chin
         let w = if f { 0.0 } else { 0.0035 };
         let down = if f { 0.0 } else { 0.0065 } + if beast { 0.006 } else { 0.0 };
         let mut o = egg(q, v3(0., 0.030, -0.014), v3(0.0800 + w * 0.4, 0.0935, 0.0985));
         // the face is drawn the way one would draw its outline: so wide and so deep at every height,
         // round over the cheeks and then quickly in to a small chin
-        let c = (b.cheeks - 0.5) * 0.010;
+        let c = (b.cheeks - 0.5) * 0.016;
         let y = if q.y < 0.0 { q.y * 0.0885 / (0.0885 + down + long) } else { q.y };
         let [half, front, mid, back] = self.oval.at(y);
         let low = ease(-0.026, -0.060, y);
@@ -589,7 +591,7 @@ impl Body {
     }
     /// How wide the head is, compared to the usual.
     pub fn girth(&self) -> f32 {
-        1.0 + (self.b.width - 0.5) * 0.16
+        1.0 + (self.b.width - 0.5) * 0.27
     }
     pub(super) fn ear(&self, p: Vec3) -> f32 {
         let q = (p - self.skull) * (1.0 / self.big) - v3(0.0755 * self.girth(), -0.0200, -0.0130);
@@ -640,6 +642,14 @@ impl Body {
         let surface = self.surface(p, snug);
         if snug == 0.0 { surface - self.relief(p) } else { surface }
     }
+    // The paint and the relief must follow the same landmarks as support changes.
+    pub(super) fn chest_detail(&self, x: f32, y: f32) -> (f32, f32) {
+        let (c, r) = self.bust;
+        let dx = x - c.x - r * (0.07 + 0.06 * self.b.spacing);
+        let dy = y - c.y + r * (0.04 + 0.15 * self.b.drape * self.b.hold.give());
+        let radius = 0.010 + 0.082 * r;
+        (dx.hypot(dy * 0.94), radius)
+    }
     /// Fine anatomical relief in metres. Only fitted fabrics pick up a fraction
     /// of it. Sample the same landmarks as the underlying sculpture.
     pub fn relief(&self, p: Vec3) -> f32 {
@@ -648,21 +658,21 @@ impl Body {
         if p.z < 0.012 {
             return 0.0;
         }
-        let (c, r) = self.bust;
+        let (c, _) = self.bust;
         if (y - c.y).abs() < 0.07 && (x - c.x).abs() < 0.065 {
-            let a = c.x + 0.10 * r;
-            let h = c.y - 0.12 * r * self.b.drape * self.b.hold.give();
-            let d = (x - a).hypot(y - h);
-            return ease(0.055, 0.083, p.z) * (0.0034 * ease(0.0065, 0.002, d) + 0.0012 * bump(d, 0., 0.015) + 0.00035 * bump(d, 0.014, 0.003));
+            let (d, radius) = self.chest_detail(x, y);
+            let base = 0.0016 * bump(d, 0., radius * 1.16);
+            let tip = 0.0031 * ease(radius * 0.43, radius * 0.11, d);
+            return ease(0.055, 0.083, p.z) * (base + tip);
         }
         if self.b.female && x < 0.055 && (-0.14..0.02).contains(&y) {
             let t = ease(0.012, 0.045, p.z) * bump(y, -0.074, 0.025);
-            let arc = bump(y, -0.074, 0.032);
+            let arc = bump(y, -0.068, 0.032);
             let outer = (0.005 + 0.011 * arc) * (1. + 0.09 * self.b.hips);
             let inner = 0.003 + 0.003 * bump(y, -0.064, 0.016);
             let mound = 0.0035 * bump(x,0.,0.030) * bump(y,-0.043,0.023);
-            let contour = 0.0046*bump(x,outer,0.009) + 0.0021*bump(x,inner,0.0036)
-                - 0.0024*bump(x,0.,0.003) - 0.0014*bump(x,(outer+inner)*0.5,0.003);
+            let contour = 0.0042*bump(x,outer,0.010) + 0.0018*arc*bump(x,inner,0.0045)
+                - 0.0022*arc*bump(x,0.,0.004) - 0.0011*arc*bump(x,(outer+inner)*0.5,0.0035);
             return mound*ease(0.018,0.052,p.z) + t*contour;
         }
         0.0

@@ -20,6 +20,7 @@ pub fn run(args: &[String]) {
     let mut r = Renderer::new(sw, sh);
     let view = get("view").unwrap_or("body".into());
     let mut looks = Vec::new();
+    let mut face_rng = get("faces").and_then(|seed| seed.parse().ok()).map(Rng::new);
     let outfits = [Outfit::Traveller, Outfit::Knight, Outfit::Mage, Outfit::Ranger, Outfit::Gown, Outfit::Villager, Outfit::Smith, Outfit::Guard, Outfit::Raider];
     let colours = [(0x2f4f86, 0x7c4a34), (0x35507f, 0xa53038), (0x5b3f86, 0x2c2440), (0x4d7a4a, 0x35523a), (0x9a2f44, 0x2c2440), (0x6a7f4a, 0x9a5a3a), (0xc9b48a, 0x5a4a4a), (0xa53038, 0x35507f), (0x7a3f34, 0x4a3a34)];
     let hairs = [0x7a4a2c, 0xb93a34, 0x35304a, 0xe8c878, 0x9a5a34, 0x5a3b2a, 0x3a3038, 0xc9763a, 0];
@@ -43,9 +44,13 @@ pub fn run(args: &[String]) {
                 _ => hex(0xf6d3b8),
             };
             looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), bust_width: num("bust_width", 0.5), projection: num("projection", 0.5), spacing: num("spacing", 0.5), drape: num("drape", 0.5), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), chin: num("chin", 0.5), point: num("point", 0.5), width: num("width", 0.5), head: num("head", 0.5), gap: num("gapx", 0.5), eye_y: num("eye_y", 0.5), mouth_y: num("mouth_y", 0.5), wide: num("wide", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style % 8]), style: hair::STYLES[style], extra: Extra { kin: num("kin", 0.0) as u8, full: num("full", 0.0) > 0.0, horns: num("horns", 0.0), wings: num("wings", 0.0), glasses: num("glasses", 0.0) > 0.0, makeup: num("makeup", 0.0) > 0.0, beard: num("beard", 0.0) > 0.0, scar: num("scar", 0.0) > 0.0, mark: hex(num("mark", 0.0) as u32 * 0xff4a5a), ..Default::default() }, ..Default::default() });
-            let w = &mut looks.last_mut().unwrap().wear;
+            let look = looks.last_mut().unwrap();
+            if let Some(r) = &mut face_rng {
+                crate::lobby::randomize_face(look, r);
+            }
+            let w = &mut look.wear;
             if tops.is_some() || get("wear").is_some() || shows.is_some() {
-                *w = Wear { own: num("wear", if tops.is_some() { 2.0 } else { 0.0 }) as u8, top: of(&tops, i, 2) as u8, bottom: of(&bottoms, i, 0) as u8, legs: of(&legs, i, 1) as u8, shoes: of(&shoes, i, 0) as u8, show: of(&shows, i, 1) as u8, chosen: true, lingerie: [of(&lingerie, i, 0).min(5) as u8; 2], briefs: get("underwear").is_some_and(|v| v == "1"), bra: get("underwear").is_some_and(|v| v == "1"), cape: get("cape").map(|_| hex(0x7c2f38)), scarf: get("scarf").map(|_| hex(0xa93a3f)), hat: get("hat").is_some(), hold: num("hold", 0.0) as u8, tier: num("tier", 0.0) as u8, ..Default::default() };
+                *w = Wear { own: num("wear", if tops.is_some() { 2.0 } else { 0.0 }) as u8, top: of(&tops, i, 2) as u8, bottom: of(&bottoms, i, 0) as u8, legs: of(&legs, i, 1) as u8, shoes: of(&shoes, i, 0) as u8, show: of(&shows, i, 1) as u8, chosen: true, lingerie: [of(&lingerie, i, 0).min(7) as u8, of(&lingerie, i, 0).min(5) as u8], briefs: get("underwear").is_some_and(|v| v == "1"), bra: get("underwear").is_some_and(|v| v == "1"), cape: get("cape").map(|_| hex(0x7c2f38)), scarf: get("scarf").map(|_| hex(0xa93a3f)), hat: get("hat").is_some(), hold: num("hold", 0.0) as u8, tier: num("tier", 0.0) as u8, ..Default::default() };
             }
         }
     }
