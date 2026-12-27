@@ -232,6 +232,9 @@ Det långsiktiga målet är att ersätta OpenGL med Vulkan som spelets grafik-AP
 ## 47. Samlad grafikmeny
 Samla de nuvarande inställningskategorierna Effects och Picture under Graphics i stället för separata huvudflikar. Visa dem som tydliga undersektioner på en gemensam vertikalt scrollbar sida. Bevara befintliga inställningar, värden och funktioner. Säkerställ att alla kontroller är åtkomliga även vid mindre fönster och olika upplösningar. Exakt ordning och layout fastställs vid implementation.
 
+## 48. Dynamiskt husbyggande i NPC-städer
+NPC:er ska själva kunna planera och bygga nya hus i befintliga städer och bosättningar, så att dessa kan växa organiskt även utan spelarens medverkan. Byggandet ska utgå från behov, exempelvis befolkningstillväxt och bostadsbrist, samt tillgängliga resurser, arbetskraft och lämplig mark. Nya hus ska integreras med stadens vägar och befintliga byggnader utan överlappning. Byggprojekt ska kunna fortskrida över tid och färdiga hus ska sparas som bestående förändringar i världen. Exakta byggregler och simuleringens detaljnivå fastställs vid implementation.
+
 ---
 
 ## Slutlig vision
