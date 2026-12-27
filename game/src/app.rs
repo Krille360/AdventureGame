@@ -677,29 +677,30 @@ fn parasol_picture(a: u32, b: u32, motif: &str) -> (u32, u32, Vec<u8>) {
     }
     (n, n, px)
 }
-pub fn run() {
-    let mut a = match App::new(false) {
-        Ok(a) => a,
-        Err(e) => panic!("Eldoria could not start: {e}"),
-    };
-    introduce("Eldoria", "A hand-inked adventure", crate::ICON);
-    let mut input = Input::default();
-    let mut ev = Vec::new();
-    let mut last = std::time::Instant::now();
-    let mut pulse = crate::diary::Pulse::default();
-    let mut even = settings::Even::default();
-    while !a.quit && !input.close {
-        ev.clear();
-        ev.append(&mut a.late);
-        a.win.poll(&mut ev);
-        input.take(&ev);
+/// Keeps it going: one picture after another, and what they cost.
+struct Heart {
+    last: std::time::Instant,
+    even: settings::Even,
+    pulse: crate::diary::Pulse,
+    last_one: crate::diary::Beat,
+}
+impl Heart {
+    fn new() -> Heart {
+        Heart { last: std::time::Instant::now(), even: Default::default(), pulse: Default::default(), last_one: Default::default() }
+    }
+    fn beat(&mut self, a: &mut App, input: &Input, say: impl Fn(&str, &str)) {
         let now = std::time::Instant::now();
-        let dt = (now - last).as_secs_f32();
-        last = now;
-        if let Some(l) = pulse.beat(dt) {
-            put("pace", &format!("{l}. {}", a.play.as_ref().map_or("On the front page".to_string(), |p| p.bearings())));
+        let dt = (now - self.last).as_secs_f32();
+        self.last = now;
+        self.last_one.whole = dt;
+        for (k, l) in self.pulse.beat(self.last_one, a.set.closely, gl::memory) {
+            let made = [(a.assets.studio.waiting() > 0).then(|| format!("figures ({})", a.assets.studio.waiting())), a.stage.busy().then(|| "land".into())].into_iter().flatten().collect::<Vec<_>>();
+            let made = if made.is_empty() { String::new() } else { format!(" Being made meanwhile: {}.", made.join(" and ")) };
+            say(k, &format!("{l}.{made} {}", a.play.as_ref().map_or("On the front page".to_string(), |p| p.bearings())));
         }
-        a.frame(even.step(dt), &input);
+        gl::clock_on();
+        a.frame(self.even.step(dt), input);
+        gl::clock_off();
         if a.set.show > 0 {
             a.whole = a.set.show;
         }
@@ -709,12 +710,27 @@ pub fn run() {
             canvas::well();
             a.keep_frame();
         }
-        let t = now.elapsed().as_millis();
+        let worked = now.elapsed().as_secs_f32();
         a.win.swap();
-        if t > 250 {
-            put("slow", &format!("one picture took {t} ms to work out and {} to show", now.elapsed().as_millis() - t));
-        }
+        self.last_one = crate::diary::Beat { whole: 0.0, work: worked, show: now.elapsed().as_secs_f32() - worked, card: gl::took().map(|t| t / 1000.0), asked: gl::tally() };
         a.pace.hold(a.set.limit);
+    }
+}
+pub fn run() {
+    let mut a = match App::new(false) {
+        Ok(a) => a,
+        Err(e) => panic!("Eldoria could not start: {e}"),
+    };
+    introduce("Eldoria", "A hand-inked adventure", crate::ICON);
+    let mut input = Input::default();
+    let mut ev = Vec::new();
+    let mut heart = Heart::new();
+    while !a.quit && !input.close {
+        ev.clear();
+        ev.append(&mut a.late);
+        a.win.poll(&mut ev);
+        input.take(&ev);
+        heart.beat(&mut a, &input, put);
     }
     a.keep_frame();
     a.end();
@@ -832,6 +848,15 @@ pub fn demo(script: &str) {
                     std::thread::sleep(std::time::Duration::from_millis(33));
                 }
                 a.blind = false;
+                continue;
+            }
+            "live" => {
+                // the way it goes for somebody who plays, with every picture shown, and tells what would stand in the log
+                let (t, mut heart) = (std::time::Instant::now(), Heart::new());
+                while t.elapsed().as_secs_f32() < n(1) {
+                    input.take(&std::mem::take(&mut fire));
+                    heart.beat(&mut a, &input, |k, l| println!("{k:<8}{l}"));
+                }
                 continue;
             }
             "until" => {

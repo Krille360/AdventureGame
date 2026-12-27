@@ -28,6 +28,8 @@ pub(super) struct Settings {
     pub floor: u8,
     pub limit: u16,
     pub fps: u8,
+    /// Whether the log says more, and more often, about what is slow.
+    pub closely: bool,
     pub vsync: bool,
     pub ink: f32,
     /// What the game draws with from the next time it starts: OpenGL or Vulkan.
@@ -49,7 +51,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.8, music: 0.6, effects: 1., interface: 1.,
-            fine: 0.5, adaptive: 0, floor: 2, limit: 0, fps: 0, vsync: false, ink: 0.5, api: 0, show: 2, frame: Frame { size: (1600, 900), at: None, max: false },
+            fine: 0.5, adaptive: 0, floor: 2, limit: 0, fps: 0, closely: false, vsync: false, ink: 0.5, api: 0, show: 2, frame: Frame { size: (1600, 900), at: None, max: false },
             graphics: Graphics::default(), picture: Picture::default(), lens: LENS[1], shake: 1., rush: true,
             sensitivity: None, invert: false, bindings: Bindings::default(),
         }
@@ -92,6 +94,7 @@ impl Settings {
                 "fine" => s.fine = unit,
                 "vsync" => s.vsync = unit > 0.5,
                 "fps" => s.fps = up_to(4.),
+                "closely" => s.closely = unit > 0.5,
                 "adaptive" => s.adaptive = up_to(4.),
                 "floor" => s.floor = quality,
                 "limit" => s.limit = LIMITS.into_iter().find(|l| *l as f32 == v).unwrap_or(0),
@@ -155,8 +158,8 @@ impl Settings {
         // these have to come after those they were once a part of. See `parse`
         out += &format!("people {}\ntrees {}\ngrass {}\ndensity {}\nview {}\nshadow_map {}\nshadow_far {}\nweather {}\nshafts {}\nmirrors {}\n",
             g.people, g.trees, g.grass, g.density, g.view, g.shadow_map, g.shadow_far, g.weather, g.shafts, g.mirrors);
-        out += &format!("limit {}\nfloor {}\nlens {}\nshake {}\nrush {}\nbrightness {}\ncontrast {}\ncolour {}\nsharpness {}\nvignette {}\n",
-            self.limit, self.floor, self.lens, self.shake, self.rush as u8, p.brightness, p.contrast, p.colour, p.sharpness, p.vignette);
+        out += &format!("closely {}\nlimit {}\nfloor {}\nlens {}\nshake {}\nrush {}\nbrightness {}\ncontrast {}\ncolour {}\nsharpness {}\nvignette {}\n",
+            self.closely as u8, self.limit, self.floor, self.lens, self.shake, self.rush as u8, p.brightness, p.contrast, p.colour, p.sharpness, p.vignette);
         let f = self.frame;
         out += &format!("window {} {} {}{}\n", f.size.0, f.size.1, f.max as u8, f.at.map_or(String::new(), |a| format!(" {} {}", a.0, a.1)));
         out.push_str("craft_keys 1\n");
@@ -426,6 +429,7 @@ impl App {
                     if (s.lens - LENS[1]).abs() < 1.5 { s.lens = LENS[1]; }
                 }
                 f.pick("FPS counter", "Shows how many pictures there are in a second.", &["Off", "Top L", "Top R", "Bottom L", "Bottom R"], &mut s.fps);
+                f.flag("Detailed log", "Writes down every slow picture and what there was to do in it, in logs/latest.log. For finding out what is slow.", ["Off", "On"], &mut s.closely);
             }
             1 => {
                 // what sets the most of it at once, and the way to each part, stay where they are

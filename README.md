@@ -35,7 +35,7 @@ The game starts in fullscreen the first time. Under *Settings*, *Display*, one c
 
 Under *Settings*, *Display*, one also chooses between OpenGL and Vulkan, from the next time the game starts. OpenGL is the one it begins with. If Vulkan cannot be had, or the game broke right after it had been started with it, OpenGL is taken instead, and the log says why. `ELDORIA_GRAPHICS=vulkan` or `opengl` says more than the setting, and with `ELDORIA_VALIDATE=1` Khronos' own layer tells on standard error what is wrong with how Vulkan is used.
 
-Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. What happens while one plays is written in `logs/latest.log` where the game is installed, and the time before that in `previous.log`. If the game stops with an error, the reason stands last in it, and in `crash.txt` among the settings. There are no passwords in them.
+Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. What happens while one plays is written in `logs/latest.log` where the game is installed, and the time before that in `previous.log`. Now and then it says there how it runs: how long the pictures take, on the processor and on the graphics card, how much is drawn and how much of the card's memory is taken, and at once when a picture took far longer than usual. With *Detailed log* under *Settings*, *Display*, it says so more often, for whoever wants to find out what is slow. What the card does not tell is said not to be known. If the game stops with an error, the reason stands last in it, and in `crash.txt` among the settings. There are no passwords in them.
 
 ## Play
 

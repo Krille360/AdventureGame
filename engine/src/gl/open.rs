@@ -98,6 +98,72 @@ functions! {
     check_framebuffer: "glCheckFramebufferStatus" fn(t: u32) -> u32;
     draw_buffers: "glDrawBuffers" fn(n: c_int, b: *const u32);
     read_pixels: "glReadPixels" fn(x: c_int, y: c_int, w: c_int, h: c_int, f: u32, t: u32, p: *mut c_void);
+    gen_queries: "glGenQueries" fn(n: c_int, o: *mut u32);
+    begin_query: "glBeginQuery" fn(t: u32, q: u32);
+    end_query: "glEndQuery" fn(t: u32);
+    get_query: "glGetQueryObjectuiv" fn(q: u32, what: u32, o: *mut u32);
+    get_query_long: "glGetQueryObjectui64v" fn(q: u32, what: u32, o: *mut u64);
+    get_integer: "glGetIntegerv" fn(what: u32, o: *mut c_int);
+    get_error: "glGetError" fn() -> u32;
+}
+/// Some questions about how long it takes, one for each picture that may be on its way. Nobody waits for an answer.
+#[derive(Default)]
+struct Clock {
+    asked: [u32; 6],
+    /// Which one is next, and how many have been asked and not answered.
+    at: usize,
+    open: usize,
+    running: bool,
+    last: Option<f32>,
+}
+thread_local!(static CLOCK: std::cell::RefCell<Clock> = std::cell::RefCell::default());
+const ELAPSED: u32 = 0x88BF;
+pub fn clock_on() {
+    CLOCK.with_borrow_mut(|c| {
+        if c.asked[0] == 0 {
+            gen_queries(6, c.asked.as_mut_ptr());
+        }
+        // the oldest first, as far as they have been answered
+        while c.open > 0 {
+            let q = c.asked[(c.at + 6 - c.open) % 6];
+            let mut done = 0;
+            get_query(q, 0x8867, &mut done);
+            if done == 0 {
+                break;
+            }
+            let mut t = 0;
+            get_query_long(q, 0x8866, &mut t);
+            // nothing takes no time at all: some drivers give nought and mean that they do not know
+            c.last = (t > 0).then_some(t as f32 / 1e6);
+            c.open -= 1;
+        }
+        if c.open < 6 {
+            begin_query(ELAPSED, c.asked[c.at]);
+            c.running = true;
+        }
+    });
+}
+pub fn clock_off() {
+    CLOCK.with_borrow_mut(|c| if std::mem::take(&mut c.running) {
+        end_query(ELAPSED);
+        c.at = (c.at + 1) % 6;
+        c.open += 1;
+    });
+}
+pub fn took() -> Option<f32> {
+    CLOCK.with_borrow(|c| c.last)
+}
+/// Only NVIDIA's own words for it say both how much there is and how much is left.
+pub fn memory() -> Option<(u32, u32)> {
+    let [all, left] = [0x9047, 0x9049].map(|what| {
+        let mut n = -1;
+        get_integer(what, &mut n);
+        n
+    });
+    // a driver that has never heard of them says so, and has to be asked, or it says so the next time
+    let known = get_error() == 0;
+    // a card that is only made believe counts wrong, and says it has hundreds of thousands of them
+    (known && (1 << 16..1 << 28).contains(&all) && (0..=all).contains(&left)).then(|| (all as u32 / 1024, (all - left) as u32 / 1024))
 }
 /// What draws: who made it, what it is and which version it speaks.
 pub fn driver() -> String {

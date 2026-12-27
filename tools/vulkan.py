@@ -18,11 +18,12 @@ PipelineMultisampleStateCreateInfo StencilOpState PipelineDepthStencilStateCreat
 PipelineColorBlendStateCreateInfo PipelineDynamicStateCreateInfo GraphicsPipelineCreateInfo PipelineRenderingCreateInfo PipelineCacheCreateInfo
 RenderingAttachmentInfo RenderingInfo DescriptorSetLayoutBinding DescriptorSetLayoutCreateInfo PushConstantRange PipelineLayoutCreateInfo
 DescriptorPoolSize DescriptorPoolCreateInfo DescriptorSetAllocateInfo DescriptorImageInfo DescriptorBufferInfo WriteDescriptorSet
-ClearDepthStencilValue ClearAttachment ClearRect DebugUtilsMessengerCreateInfoEXT'''.split()
+ClearDepthStencilValue ClearAttachment ClearRect DebugUtilsMessengerCreateInfoEXT QueryPoolCreateInfo PhysicalDeviceMemoryProperties2
+PhysicalDeviceMemoryBudgetPropertiesEXT'''.split()
 GLOBAL = 'CreateInstance EnumerateInstanceLayerProperties EnumerateInstanceVersion'.split()
 INSTANCE = '''DestroyInstance EnumeratePhysicalDevices GetPhysicalDeviceProperties GetPhysicalDeviceQueueFamilyProperties GetPhysicalDeviceMemoryProperties
 GetPhysicalDeviceFeatures2 EnumerateDeviceExtensionProperties CreateDevice GetDeviceProcAddr GetPhysicalDeviceSurfaceSupportKHR
-GetPhysicalDeviceSurfaceCapabilitiesKHR GetPhysicalDeviceSurfaceFormatsKHR GetPhysicalDeviceSurfacePresentModesKHR DestroySurfaceKHR'''.split()
+GetPhysicalDeviceSurfaceCapabilitiesKHR GetPhysicalDeviceSurfaceFormatsKHR GetPhysicalDeviceSurfacePresentModesKHR DestroySurfaceKHR GetPhysicalDeviceMemoryProperties2'''.split()
 DEVICE = '''DestroyDevice GetDeviceQueue DeviceWaitIdle QueueSubmit CreateFence WaitForFences ResetFences CreateSemaphore DestroySemaphore
 CreateCommandPool ResetCommandPool AllocateCommandBuffers BeginCommandBuffer EndCommandBuffer AllocateMemory FreeMemory MapMemory
 CreateBuffer DestroyBuffer GetBufferMemoryRequirements BindBufferMemory CreateImage DestroyImage GetImageMemoryRequirements BindImageMemory
@@ -31,7 +32,8 @@ DestroyPipeline CreatePipelineLayout CreateDescriptorSetLayout CreateDescriptorP
 CreateSwapchainKHR DestroySwapchainKHR GetSwapchainImagesKHR AcquireNextImageKHR QueuePresentKHR
 CmdPipelineBarrier CmdCopyBuffer CmdCopyBufferToImage CmdCopyImageToBuffer CmdBlitImage CmdBeginRendering CmdEndRendering CmdClearAttachments
 CmdBindPipeline CmdBindDescriptorSets CmdBindVertexBuffers CmdBindIndexBuffer CmdDrawIndexed CmdSetViewport CmdSetScissor CmdSetDepthBias
-CmdSetCullMode CmdSetFrontFace CmdSetDepthTestEnable CmdSetDepthWriteEnable CmdSetDepthCompareOp CmdSetDepthBiasEnable'''.split()
+CmdSetCullMode CmdSetFrontFace CmdSetDepthTestEnable CmdSetDepthWriteEnable CmdSetDepthCompareOp CmdSetDepthBiasEnable
+CreateQueryPool GetQueryPoolResults CmdResetQueryPool CmdWriteTimestamp'''.split()
 CONST = '''FORMAT_UNDEFINED FORMAT_R8_UNORM FORMAT_R8G8B8A8_UNORM FORMAT_R8G8B8A8_SNORM FORMAT_R8G8B8A8_UINT FORMAT_B8G8R8A8_UNORM FORMAT_R16G16_SNORM
 FORMAT_R16G16B16A16_SFLOAT FORMAT_R32_SFLOAT FORMAT_R32G32_SFLOAT FORMAT_R32G32B32_SFLOAT FORMAT_R32G32B32A32_SFLOAT FORMAT_D32_SFLOAT
 IMAGE_LAYOUT_UNDEFINED IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
@@ -56,6 +58,7 @@ DYNAMIC_STATE_DEPTH_WRITE_ENABLE DYNAMIC_STATE_DEPTH_COMPARE_OP DYNAMIC_STATE_DE
 ATTACHMENT_LOAD_OP_LOAD ATTACHMENT_LOAD_OP_CLEAR ATTACHMENT_LOAD_OP_DONT_CARE ATTACHMENT_STORE_OP_STORE
 PRIMITIVE_TOPOLOGY_TRIANGLE_LIST VERTEX_INPUT_RATE_VERTEX VERTEX_INPUT_RATE_INSTANCE INDEX_TYPE_UINT32 PIPELINE_BIND_POINT_GRAPHICS
 COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT FENCE_CREATE_SIGNALED_BIT SAMPLE_COUNT_1_BIT
+QUERY_TYPE_TIMESTAMP QUERY_RESULT_64_BIT MEMORY_HEAP_DEVICE_LOCAL_BIT
 SUBOPTIMAL_KHR ERROR_OUT_OF_DATE_KHR ERROR_DEVICE_LOST ERROR_SURFACE_LOST_KHR'''.split()
 HANDLES = {}
 for kind, n in re.findall(r'VK_DEFINE_(NON_DISPATCHABLE_)?HANDLE\(Vk(\w+)\)', H):
@@ -97,7 +100,8 @@ for s in STRUCTS:
     f = [split(d) for d in body.split(';') if d.strip()]
     out += ['#[repr(C)]', '#[derive(Clone, Copy)]', f'pub struct {s} {{'] + [f'    pub {RUST.get(n, n)}: {t},' for t, n in f] + ['}', f'impl Default for {s} {{', '    fn default() -> Self {']
     if f[0][1] == 'sType':
-        k = {'PhysicalDeviceVulkan13Features': 'PHYSICAL_DEVICE_VULKAN_1_3_FEATURES', 'PhysicalDeviceFeatures2': 'PHYSICAL_DEVICE_FEATURES_2'}.get(s, snake(s))
+        k = {'PhysicalDeviceVulkan13Features': 'PHYSICAL_DEVICE_VULKAN_1_3_FEATURES', 'PhysicalDeviceFeatures2': 'PHYSICAL_DEVICE_FEATURES_2',
+             'PhysicalDeviceMemoryProperties2': 'PHYSICAL_DEVICE_MEMORY_PROPERTIES_2'}.get(s, snake(s))
         out += [f'        Self {{ sType: {value("STRUCTURE_TYPE_" + k)}, ..unsafe {{ std::mem::zeroed() }} }}']
     else:
         out += ['        unsafe { std::mem::zeroed() }']

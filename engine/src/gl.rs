@@ -6,7 +6,7 @@ mod open;
 pub mod vulkan;
 use crate::math::{Mat4, Vec3};
 pub use open::{blind, is_blind, load};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static VULKAN: AtomicBool = AtomicBool::new(false);
 pub fn is_vulkan() -> bool {
@@ -37,6 +37,31 @@ either! {
     capture(w: u32, h: u32) -> Vec<u8>;
     /// What draws: who made it, what it is and which version it speaks.
     driver() -> String;
+    /// How long the card works at a picture is measured from the one to the other.
+    clock_on();
+    clock_off();
+    /// How long it took for the last picture that it is done with, in milliseconds. Nothing where it does not say.
+    took() -> Option<f32>;
+    /// How much memory there is on the card and how much of it is taken, in megabytes, where the driver tells.
+    memory() -> Option<(u32, u32)>;
+}
+/// What has been asked of the card since the last time somebody wanted to know.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Tally {
+    pub draws: u32,
+    pub triangles: u32,
+    /// Megabytes of shapes and pictures that were sent there.
+    pub sent: f32,
+    /// Programs that had to be made ready.
+    pub programs: u32,
+}
+static ASKED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+fn note(i: usize, n: u64) {
+    ASKED[i].fetch_add(n, Ordering::Relaxed);
+}
+pub fn tally() -> Tally {
+    let [a, b, c, d] = [0, 1, 2, 3].map(|i: usize| ASKED[i].swap(0, Ordering::Relaxed));
+    Tally { draws: a as u32, triangles: b as u32, sent: c as f32 / 1048576.0, programs: d as u32 }
 }
 pub const DEPTH_TEST: u32 = 0x0B71;
 pub const CULL: u32 = 0x0B44;
@@ -61,6 +86,7 @@ pub struct Program(Side<open::Program, vulkan::Program>);
 impl Program {
     /// OpenGL translates the shaders itself. For Vulkan it has been done already: see `vulkan::spirv`.
     pub fn new(name: &str, vertex: &str, fragment: &str) -> Program {
+        note(3, 1);
         Program(if is_vulkan() { Side::Vulkan(vulkan::Program::new(name, vertex, fragment)) } else { Side::Open(open::Program::new(name, vertex, fragment)) })
     }
     pub fn bind(&self) -> &Program {
@@ -120,6 +146,7 @@ pub struct Mesh {
 }
 impl Mesh {
     pub fn new<V: Copy>(verts: &[V], idx: &[u32], attrs: &[Attr]) -> Mesh {
+        note(2, (std::mem::size_of_val(verts) + std::mem::size_of_val(idx)) as u64);
         Mesh { count: idx.len(), side: if is_vulkan() { Side::Vulkan(vulkan::Mesh::new(verts, idx, attrs)) } else { Side::Open(open::Mesh::new(verts, idx, attrs)) } }
     }
     /// Adds a second buffer that steps once per instance.
@@ -137,6 +164,8 @@ impl Mesh {
     }
     pub fn draw_part(&self, first: u32, n: u32) {
         if n > 0 {
+            note(0, 1);
+            note(1, n as u64 / 3);
             side!(&self.side, m => m.draw(first, n));
         }
     }
@@ -146,6 +175,8 @@ impl Mesh {
     }
     pub fn draw_many(&self, n: usize) {
         if n > 0 && self.count > 0 {
+            note(0, 1);
+            note(1, (self.count / 3 * n) as u64);
             side!(&self.side, m => m.draw_many(self.count as u32, n as u32));
         }
     }
@@ -176,6 +207,7 @@ impl Texture {
     pub fn new(w: u32, h: u32, kind: Kind, data: Option<&[u8]>, smooth: bool, mips: bool) -> Texture {
         // the driver reads all of it, whatever it was given
         assert!(data.is_none_or(|d| d.len() >= (w * h) as usize * kind.size()), "a picture of {w} by {h} has too few points");
+        note(2, data.map_or(0, |d| d.len()) as u64);
         Texture { w, h, side: if is_vulkan() { Side::Vulkan(vulkan::Texture::new(w, h, kind, data, smooth, mips)) } else { Side::Open(open::Texture::new(w, h, kind, data, smooth, mips)) } }
     }
     /// Lets the card compare depths itself, which gives soft shadow edges for free.

@@ -155,16 +155,6 @@ Spelet upplevs som trögt och har enligt rapport från speltest nått 100 % GPU-
 
 Ett separat rapporterat problem är att rörelsen hackar vid löpning, möjligen även vid snabb gång. Undersök bildtider, rörelseuppdateringar, interpolation och nätverkssynkronisering för att skilja renderingsproblem från ojämn rörelse.
 
-## 38. Grafikloggning och prestandadiagnostik
-Gå igenom befintlig grafik- och motorloggning och komplettera den för att underlätta felsökning och optimering enligt avsnitt 33 och 36. Diagnostiken ska göra det möjligt att i efterhand undersöka varför spelet blir segt, hackar eller får plötsliga bildfrekvensfall.
-
-- Logga grafikmiljö vid uppstart: GPU, drivrutin, upplösning, visningsläge och relevanta grafikinställningar.
-- Samla FPS, bildtider, CPU- och GPU-tider, draw calls och VRAM-användning där tillförlitliga mätvärden finns. Markera otillgängliga mätvärden i stället för att uppskatta dem som fakta.
-- Registrera ovanligt långa bildrutor, återkommande hack, resursinläsning, shaderkompilering, grafikfel och kostsamma renderingsmoment där de kan mätas. Inkludera tidsstämplar och relevant scenkontext för att kunna korrelera händelser.
-- Använd befintlig lokal loggning via wire::log. Inför vid behov ett valbart detaljerat grafik- och prestandadiagnostikläge, med periodiska sammanfattningar, begränsad loggvolym och låg overhead. Undvik kontinuerlig diskloggning per bildruta.
-- Loggar får inte innehålla hemligheter eller skickas till GLic utan spelarens uttryckliga godkännande av den aktuella loggen.
-- Verifiera att diagnostiken själv inte orsakar märkbara prestandaproblem. Exakta tröskelvärden, mätintervall och tillgängliga GPU-mätmetoder fastställs vid implementation.
-
 ## 44. Multithreading och parallell spelarkitektur
 **Läge:** Figurer, kläder, landskap och karaktärsskaparen använder alla kärnor (0.11.9–0.12.0). Kvar: en egen tråd för renderingen.
 
@@ -203,6 +193,7 @@ Vissa byggnader och anläggningar, exempelvis Training Grounds i NPC-städer, pl
 | 29. Ljudbugg vid återgång till huvudmenyn | 0.11.9 | Världens musik tystnar när man lämnar den. |
 | 34. Handlarspecifika butikssortiment | 0.11.9 | Alla säljer bara det som hör till deras yrke, och servern kontrollerar det. Kopplingen till verkliga lager hör till avsnitt 4–6. |
 | 37. Sparade fönster- och bildskärmsinställningar | 0.11.9 | Fönsterläge, storlek och plats sparas. Första starten är i helskärm. |
+| 38. Grafikloggning och prestandadiagnostik | nästa | Loggen säger hur lång tid bilderna tar på processorn och på grafikkortet, hur mycket som ritas och hur mycket minne som är taget, för både OpenGL och Vulkan. En ovanligt långsam bild skrivs ner genast, med vad som gjordes då. "Detailed log" under Display skriver oftare. Det kortet inte berättar gissas inte. |
 | 39. Prestanda och responsivitet i Character Designer | 0.12.0 | Det som inte ändrats återanvänds, inaktuella val avbryts och en grövre figur visas direkt. Uppmätt väntan 0,3–0,9 s mot cirka 2 s förut på samma dator. |
 | 40. Överexponerade ljusa hudtoner | nästa | Ljusa toner blandades med vitt och brann ut i varje färgkanal för sig. Nu ritas hyn i den färg man väljer: fyra ljusa, fyra gyllene och fyra mörka toner för människor, och ljusa mänskliga toner för alver. |
 | 41. Anatomiskt djup i magmuskler och navel | nästa | Magmusklerna är rundade former som följer muskelreglaget, hyn svarar på ljusets vinkel och alla har en navel med djup och skugga. |

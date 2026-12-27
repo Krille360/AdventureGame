@@ -133,6 +133,9 @@ struct Slot {
     fence: u64,
     /// Rings when there is a picture of the window to draw in.
     ready: u64,
+    /// When the card began and when it was done, and whether it has been asked.
+    times: u64,
+    timed: bool,
     /// For numbers, instances and the like, and for what is to be copied to the card.
     pad: Pad,
     freight: Pad,
@@ -234,6 +237,9 @@ struct Card {
     blank: [u32; 2],
     instances: (u64, u64),
     zero: Place,
+    /// How long the last picture took that it is done with, in milliseconds, and whether it says how much memory is taken.
+    took: Option<f32>,
+    budget: bool,
 }
 const NOTHING: u32 = u32::MAX;
 thread_local!(static CARD: RefCell<Option<Box<Card>>> = const { RefCell::new(None) });
@@ -298,6 +304,25 @@ pub fn stop() {
 }
 
 // ---------- the same words as in OpenGL ----------
+/// Here every picture is measured, from the first order to the last.
+pub fn clock_on() {}
+pub fn clock_off() {}
+pub fn took() -> Option<f32> {
+    with(|c| c.took)
+}
+pub fn memory() -> Option<(u32, u32)> {
+    with(|c| {
+        if !c.budget {
+            return None;
+        }
+        let mut b = PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+        let mut m = PhysicalDeviceMemoryProperties2 { pNext: (&raw mut b).cast(), ..Default::default() };
+        unsafe { (c.ask.GetPhysicalDeviceMemoryProperties2)(c.physical, &mut m) };
+        let m = m.memoryProperties;
+        let own = (0..m.memoryHeapCount as usize).filter(|i| m.memoryHeaps[*i].flags & MEMORY_HEAP_DEVICE_LOCAL_BIT != 0).max_by_key(|i| m.memoryHeaps[*i].size)?;
+        Some(((m.memoryHeaps[own].size >> 20) as u32, (b.heapUsage[own] >> 20) as u32))
+    })
+}
 fn set(what: u32, on: bool) {
     with(|c| *match what {
         super::DEPTH_TEST => &mut c.state.depth,
@@ -680,8 +705,10 @@ impl Card {
         let mut new = PhysicalDeviceVulkan13Features { dynamicRendering: 1, ..Default::default() };
         // colours are mixed while the layer beside them is left alone
         let old = PhysicalDeviceFeatures { independentBlend: 1, ..Default::default() };
-        let ext = [c"VK_KHR_swapchain".as_ptr()];
-        let info = DeviceCreateInfo { pNext: (&raw mut new).cast(), queueCreateInfoCount: 1, pQueueCreateInfos: &queue, enabledExtensionCount: 1, ppEnabledExtensionNames: ext.as_ptr(), pEnabledFeatures: &old, ..Default::default() };
+        let exts = all(|n, l| unsafe { (ask.EnumerateDeviceExtensionProperties)(physical, null(), n, l) });
+        let budget = exts.iter().any(|e: &ExtensionProperties| unsafe { CStr::from_ptr(e.extensionName.as_ptr()) } == c"VK_EXT_memory_budget");
+        let ext = [c"VK_KHR_swapchain".as_ptr(), c"VK_EXT_memory_budget".as_ptr()];
+        let info = DeviceCreateInfo { pNext: (&raw mut new).cast(), queueCreateInfoCount: 1, pQueueCreateInfos: &queue, enabledExtensionCount: 1 + budget as u32, ppEnabledExtensionNames: ext.as_ptr(), pEnabledFeatures: &old, ..Default::default() };
         let mut device = null_mut();
         ok(unsafe { (ask.CreateDevice)(physical, &info, null(), &mut device) }, "start the graphics card")?;
         let vk = Device::load(&|n| unsafe { (ask.GetDeviceProcAddr)(device, n.as_ptr()) })?;
@@ -706,7 +733,7 @@ impl Card {
             vk, ask, physical, device, queue, family, surface, memory, limits: p.limits, name, layout, sets, cache: stock, samplers: HashMap::new(), near: Vec::new(), far: Vec::new(), images: Vec::new(), programs: Vec::new(), cuts: Vec::new(), pipelines: HashMap::new(),
             slots: Vec::new(), slot: 0, before: null_mut(), list: null_mut(), waited: false, chain: Chain { stale: true, ..Default::default() }, format: FORMAT_B8G8R8A8_UNORM, size: w.size(), vsync: false, modes, goal: Goal::Window, drawing: false, wipe: [false; 2],
             state: State { depth: false, write: true, cull: false, blend: false, offset: false, scissor: false, mix: [BLEND_FACTOR_ONE, BLEND_FACTOR_ZERO, BLEND_FACTOR_ONE, BLEND_FACTOR_ZERO], masks: [15; 2], bias: [0.; 2], cut: [0; 4], view: [0; 4], clear: [0.; 4] },
-            said: Said::default(), program: NOTHING, units: [NOTHING; 8], blank: [0; 2], instances: (0, 0), zero: Place::default(),
+            said: Said::default(), program: NOTHING, units: [NOTHING; 8], blank: [0; 2], instances: (0, 0), zero: Place::default(), took: None, budget,
         };
         for _ in 0..AHEAD {
             let s = c.new_slot()?;
@@ -722,7 +749,9 @@ impl Card {
             ok((self.vk.CreateFence)(self.device, &FenceCreateInfo { flags: FENCE_CREATE_SIGNALED_BIT, ..Default::default() }, null(), &mut fence), "make a fence")?;
         }
         ok(unsafe { (self.vk.CreateSemaphore)(self.device, &SemaphoreCreateInfo::default(), null(), &mut ready) }, "make a signal")?;
-        Ok(Slot { pool, lists: Vec::new(), next: 0, fence, ready, pad: Pad::default(), freight: Pad::default(), pools: Vec::new(), pool_at: 0, sets: HashMap::new(), trash: Vec::new() })
+        let mut times = 0;
+        ok(unsafe { (self.vk.CreateQueryPool)(self.device, &QueryPoolCreateInfo { queryType: QUERY_TYPE_TIMESTAMP, queryCount: 2, ..Default::default() }, null(), &mut times) }, "make a clock")?;
+        Ok(Slot { pool, lists: Vec::new(), next: 0, fence, ready, times, timed: false, pad: Pad::default(), freight: Pad::default(), pools: Vec::new(), pool_at: 0, sets: HashMap::new(), trash: Vec::new() })
     }
 
     // ---------- memory ----------
@@ -978,6 +1007,12 @@ impl Card {
             must((self.vk.ResetFences)(self.device, 1, &s.fence), "close a fence");
         }
         self.waited = false;
+        // the picture that was drawn with these is done, so that it is known how long it took
+        if std::mem::take(&mut self.slots[self.slot].timed) {
+            let mut t = [0u64; 2];
+            let r = unsafe { (self.vk.GetQueryPoolResults)(self.device, self.slots[self.slot].times, 0, 2, 16, t.as_mut_ptr().cast(), 8, QUERY_RESULT_64_BIT) };
+            self.took = (r == 0 && t[1] > t[0]).then(|| (t[1] - t[0]) as f32 * self.limits.timestampPeriod / 1e6);
+        }
         self.start_over();
     }
     /// A great deal may be drawn or changed before anything is shown, as while the world is made or when the game is tried
@@ -1026,10 +1061,21 @@ impl Card {
         self.before = self.new_list();
         self.list = self.new_list();
         self.said = Said::default();
+        if self.limits.timestampComputeAndGraphics != 0 {
+            let times = self.slots[self.slot].times;
+            unsafe {
+                (self.vk.CmdResetQueryPool)(self.before, times, 0, 2);
+                (self.vk.CmdWriteTimestamp)(self.before, PIPELINE_STAGE_TOP_OF_PIPE_BIT, times, 0);
+            }
+        }
     }
     /// Hands over what has been recorded.
     fn hand_over(&mut self, last: bool) {
         self.arrived();
+        if last && self.limits.timestampComputeAndGraphics != 0 {
+            unsafe { (self.vk.CmdWriteTimestamp)(self.list, PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, self.slots[self.slot].times, 1) };
+            self.slots[self.slot].timed = true;
+        }
         unsafe {
             must((self.vk.EndCommandBuffer)(self.before), "end a list");
             must((self.vk.EndCommandBuffer)(self.list), "end a list");

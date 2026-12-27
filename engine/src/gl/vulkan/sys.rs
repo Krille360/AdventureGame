@@ -1422,6 +1422,46 @@ impl Default for DebugUtilsMessengerCreateInfoEXT {
         Self { sType: 1000128004, ..unsafe { std::mem::zeroed() } }
     }
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct QueryPoolCreateInfo {
+    pub sType: u32,
+    pub pNext: *const c_void,
+    pub flags: u32,
+    pub queryType: u32,
+    pub queryCount: u32,
+    pub pipelineStatistics: u32,
+}
+impl Default for QueryPoolCreateInfo {
+    fn default() -> Self {
+        Self { sType: 11, ..unsafe { std::mem::zeroed() } }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PhysicalDeviceMemoryProperties2 {
+    pub sType: u32,
+    pub pNext: *mut c_void,
+    pub memoryProperties: PhysicalDeviceMemoryProperties,
+}
+impl Default for PhysicalDeviceMemoryProperties2 {
+    fn default() -> Self {
+        Self { sType: 1000059006, ..unsafe { std::mem::zeroed() } }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PhysicalDeviceMemoryBudgetPropertiesEXT {
+    pub sType: u32,
+    pub pNext: *mut c_void,
+    pub heapBudget: [u64; 16],
+    pub heapUsage: [u64; 16],
+}
+impl Default for PhysicalDeviceMemoryBudgetPropertiesEXT {
+    fn default() -> Self {
+        Self { sType: 1000237000, ..unsafe { std::mem::zeroed() } }
+    }
+}
 
 pub const FORMAT_UNDEFINED: u32 = 0;
 pub const FORMAT_R8_UNORM: u32 = 9;
@@ -1531,6 +1571,9 @@ pub const PIPELINE_BIND_POINT_GRAPHICS: u32 = 0;
 pub const COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT: u32 = 1;
 pub const FENCE_CREATE_SIGNALED_BIT: u32 = 1;
 pub const SAMPLE_COUNT_1_BIT: u32 = 1;
+pub const QUERY_TYPE_TIMESTAMP: u32 = 2;
+pub const QUERY_RESULT_64_BIT: u32 = 1;
+pub const MEMORY_HEAP_DEVICE_LOCAL_BIT: u32 = 1;
 pub const SUBOPTIMAL_KHR: i32 = 1000001003;
 pub const ERROR_OUT_OF_DATE_KHR: i32 = -1000001004;
 pub const ERROR_DEVICE_LOST: i32 = -4;
@@ -1573,6 +1616,7 @@ table!(Instance {
     GetPhysicalDeviceSurfaceFormatsKHR: c"vkGetPhysicalDeviceSurfaceFormatsKHR" fn(physicalDevice: Handle, surface: u64, pSurfaceFormatCount: *mut u32, pSurfaceFormats: *mut SurfaceFormatKHR) -> i32;
     GetPhysicalDeviceSurfacePresentModesKHR: c"vkGetPhysicalDeviceSurfacePresentModesKHR" fn(physicalDevice: Handle, surface: u64, pPresentModeCount: *mut u32, pPresentModes: *mut u32) -> i32;
     DestroySurfaceKHR: c"vkDestroySurfaceKHR" fn(instance: Handle, surface: u64, pAllocator: *const c_void);
+    GetPhysicalDeviceMemoryProperties2: c"vkGetPhysicalDeviceMemoryProperties2" fn(physicalDevice: Handle, pMemoryProperties: *mut PhysicalDeviceMemoryProperties2);
 });
 table!(Device {
     DestroyDevice: c"vkDestroyDevice" fn(device: Handle, pAllocator: *const c_void);
@@ -1642,4 +1686,8 @@ table!(Device {
     CmdSetDepthWriteEnable: c"vkCmdSetDepthWriteEnable" fn(commandBuffer: Handle, depthWriteEnable: u32);
     CmdSetDepthCompareOp: c"vkCmdSetDepthCompareOp" fn(commandBuffer: Handle, depthCompareOp: u32);
     CmdSetDepthBiasEnable: c"vkCmdSetDepthBiasEnable" fn(commandBuffer: Handle, depthBiasEnable: u32);
+    CreateQueryPool: c"vkCreateQueryPool" fn(device: Handle, pCreateInfo: *const QueryPoolCreateInfo, pAllocator: *const c_void, pQueryPool: *mut u64) -> i32;
+    GetQueryPoolResults: c"vkGetQueryPoolResults" fn(device: Handle, queryPool: u64, firstQuery: u32, queryCount: u32, dataSize: usize, pData: *mut c_void, stride: u64, flags: u32) -> i32;
+    CmdResetQueryPool: c"vkCmdResetQueryPool" fn(commandBuffer: Handle, queryPool: u64, firstQuery: u32, queryCount: u32);
+    CmdWriteTimestamp: c"vkCmdWriteTimestamp" fn(commandBuffer: Handle, pipelineStage: u32, queryPool: u64, query: u32);
 });
