@@ -93,6 +93,8 @@ pub fn run(args: &[String]) {
                     "lute" => &g::STRUM, "smith" => &g::FORGE, "wipe" => &g::SCRUB, "write" => &g::PEN, "stir" => &clips::STIR, "toast" => &clips::TOAST,
                     "talk1" => &clips::TALK1, "talk2" => &clips::TALK2, "clap" => &clips::CLAPPING, "warm" => &g::WARM, "think" => &g::THINK, "shrug" => &g::SHRUG,
                     "point" => &g::POINT, "bow" => &g::BOW, "clapped" => &g::CLAPPED, "tend" => &g::TEND, "sup" => &g::SUP, "rise" => &g::RISE, "harp" => &g::HARPING, "flute" => &g::PIPING, "drum" => &g::DRUMMING, "sit" => &clips::SITCHAIR,
+                    "heavy1" => &clips::HEAVY1,
+                    "heavy2" => &clips::HEAVY2,
                     "slash1" => &clips::SLASH1,
                     "slash2" => &clips::SLASH2,
                     "slash3" => &clips::SLASH3,

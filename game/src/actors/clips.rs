@@ -82,8 +82,9 @@ pub static HEAVY1: Clip = Clip {
     keys: &[
         Key { t: 0., ease: Smooth, drop: 0., set: false, pose: &[] },
         Key { t: 0.34, ease: Pull, drop: -0.05, set: true, pose: &[(CHEST, [-0.1, -1., 0.]), (ARM_R, [0.2, -0.9, -1.2]), (FORE_R, [-0.8, 0., 0.]), (WEAPON, [2.5, 0., 0.]), (ARM_L, [-1.1, 0., 0.2]), (FORE_L, [-1.2, 0., 0.]), (LEG_R, [0.45, 0., 0.]), (LEG_L, [-0.35, 0., 0.])] },
-        Key { t: 0.52, ease: Snap, drop: -0.12, set: true, pose: &[(CHEST, [0.3, 0.9, 0.]), (ARM_R, [-0.1, 2.3, -1.25]), (FORE_R, [-0.1, 0., 0.]), (WEAPON, [2.9, 0., 0.]), (ARM_L, [0.1, 0., 0.8]), (FORE_L, [-1., 0., 0.]), (LEG_R, [-0.5, 0., 0.]), (LEG_L, [0.4, 0., 0.])] },
-        Key { t: 0.72, ease: Smooth, drop: -0.1, set: true, pose: &[(CHEST, [0.25, 0.9, 0.]), (ARM_R, [-0.1, 2.2, -1.1]), (WEAPON, [2.8, 0., 0.])] },
+        // the arm with the shield swings back to balance it, and out of the way of the hammer
+        Key { t: 0.52, ease: Snap, drop: -0.12, set: true, pose: &[(CHEST, [0.3, 0.9, 0.]), (ARM_R, [-0.1, 2.3, -1.25]), (FORE_R, [-0.1, 0., 0.]), (WEAPON, [2.9, 0., 0.]), (ARM_L, [0.6, 0., 0.6]), (FORE_L, [-0.35, 0., 0.]), (LEG_R, [-0.5, 0., 0.]), (LEG_L, [0.4, 0., 0.])] },
+        Key { t: 0.72, ease: Smooth, drop: -0.1, set: true, pose: &[(CHEST, [0.25, 0.9, 0.]), (ARM_R, [-0.1, 2.2, -1.1]), (WEAPON, [2.8, 0., 0.]), (ARM_L, [0.6, 0., 0.6]), (FORE_L, [-0.35, 0., 0.])] },
         Key { t: 0.95, ease: Smooth, drop: 0., set: false, pose: &[] },
     ],
 };
