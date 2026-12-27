@@ -266,10 +266,10 @@ impl Atlas {
         let (ask, todo) = channel::<(i32, i32)>();
         let (give, made) = channel();
         let (w, g) = (paint.clone(), give.clone());
-        std::thread::spawn(move || {
+        ink::platform::aside(move || {
             let _ = g.send(Made::Whole(w.whole()));
         });
-        std::thread::spawn(move || {
+        ink::platform::aside(move || {
             for k in todo {
                 if give.send(Made::Tile(k, paint.piece(k.0 as f64 * TILE_M, k.1 as f64 * TILE_M, TILE_M, TILE_PX))).is_err() {
                     return;

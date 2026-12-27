@@ -3,6 +3,7 @@
 use super::body::*;
 use super::rig::*;
 use ink::mesh::*;
+use ink::platform::give_way;
 use ink::sculpt::*;
 use ink::*;
 
@@ -186,13 +187,23 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
     let hi = wrist.max(tip) + v3(0.05, 0.05, 0.085);
     let wide = 0.095 * b.big * b.girth().max(1.0) + if b.b.race.round_eared() { 0.026 } else { 0.14 * b.big };
     let (bs, hs, fs, ws) = std::thread::scope(|t| {
-        let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.26), v3(reach, cut_y + 0.03, 0.30), 0.00485 * fine));
-        let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.00255 * fine));
-        let fs = t.spawn(|| carve(hand, lo, hi, 0.0020 * fine));
+        let bs = t.spawn(|| {
+            give_way();
+            carve(body, v3(-reach, -0.02, -0.26), v3(reach, cut_y + 0.03, 0.30), 0.00485 * fine)
+        });
+        let hs = t.spawn(|| {
+            give_way();
+            carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.00255 * fine)
+        });
+        let fs = t.spawn(|| {
+            give_way();
+            carve(hand, lo, hi, 0.0020 * fine)
+        });
         let ws: Vec<_> = wear
             .iter()
             .map(|g| {
                 t.spawn(move || {
+                    give_way();
                     let f = |p: Vec3| {
                         let s = b.spot(p);
                         let e = (g.edge)(&s);

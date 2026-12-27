@@ -200,6 +200,8 @@ pub struct Cast {
     /// Horns, ears, tails and hats, each on its bone.
     pub worn: Vec<(usize, gl::Mesh)>,
     strands: Vec<Vec<Vec3>>,
+    /// The loose clothes as they were cut. Everybody who looks like this gets their own of the same kind.
+    drapes: Vec<Drape>,
 }
 /// Made away from the graphics card, so that it can be done in the background.
 pub struct Draft {
@@ -210,6 +212,8 @@ pub struct Draft {
     medium: Option<Model>,
     low: Model,
     strands: Vec<Vec<Vec3>>,
+    /// The loose clothes as they were cut. Everybody who looks like this gets their own of the same kind.
+    drapes: Vec<Drape>,
 }
 impl Draft {
     pub fn new(look: Look, fine: f32) -> Draft {
@@ -223,7 +227,8 @@ impl Draft {
         super::finery::sew(&mut model, &body, &look, fine);
         // under a skirt the legs are a finger slimmer than they look, so that no step brings skin through the cloth
         let hip = body.at.hip.y;
-        for skirt in dress(&body, &look).drapes.iter().filter_map(|d| d.cover()) {
+        let drapes = dress(&body, &look).drapes;
+        for skirt in drapes.iter().filter_map(|d| d.cover()) {
             for v in &mut model.verts {
                 if !matches!(v.bones[0] as usize, HIPS | LEG_L | LEG_R | SHIN_L | SHIN_R | SEAT_L | SEAT_R) {
                     continue;
@@ -251,7 +256,7 @@ impl Draft {
         if std::env::var("COUNT").is_ok() {
             eprintln!("all after {:?}, {} triangles from afar", time.elapsed(), low.idx.len() / 3);
         }
-        Draft { look, asked, model, medium, low, strands: chains.points }
+        Draft { look, asked, model, medium, low, strands: chains.points, drapes }
     }
     pub fn paint(&self, face_px: usize) -> Vec<u8> {
         let l = &self.look;
@@ -267,7 +272,7 @@ impl Draft {
     pub fn bare(look: Look) -> Cast {
         let nothing = || Model { verts: Vec::new(), idx: Vec::new() };
         let whole = look.whole();
-        let mut c = Draft { look: whole, asked: look, model: nothing(), medium: None, low: nothing(), strands: Vec::new() }.upload(&[], 0);
+        let mut c = Draft { look: whole, asked: look, model: nothing(), medium: None, low: nothing(), strands: Vec::new(), drapes: Vec::new() }.upload(&[], 0);
         c.worn.clear();
         c
     }
@@ -277,7 +282,7 @@ impl Draft {
         let l = &self.look;
         let y = body.at.hip.y + 0.075;
         let belt = v3(body.ring(y, PI * 0.5, 0.012).x, 1.0, body.ring(y, 0.0, 0.014).z.max(-body.ring(y, PI, 0.014).z));
-        Cast { belt, tail_root: super::extras::tail_root(&body), worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::upload(pixels, face_px), body, rig, strands: self.strands, look: self.look, asked: self.asked }
+        Cast { belt, tail_root: super::extras::tail_root(&body), worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::upload(pixels, face_px), body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -333,6 +338,14 @@ pub struct Person {
     pub yaw: f32,
     /// Extra turn of the whole body, for rolls and falls.
     pub m: [Mat4; LOOSE],
+    afar: bool,
+    /// Whoever is some way off has their clothes and hair moved thirty times a second: how long since it was done, and
+    /// where their head was then.
+    metres: f32,
+    rest: f32,
+    head: Mat4,
+    /// A little longer for some, so that not all of them are done in the same picture.
+    turn: f32,
     drapes: Vec<Drape>,
     springs: [Spring; 4],
     strands: Option<Strands>,
@@ -378,7 +391,7 @@ fn reach(pose:&mut [Quat;LOOSE], arm:usize, chest:Quat, lengths:[f32;2], target:
 impl Person {
     pub fn new(cast: std::rc::Rc<Cast>, stance: Stance, seed: f32) -> Person {
         let l = &cast.look;
-        let drapes = if gl::is_blind() { Vec::new() } else { dress(&cast.body, l).drapes };
+        let drapes: Vec<Drape> = cast.drapes.iter().map(|d| d.twin()).collect();
         let head = cast.rig.inv[HEAD];
         let strands = (!cast.strands.is_empty()).then(|| Strands::new(&cast.strands, &head));
         let loose = vec![Mat4::ID; cast.strands.len() * hair::LINKS];
@@ -392,7 +405,7 @@ impl Person {
             let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
             anim.spread = ((there + 0.064 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
         }
-        Person { anim, springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, held: 0.0, cast }
+        Person { anim, afar: false, metres: 0.0, rest: 1.0, head: Mat4::ID, turn: 0.012 * (seed * 7.3).fract(), springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, held: 0.0, cast }
     }
     // hold() already applies the global race/height scale. Account only for
     // extra leg length here so small characters are not scaled twice.
@@ -440,7 +453,7 @@ impl Person {
         let before = pose;
         // Keep the elbows and free wrists outside the torso capsule. Rotate
         // the shoulder in its parent's space so the hand remains on the arm.
-        for _ in 0..2 {
+        for _ in 0..if self.afar { 0 } else { 2 } {
             let colliders = limbs(&self.cast.body, &m);
             let torso = &colliders[7];
             for arm in [ARM_L, ARM_R] {
@@ -461,8 +474,10 @@ impl Person {
                 }
             }
         }
-        soften(&mut self.aside[0], &before, &mut pose, calm);
-        m = rig.solve(&pose, shift, root);
+        if !self.afar {
+            soften(&mut self.aside[0], &before, &mut pose, calm);
+            m = rig.solve(&pose, shift, root);
+        }
         let seated=self.anim.dining && self.anim.playing(&super::clips::SITCHAIR);
         let eat=self.anim.playing(&super::clips::EAT) || seated && (1.1..4.1).contains(&self.anim.t);
         let drink=self.anim.playing(&super::clips::DRINK) || seated && (4.6..7.8).contains(&self.anim.t);
@@ -547,15 +562,17 @@ impl Person {
             m=rig.solve(&pose,shift,root);
         }
         let before = pose;
-        if self.anim.sheath && !self.anim.left_grip {
+        if self.anim.sheath && !self.anim.left_grip && !self.afar {
             self.clear_sheath(&mut pose, &mut m, shift, root);
         }
         if self.walls[0].is_some() && whole.w.abs() > 0.999 {
             let chest=Quat::axis(Vec3::Y,self.yaw)*whole*pose[HIPS]*pose[CHEST];
             self.fold(&mut pose, &mut m, chest, shift, root);
         }
-        soften(&mut self.aside[1], &before, &mut pose, calm);
-        m = rig.solve(&pose, shift, root);
+        if !self.afar {
+            soften(&mut self.aside[1], &before, &mut pose, calm);
+            m = rig.solve(&pose, shift, root);
+        }
         // the lower foot stands on the ground
         if !g.air && !fallen && whole.w.abs() > 0.999 {
             // heel and ball of each foot: whichever is lowest stands on the ground
@@ -588,6 +605,31 @@ impl Person {
         let offset = m[HAND_R].point(self.socket(false)) - m[WEAPON].pos();
         m[WEAPON] = Mat4::at(offset) * m[WEAPON];
         self.m = m;
+        if self.afar && !near {
+            self.loose.fill(m[HEAD]);
+            self.rest = 1.0;
+            self.drapes.iter_mut().for_each(|d| d.hang());
+            return;
+        }
+        if !near {
+            self.loose.fill(m[HEAD]);
+            self.rest = 1.0;
+            // stiff cloth follows the hips
+            for d in &mut self.drapes {
+                d.settle(dt, &m, || limbs(&self.cast.body, &m));
+            }
+            return;
+        }
+        self.rest += dt;
+        if self.metres > 7.0 && self.rest < 0.024 + self.turn {
+            let along = m[HEAD] * self.head.inv_rigid();
+            self.loose.iter_mut().for_each(|l| *l = along * *l);
+            self.head = m[HEAD];
+            self.drapes.iter_mut().for_each(|d| d.wait());
+            return;
+        }
+        let dt = if self.rest < 0.1 { self.rest } else { dt };
+        (self.rest, self.head) = (0.0, m[HEAD]);
         let mut body = limbs(&self.cast.body, &m);
         if self.anim.sheath {
             // a cape falls over it, not through it
@@ -596,42 +638,39 @@ impl Person {
             body.push(Limb { a: rest.point(v3(0., 0.10, 0.)), b: rest.point(v3(0., 0.98 * long, 0.)), r0: 0.042, r1: 0.032 });
         }
         let floor = self.pos.y / self.scale;
-        if near {
-            let mut under = None;
-            let back = m[CHEST].dir(v3(0., 0., -1.)).norm();
-            let pack = match self.anim.load {
-                1 => {
-                    let q = m[CHEST] * self.quiver_mount();
-                    Some(Pack { a: q.point(v3(0., -0.30, 0.)), b: q.point(v3(0., 0.30, 0.)), r: 0.060, depth: 0.048, back })
-                }
-                2 => {
-                    let c = m[CHEST].point(v3(0., 0.05, -0.255));
-                    let axis = m[CHEST].dir(Vec3::Y) * 0.22;
-                    Some(Pack { a: c - axis, b: c + axis, r: 0.36, depth: 0.054, back })
-                }
-                _ => None,
-            };
-            for d in &mut self.drapes {
-                d.step(dt, &m, &body, wind, floor, under.as_ref(), pack);
-                if d.kind == Kind::Skirt {
-                    under = Some(d.shell(&m));
-                }
+        let mut under = None;
+        let back = m[CHEST].dir(v3(0., 0., -1.)).norm();
+        let pack = match self.anim.load {
+            1 => {
+                let q = m[CHEST] * self.quiver_mount();
+                Some(Pack { a: q.point(v3(0., -0.30, 0.)), b: q.point(v3(0., 0.30, 0.)), r: 0.060, depth: 0.048, back })
             }
-            if let Some(p) = pack.filter(|_| self.anim.load == 1) {
-                body.push(Limb { a: p.a, b: p.b, r0: 0.052, r1: 0.052 });
+            2 => {
+                let c = m[CHEST].point(v3(0., 0.05, -0.255));
+                let axis = m[CHEST].dir(Vec3::Y) * 0.22;
+                Some(Pack { a: c - axis, b: c + axis, r: 0.36, depth: 0.054, back })
             }
-            if let Some(s) = &mut self.strands {
-                let on = Back { body: &self.cast.body, solid: &body, chest: m[CHEST], hips: m[HIPS], capes: self.drapes.iter().filter(|d| d.kind == Kind::Cape).collect() };
-                let flutter = 1.0 + 0.22 * (time * 4.1 + self.pos.x * 0.7).sin();
-                s.step(dt, &m[HEAD], &on, wind * (2.1 * flutter), &mut self.loose);
-            }
-        } else {
-            self.loose.fill(m[HEAD]);
-            // stiff cloth follows the hips
-            for d in &mut self.drapes {
-                d.settle(&m, &body);
+            _ => None,
+        };
+        for d in &mut self.drapes {
+            d.step(dt, &m, &body, wind, floor, under.as_ref(), pack);
+            if d.kind == Kind::Skirt {
+                under = Some(d.shell(&m));
             }
         }
+        if let Some(p) = pack.filter(|_| self.anim.load == 1) {
+            body.push(Limb { a: p.a, b: p.b, r0: 0.052, r1: 0.052 });
+        }
+        if let Some(s) = &mut self.strands {
+            let on = Back { body: &self.cast.body, solid: &body, chest: m[CHEST], hips: m[HIPS], capes: self.drapes.iter().filter(|d| d.kind == Kind::Cape).collect() };
+            let flutter = 1.0 + 0.22 * (time * 4.1 + self.pos.x * 0.7).sin();
+            s.step(dt, &m[HEAD], &on, wind * (2.1 * flutter), &mut self.loose);
+        }
+    }
+    /// Tells how far off it is seen from. Whoever is a long way off is moved with far less care, and nobody can tell.
+    pub fn seen_from(&mut self, metres: f32) {
+        self.afar = metres > if self.afar { 33.0 } else { 38.0 };
+        self.metres = metres;
     }
     /// Where the scabbard hangs, seen from the hips: at the left side, slanting down and back.
     pub fn sheath(&self, long: f32) -> Mat4 {
@@ -789,8 +828,8 @@ impl Person {
             }
             s.fixed.push(Fixed { mesh, model: k * m, centre, radius: 2.5, shadow: true, two_sided: false, flash: self.flash });
         }
-        for mesh in self.drapes.iter().filter_map(|d| d.mesh.as_ref()) {
-            s.fixed.push(Fixed { mesh, model: k, centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
+        for (d, mesh) in self.drapes.iter().filter_map(|d| Some((d, d.mesh.as_ref()?))) {
+            s.fixed.push(Fixed { mesh, model: k * d.place(&self.m), centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
         }
     }
 }

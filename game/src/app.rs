@@ -72,6 +72,9 @@ struct App {
     assets: Rc<Assets>,
     set: Settings,
     resolution: settings::Resolution,
+    /// Seconds since the window was last asked how it lies, and which way it covers the screen when it does.
+    frame_t: f32,
+    whole: u8,
     setting: bool,
     tab: u8,
     rebind: Option<usize>,
@@ -119,14 +122,20 @@ struct App {
     beside: Option<[f32; 5]>,
 }
 impl App {
-    fn new() -> Result<App, String> {
-        let mut win = Window::open("Eldoria", crate::ICON, 1600, 900)?;
+    /// `trial` is a script that tries the game out. It has a window of its own size, whatever one has chosen.
+    fn new(trial: bool) -> Result<App, String> {
+        let set = Settings::read();
+        let (w, h) = if trial { (1600, 900) } else { set.frame.size };
+        let mut win = Window::open("Eldoria", crate::ICON, w, h)?;
+        if !trial {
+            win.restore(&set.frame);
+        }
         gl::load(&win)?;
         let mut ui = Ui::new(fonts());
         cover::hang(&mut ui);
         cover::first(&mut ui, &mut win);
         let size = win.size();
-        put("screen", &format!("{} by {}, {}", size.0, size.1, gl::driver()));
+        put("screen", &format!("{} by {}, {}, {}", size.0, size.1, if trial { "tried out" } else { ["in a window", "borderless", "fullscreen"][set.show.min(2) as usize] }, gl::driver()));
         let r = Renderer::new(size.0, size.1);
         for (name, d) in [("mira", &include_bytes!("../assets/mira.jpg")[..]), ("leon", include_bytes!("../assets/leon.jpg")), ("vesper", include_bytes!("../assets/vesper.jpg"))] {
             if let Some((w, h, px)) = jpeg::read(d) {
@@ -139,11 +148,11 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set, frame_t: 0.0, whole: if set.show > 0 { set.show } else { 2 }, resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town"]);
-        if a.set.full {
-            a.win.fullscreen();
+        if !trial {
+            a.win.show(settings::shown(a.set.show));
         }
         a.sync_available = a.win.set_vsync(a.set.vsync);
         put("setting", &a.set.text().replace('\n', "; "));
@@ -185,6 +194,7 @@ impl App {
     }
     fn end(&mut self) {
         let Some(mut p) = self.play.take() else { return };
+        self.bank.leave(&self.audio);
         if !p.retired {
             Self::save_game(&mut p);
         }
@@ -204,7 +214,8 @@ impl App {
         self.time += dt;
         self.frames += 1;
         if input.hit.contains(&key::F11) {
-            self.full(!self.set.full);
+            let to = if self.set.show > 0 { 0 } else { self.whole };
+            self.lie(to);
         }
         self.size = self.win.size();
         let (w, h) = self.size;
@@ -234,11 +245,20 @@ impl App {
         let grab = !self.free && self.decor.is_none() && self.play.as_ref().is_some_and(|p| p.open == Page::None);
         self.win.grab(grab);
     }
-    fn full(&mut self, on: bool) {
-        self.set.full = on;
-        self.win.fullscreen();
+    /// A window, or the whole screen.
+    fn lie(&mut self, show: u8) {
+        self.set.show = show;
+        self.win.show(settings::shown(show));
         self.sync_available = self.win.set_vsync(self.set.vsync);
         self.set.write();
+    }
+    /// Remembers how the window lies on the desktop, now and then and when the game is closed.
+    fn keep_frame(&mut self) {
+        let f = self.win.frame();
+        if f != self.set.frame {
+            self.set.frame = f;
+            self.set.write();
+        }
     }
 
     // ---------- before the game ----------
@@ -652,7 +672,7 @@ fn parasol_picture(a: u32, b: u32, motif: &str) -> (u32, u32, Vec<u8>) {
     (n, n, px)
 }
 pub fn run() {
-    let mut a = match App::new() {
+    let mut a = match App::new(false) {
         Ok(a) => a,
         Err(e) => panic!("Eldoria could not start: {e}"),
     };
@@ -661,6 +681,7 @@ pub fn run() {
     let mut ev = Vec::new();
     let mut last = std::time::Instant::now();
     let mut pulse = crate::diary::Pulse::default();
+    let mut even = settings::Even::default();
     while !a.quit && !input.close {
         ev.clear();
         ev.append(&mut a.late);
@@ -672,7 +693,15 @@ pub fn run() {
         if let Some(l) = pulse.beat(dt) {
             put("pace", &format!("{l}. {}", a.play.as_ref().map_or("On the front page".to_string(), |p| p.bearings())));
         }
-        a.frame(dt.clamp(0.0005, 0.05), &input);
+        a.frame(even.step(dt), &input);
+        if a.set.show > 0 {
+            a.whole = a.set.show;
+        }
+        a.frame_t += dt;
+        if a.frame_t > 2.0 {
+            a.frame_t = 0.0;
+            a.keep_frame();
+        }
         let t = now.elapsed().as_millis();
         a.win.swap();
         if t > 250 {
@@ -680,12 +709,13 @@ pub fn run() {
         }
         a.pace.hold(a.set.limit);
     }
+    a.keep_frame();
     a.end();
     put("game", "closed");
 }
 /// Plays by itself from a list of instructions and takes pictures along the way, for testing.
 pub fn demo(script: &str) {
-    let mut a = App::new().unwrap();
+    let mut a = App::new(true).unwrap();
     let mut input = Input::default();
     let mut ev = Vec::new();
     let mut held: Vec<Event> = Vec::new();
@@ -1127,6 +1157,42 @@ pub fn demo(script: &str) {
                 a.play.as_mut().unwrap().studied = false;
                 a.blind = false;
                 println!("{}: {}", w.get(2).unwrap_or(&"study"), s.report());
+                continue;
+            }
+            "race" => {
+                // runs straight ahead for so many seconds with pictures of uneven length, as they are on a real computer, and tells
+                // how evenly the hero moves in them and what each took to work out
+                a.blind = true;
+                input.take(&std::mem::take(&mut fire));
+                let mut r = ink::Rng::new(5);
+                let (mut took, mut lag, mut slow) = (Vec::new(), Vec::new(), Vec::new());
+                let (mut t, mut was) = (0.0, None::<(Vec3, f32)>);
+                while t < n(1) {
+                    let dt = if r.f() < 0.06 { r.range(0.020, 0.030) } else { r.range(0.007, 0.0125) };
+                    let now = std::time::Instant::now();
+                    input.take(&[]);
+                    a.frame(dt, &input);
+                    let ms = now.elapsed().as_secs_f32() * 1000.0;
+                    t += dt;
+                    took.push(ms);
+                    let p = a.play.as_ref().unwrap();
+                    let (q, eye) = (p.men[0].pos, p.view.cam.eye);
+                    if ms > 6.0 {
+                        slow.push(format!("{ms:.0} ms at {t:.2} s, {:.0} {:.0}", q.x, q.z));
+                    }
+                    // how far off the hero is from where they were in the picture before, seen from the camera
+                    let away = (q - eye).flat();
+                    if let Some((_, d)) = was {
+                        lag.push((away - d).abs() * 1000.0);
+                    }
+                    was = Some((q, away));
+                }
+                a.blind = false;
+                took.sort_by(f32::total_cmp);
+                lag.sort_by(f32::total_cmp);
+                let at = |l: &[f32], k: f32| l[((l.len() - 1) as f32 * k) as usize];
+                println!("race: {} pictures. Worked out in {:.2} ms, 95 of 100 in {:.2}, 99 in {:.2}, the slowest {:.1}. The hero jumps {:.1} mm in the picture, 95 of 100 under {:.1}, the worst {:.1}. Speed {:.1}", took.len(), at(&took, 0.5), at(&took, 0.95), at(&took, 0.99), at(&took, 1.0), at(&lag, 0.5), at(&lag, 0.95), at(&lag, 0.99), a.play.as_ref().unwrap().men[0].vel.flat());
+                slow.iter().take(14).for_each(|l| println!("  {l}"));
                 continue;
             }
             "blind" => {

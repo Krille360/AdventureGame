@@ -31,6 +31,8 @@ Other distributions need the same libraries under their own names. They are look
 
 The finished program is a single file, `target/release/eldoria` or `eldoria.exe`. It carries its fonts, shaders, pictures and sounds inside and can be moved anywhere. On Windows the crest is in the program itself. A program for Linux has no room for a picture, so the game tells the desktop which one is its own the first time it starts, with an `eldoria.desktop` and an icon under `~/.local/share`.
 
+The game starts in fullscreen the first time. Under *Settings*, *Display*, one chooses between a window, borderless and fullscreen, and `F11` changes to the whole screen and back. The next time it starts the way it was: the same choice, the same size and, on Windows, the same place, and filling the desktop if it did. If the screen it was on is gone, it opens where there is one.
+
 Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. What happens while one plays is written in `logs/latest.log` where the game is installed, and the time before that in `previous.log`. If the game stops with an error, the reason stands last in it, and in `crash.txt` among the settings. There are no passwords in them.
 
 ## Play
@@ -62,7 +64,7 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | `Y` / `U` | horse / first or third person |
 | `I` `K` `B` `J` `P` `M` | stats, skills, bag, journal, party, map |
 | Wheel | camera distance |
-| `F11` / `Esc` | full screen / menu |
+| `F11` / `Esc` | the whole screen and back / menu |
 | `Enter` / `Tab` | chat / who is here |
 
 New heroes start independent. Speak with Elsie in Lightholm or Rook in Cinderhollow to join either guild or both. The Adventure Guild offers contracts and ranks. The Merchant Guild pays better prices. Both buy a wider range of goods than street vendors. Every city and town has a training yard with a master who teaches there.

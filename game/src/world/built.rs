@@ -44,7 +44,7 @@ impl DetailMesh {
         static WORK: OnceLock<std::sync::mpsc::SyncSender<Request>> = OnceLock::new();
         let work = WORK.get_or_init(|| {
             let (send, jobs) = std::sync::mpsc::sync_channel::<Request>(8);
-            std::thread::spawn(move || {
+            ink::platform::aside(move || {
                 for (make, reply) in jobs { let _ = reply.send(make()); }
             });
             send

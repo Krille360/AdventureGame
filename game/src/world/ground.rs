@@ -3,6 +3,7 @@
 use super::data::SEATS;
 use super::map::*;
 use ink::mesh::*;
+use ink::platform::{aside, hands};
 use ink::render::*;
 use ink::*;
 use std::collections::HashMap;
@@ -182,10 +183,10 @@ impl Ground {
         let (jobs, take) = channel::<Job>();
         let (give, done) = channel();
         let take = std::sync::Arc::new(std::sync::Mutex::new(take));
-        let hands = if gl::is_blind() { 0 } else { std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 5) - 1).max(1) };
+        let hands = if gl::is_blind() { 0 } else { hands() };
         for _ in 0..hands {
             let (take, give) = (take.clone(), give.clone());
-            std::thread::spawn(move || loop {
+            aside(move || loop {
                 let job = take.lock().unwrap().recv();
                 let Ok(job) = job else { return };
                 if give.send((job, make(job.0, job.1, job.2))).is_err() {

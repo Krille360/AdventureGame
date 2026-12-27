@@ -1265,6 +1265,7 @@ impl Play {
                 p.anim.play(&clips::RIDE, 1.0);
             }
             p.pos = pos + v3(0., lift, 0.);
+            p.seen_from((pos - eye).flat());
             p.yaw = yaw;
             p.scale = p.cast.look.scale() * big;
             let knife = f.action.as_ref().is_some_and(|a| a.skill=="hunter.knife");

@@ -1,7 +1,7 @@
 //! Win32, WGL and waveOut.
 
-use super::Event;
-use std::cell::RefCell;
+use super::{Event, Frame, Show};
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CString};
 use std::ptr::{null, null_mut};
 
@@ -72,8 +72,24 @@ struct Monitor {
     flags: u32,
 }
 
+/// WINDOWPLACEMENT
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Placement {
+    size: u32,
+    flags: u32,
+    show: u32,
+    small: [c_long; 2],
+    large: [c_long; 2],
+    normal: Rect,
+}
+
 #[link(name = "user32")]
 extern "system" {
+    fn GetWindowPlacement(w: Handle, p: *mut Placement) -> c_int;
+    fn SetWindowPlacement(w: Handle, p: *const Placement) -> c_int;
+    fn ShowWindow(w: Handle, how: c_int) -> c_int;
+    fn MonitorFromRect(r: *const Rect, flags: u32) -> Handle;
     fn RegisterClassExW(c: *const Class) -> u16;
     fn CreateWindowExW(ex: u32, class: *const u16, name: *const u16, style: u32, x: c_int, y: c_int, w: c_int, h: c_int, parent: Handle, menu: Handle, inst: Handle, param: Handle) -> Handle;
     fn DestroyWindow(w: Handle) -> c_int;
@@ -83,7 +99,6 @@ extern "system" {
     fn DispatchMessageW(m: *const Msg) -> isize;
     fn GetDC(w: Handle) -> Handle;
     fn GetClientRect(w: Handle, r: *mut Rect) -> c_int;
-    fn GetWindowRect(w: Handle, r: *mut Rect) -> c_int;
     fn GetSystemMetrics(i: c_int) -> c_int;
     fn AdjustWindowRect(r: *mut Rect, style: u32, menu: c_int) -> c_int;
     fn ShowCursor(on: c_int) -> c_int;
@@ -118,6 +133,8 @@ extern "system" {
 #[link(name = "kernel32")]
 extern "system" {
     fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GetCurrentThread() -> Handle;
+    fn SetThreadPriority(t: Handle, how: c_int) -> c_int;
     fn GetProcAddress(m: Handle, name: *const c_char) -> *const c_void;
 }
 
@@ -125,6 +142,8 @@ const WINDOWED: u32 = 0x10CF0000; // an ordinary window, visible
 const BORDERLESS: u32 = 0x90000000;
 
 thread_local!(static QUEUE: RefCell<Vec<Event>> = const { RefCell::new(Vec::new()) });
+// Whether it has the screen to itself just now.
+thread_local!(static ALONE: Cell<bool> = const { Cell::new(false) });
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
@@ -153,7 +172,13 @@ unsafe extern "system" fn on_message(w: Handle, m: u32, a: usize, b: isize) -> i
         0x0010 => push(Event::Close),
         0x0005 => push(Event::Resize(b as u32 & 0xffff, (b >> 16) as u32 & 0xffff)),
         0x0007 => push(Event::Focus(true)),
-        0x0008 => push(Event::Focus(false)),
+        0x0008 => {
+            push(Event::Focus(false));
+            // otherwise it would lie on top of whatever one went to
+            if ALONE.get() {
+                ShowWindow(w, 6);
+            }
+        }
         0x0100 | 0x0104 => {
             if b & (1 << 30) == 0 {
                 push(Event::Key(scan(b), true));
@@ -202,13 +227,70 @@ pub fn has_icon() -> bool {
 /// Windows knows already what a program is called and looks like.
 pub fn introduce(_name: &str, _about: &str, _icon: &[u8]) {}
 
+/// This thread comes after the others when there is not room for everybody.
+pub fn give_way() {
+    unsafe { SetThreadPriority(GetCurrentThread(), -1) };
+}
+/// The room the frame takes around what is inside: left, above, right and below.
+fn rim() -> Rect {
+    let mut r = Rect::default();
+    unsafe { AdjustWindowRect(&mut r, WINDOWED, 0) };
+    r
+}
+fn placed(win: Handle) -> Placement {
+    let mut p = Placement { size: std::mem::size_of::<Placement>() as u32, ..Default::default() };
+    unsafe { GetWindowPlacement(win, &mut p) };
+    p
+}
+/// Without a frame, over the whole screen it is on.
+fn cover(win: Handle, alone: bool) {
+    unsafe {
+        let mut m: Monitor = std::mem::zeroed();
+        m.size = std::mem::size_of::<Monitor>() as u32;
+        GetMonitorInfoW(MonitorFromWindow(win, 2), &mut m);
+        let r = m.all;
+        SetWindowLongPtrW(win, -16, BORDERLESS as isize);
+        // above everything else, or among the others
+        SetWindowPos(win, if alone { -1isize } else { -2 } as Handle, r.l, r.t, r.r - r.l, r.b - r.t, 0x20 | 0x40);
+    }
+}
+/// With a frame again, as large as it was and where it was.
+fn uncover(win: Handle, p: &Placement) {
+    unsafe {
+        SetWindowLongPtrW(win, -16, WINDOWED as isize);
+        SetWindowPlacement(win, p);
+        SetWindowPos(win, -2isize as Handle, 0, 0, 0, 0, 0x20 | 0x01 | 0x02);
+    }
+}
+fn told(p: &Placement) -> Frame {
+    let (n, f) = (p.normal, rim());
+    let size = ((n.r - n.l - (f.r - f.l)).max(64) as u32, (n.b - n.t - (f.b - f.t)).max(64) as u32);
+    // whoever made it small meant to have it back the way it was
+    Frame { size, at: Some((n.l, n.t)), max: p.show == 3 || p.show == 2 && p.flags & 2 != 0 }
+}
+fn put_back(win: Handle, f: &Frame) {
+    let mut p = placed(win);
+    let (w, h) = (p.normal.r - p.normal.l, p.normal.b - p.normal.t);
+    if let Some((x, y)) = f.at {
+        let r = Rect { l: x, t: y, r: x + w, b: y + h };
+        // the screen it was on may be gone
+        if !unsafe { MonitorFromRect(&r, 0) }.is_null() {
+            p.normal = r;
+        }
+    }
+    (p.flags, p.show) = (0, if f.max { 3 } else { 1 });
+    unsafe { SetWindowPlacement(win, &p) };
+}
+
 pub struct Window {
     win: Handle,
     dc: Handle,
     gl: Handle,
     size: (u32, u32),
     grabbed: bool,
-    before: Option<Rect>,
+    how: Show,
+    /// How it lay on the desktop before it covered the screen.
+    before: Placement,
 }
 impl Window {
     /// The icon is not needed here: it lies in the program.
@@ -264,7 +346,7 @@ impl Window {
             let mut c = Rect::default();
             GetClientRect(win, &mut c);
             let gl = GetModuleHandleW(wide("opengl32.dll").as_ptr());
-            Ok(Window { win, dc, gl, size: (c.r.max(1) as u32, c.b.max(1) as u32), grabbed: false, before: None })
+            Ok(Window { win, dc, gl, size: (c.r.max(1) as u32, c.b.max(1) as u32), grabbed: false, how: Show::Framed, before: placed(win) })
         }
     }
     pub fn proc_address(&self, name: &str) -> *const c_void {
@@ -311,23 +393,26 @@ impl Window {
             ClipCursor(&Rect { l: c[0] - 2, t: c[1] - 2, r: c[0] + 2, b: c[1] + 2 });
         }
     }
-    pub fn fullscreen(&mut self) {
-        unsafe {
-            let (style, r) = if let Some(r) = self.before.take() {
-                (WINDOWED, r)
-            } else {
-                let mut old = Rect::default();
-                GetWindowRect(self.win, &mut old);
-                self.before = Some(old);
-                let mut m: Monitor = std::mem::zeroed();
-                m.size = std::mem::size_of::<Monitor>() as u32;
-                GetMonitorInfoW(MonitorFromWindow(self.win, 2), &mut m);
-                (BORDERLESS, m.all)
-            };
-            SetWindowLongPtrW(self.win, -16, style as isize);
-            SetWindowPos(self.win, null_mut(), r.l, r.t, r.r - r.l, r.b - r.t, 0x24);
-            self.hold();
+    pub fn show(&mut self, how: Show) {
+        if how == self.how {
+            return;
         }
+        if self.how == Show::Framed {
+            self.before = placed(self.win);
+        }
+        self.how = how;
+        ALONE.set(false);
+        if how == Show::Framed { uncover(self.win, &self.before) } else { cover(self.win, how == Show::Full) }
+        ALONE.set(how == Show::Full);
+        self.hold();
+    }
+    /// How it lies on the desktop, or did before it covered the screen.
+    pub fn frame(&self) -> Frame {
+        told(&if self.how == Show::Framed { placed(self.win) } else { self.before })
+    }
+    /// Lays it the way it was. It was opened in the right size.
+    pub fn restore(&mut self, f: &Frame) {
+        put_back(self.win, f);
     }
     pub fn poll(&mut self, out: &mut Vec<Event>) {
         unsafe {
@@ -405,4 +490,42 @@ pub fn audio_thread(rate: u32, mut fill: impl FnMut(&mut [i16]) + Send + 'static
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// The desktop is asked about it, so nothing here is drawn and no graphics card is needed.
+    #[test]
+    fn a_window_comes_back_the_way_it_was() {
+        unsafe {
+            let (class, name) = (wide("STATIC"), wide("Eldoria, tried out"));
+            let f = rim();
+            let win = CreateWindowExW(0, class.as_ptr(), name.as_ptr(), WINDOWED, 40, 30, 500 + f.r - f.l, 300 + f.b - f.t, null_mut(), null_mut(), GetModuleHandleW(null()), null_mut());
+            assert!(!win.is_null());
+            let was = told(&placed(win));
+            assert_eq!((was.size, was.max), ((500, 300), false));
+            // over the whole screen, and back
+            let inside = |w| { let mut r = Rect::default(); GetClientRect(w, &mut r); (r.r, r.b) };
+            let screen = (GetSystemMetrics(0), GetSystemMetrics(1));
+            for alone in [false, true] {
+                let p = placed(win);
+                cover(win, alone);
+                assert_eq!(inside(win), screen);
+                uncover(win, &p);
+                assert_eq!((told(&placed(win)), inside(win)), (was, (500, 300)));
+            }
+            // one that filled the desktop does so again, and has not forgotten how large it is otherwise
+            put_back(win, &Frame { max: true, ..was });
+            let p = placed(win);
+            assert_eq!(told(&p), Frame { max: true, ..was });
+            cover(win, true);
+            uncover(win, &p);
+            assert_eq!(told(&placed(win)), Frame { max: true, ..was });
+            // a place on a screen that is not there any more is let be
+            put_back(win, &Frame { at: Some((90_000, 90_000)), max: false, ..was });
+            assert!(told(&placed(win)).at.unwrap().0 < 90_000);
+            DestroyWindow(win);
+        }
+    }
 }

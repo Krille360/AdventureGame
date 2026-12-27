@@ -616,6 +616,7 @@ impl Play {
         let mut blade = None;
         if let Form::Person(p) = &mut f.form {
             let near = (pos - eye).flat() < 20.0;
+            p.seen_from((pos - eye).flat());
             p.pos = pos;
             p.yaw = yaw;
             p.flash = tint;

@@ -161,6 +161,12 @@ pub struct Drape {
     /// The other colour of a tartan.
     check: Option<Rgb>,
     fresh: bool,
+    /// Set when it goes along with its bone until it is woven anew: how to get from where it was woven into the bone.
+    laid: Option<Mat4>,
+    /// Seconds until that is. Below nought it moves by itself, and only waits for its turn.
+    due: f32,
+    /// From the world into the bone, when it last moved by itself.
+    moved: Mat4,
     pub part: u8,
 }
 #[derive(Clone, Copy, PartialEq)]
@@ -195,10 +201,43 @@ impl Drape {
         let across = if c.closed { c.cols } else { c.cols - 1 };
         let rest: Vec<Vec3> = (0..c.rows).flat_map(|r| (0..c.cols).map(move |q| (q, r))).map(|(q, r)| f(q as f32 / across as f32, r as f32 / (c.rows - 1) as f32)).collect();
         // front, back and hem, with a finer weave than the threads
-        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: None, idx: Vec::new(), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, part: c.part };
+        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: None, idx: Vec::new(), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: c.part };
         d.idx = d.indices();
         d.weave();
         d
+    }
+    /// Another one of the same cut, for somebody else.
+    pub fn twin(&self) -> Drape {
+        Drape { cols: self.cols, rows: self.rows, closed: self.closed, pins: self.pins.clone(), rest: self.rest.clone(), bone: self.bone, p: self.rest.clone(), old: self.rest.clone(), stiff: self.stiff, kind: self.kind, mesh: None, idx: self.idx.clone(), verts: self.verts.clone(), colour: self.colour, trim: self.trim, pleats: self.pleats, check: self.check, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: self.part }
+    }
+    /// Far away nobody sees cloth move, so it is not woven anew for every picture.
+    pub fn hang(&mut self) {
+        if self.laid.is_none() || self.due < 1e6 {
+            self.p.copy_from_slice(&self.rest);
+            self.weave();
+            self.put();
+            (self.laid, self.due) = (Some(Mat4::ID), 1e9);
+        }
+    }
+    /// Where the mesh lies, seen from the world.
+    pub fn place(&self, bones: &[Mat4; LOOSE]) -> Mat4 {
+        self.laid.map_or(Mat4::ID, |l| bones[self.bone] * l)
+    }
+    /// Takes the points along to where the bone has gone, for they are about to move by themselves again.
+    fn loosen(&mut self, bones: &[Mat4; LOOSE]) {
+        if self.laid.is_some() && self.due >= 0.0 {
+            let t = self.place(bones);
+            self.p.iter_mut().for_each(|p| *p = t.point(*p));
+            self.old.copy_from_slice(&self.p);
+        }
+        (self.laid, self.due) = (None, 0.0);
+        self.moved = bones[self.bone].inv_rigid();
+    }
+    /// Goes along with its bone for a picture or two, and keeps the speed it had.
+    pub fn wait(&mut self) {
+        if self.laid.is_none() {
+            (self.laid, self.due) = (Some(self.moved), -1.0);
+        }
     }
     fn put(&mut self) {
         match &mut self.mesh {
@@ -318,6 +357,7 @@ impl Drape {
         o
     }
     pub fn step(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32, under: Option<&Shell>, pack: Option<Pack>) {
+        self.loosen(bones);
         let m = &bones[self.bone];
         let (w, h) = (self.cols, self.rows);
         let far = self.p[0] - m.point(self.pins[0]);
@@ -457,13 +497,20 @@ impl Drape {
         self.put();
     }
     /// Follows the bone without moving on its own, for people far away.
-    pub fn settle(&mut self, bones: &[Mat4; LOOSE], solid: &[Limb]) {
+    pub fn settle(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: impl Fn() -> Vec<Limb>) {
+        self.due -= dt;
+        // a dozen times a second is enough for somebody across the street, and in between it goes along
+        if self.laid.is_some() && (0.0..1e6).contains(&self.due) {
+            return;
+        }
+        self.due = 0.075 + 0.0003 * (self.cols * self.rows % 40) as f32;
         let m = &bones[self.bone];
         for (p, r) in self.p.iter_mut().zip(&self.rest) {
             *p = m.point(*r);
         }
         if self.kind == Kind::Skirt {
             // no weight and no wind, but the knees still go in front
+            let solid = solid();
             let (centre, up) = (m.point(Vec3::ZERO), m.dir(Vec3::Y));
             for p in &mut self.p[self.cols * 2..] {
                 let axis = centre + up * (*p - centre).dot(up);
@@ -476,6 +523,7 @@ impl Drape {
         self.old.copy_from_slice(&self.p);
         self.weave();
         self.put();
+        self.laid = Some(bones[self.bone].inv_rigid());
     }
     /// Draws smooth cloth between the points.
     fn weave(&mut self) {
@@ -486,17 +534,32 @@ impl Drape {
             let c = if self.closed { c.rem_euclid(cw) } else { c.clamp(0, cw - 1) };
             self.p[(r.clamp(0, ch - 1) * cw + c) as usize]
         };
-        let spline = |a: Vec3, b: Vec3, c: Vec3, d: Vec3, t: f32| {
+        // how much each of four points in a row weighs, for every step between the middle two
+        let weigh: [[f32; 4]; Self::FINE] = std::array::from_fn(|i| {
+            let t = i as f32 / k as f32;
             let (t2, t3) = (t * t, t * t * t);
-            (b * 2.0 + (c - a) * t + (a * 2.0 - b * 5.0 + c * 4.0 - d) * t2 + (b * 3.0 - a - c * 3.0 + d) * t3) * 0.5
-        };
+            [(2.0 * t2 - t - t3) * 0.5, (2.0 - 5.0 * t2 + 3.0 * t3) * 0.5, (t + 4.0 * t2 - 3.0 * t3) * 0.5, (t3 - t2) * 0.5]
+        });
+        let mix = |q: [Vec3; 4], w: &[f32; 4]| q[0] * w[0] + q[1] * w[1] + q[2] * w[2] + q[3] * w[3];
+        // first across, in the rows there are, and then down between them
+        let mut row = vec![Vec3::ZERO; w * self.rows];
+        for r in 0..ch {
+            for c in 0..w {
+                let c0 = (c / k) as i32;
+                row[r as usize * w + c] = if c % k == 0 { at(c0, r) } else { mix([at(c0 - 1, r), at(c0, r), at(c0 + 1, r), at(c0 + 2, r)], &weigh[c % k]) };
+            }
+        }
         let mut g = vec![Vec3::ZERO; w * h];
         for r in 0..h {
-            let (r0, tr) = ((r / k) as i32, (r % k) as f32 / k as f32);
-            for c in 0..w {
-                let (c0, tc) = ((c / k) as i32, (c % k) as f32 / k as f32);
-                let row = |r: i32| spline(at(c0 - 1, r), at(c0, r), at(c0 + 1, r), at(c0 + 2, r), tc);
-                g[r * w + c] = if tr == 0.0 { row(r0) } else { spline(row(r0 - 1), row(r0), row(r0 + 1), row(r0 + 2), tr) };
+            let line = |d: i32| &row[((r / k) as i32 + d).clamp(0, ch - 1) as usize * w..][..w];
+            let out = &mut g[r * w..][..w];
+            if r % k == 0 {
+                out.copy_from_slice(line(0));
+                continue;
+            }
+            let (a, b, c, d, w4) = (line(-1), line(0), line(1), line(2), &weigh[r % k]);
+            for (i, o) in out.iter_mut().enumerate() {
+                *o = mix([a[i], b[i], c[i], d[i]], w4);
             }
         }
         let normal = |g: &[Vec3], r: usize, c: usize| {
@@ -708,6 +771,38 @@ mod tests {
             assert!((strands.p[0][0]-m[HEAD].point(strands.rest[0][0])).len()<0.00001);
             for p in &strands.p[0][1..] { assert!(p.z > 0.0 && p.len().is_finite()); }
         }
+    }
+
+    /// Woven in the world, laid along with a bone or hung on it far away: it is always the same cloth in the same place.
+    #[test]
+    fn cloth_goes_along_with_its_bone_when_it_is_not_woven() {
+        let b = Body::new(super::super::body::Build::default());
+        let rig = Rig::new(b.at);
+        let l = crate::actors::person::Look { outfit: crate::actors::outfit::Outfit::Mage, ..Default::default() };
+        let mut skirt = crate::actors::outfit::dress(&b, &l).drapes.into_iter().find(|d| d.kind == Kind::Skirt).unwrap();
+        let at = |x: f32, yaw: f32| rig.solve(&[Quat::ID; LOOSE], Vec3::ZERO, Mat4::trs(v3(x, 0., 0.), Quat::axis(Vec3::Y, yaw), Vec3::ONE));
+        let home = skirt.verts.clone();
+        let (a, z) = (at(40.0, 0.3), at(41.5, 0.9));
+        let n = home.len() / 3;
+        // just woven where the bone was, and seen a little later
+        skirt.laid = Some(a[HIPS].inv_rigid());
+        skirt.p = skirt.rest.iter().map(|r| a[HIPS].point(*r)).collect();
+        skirt.weave();
+        let seen = skirt.place(&z).point(skirt.verts[n].pos);
+        assert!((seen - z[HIPS].point(home[n].pos)).len() < 0.001, "{seen:?}");
+        // and when it moves by itself again it is where it was seen
+        skirt.loosen(&z);
+        assert!((skirt.p[5] - z[HIPS].point(skirt.rest[5])).len() < 0.001 && skirt.laid.is_none());
+        skirt.weave();
+        assert!((skirt.verts[n].pos - seen).len() < 0.002);
+        // one that only waits for its turn goes along too, but keeps its points where they were, and with them its speed
+        let before = skirt.p.clone();
+        skirt.wait();
+        let seen = skirt.place(&a).point(skirt.verts[n].pos);
+        assert!((seen - a[HIPS].point(home[n].pos)).len() < 0.002, "{seen:?}");
+        skirt.wait();
+        skirt.loosen(&a);
+        assert!(skirt.p == before && skirt.laid.is_none() && skirt.place(&a) == Mat4::ID);
     }
 
     #[test]

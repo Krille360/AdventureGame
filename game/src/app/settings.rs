@@ -30,7 +30,10 @@ pub(super) struct Settings {
     pub fps: u8,
     pub vsync: bool,
     pub ink: f32,
-    pub full: bool,
+    /// A window, the whole screen without a frame, or the screen to itself: see `Show`.
+    pub show: u8,
+    /// How the window lies on the desktop when it does not cover the screen.
+    pub frame: Frame,
     pub graphics: Graphics,
     pub picture: Picture,
     pub lens: f32,
@@ -44,11 +47,14 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.8, music: 0.6, effects: 1., interface: 1.,
-            fine: 0.5, adaptive: 0, floor: 2, limit: 0, fps: 0, vsync: false, ink: 0.5, full: false,
+            fine: 0.5, adaptive: 0, floor: 2, limit: 0, fps: 0, vsync: false, ink: 0.5, show: 2, frame: Frame { size: (1600, 900), at: None, max: false },
             graphics: Graphics::default(), picture: Picture::default(), lens: LENS[1], shake: 1., rush: true,
             sensitivity: None, invert: false, bindings: Bindings::default(),
         }
     }
+}
+pub(super) fn shown(v: u8) -> Show {
+    [Show::Framed, Show::Whole, Show::Full][v.min(2) as usize]
 }
 impl Settings {
     fn file() -> std::path::PathBuf { data_dir().join("settings.txt") }
@@ -59,6 +65,13 @@ impl Settings {
         let mut s = Self::default();
         for line in text.lines() {
             let Some((key, raw)) = line.split_once(' ') else { continue };
+            if key == "window" {
+                let l: Vec<i32> = raw.split(' ').filter_map(|v| v.parse().ok()).collect();
+                if let [w, h, max, ref at @ ..] = l[..] {
+                    s.frame = Frame { size: (w.clamp(320, 16_000) as u32, h.clamp(200, 16_000) as u32), at: if let [x, y] = *at { Some((x, y)) } else { None }, max: max == 1 };
+                }
+                continue;
+            }
             let Some(v) = raw.parse::<f32>().ok().filter(|x| x.is_finite()) else { continue };
             let unit = v.clamp(0., 1.);
             let quality = v.clamp(0., 3.) as u8;
@@ -80,7 +93,9 @@ impl Settings {
                 "adaptive" => s.adaptive = up_to(4.),
                 "floor" => s.floor = quality,
                 "limit" => s.limit = LIMITS.into_iter().find(|l| *l as f32 == v).unwrap_or(0),
-                "full" => s.full = unit > 0.5,
+                "show" => s.show = up_to(2.),
+                // when there were only two ways
+                "full" => s.show = if unit > 0.5 { 2 } else { 0 },
                 "invert" => s.invert = unit > 0.5,
                 "sens" => s.sensitivity = Some(v.clamp(0.2, 2.5)),
                 "lens" => s.lens = v.clamp(LENS[0], LENS[2]),
@@ -130,15 +145,17 @@ impl Settings {
     pub(super) fn text(&self) -> String {
         let (g, p) = (self.graphics, self.picture);
         let mut out = format!(concat!(
-            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nvsync {}\nink {}\nfull {}\ninvert {}\n",
+            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nvsync {}\nink {}\nshow {}\ninvert {}\n",
             "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\ncontact {}\nbloom {}\n"),
-            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.vsync as u8, self.ink, self.full as u8, self.invert as u8,
+            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.vsync as u8, self.ink, self.show, self.invert as u8,
             g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion, g.contact, g.bloom);
         // these have to come after those they were once a part of. See `parse`
         out += &format!("people {}\ntrees {}\ngrass {}\ndensity {}\nview {}\nshadow_map {}\nshadow_far {}\nweather {}\nshafts {}\nmirrors {}\n",
             g.people, g.trees, g.grass, g.density, g.view, g.shadow_map, g.shadow_far, g.weather, g.shafts, g.mirrors);
         out += &format!("limit {}\nfloor {}\nlens {}\nshake {}\nrush {}\nbrightness {}\ncontrast {}\ncolour {}\nsharpness {}\nvignette {}\n",
             self.limit, self.floor, self.lens, self.shake, self.rush as u8, p.brightness, p.contrast, p.colour, p.sharpness, p.vignette);
+        let f = self.frame;
+        out += &format!("window {} {} {}{}\n", f.size.0, f.size.1, f.max as u8, f.at.map_or(String::new(), |a| format!(" {} {}", a.0, a.1)));
         out.push_str("craft_keys 1\n");
         for (i,k) in self.bindings.0.iter().enumerate() { out.push_str(&format!("bind.{i} {k}\n")); }
         if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
@@ -344,7 +361,7 @@ impl App {
         };
         match self.tab {
             0 => {
-                f.flag("Window", "F11 changes between them at any time.", ["Windowed", "Fullscreen"], &mut s.full);
+                f.pick("Window", ["F11 changes to the whole screen and back at any time.", "Covers the screen, and other windows can lie on top of it. F11 changes at any time.", "Has the screen to itself, which is the quickest. F11 changes at any time."][s.show.min(2) as usize], &["Windowed", "Borderless", "Fullscreen"], &mut s.show);
                 if self.sync_available {
                     f.flag("VSync", "Waits for the screen, so that pictures never tear. The hands feel a little slower.", ["Off", "On"], &mut s.vsync);
                 } else {
@@ -474,8 +491,8 @@ impl App {
         for (i, l) in lines.iter().take(2).enumerate() {
             ui.text(r.x, foot + 20. + (i as f32 - (lines.len().min(2) as f32 - 1.) * 0.5) * 19. + 9., BODY, 14.5, Align::Left, tint(PAPER, 0.85), l);
         }
-        if old.full != s.full { self.win.fullscreen(); }
-        if old.vsync != s.vsync || old.full != s.full {
+        if old.show != s.show { self.win.show(shown(s.show)); }
+        if old.vsync != s.vsync || old.show != s.show {
             self.sync_available = self.win.set_vsync(s.vsync);
         }
         if old.volume != s.volume { self.audio.volume(s.volume); }
@@ -509,6 +526,29 @@ impl Pace {
             std::thread::yield_now();
         }
         self.last = Some(due);
+    }
+}
+
+/// How far the world goes on from one picture to the next. The graphics card shows them more evenly than the program gets to
+/// make them: while it has plenty to do, a short time and a long one come by turns, and whatever moves would jerk along with
+/// them. What is held back here is given later, so that time neither gains nor loses.
+#[derive(Default)]
+pub(super) struct Even {
+    mean: f32,
+    owed: f32,
+}
+impl Even {
+    pub(super) fn step(&mut self, dt: f32) -> f32 {
+        if self.mean == 0.0 || dt > 0.05 || dt > self.mean * 4.0 {
+            // the first picture, or a halt: there is nothing to make even
+            *self = Even { mean: dt.clamp(0.0005, 0.05), owed: 0.0 };
+            return self.mean;
+        }
+        self.mean += (dt - self.mean) * 0.12;
+        self.owed += dt - self.mean;
+        let give = (self.owed * 0.15).clamp(-self.mean * 0.3, self.mean * 0.3);
+        self.owed -= give;
+        self.mean + give
     }
 }
 
@@ -640,9 +680,42 @@ mod tests {
         }
     }
     #[test]
+    fn the_window_is_remembered() {
+        // the first time of all it has the screen to itself
+        assert_eq!((Settings::parse("").show, Settings::parse("full 0\n").show), (2, 0));
+        for (show, frame) in [(0, Frame { size: (1234, 777), at: Some((-1500, 20)), max: false }), (1, Frame { size: (900, 600), at: None, max: true }), (2, Frame { size: (1600, 900), at: Some((0, 0)), max: false })] {
+            let s = Settings { show, frame, ..Default::default() };
+            let k = Settings::parse(&s.text());
+            assert_eq!((k.show, k.frame), (show, frame));
+        }
+        // nonsense in the file does no harm
+        let k = Settings::parse("window 5 -9 1\nwindow x\nshow 9\n");
+        assert_eq!((k.frame.size, k.frame.max, k.show), ((320, 200), true, 2));
+    }
+    #[test]
+    fn time_goes_evenly_and_none_of_it_is_lost() {
+        let mut e = Even::default();
+        let (mut real, mut given, mut last, mut worst) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+        for i in 0..4000 {
+            // a short one and a long one by turns, the way a card with too much to do hands them out
+            let dt = if i % 2 == 0 { 0.003 } else { 0.017 };
+            let d = e.step(dt);
+            (real, given) = (real + dt, given + d);
+            if i > 200 {
+                worst = worst.max((d - last).abs());
+            }
+            last = d;
+        }
+        assert!((real - given).abs() < 0.03, "{real} and {given}");
+        assert!(worst < 0.004, "{worst}");
+        // a halt is over at once, and is never made up for in leaps
+        assert_eq!(e.step(2.0), 0.05);
+        assert!(e.step(0.01) <= 0.05);
+    }
+    #[test]
     fn quality_settings_round_trip_and_accept_old_files() {
         let old = Settings::parse("volume 0\nfine 0.5\nink 0.25\nfull 1\nsens NaN\n");
-        assert_eq!((old.volume, old.ink, old.full, old.sensitivity), (0., 0.25, true, None));
+        assert_eq!((old.volume, old.ink, old.show, old.sensitivity), (0., 0.25, 2, None));
         assert_eq!(old.preset(), Some(1));
         assert_eq!(old.adaptive, 0);
         for q in 0..6 {

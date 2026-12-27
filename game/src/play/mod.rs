@@ -96,9 +96,21 @@ pub struct View {
     pub far: f32,
     pub now: f32,
     pub pivot: Vec3,
+    /// Where the pivot was on its way to in the last picture.
+    goal: Vec3,
     pub fov: f32,
     /// The camera as it was last worked out.
     pub cam: Camera,
+}
+/// Follows something that was at one place and is at another now. As long as that moves evenly this stays exactly as far
+/// behind it, however long each picture took. Otherwise whoever runs would jerk to and fro in the picture, and the more the
+/// faster they went.
+fn trail(v: f32, was: f32, to: f32, rate: f32, dt: f32) -> f32 {
+    if dt <= 0.0 {
+        return v;
+    }
+    let behind = (to - was) / dt / rate;
+    to - behind + (v - was + behind) * (-rate * dt).exp()
 }
 /// What lies open on top of the world.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -380,10 +392,10 @@ impl Play {
             bag_selection: String::new(),
             studied: false, graphics: Default::default(), comfort: Default::default(), aspect: 16./9., views: [None; 2],
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), talks: Vec::new(), crowd: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
-            view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
+            view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, knocked: None, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
-            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
+            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, host_t: 0.0, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
@@ -1157,8 +1169,10 @@ impl Play {
             let to = p.pos + v3(0., 1.75 * p.look.stature_ratio() + up - p.air * 0.3, 0.);
             // two who walk together share the middle
             let to = friend.filter(|_| !solo).map_or(to, |q| to.lerp(q + v3(0., 1.7, 0.), 0.5));
-            let k = 1.0 - (-22.0 * dt).exp();
-            v.pivot = if (v.pivot - to).len() > 6.0 { to } else { v3(lerp(v.pivot.x, to.x, k), lerp(v.pivot.y, to.y, k * 0.6), lerp(v.pivot.z, to.z, k)) };
+            v.pivot = if (v.pivot - to).len() > 6.0 || (v.goal - to).len() > 6.0 { to } else {
+                v3(trail(v.pivot.x, v.goal.x, to.x, 22.0, dt), trail(v.pivot.y, v.goal.y, to.y, 12.0, dt), trail(v.pivot.z, v.goal.z, to.z, 22.0, dt))
+            };
+            v.goal = to;
             let boss = self.boss != Who::None;
             let dragon = matches!(self.boss, Who::Foe(i) if self.foes.iter().any(|f| f.c.id == i && matches!(f.sort, foes::Sort::Dragon(_))));
             let mut want = v.far + if dragon { 6.0 } else if boss { 2.0 } else { 0.0 } + if p.mount.is_some() { 1.6 } else { 0.0 } - if p.draw.is_some() { 2.2 } else { 0.0 };
@@ -1221,8 +1235,11 @@ impl Play {
         if !was {
             (v.pivot, v.yaw) = (to, self.view.yaw);
         }
-        let k = 1.0 - (-22.0 * dt).exp();
-        v.pivot = v.pivot.lerp(to, k);
+        if !was {
+            v.goal = to;
+        }
+        v.pivot = v3(trail(v.pivot.x, v.goal.x, to.x, 22.0, dt), trail(v.pivot.y, v.goal.y, to.y, 22.0, dt), trail(v.pivot.z, v.goal.z, to.z, 22.0, dt));
+        v.goal = to;
         let d = v3(v.yaw.sin() * v.pitch.cos(), v.pitch.sin(), v.yaw.cos() * v.pitch.cos());
         let len = v.far * self.w.solids.clear(v.pivot, v.pivot - d * v.far, 0.22);
         v.now = if len < v.now { len } else { damp(v.now, len, 4.0, dt) };

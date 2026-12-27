@@ -1,6 +1,6 @@
 //! X11, GLX and ALSA, loaded when the game starts. Works under Wayland through XWayland.
 
-use super::Event;
+use super::{Event, Frame, Show};
 use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void, CStr, CString};
 use std::ptr::null_mut;
 
@@ -66,6 +66,8 @@ table!(X11 {
     XWarpPointer: fn(Dpy, Xid, Xid, c_int, c_int, c_uint, c_uint, c_int, c_int) -> c_int,
     XSendEvent: fn(Dpy, Xid, c_int, c_long, *mut XEvent) -> c_int,
     XFlush: fn(Dpy) -> c_int,
+    XGetWindowProperty: fn(Dpy, Xid, Atom, c_long, c_long, c_int, Atom, *mut Atom, *mut c_int, *mut c_ulong, *mut c_ulong, *mut *mut c_void) -> c_int,
+    XFree: fn(*mut c_void) -> c_int,
     XQueryExtension: fn(Dpy, *const c_char, *mut c_int, *mut c_int, *mut c_int) -> c_int,
     XGetEventData: fn(Dpy, *mut XEvent) -> c_int,
     XFreeEventData: fn(Dpy, *mut XEvent),
@@ -119,6 +121,12 @@ impl XEvent {
 
 extern "C" {
     fn gethostname(name: *mut c_char, len: usize) -> c_int;
+    fn setpriority(which: c_int, who: c_uint, nice: c_int) -> c_int;
+}
+/// This thread, and those it starts, come after the others when there is not room for everybody.
+pub fn give_way() {
+    // on Linux it is only the thread that asks, not the whole program
+    unsafe { setpriority(0, 0, 10) };
 }
 /// The name the window goes by among the others, and the desktop finds the program by.
 const CLASS: &str = "eldoria";
@@ -197,7 +205,9 @@ pub struct Window {
     size: (u32, u32),
     grabbed: bool,
     raw: c_int,
-    full: bool,
+    how: Show,
+    /// How it was the last time it had a frame.
+    framed: Frame,
 }
 
 impl Window {
@@ -262,7 +272,7 @@ impl Window {
             let mut black2 = [0; 4];
             let blank = (x.XCreatePixmapCursor)(dpy, pix, pix, &mut black, &mut black2, 0, 0);
             let raw = Self::raw_input(&x, dpy, root).unwrap_or(-1);
-            Ok(Window { x, glx, dpy, win, root, close, blank, size: (w, h), grabbed: false, raw, full: false })
+            Ok(Window { x, glx, dpy, win, root, close, blank, size: (w, h), grabbed: false, raw, how: Show::Framed, framed: Frame { size: (w, h), at: None, max: false } })
         }
     }
     /// Asks for unaccelerated mouse movement through XInput 2.
@@ -351,19 +361,61 @@ impl Window {
         let (w, h) = self.size;
         unsafe { (self.x.XWarpPointer)(self.dpy, 0, self.win, 0, 0, 0, 0, w as c_int / 2, h as c_int / 2) };
     }
-    pub fn fullscreen(&mut self) {
-        self.full = !self.full;
+    fn atom(&self, s: &CStr) -> Atom {
+        unsafe { (self.x.XInternAtom)(self.dpy, s.as_ptr(), 0) }
+    }
+    /// Asks whoever looks after the windows for something, or that it be taken back.
+    fn wish(&self, on: bool, what: [&CStr; 2]) {
+        let mut e = XEvent([0; 24]);
+        e.0[0] = 33;
+        e.0[4] = self.win as c_long;
+        e.0[5] = self.atom(c"_NET_WM_STATE") as c_long;
+        e.0[6] = 32;
+        e.0[7] = on as c_long;
+        for (i, w) in what.iter().enumerate().filter(|w| !w.1.is_empty()) {
+            e.0[8 + i] = self.atom(w) as c_long;
+        }
         unsafe {
-            let atom = |s: &CStr| (self.x.XInternAtom)(self.dpy, s.as_ptr(), 0) as c_long;
-            let mut e = XEvent([0; 24]);
-            e.0[0] = 33;
-            e.0[4] = self.win as c_long;
-            e.0[5] = atom(c"_NET_WM_STATE");
-            e.0[6] = 32;
-            e.0[7] = self.full as c_long;
-            e.0[8] = atom(c"_NET_WM_STATE_FULLSCREEN");
             (self.x.XSendEvent)(self.dpy, self.root, 0, (1 << 19) | (1 << 20), &mut e);
             (self.x.XFlush)(self.dpy);
+        }
+    }
+    fn is(&self, what: &CStr) -> bool {
+        let (mut kind, mut bits, mut n, mut left, mut d) = (0, 0, 0, 0, null_mut());
+        unsafe {
+            let bad = (self.x.XGetWindowProperty)(self.dpy, self.win, self.atom(c"_NET_WM_STATE"), 0, 32, 0, 4, &mut kind, &mut bits, &mut n, &mut left, &mut d) != 0;
+            if bad || d.is_null() {
+                return false;
+            }
+            let found = bits == 32 && std::slice::from_raw_parts(d as *const Atom, n as usize).contains(&self.atom(what));
+            (self.x.XFree)(d);
+            found
+        }
+    }
+    pub fn show(&mut self, how: Show) {
+        if how == self.how {
+            return;
+        }
+        self.framed = self.frame();
+        self.how = how;
+        // whoever has the screen to themselves need not be laid together with everything else before it is shown
+        let direct = [0 as c_ulong, 2, 1][how as usize];
+        unsafe { (self.x.XChangeProperty)(self.dpy, self.win, self.atom(c"_NET_WM_BYPASS_COMPOSITOR"), 6, 32, 0, (&raw const direct).cast(), 1) };
+        self.wish(how != Show::Framed, [c"_NET_WM_STATE_FULLSCREEN", c""]);
+    }
+    /// How it lies on the desktop, or did before it covered the screen.
+    pub fn frame(&self) -> Frame {
+        if self.how != Show::Framed || self.is(c"_NET_WM_STATE_FULLSCREEN") {
+            return self.framed;
+        }
+        let max = self.is(c"_NET_WM_STATE_MAXIMIZED_VERT") && self.is(c"_NET_WM_STATE_MAXIMIZED_HORZ");
+        Frame { size: if max { self.framed.size } else { self.size }, at: None, max }
+    }
+    /// Lays it the way it was. It was opened in the right size, and where it stands is not for a program to say.
+    pub fn restore(&mut self, f: &Frame) {
+        self.framed = Frame { size: self.size, at: None, max: f.max };
+        if f.max {
+            self.wish(true, [c"_NET_WM_STATE_MAXIMIZED_VERT", c"_NET_WM_STATE_MAXIMIZED_HORZ"]);
         }
     }
     pub fn poll(&mut self, out: &mut Vec<Event>) {

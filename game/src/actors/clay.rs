@@ -4,6 +4,7 @@
 //! nothing comes apart when the creature moves. The work is done by threads while the world loads.
 
 use super::body::pack_weights;
+use ink::platform::{aside, hands};
 use ink::sculpt::*;
 use ink::*;
 use std::sync::{Arc, Condvar, Mutex};
@@ -244,10 +245,10 @@ pub fn bake(l: Vec<Vec<Clay>>) -> Vec<Arc<Oven>> {
     let ovens: Vec<Arc<Oven>> = l.iter().map(|_| Arc::new(Oven { done: Mutex::new(None), bell: Condvar::new() })).collect();
     let jobs: Vec<Job> = ovens.iter().cloned().zip(l).rev().collect();
     let jobs = Arc::new(Mutex::new(jobs));
-    let n = std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).clamp(1, 3);
+    let n = hands().min(ovens.len());
     for _ in 0..n {
         let jobs = jobs.clone();
-        std::thread::spawn(move || {
+        aside(move || {
             while let Some((oven, clay)) = { let j = jobs.lock().unwrap().pop(); j } {
                 let clay = if ink::gl::is_blind() { &clay[..0] } else { &clay[..] };
                 let make = |k: f32| clay.iter().enumerate().map(|(i, c)| c.bake(k, ((i * 41 + 7) & 127) as u8)).collect::<Vec<_>>();

@@ -705,7 +705,7 @@ impl Bank {
             return;
         }
         let t = self.tunes.clone();
-        std::thread::spawn(move || {
+        ink::platform::aside(move || {
             for s in l {
                 let w = if s.name == "town" { weather_wave(include_bytes!("lanterns.pcm")) } else { compose(s, 71 + s.bpm as u32) };
                 t.lock().unwrap().insert(s.name, Some(w));
@@ -743,6 +743,19 @@ impl Bank {
         let w = self.cries.entry(key).or_insert_with(|| cry(who, what, 3 + who.len() as u32 * 7 + what.len() as u32));
         a.play(w, 0.55 * k, pan, self.rng.range(0.9, 1.12) / size.clamp(0.5, 2.0));
     }
+    /// One has left the world: whoever played there is not heard any more, not even as an echo behind the music of the title page.
+    pub fn leave(&mut self, a: &Audio) {
+        for b in std::mem::take(&mut self.bards).into_values() {
+            a.stop(b.voice);
+        }
+        // the wind and the rain stay outside as well
+        for d in &mut self.drones {
+            d.1 = 0.0;
+            a.gain(d.0, 0.0);
+        }
+        self.unheard.clear();
+        self.concerts.lock().unwrap().retain(|_, w| w.is_none());
+    }
     /// The musicians near by.
     pub fn listen(&mut self, a: &Audio, dt: f32, l: &[Heard]) {
         for (who, tune, at, gain, pan) in l {
@@ -752,7 +765,7 @@ impl Bank {
                 // strings take a moment to tune: it is worked out beside everything else
                 self.concerts.lock().unwrap().insert(*tune, None);
                 let (c, tune) = (self.concerts.clone(), *tune);
-                std::thread::spawn(move || {
+                ink::platform::aside(move || {
                     let w: Wave = Arc::new(crate::tunes::TUNES[tune].play());
                     c.lock().unwrap().insert(tune, Some(w));
                 });
@@ -798,6 +811,7 @@ impl Bank {
             // out in the world there is only the world, and those who play in it
             self.old.extend(self.playing.take().map(|p| (p.1, p.2)));
         } else {
+            self.leave(a);
             self.rehearse(&[mood]);
         }
         if !mood.is_empty() && self.playing.is_none_or(|p| p.0 != mood) {
@@ -891,6 +905,20 @@ mod tests {
         for m in ["alert", "attack", "shriek", "growl", "chuff", "hiss", "inhale", "snore", "yawn", "hurt", "die"] {
             assert!(cry("dragon", m, 3).iter().all(|v| v.is_finite()));
         }
+    }
+    #[test]
+    fn nobody_from_the_world_plays_on_the_title_page() {
+        let (a, mut b) = (Audio::start(), Bank::new());
+        b.concerts.lock().unwrap().insert(2, Some(Arc::new(vec![0.1; 400_000])));
+        b.listen(&a, 0.1, &[(7, 2, 1.0, 0.8, 0.0)]);
+        assert_eq!(b.bards.len(), 1);
+        b.update(&a, 0.016, "town", 0.6, None);
+        assert!(b.bards.is_empty() && b.concerts.lock().unwrap().is_empty());
+        // and whoever comes back hears them again
+        b.concerts.lock().unwrap().insert(2, Some(Arc::new(vec![0.1; 400_000])));
+        b.update(&a, 0.016, "", 0.6, None);
+        b.listen(&a, 0.1, &[(7, 2, 1.0, 0.8, 0.0)]);
+        assert_eq!(b.bards.len(), 1);
     }
     #[test]
     fn tunes_are_neither_silent_nor_too_loud() {

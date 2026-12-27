@@ -4,12 +4,25 @@
 #[allow(non_snake_case)]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{audio_thread, introduce, Window};
+pub use linux::{audio_thread, give_way, introduce, Window};
 #[cfg(windows)]
 #[allow(non_snake_case)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{audio_thread, has_icon, introduce, Window};
+pub use windows::{audio_thread, give_way, has_icon, introduce, Window};
+
+/// How many can work beside the one who draws: one for every core there is, except the one that needs for itself.
+pub fn hands() -> usize {
+    std::thread::available_parallelism().map_or(2, |n| n.get()).saturating_sub(1).max(1)
+}
+/// Works at something beside everything else, and gives way to whoever draws and plays. All cores can be kept busy like
+/// that without a picture coming late.
+pub fn aside<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> std::thread::JoinHandle<T> {
+    std::thread::spawn(move || {
+        give_way();
+        f()
+    })
+}
 
 /// Keys by their place on the keyboard, so WASD sits right on every layout.
 /// The numbers are the scan codes that both Windows and Linux use.
@@ -78,6 +91,24 @@ pub enum Event {
     Close,
 }
 
+/// How the window lies on the screen.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Show {
+    /// An ordinary one, with a frame.
+    #[default]
+    Framed,
+    /// As large as the screen and without a frame, but other windows can lie on top of it.
+    Whole,
+    /// It has the screen to itself, and steps aside when one goes to another program.
+    Full,
+}
+/// An ordinary window: how large it is inside, where it stands if that is known, and whether it fills the desktop.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Frame {
+    pub size: (u32, u32),
+    pub at: Option<(i32, i32)>,
+    pub max: bool,
+}
 /// A window that leaves room for its frame and the taskbar, whatever the screen.
 fn fit(w: u32, h: u32, sw: i32, sh: i32) -> (u32, u32) {
     let k = (sw as f32 * 0.94 / w as f32).min(sh as f32 * 0.86 / h as f32).clamp(0.3, 1.0);

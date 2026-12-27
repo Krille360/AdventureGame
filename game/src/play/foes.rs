@@ -1552,6 +1552,7 @@ impl Play {
                 p.flash = f.c.tint();
                 p.anim.humour = if fight { crate::actors::face::ANGRY } else { 0 };
                 let near = (pos - eye).flat() < 22.0;
+                p.seen_from((pos - eye).flat());
                 p.walls = walls;
                 p.anim.shaft = [0.0, k.blade[1]];
                 p.update(dt, time, gait, wind, near);

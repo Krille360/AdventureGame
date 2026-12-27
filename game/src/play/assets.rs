@@ -3,6 +3,7 @@
 use super::fx::*;
 use crate::actors::{models::*, person::*};
 use ink::mesh::*;
+use ink::platform::{aside, hands};
 use ink::render::*;
 use ink::*;
 use std::cell::{Cell, RefCell};
@@ -38,10 +39,10 @@ impl Studio {
     fn new() -> Studio {
         let queue: Queue = Default::default();
         let (give, made) = sync_channel(2);
-        let hands = if gl::is_blind() { 0 } else { std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 4) - 1 };
+        let hands = if gl::is_blind() { 0 } else { hands() };
         for _ in 0..hands {
             let (queue, give) = (queue.clone(), give.clone());
-            std::thread::spawn(move || loop {
+            aside(move || loop {
                 let mut q = queue.0.lock().unwrap();
                 while q.is_empty() {
                     q = queue.1.wait(q).unwrap();
