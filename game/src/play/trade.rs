@@ -1,7 +1,6 @@
 //! Trade. Every town has buyers with a purse and shelves of their own: the kitchen, the apothecary, the smithy, and
 //! in the capital the Guild, which takes everything as long as the money lasts. The townsfolk buy and bring in goods too.
 
-use super::craft::{is_food, is_potion};
 pub use lore::trade::*;
 use super::kinds::*;
 use super::*;

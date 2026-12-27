@@ -634,6 +634,7 @@ pub fn thicket(x: f64, z: f64) -> f32 {
 impl Flora {
     pub fn new(city: Vec<[f32; 2]>) -> Flora {
         let up = |b: Builder| b.upload().instanced::<Inst>(&INSTANCE);
+        let shape = |k: Kind, care: usize| if gl::is_blind() { Builder::new() } else { shape(k, care) };
         Flora {
             close: Vec::new(),
             near: KINDS.iter().map(|k| up(shape(*k, 1))).collect(),
@@ -649,7 +650,7 @@ impl Flora {
             patches: Default::default(),
             prepared: None,
             city,
-            reach: 300.0,
+            reach: if gl::is_blind() { 120.0 } else { 300.0 },
             lod: 2,
             spread: 2, density: 2, sown: [2; 2], anew: false,
             quality: 3, streaming: false, ring: Vec::new(),
@@ -865,6 +866,11 @@ impl Flora {
         }
         let lod = self.lod.min(3) as usize;
         self.streaming = made == budget;
+        if gl::is_blind() {
+            // the trees stand in the way, and that is all they do
+            self.prepared = Some((p, [self.lod, self.quality, self.spread, self.density], self.reach));
+            return;
+        }
         let f = |v: f32| (v / PATCH).floor() as i32;
         let r = [3, 4, 5, 7, 10][self.spread.min(4) as usize];
         // Crossing a patch boundary exposes an entire strip at once. Spread

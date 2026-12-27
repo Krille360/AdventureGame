@@ -5,6 +5,11 @@ use crate::platform::Window;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::sync::OnceLock;
 
+static BLIND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Whether nobody will ever see what is made here.
+pub fn is_blind() -> bool {
+    BLIND.load(std::sync::atomic::Ordering::Relaxed)
+}
 macro_rules! functions {
     ($($f:ident: $n:literal fn($($p:ident: $a:ty),*) $(-> $r:ty)?;)*) => {
         struct Table { $($f: extern "system" fn($($a),*) $(-> $r)?),* }
@@ -15,6 +20,18 @@ macro_rules! functions {
             // Each pointer comes from the driver under the name of exactly this function.
             let _ = TABLE.set(unsafe { Table { $($f: std::mem::transmute::<*const c_void, extern "system" fn($($a),*) $(-> $r)?>($f)),* } });
             Ok(())
+        }
+        /// For a program that shows nothing: every function is there, and none of them does anything. Whoever makes
+        /// something large only to have it drawn asks `is_blind` first.
+        pub fn blind() {
+            let _ = TABLE.set(Table { $($f: {
+                extern "system" fn nothing($(_: $a),*) $(-> $r)? {
+                    // a number or an address, and nought is good for both
+                    unsafe { std::mem::zeroed() }
+                }
+                nothing
+            }),* });
+            BLIND.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         $(#[inline] #[allow(clippy::too_many_arguments)] pub fn $f($($p: $a),*) $(-> $r)? { (TABLE.get().expect("gl::load").$f)($($p),*) })*
     };

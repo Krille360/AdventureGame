@@ -250,3 +250,34 @@ pub fn zoo(args: &[String]) {
     shot(&args[1], sw, sh);
     w.swap();
 }
+/// --blind x z secs: the world without anybody looking at it, to see what it costs.
+pub fn blind(args: &[String]) {
+    gl::blind();
+    let n: Vec<f32> = args[1..].iter().map(|a| a.parse().unwrap()).collect();
+    let kb = || std::fs::read_to_string("/proc/self/status").unwrap_or_default().lines().find(|l| l.starts_with("VmRSS")).map_or(String::new(), |l| l[6..].trim().into());
+    let t = std::time::Instant::now();
+    eprintln!("at first {}", kb());
+    let fonts = crate::ui::fonts();
+    eprintln!("fonts {:?}, {}", t.elapsed(), kb());
+    let world = crate::play::World::new(&fonts[2], &fonts[0], &mut |_| {});
+    eprintln!("world {:?}, {}", t.elapsed(), kb());
+    eprintln!("{}", world.solids.weigh());
+    let assets = std::rc::Rc::new(crate::play::assets::Assets::new());
+    eprintln!("assets {:?}, {}", t.elapsed(), kb());
+    let mut p = crate::play::Play::new(crate::save::Save::fresh("Nobody", "swordsman", "human"), world, assets);
+    eprintln!("play {:?}, {}", t.elapsed(), kb());
+    p.place(0, n[0], n[1]);
+    p.arrive();
+    p.god = true;
+    eprintln!("arrived {:?}, {}", t.elapsed(), kb());
+    for k in 0..(n[2] / 5.0).ceil() as usize {
+        let (t, mut worst) = (std::time::Instant::now(), 0.0f32);
+        for _ in 0..150 {
+            let t = std::time::Instant::now();
+            p.update(1.0 / 30.0);
+            (p.out.clear(), p.cries.clear());
+            worst = worst.max(t.elapsed().as_secs_f32() * 1e3);
+        }
+        eprintln!("{:>3} s: {:.2} ms each, the worst {worst:.1}, {} folk, {} foes, {}", (k + 1) * 5, t.elapsed().as_secs_f32() * 1e3 / 150.0, p.folk.len(), p.foes.len(), kb());
+    }
+}

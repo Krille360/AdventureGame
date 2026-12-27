@@ -211,8 +211,16 @@ fn city(x: f64, z: f64) -> f64 {
 /// Roads are dug and banked: they climb evenly instead of taking every bump, and most of all where they go up to a
 /// town. Heights of the roadway, laid out in squares round about the roads.
 struct Grade {
-    /// How high the roadway is, and how far away.
-    at: std::collections::HashMap<(i32, i32), [f32; 2]>,
+    /// How high the roadway is, and how far away, both in half centimetres. Kept in blocks, as most of the land has none.
+    at: std::collections::HashMap<(i32, i32), Box<[[i16; 2]; BLOCK * BLOCK]>>,
+}
+const BLOCK: usize = 16;
+impl Grade {
+    fn get(&self, i: i32, j: i32) -> Option<[f64; 2]> {
+        let n = BLOCK as i32;
+        let v = self.at.get(&(i.div_euclid(n), j.div_euclid(n)))?[(j.rem_euclid(n) * n + i.rem_euclid(n)) as usize];
+        (v[1] != i16::MAX).then_some([v[0] as f64 / 200.0, v[1] as f64 / 200.0])
+    }
 }
 /// Between the points where the height of a roadway is worked out, and how far from the road it is known.
 const STEP: f64 = 2.0;
@@ -282,7 +290,13 @@ fn grade() -> &'static Grade {
                 }
             }
         }
-        Grade { at: sum.into_iter().map(|(k, s)| (k, [(s[0] / s[1]) as f32, s[2].sqrt() as f32])).collect() }
+        let mut g = Grade { at: Default::default() };
+        let n = BLOCK as i32;
+        for ((i, j), s) in sum {
+            let b = g.at.entry((i.div_euclid(n), j.div_euclid(n))).or_insert_with(|| Box::new([[0, i16::MAX]; BLOCK * BLOCK]));
+            b[(j.rem_euclid(n) * n + i.rem_euclid(n)) as usize] = [(s[0] / s[1] * 200.0).round() as i16, (s[2].sqrt() * 200.0).round() as i16];
+        }
+        g
     })
 }
 /// The ground itself, without floors and stairs.
@@ -295,7 +309,7 @@ pub fn soil64(x: f64, z: f64) -> f64 {
     let (i, j) = (u.floor(), v.floor());
     let (a, b) = (u - i, v - j);
     let g = grade();
-    let f = |di: i32, dj: i32| g.at.get(&(i as i32 + di, j as i32 + dj)).map(|v| [v[0] as f64, v[1] as f64]);
+    let f = |di: i32, dj: i32| g.get(i as i32 + di, j as i32 + dj);
     let (Some(q), Some(r), Some(s), Some(t)) = (f(0, 0), f(1, 0), f(0, 1), f(1, 1)) else { return h };
     let mid = |k: usize| (q[k] * (1.0 - a) + r[k] * a) * (1.0 - b) + (s[k] * (1.0 - a) + t[k] * a) * b;
     let (way, d) = (mid(0) - h, mid(1));
@@ -497,6 +511,11 @@ pub struct Solids {
     first: std::collections::HashMap<(i32, i32), Vec<Block>>,
 }
 impl Solids {
+    /// How much is written down here: squares and things in them.
+    pub fn weigh(&self) -> String {
+        let f = |m: &std::collections::HashMap<(i32, i32), Vec<Block>>| (m.len(), m.values().map(|v| v.capacity()).sum::<usize>());
+        format!("blocks {:?}, first {:?}, decks {}, slabs {:?}, kerbs {:?}", f(&self.blocks), f(&self.first), self.decks.len(), (self.slabs.len(), self.slabs.values().map(|v| v.len()).sum::<usize>()), (self.kerbs.len(), self.kerbs.values().map(|v| v.len()).sum::<usize>()))
+    }
     /// What was built, by itself, for whoever draws the map in the background.
     pub fn plan(&self) -> Solids {
         Solids { kerbs: self.kerbs.clone(), blocks: self.first.clone(), slabs: self.slabs.clone(), first: self.first.clone(), decks: Default::default() }

@@ -182,7 +182,8 @@ impl Ground {
         let (jobs, take) = channel::<Job>();
         let (give, done) = channel();
         let take = std::sync::Arc::new(std::sync::Mutex::new(take));
-        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 5) - 1).max(1) {
+        let hands = if gl::is_blind() { 0 } else { std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 5) - 1).max(1) };
+        for _ in 0..hands {
             let (take, give) = (take.clone(), give.clone());
             std::thread::spawn(move || loop {
                 let job = take.lock().unwrap().recv();
@@ -196,6 +197,9 @@ impl Ground {
     }
     /// Asks for what is missing and takes in what is ready. Gives how much of it is done.
     pub fn update(&mut self, p: Vec3, wait: bool) -> f32 {
+        if gl::is_blind() {
+            return 1.0;
+        }
         let (ci, cj) = ((p.x / SIZE).floor() as i32, (p.z / SIZE).floor() as i32);
         let f = self.far;
         if self.requested != Some((ci, cj, f, self.quality)) {

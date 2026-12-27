@@ -32,13 +32,14 @@ impl Studio {
     }
 
     pub fn current(&self, cast: &Cast) -> bool {
-        cast.face.w == 3 * PORTRAITS[self.hero.get() as usize].1 as u32
+        gl::is_blind() || cast.face.w == 3 * PORTRAITS[self.hero.get() as usize].1 as u32
     }
 
     fn new() -> Studio {
         let queue: Queue = Default::default();
         let (give, made) = sync_channel(2);
-        for _ in 0..std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 4) - 1 {
+        let hands = if gl::is_blind() { 0 } else { std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(2, 4) - 1 };
+        for _ in 0..hands {
             let (queue, give) = (queue.clone(), give.clone());
             std::thread::spawn(move || loop {
                 let mut q = queue.0.lock().unwrap();
@@ -66,6 +67,11 @@ impl Studio {
         if let Some(c) = self.done.borrow_mut().iter_mut().find(|c| c.0.asked == *l && (c.2 == care || care < 2 && c.2 > care)) {
             c.1 = self.time.get();
             return Some(c.0.clone());
+        }
+        if gl::is_blind() {
+            let c = Rc::new(Draft::bare(*l));
+            self.done.borrow_mut().push((c.clone(), self.time.get(), 5));
+            return Some(c);
         }
         let mut a = self.asked.borrow_mut();
         if !a.iter().any(|q| q.1 == *l) {

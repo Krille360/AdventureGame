@@ -255,6 +255,14 @@ impl Draft {
         let pixels = self.paint(face_px);
         self.upload(&pixels, face_px)
     }
+    /// Somebody who can move and is never seen: bones without a body.
+    pub fn bare(look: Look) -> Cast {
+        let nothing = || Model { verts: Vec::new(), idx: Vec::new() };
+        let whole = look.whole();
+        let mut c = Draft { look: whole, asked: look, model: nothing(), medium: None, low: nothing(), strands: Vec::new() }.upload(&[], 0);
+        c.worn.clear();
+        c
+    }
     pub fn upload(self, pixels: &[u8], face_px: usize) -> Cast {
         let body = Body::new(self.look.build);
         let rig = Rig::new(body.at);
@@ -362,7 +370,7 @@ fn reach(pose:&mut [Quat;LOOSE], arm:usize, chest:Quat, lengths:[f32;2], target:
 impl Person {
     pub fn new(cast: std::rc::Rc<Cast>, stance: Stance, seed: f32) -> Person {
         let l = &cast.look;
-        let drapes = dress(&cast.body, l).drapes;
+        let drapes = if gl::is_blind() { Vec::new() } else { dress(&cast.body, l).drapes };
         let head = cast.rig.inv[HEAD];
         let strands = (!cast.strands.is_empty()).then(|| Strands::new(&cast.strands, &head));
         let loose = vec![Mat4::ID; cast.strands.len() * hair::LINKS];
@@ -415,6 +423,11 @@ impl Person {
         let rig = &self.cast.rig;
         let root = place * turn;
         let mut m = rig.solve(&pose, shift, root);
+        if gl::is_blind() {
+            // where the hands are is enough for what they throw
+            self.m = m;
+            return;
+        }
         let calm = 1.0 - (-15.0 * dt).exp();
         let before = pose;
         // Keep the elbows and free wrists outside the torso capsule. Rotate

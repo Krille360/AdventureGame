@@ -337,7 +337,8 @@ pub struct Pending {
 }
 impl Pending {
     pub fn new(data: (Vec<Vert>, Vec<u32>)) -> Self {
-        Self { count: data.1.len(), data: std::cell::RefCell::new(Some(Plan::Ready(data.0, data.1))), mesh: Default::default() }
+        let count = data.1.len();
+        Self { count, data: std::cell::RefCell::new((!gl::is_blind()).then(|| Plan::Ready(data.0, data.1))), mesh: Default::default() }
     }
     pub fn later(f: impl FnOnce() -> Builder + Send + 'static) -> Self {
         Self { count: 0, data: std::cell::RefCell::new(Some(Plan::Later(Box::new(f)))), mesh: Default::default() }

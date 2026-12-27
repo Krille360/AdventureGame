@@ -825,11 +825,16 @@ impl Built {
         laid.extend(frontier::build(&mut solids,&mut signs,&mut lamps,&mut spots));
         laid.extend(yards::build(&mut solids, &mut signs, &mut lamps));
         tell(0.14);
-        let mut still = pieces(heap, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
-        still.extend(laid);
         for (k, x, y, z) in [("guild.board", -19.2, 0.0, 51.38), ("throne.leon", 5.4, 0.0, -143.0)] {
             spots.insert(k.to_string(), Spot { pos: v3(x, y, z), yaw: 0.0, r: 0.0 });
         }
+        if gl::is_blind() {
+            // where everything stands is all that matters when nobody looks
+            let nothing = || Builder::new().upload();
+            return Built { still: Vec::new(), solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails: nothing(), beam, ray: nothing(), basins, pools: Vec::new(), signs: Vec::new(), paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new() };
+        }
+        let mut still = pieces(heap, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
+        still.extend(laid);
         assert!(f.done(), "the world does not add up");
         still.extend(stills(cells));
         still.extend(cloth.into_values().map(|b| Still::new(b, 330.0, true)));
