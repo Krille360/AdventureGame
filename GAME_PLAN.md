@@ -221,6 +221,13 @@ Spelet ska stödja multithreading och utnyttja flera CPU-kärnor. Rendering ska 
 - Profilera befintlig trådanvändning, CPU-belastning per kärna, väntetider och bildtider före och efter förändringar. Koppla diagnostiken till avsnitt 36 och 38 och verifiera särskilt jämn rörelse vid löpning och i områden med många NPC:er.
 Målet är stabilare bildtider, bättre respons och effektivare användning av tillgängliga CPU-kärnor. Exakt trådfördelning och antal workers bestäms efter profilering och genomgång av motorns begränsningar. Multithreading ersätter inte separat GPU-optimering.
 
+
+## 45. Kodrevision och sanering av teknisk skuld
+Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponenter. Inventera föråldrad och oanvänd kod, gamla implementationer, duplicerad logik, övergivna experiment, oanvända resurser och shaders, inaktuella konfigurationer, beroenden och kvarlämnade byggartefakter. Kontrollera referenser och dynamisk användning innan något tas bort; bevara funktionalitet, sparade data och nödvändig kompatibilitet. Rensa stegvis i avgränsade commits med byggkontroller och regressionstester. Dokumentera kvarvarande teknisk skuld och mät relevanta prestandaeffekter.
+
+## 46. Migrering från OpenGL till Vulkan
+Det långsiktiga målet är att ersätta OpenGL med Vulkan som spelets grafik-API. Inventera nuvarande renderingsarkitektur, shaders, resurs- och minneshantering, beroenden och plattformsstöd. Planera en stegvis migrering med verifierbar visuell och funktionell paritet, inklusive Character Designer, vegetation, skuggor, UI och samtliga visningslägen. Utvärdera parallell inspelning av command buffers i samordning med avsnitt 44, explicit synkronisering, pipeline-cache och effektiv GPU-minneshantering. Använd Vulkan validation layers under utveckling och koppla grafikdiagnostiken till avsnitt 38. Jämför FPS, bildtider, CPU- och GPU-belastning samt VRAM före och efter på bland annat RTX 3060 12 GB. Behåll en fungerande referens under övergången tills Vulkan är stabilt; exakt migreringsordning och eventuell övergångsperiod bestäms efter teknisk genomgång. Vulkan är ett arkitekturmål, inte en garanti för högre FPS.
+
 ---
 
 ## Slutlig vision
