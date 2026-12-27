@@ -573,6 +573,16 @@ void main(){
       n=dent(n,.0045*b+.0016*f*mid+.0007*d*big,close*(own?1.:.45));
     }
   }
+  if(vMat==1. && range<11.){
+    // the navel, in metres from its middle: a pit with a soft edge, darkest under the fold at the top
+    vec2 q=(vUv+5.)*.25/vec2(.0052,.0080);
+    if(dot(q,q)<16.){
+      float close=1.-smoothstep(6.,11.,range), r=length(q);
+      float pit=exp(-r*r*1.15), under=smoothstep(1.55,.20,length((q-vec2(0.,.16))*vec2(.92,1.)));
+      n=dent(n,-.0034*pit+.0009*exp(-(r-1.5)*(r-1.5)*3.),close);
+      c*=mix(vec3(1.),vec3(.60,.46,.41),close*under*(.72+.28*clamp(q.y,-1.,1.)));
+    }
+  }
   if(vMat==1. && range<12.){
     vec2 uv=vec2(vLocal.x+.48*vLocal.z,vLocal.y-.27*vLocal.z);
     float fade=(1.-smoothstep(4.,12.,range))*visible(uv*83.);
@@ -695,6 +705,8 @@ void main(){
     float facing=clamp(dot(n,v),0.,1.);
     vec3 fill=mix(vec3(.81,.65,.71),vec3(1.,.98,.97),.25+.46*key+.29*up);
     fill+=vec3(.09,.01,-.015)*turn*(1.-turn)*4.;
+    // muscles show because one side of each looks more towards the light than the other
+    fill*=mix(.835+.205*smoothstep(-.05,.95,ndl),1.,paint);
     fill=mix(fill,vec3(1.),.58*paint);
     vec3 tone=mix(.75*amb+.07,fill,day);
     tone+=uSunCol*(.15*sh+.035*up);

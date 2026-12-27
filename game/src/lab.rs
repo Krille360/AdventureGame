@@ -126,6 +126,7 @@ pub fn run(args: &[String]) {
     let (eye, to, fov) = match view.as_str() {
         "face" => (v3(num("x", 0.), b.skull.y * k, 3.2), v3(num("x", 0.), (b.skull.y - num("at", 0.02)) * k, 0.), num("fov", 0.18)),
         "bust" => (v3(0., (b.skull.y - 0.02) * k, 3.2), v3(0., (b.skull.y - 0.12) * k, 0.), 0.30),
+        "belly" => (v3(0., (b.at.hip.y + 0.26) * k, 3.2), v3(0., (b.at.hip.y + 0.22) * k, 0.), num("fov", 0.18)),
         "legs" => (v3(0., 0.8 * k, 3.6), v3(0., 0.62 * k, 0.), 0.36),
         _ => (v3(0., 1.15, 6.), v3(0., 0.92, 0.), num("fov", 0.36)),
     };

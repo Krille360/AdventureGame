@@ -413,27 +413,17 @@ impl Body {
                 e
             };
             o = melt(o, e, g.soft * lerp(0.78, 1.22, ease(-r * 0.65, r * 0.55, q.y)) + snug * 1.15);
-            if snug < 0.01 && self.bulk > 0.7 {
-                // a hard belly on those who have earned one
-                let front = ease(0.03, 0.06, p.z) * (self.bulk - 0.7);
-                o += 0.0034 * front * bump(p.x, 0.0, 0.009) * ease(0.02, 0.08, y) * ease(0.31, 0.27, y);
-                for k in [0.17, 0.225, 0.28] {
-                    o += 0.0022 * front * bump(y, k, 0.009) * ease(0.052, 0.036, p.x);
-                }
-            }
         } else {
             let (c, r) = self.bust;
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
             o = melt(o, egg(p, c, v3(r, r * 0.66, r * 0.72)), 0.03 + snug);
             if snug < 0.01 {
-                // the middle line and the abdomen
-                let m = self.bulk;
-                let front = ease(0.03, 0.07, p.z) * m;
-                o += 0.0050 * front * (bump(p.x, 0.0, 0.010) * ease(0.02, 0.08, y) * ease(0.44, 0.40, y) + bump(p.x, 0.062 + (y - 0.1) * 0.1, 0.012) * 0.7 * ease(0.04, 0.1, y) * ease(0.32, 0.26, y));
-                for k in [0.17, 0.23, 0.29] {
-                    o += 0.0032 * front * bump(y, k, 0.009) * ease(0.062, 0.045, p.x);
-                }
+                // the line between the two halves of the chest
+                o += 0.0050 * ease(0.03, 0.07, p.z) * self.bulk * bump(p.x, 0.0, 0.010) * ease(0.30, 0.35, y) * ease(0.44, 0.40, y);
             }
+        }
+        if snug < 0.01 && p.z > 0.0 {
+            o -= self.belly(p.x, y, w) * ease(0.02, 0.06, p.z);
         }
         // shoulders slope from the neck, and the back has its blades and spine
         let a = self.at.shoulder;
@@ -446,10 +436,39 @@ impl Body {
             o = melt(o, rod(v3(0.014, v - 0.010, 0.050), v3(a.x - 0.030, a.y + 0.034, 0.022), 0.0055, 0.006).dist(p), 0.016);
             o += 0.0045 * bump(p.x, 0.0, 0.009) * bump(p.y, v - 0.004, 0.010) * ease(0.02, 0.04, p.z);
         }
-        if self.b.female && snug < 0.01 {
-            o = cut(o, -egg(p, v3(0., self.at.hip.y + 0.128, 0.090), v3(0.0052, 0.0085, 0.014)), 0.006);
+        if snug < 0.01 {
+            // the hollow of the navel. Its edge and the shade in it are drawn point by point: see `scene.frag`
+            let y = self.navel();
+            let deep = self.trunk.at(y)[1];
+            o = cut(o, -egg(p, v3(0., self.at.hip.y + y, deep + 0.001), v3(0.0050, 0.0080, 0.0125)), 0.007);
         }
         o
+    }
+    /// How high over the hips the navel sits.
+    pub fn navel(&self) -> f32 {
+        if self.b.female { 0.128 } else { 0.136 }
+    }
+    /// How far the muscles of the belly stand out, in metres: two columns of cushions with a seam down the middle, and the
+    /// slanting ones that hold the waist beside them. Each is round all over, so that light finds a way across it. On most
+    /// people there is only a hint of them.
+    fn belly(&self, x: f32, y: f32, w: f32) -> f32 {
+        let m = self.bulk;
+        let (hard, k) = if self.b.female { (0.0014 * ease(0.2, 0.7, m) + 0.0046 * ease(0.65, 1.5, m), 1.0) } else { (0.0026 * ease(0.15, 0.5, m) + 0.0074 * ease(0.4, 1.4, m), 1.07) };
+        if hard < 1e-4 || !(0.0..0.40).contains(&y) {
+            return 0.0;
+        }
+        let y = y / k;
+        // broadest under the ribs, and narrower on the way down
+        let half = w * (0.30 + 0.09 * ease(0.03, 0.30, y));
+        // the seams across lie a little lower towards the sides, and none of the cushions has corners
+        let u = (x - half * 0.5) / (half * 0.5);
+        let v = y + 0.007 * (x / half).min(1.2);
+        let cushion = |a: f32, b: f32| (1.0 - (u.abs().powf(2.3) + ((v - (a + b) * 0.5) / ((b - a) * 0.5)).abs().powf(2.3)) * 0.92).max(0.0).powf(1.25);
+        let rows = 0.55 * cushion(0.022, 0.121) + cushion(0.139, 0.194) + cushion(0.196, 0.252) + 0.85 * cushion(0.254, 0.316);
+        // from the ribs forward and down to the hips, with a furrow above the hip on whoever is really strong
+        let side = 0.85 * bump(x, w * (0.70 - 0.55 * (y - 0.16)), w * 0.24) * ease(0.05, 0.11, y) * ease(0.31, 0.22, y);
+        let furrow = 0.6 * bump(x, w * (0.30 + 3.2 * (y - 0.03)), 0.016) * ease(0.02, 0.045, y) * ease(0.115, 0.085, y);
+        hard * (rows + side - furrow)
     }
     fn collar(&self) -> f32 {
         self.at.neck - 0.028
@@ -903,6 +922,22 @@ mod tests {
             assert!(low.0 < usual.0 - 0.003 && high.0 > usual.0 + 0.003, "{low:?} {usual:?} {high:?}");
             assert!((low.1 - high.1).abs() < 0.0015, "{low:?} {high:?}");
             assert!(front(1.0, 0.5).1 > front(0.0, 0.5).1 + 0.003);
+        }
+    }
+    #[test]
+    fn a_belly_has_muscles_that_stand_out_and_a_navel_that_goes_in() {
+        let out = |b: &Body, x: f32, y: f32| (0..400).map(|i| 0.03 + i as f32 * 0.0005).find(|z| b.skin(v3(x, b.at.hip.y + y, *z), 0.0) > 0.0).unwrap();
+        for female in [true, false] {
+            let body = |muscle| Body::new(Build { female, muscle, ..Default::default() });
+            let k = if female { 1.0 } else { 1.07 };
+            // from the seam between two cushions up on to one of them
+            let rise = |b: &Body| out(b, 0.022, 0.224 * k) - (out(b, 0.0, 0.224 * k) + out(b, 0.022, 0.1945 * k)) * 0.5;
+            let (weak, strong) = (body(0.0), body(1.0));
+            assert!(rise(&strong) > rise(&weak) + if female { 0.0025 } else { 0.0045 }, "{female}: {} and {}", rise(&weak), rise(&strong));
+            for b in [weak, strong] {
+                let y = b.navel();
+                assert!(out(&b, 0.0, y) < out(&b, 0.016, y) - 0.004, "{female}: nothing goes in at the navel");
+            }
         }
     }
     #[test]

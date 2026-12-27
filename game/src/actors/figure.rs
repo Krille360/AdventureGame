@@ -56,7 +56,7 @@ impl Model {
     pub fn thin(&self, size: f32) -> Model {
         let mut at: std::collections::HashMap<(i16, i16, i16, u8, u8, bool, bool), u32> = Default::default();
         let mut o = Model::default();
-        let mut sum: Vec<(Vec3, Vec3, f32)> = Vec::new();
+        let mut sum: Vec<(Vec3, Vec3, f32, [f32; 2])> = Vec::new();
         let map: Vec<u32> = self.verts.iter().map(|v| {
             // Keep fingers, ears and face from collapsing into a single cell.
             let fine = v.v.colour[3] == mat::SKIN || v.v.colour[3] == 28;
@@ -66,19 +66,23 @@ impl Model {
             let n = v.v.normal;
             let i = *at.entry((k(p.x), k(p.y), k(p.z), n[3] as u8, v.v.colour[3], v.uv[0] >= 0.0, grid < size)).or_insert_with(|| {
                 o.verts.push(*v);
-                sum.push((Vec3::ZERO, Vec3::ZERO, 0.0));
+                sum.push((Vec3::ZERO, Vec3::ZERO, 0.0, [0.0; 2]));
                 o.verts.len() as u32 - 1
             });
             let s = &mut sum[i as usize];
             s.0 += p;
             s.1 += v3(n[0] as f32, n[1] as f32, n[2] as f32);
             s.2 += 1.0;
+            s.3 = [s.3[0] + v.uv[0], s.3[1] + v.uv[1]];
             i
         }).collect();
-        for (v, (p, n, c)) in o.verts.iter_mut().zip(&sum) {
+        for (v, (p, n, c, uv)) in o.verts.iter_mut().zip(&sum) {
             // a place in the face picture belongs to a point, so that one stays where it was
             if v.uv[0] < 0.0 {
                 v.v.pos = *p * (1.0 / c);
+                if v.v.colour[3] == mat::SKIN {
+                    v.uv = uv.map(|u| u / c);
+                }
             }
             v.v.normal = pack(n.norm(), v.v.normal[3] as u8);
         }
@@ -95,6 +99,11 @@ impl Model {
     }
 }
 pub const NO_FACE: [f32; 2] = [-9.0, -9.0];
+/// Where a point of the body lies as seen from the navel, for whoever draws that. It never comes near a place in the face,
+/// and the back is as far away as can be.
+fn from_navel(q: Vec3) -> [f32; 2] {
+    [-5.0 + q.x * 4.0, -5.0 + q.y * 4.0 + (0.03 - q.z).max(0.0) * 60.0]
+}
 
 /// One layer of clothing: how far out from the body, and where it ends.
 pub struct Garment {
@@ -300,7 +309,8 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
         eprintln!("body {} head {} hand {} clothes {:?}", bs.idx.len() / 3, hs.idx.len() / 3, fs.idx.len() / 3, ws.iter().map(|w| w.idx.len() / 3).collect::<Vec<_>>());
     }
     let mut m = Model::default();
-    m.add(bs, hands, |p, n| vert_(p, n, tint(p, n), skin_mat, 1, NO_FACE));
+    let navel = v3(0., at.hip.y + b.navel(), 0.);
+    m.add(bs, hands, |p, n| vert_(p, n, tint(p, n), skin_mat, 1, from_navel(p - navel)));
     m.prune(0, hands, |p| {
         let s = b.spot(p);
         wear.iter().any(|g| !g.trim && (g.edge)(&s) < -0.022)
