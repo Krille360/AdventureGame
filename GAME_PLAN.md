@@ -162,6 +162,15 @@ Butiker och försäljare ska endast erbjuda varor som hör till deras verksamhet
 Antalet äventyrar-NPC:er ska initialt utökas från de få fasta karaktärerna (i nuläget tre på samma plats) och på sikt ersättas av ett dynamiskt system. Som en vidareutveckling av avsnitt 2, 9 och 11 ska NPC:er kunna bilda familjer, skaffa bostäder och få barn. Barn ska inte visas som karaktärer i spelvärlden, men ska kunna växa upp över simulerad tid och tillkomma som nya vuxna NPC:er. Befolkningstillväxt ska kunna skapa behov av nya bostäder som NPC:erna bygger.
 Vissa nya vuxna NPC:er ska kunna bli äventyrare med individuella namn, klass, medfödda abilities och förmågor enligt samma grundprinciper som för spelarkaraktärer. De ska kunna ge sig ut i världen som självständiga äventyrare. NPC:ernas folk, ursprung och uppväxt ska vara förenliga med platsens befolkning och lore, exempelvis alver som växer upp i alvernas samhällen, inte slumpmässigt blandade folk på olämpliga platser. Servern ska ansvara för simuleringen. Exakta tillväxttakter, klassval och populationsregler beslutas senare.
 
+## 36. Övergripande prestandaoptimering och GPU-belastning
+Spelet upplevs som trögt och har enligt rapport från speltest nått 100 % GPU-belastning på ett NVIDIA GeForce RTX 3060 med 12 GB VRAM. Detta är en rapporterad observation, inte en verifierad benchmark. Hög GPU-belastning i sig behöver inte vara ett fel, men låg eller ojämn bildfrekvens och onödigt resursarbete ska utredas.
+
+- Mät FPS, bildtider, CPU- och GPU-tid samt faktisk VRAM-användning vid dokumenterade upplösningar, grafikinställningar och representativa spelscener.
+- Profilera renderingskostnader för vegetation, skuggor, belysning, modeller, partiklar och efterbearbetning. Identifiera flaskhalsar innan ändringar görs.
+- Se över frustum culling, LOD enligt avsnitt 33, instancing, batching, draw calls och onödiga renderingar. Utvärdera även textur- och minneshantering.
+- Utvärdera justerbara grafikinställningar, FPS-begränsning och VSync så att spelet inte behöver rendera fler bildrutor än önskat.
+- Jämför före och efter varje större optimering. Målet är högre och jämnare FPS, lägre onödig GPU-belastning och bibehållen visuell kvalitet utan synlig pop-in. Konkreta FPS-mål och prestandabudgetar fastställs efter baslinjemätning.
+
 ---
 
 ## Slutlig vision
