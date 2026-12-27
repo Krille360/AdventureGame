@@ -1,7 +1,7 @@
 //! A workbench for looking at figures from all sides. Run with --lab.
 
 use crate::actors::{anim::*, body::*, clips, hair, outfit::*, person::*};
-use ink::{gl, mesh::*, platform::*, render::*, *};
+use ink::{gl, mesh::*, render::*, *};
 use std::rc::Rc;
 
 pub fn shot(path: &str, w: u32, h: u32) {
@@ -14,8 +14,7 @@ pub fn shot(path: &str, w: u32, h: u32) {
 pub fn run(args: &[String]) {
     let get = |k: &str| args.iter().find_map(|a| a.strip_prefix(k)?.strip_prefix('=').map(str::to_string));
     let num = |k: &str, d: f32| get(k).and_then(|v| v.parse().ok()).unwrap_or(d);
-    let mut w = Window::open("Eldoria", crate::ICON, 1280, 720).unwrap();
-    gl::load(&w).unwrap();
+    let mut w = crate::app::window(1280, 720);
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);
     let view = get("view").unwrap_or("body".into());
@@ -136,8 +135,7 @@ pub fn run(args: &[String]) {
 pub fn view(args: &[String]) {
     use crate::world::*;
     let n: Vec<f32> = args[2..].iter().map(|a| a.parse().unwrap()).collect();
-    let mut w = Window::open("Eldoria", crate::ICON, 1280, 720).unwrap();
-    gl::load(&w).unwrap();
+    let mut w = crate::app::window(1280, 720);
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);
     let t = std::time::Instant::now();
@@ -170,8 +168,7 @@ pub fn view(args: &[String]) {
 /// --map file x z metres …: pieces of the map beside the ground as it looks from straight above.
 pub fn map(args: &[String]) {
     use crate::world::*;
-    let mut w = Window::open("Eldoria", crate::ICON, 700, 700).unwrap();
-    gl::load(&w).unwrap();
+    let mut w = crate::app::window(700, 700);
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);
     let fonts = crate::ui::fonts();
@@ -216,8 +213,7 @@ pub fn map(args: &[String]) {
 /// --zoo file: every creature that came over from the first game, side by side.
 pub fn zoo(args: &[String]) {
     use crate::actors::{anim::*, models::*};
-    let mut w = Window::open("Eldoria", crate::ICON, 1280, 720).unwrap();
-    gl::load(&w).unwrap();
+    let mut w = crate::app::window(1280, 720);
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);
     let models = Models::load();

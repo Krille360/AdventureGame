@@ -30,6 +30,8 @@ pub(super) struct Settings {
     pub fps: u8,
     pub vsync: bool,
     pub ink: f32,
+    /// What the game draws with from the next time it starts: OpenGL or Vulkan.
+    pub api: u8,
     /// A window, the whole screen without a frame, or the screen to itself: see `Show`.
     pub show: u8,
     /// How the window lies on the desktop when it does not cover the screen.
@@ -47,7 +49,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.8, music: 0.6, effects: 1., interface: 1.,
-            fine: 0.5, adaptive: 0, floor: 2, limit: 0, fps: 0, vsync: false, ink: 0.5, show: 2, frame: Frame { size: (1600, 900), at: None, max: false },
+            fine: 0.5, adaptive: 0, floor: 2, limit: 0, fps: 0, vsync: false, ink: 0.5, api: 0, show: 2, frame: Frame { size: (1600, 900), at: None, max: false },
             graphics: Graphics::default(), picture: Picture::default(), lens: LENS[1], shake: 1., rush: true,
             sensitivity: None, invert: false, bindings: Bindings::default(),
         }
@@ -94,6 +96,7 @@ impl Settings {
                 "floor" => s.floor = quality,
                 "limit" => s.limit = LIMITS.into_iter().find(|l| *l as f32 == v).unwrap_or(0),
                 "show" => s.show = up_to(2.),
+                "api" => s.api = up_to(1.),
                 // when there were only two ways
                 "full" => s.show = if unit > 0.5 { 2 } else { 0 },
                 "invert" => s.invert = unit > 0.5,
@@ -145,9 +148,9 @@ impl Settings {
     pub(super) fn text(&self) -> String {
         let (g, p) = (self.graphics, self.picture);
         let mut out = format!(concat!(
-            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nvsync {}\nink {}\nshow {}\ninvert {}\n",
+            "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nvsync {}\nink {}\nshow {}\napi {}\ninvert {}\n",
             "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\ncontact {}\nbloom {}\n"),
-            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.vsync as u8, self.ink, self.show, self.invert as u8,
+            self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.vsync as u8, self.ink, self.show, self.api, self.invert as u8,
             g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion, g.contact, g.bloom);
         // these have to come after those they were once a part of. See `parse`
         out += &format!("people {}\ntrees {}\ngrass {}\ndensity {}\nview {}\nshadow_map {}\nshadow_far {}\nweather {}\nshafts {}\nmirrors {}\n",
@@ -362,6 +365,7 @@ impl App {
         match self.tab {
             0 => {
                 f.pick("Window", ["F11 changes to the whole screen and back at any time.", "Covers the screen, and other windows can lie on top of it. F11 changes at any time.", "Has the screen to itself, which is the quickest. F11 changes at any time."][s.show.min(2) as usize], &["Windowed", "Borderless", "Fullscreen"], &mut s.show);
+                f.pick("Graphics API", if s.api == gl::is_vulkan() as u8 { "What the game draws with. Vulkan is new here: if it cannot start, OpenGL is used instead." } else { "Changes the next time the game starts." }, &["OpenGL", "Vulkan"], &mut s.api);
                 if self.sync_available {
                     f.flag("VSync", "Waits for the screen, so that pictures never tear. The hands feel a little slower.", ["Off", "On"], &mut s.vsync);
                 } else {

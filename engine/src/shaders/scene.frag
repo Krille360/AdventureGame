@@ -250,8 +250,8 @@ void main(){
     }
     if(detail>0.){
       float grit=(noise(p*32.)-.5)*visible(p*32.);
-      float patch=noise(p*.92+9.)-.5;
-      c*=1.+detail*(.16*grit+.18*patch);
+      float spot=noise(p*.92+9.)-.5;
+      c*=1.+detail*(.16*grit+.18*spot);
       c=mix(c,c*vec3(.69,.78,.85),uWet*smoothstep(.46,.79,n2)*detail);
     }
     if(laid && at>.5){

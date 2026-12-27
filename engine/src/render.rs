@@ -5,6 +5,9 @@ use crate::math::*;
 use crate::mesh::{Inst, INSTANCE};
 
 const COMMON: &str = include_str!("shaders/common.glsl");
+const SCENE: &str = include_str!("shaders/scene.vert");
+/// What stands still, what has bones, and what there are many of.
+const KINDS: [&str; 3] = ["", "#define SKIN\n", "#define INST\n"];
 /// Quality is chosen once per view, including the character mirror and split screen.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Graphics {
@@ -361,11 +364,11 @@ fn seen(pl: &[[f32; 4]; 6], c: Vec3, r: f32) -> bool {
 }
 impl Renderer {
     pub fn new(w: u32, h: u32) -> Renderer {
-        let vs = include_str!("shaders/scene.vert");
-        let full = include_str!("shaders/full.vert");
-        let kinds = ["", "#define SKIN\n", "#define INST\n"];
         let [fixed, figure, crowd] = Self::surfaces(Graphics::default());
-        let dark = kinds.map(|d| Program::new("shadow", &format!("{d}{vs}"), include_str!("shaders/shadow.frag")));
+        let mut l = Self::others().into_iter().map(|(n, v, f)| Program::new(n, &v, &f));
+        let mut next = || l.next().unwrap();
+        let dark = [next(), next(), next()];
+        let [sky, water, sprite, mark, post, smooth] = std::array::from_fn(|_| next());
         let quad = [v3(-1., -1., 0.), v3(1., -1., 0.), v3(1., 1., 0.), v3(-1., 1., 0.)];
         let (scene, mid) = Self::targets(w, h);
         Renderer {
@@ -373,14 +376,14 @@ impl Renderer {
             figure,
             crowd,
             dark,
-            sky: Program::new("sky", full, &format!("{COMMON}{}", include_str!("shaders/sky.frag"))),
-            water: Program::new("water", &format!("#define SEA\n{vs}"), &format!("{COMMON}{}", include_str!("shaders/water.frag"))),
-            sprite: Program::new("sprite", include_str!("shaders/sprite.vert"), include_str!("shaders/sprite.frag")),
-            mark: Program::new("mark", include_str!("shaders/mark.vert"), &format!("{COMMON}{}", include_str!("shaders/mark.frag"))),
+            sky,
+            water,
+            sprite,
+            mark,
             marks: Mesh::new::<Mark>(&[], &[], &MARK),
             rune: runes(),
-            post: Program::new("post", full, &format!("{COMMON}{}", include_str!("shaders/post.frag"))),
-            smooth: Program::new("smooth", full, include_str!("shaders/smooth.frag")),
+            post,
+            smooth,
             graphics: Graphics::default(),
             picture: Picture::default(),
             visible: Default::default(),
@@ -400,10 +403,35 @@ impl Renderer {
     }
     /// The shaders for everything solid, with only what this level of quality needs in them. What is left out costs nothing.
     fn surfaces(g: Graphics) -> [Program; 3] {
-        let vs = include_str!("shaders/scene.vert");
-        let level = format!("const float uLighting={}., uSurfaces={}., uWater={}.;\n", g.lighting, g.surfaces, g.water);
-        let fs = format!("{COMMON}{level}{}", include_str!("shaders/scene.frag"));
-        ["", "#define SKIN\n", "#define INST\n"].map(|d| Program::new("scene", &format!("{d}{vs}"), &fs))
+        let fs = Self::surface(g);
+        KINDS.map(|d| Program::new("scene", &format!("{d}{SCENE}"), &fs))
+    }
+    fn surface(g: Graphics) -> String {
+        format!("{COMMON}const float uLighting={}., uSurfaces={}., uWater={}.;\n{}", g.lighting, g.surfaces, g.water, include_str!("shaders/scene.frag"))
+    }
+    /// All other shaders, each with what it is called and its two halves: the three that only leave a shadow, and then the
+    /// sky, the water, the sprites, the marks, and what is done to the finished picture.
+    fn others() -> Vec<(&'static str, String, String)> {
+        let full = include_str!("shaders/full.vert");
+        let lit = |f: &str| format!("{COMMON}{f}");
+        let mut l: Vec<_> = KINDS.iter().map(|d| ("shadow", format!("{d}{SCENE}"), include_str!("shaders/shadow.frag").to_string())).collect();
+        l.extend([
+            ("sky", full.into(), lit(include_str!("shaders/sky.frag"))),
+            ("water", format!("#define SEA\n{SCENE}"), lit(include_str!("shaders/water.frag"))),
+            ("sprite", include_str!("shaders/sprite.vert").into(), include_str!("shaders/sprite.frag").into()),
+            ("mark", include_str!("shaders/mark.vert").into(), lit(include_str!("shaders/mark.frag"))),
+            ("post", full.into(), lit(include_str!("shaders/post.frag"))),
+            ("smooth", full.into(), include_str!("shaders/smooth.frag").into()),
+        ]);
+        l
+    }
+    /// Every shader there is, for whoever translates them.
+    #[cfg(test)]
+    pub(crate) fn shaders() -> Vec<(&'static str, String, String)> {
+        let mut l: Vec<_> = KINDS.iter().map(|d| ("scene", format!("{d}{SCENE}"), Self::surface(Graphics::default()))).collect();
+        l.extend(Self::others());
+        l.push(("ui", crate::ui::SHADERS[0].into(), crate::ui::SHADERS[1].into()));
+        l
     }
     fn shadow_map(size: u32) -> Target {
         Target::new(vec![], Some(Texture::new(size, size, Kind::Depth, None, true, false).compare()))

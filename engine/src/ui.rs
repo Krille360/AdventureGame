@@ -11,6 +11,7 @@ use std::collections::HashMap;
 pub const HIGH: f32 = 900.0;
 const SIDE: u32 = 2048;
 
+pub(crate) const SHADERS: [&str; 2] = [include_str!("shaders/ui.vert"), include_str!("shaders/ui.frag")];
 #[derive(Clone, Copy)]
 #[repr(C)]
 struct V {
@@ -109,7 +110,7 @@ pub struct Ui {
 impl Ui {
     pub fn new(fonts: Vec<Font>) -> Ui {
         Ui {
-            prog: Program::new("ui", include_str!("shaders/ui.vert"), include_str!("shaders/ui.frag")),
+            prog: Program::new("ui", SHADERS[0], SHADERS[1]),
             mesh: Mesh::new::<V>(&[], &[], &[Attr::F32(0, 2), Attr::F32(1, 2), Attr::U8n(2, 4)]),
             fonts,
             sheet: Texture::new(SIDE, SIDE, Kind::Rgba8, None, true, false),

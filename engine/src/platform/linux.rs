@@ -68,6 +68,10 @@ table!(X11 {
     XFlush: fn(Dpy) -> c_int,
     XGetWindowProperty: fn(Dpy, Xid, Atom, c_long, c_long, c_int, Atom, *mut Atom, *mut c_int, *mut c_ulong, *mut c_ulong, *mut *mut c_void) -> c_int,
     XFree: fn(*mut c_void) -> c_int,
+    XDestroyWindow: fn(Dpy, Xid) -> c_int,
+    XCloseDisplay: fn(Dpy) -> c_int,
+    XDefaultVisual: fn(Dpy, c_int) -> *mut c_void,
+    XDefaultDepth: fn(Dpy, c_int) -> c_int,
     XQueryExtension: fn(Dpy, *const c_char, *mut c_int, *mut c_int, *mut c_int) -> c_int,
     XGetEventData: fn(Dpy, *mut XEvent) -> c_int,
     XFreeEventData: fn(Dpy, *mut XEvent),
@@ -122,6 +126,11 @@ impl XEvent {
 extern "C" {
     fn gethostname(name: *mut c_char, len: usize) -> c_int;
     fn setpriority(which: c_int, who: c_uint, nice: c_int) -> c_int;
+}
+/// Where Vulkan begins, if there is any: the one function that all the others are asked of.
+pub fn vulkan() -> Option<*const c_void> {
+    let p = Lib::open(&["libvulkan.so.1", "libvulkan.so"])?.sym("vkGetInstanceProcAddr");
+    (!p.is_null()).then_some(p.cast_const())
 }
 /// This thread, and those it starts, come after the others when there is not room for everybody.
 pub fn give_way() {
@@ -196,7 +205,8 @@ const MASK: c_long = 1 | 2 | 4 | 8 | 64 | (1 << 17) | (1 << 21); // keys, button
 
 pub struct Window {
     x: X11,
-    glx: Glx,
+    /// Only for OpenGL. Vulkan finds its own way to the window.
+    glx: Option<Glx>,
     dpy: Dpy,
     win: Xid,
     root: Xid,
@@ -211,11 +221,11 @@ pub struct Window {
 }
 
 impl Window {
-    /// The icon is one with many sizes, as Windows has them.
-    pub fn open(title: &str, icon: &[u8], w: u32, h: u32) -> Result<Window, String> {
+    /// The icon is one with many sizes, as Windows has them. A window for Vulkan is not one that OpenGL can draw in.
+    pub fn open(title: &str, icon: &[u8], w: u32, h: u32, vulkan: bool) -> Result<Window, String> {
         let xl = Lib::open(&["libX11.so.6", "libX11.so"]).ok_or("libX11 was not found. On Arch: pacman -S libx11")?;
-        let gl = Lib::open(&["libGL.so.1", "libGL.so"]).ok_or("libGL was not found. On Arch: pacman -S libglvnd mesa")?;
-        let (x, glx) = (X11::load(&xl)?, Glx::load(&gl)?);
+        let x = X11::load(&xl)?;
+        let glx = if vulkan { None } else { Some(Glx::load(&Lib::open(&["libGL.so.1", "libGL.so"]).ok_or("libGL was not found. On Arch: pacman -S libglvnd mesa")?)?) };
         unsafe {
             let dpy = (x.XOpenDisplay)(std::ptr::null());
             if dpy.is_null() {
@@ -224,19 +234,25 @@ impl Window {
             let screen = (x.XDefaultScreen)(dpy);
             let root = (x.XRootWindow)(dpy, screen);
             let (w, h) = super::fit(w, h, (x.XDisplayWidth)(dpy, screen), (x.XDisplayHeight)(dpy, screen));
-            // RGBA8, 24 bit depth, double buffered, true colour
-            let want = [0x8012, 1, 0x8010, 1, 0x8011, 1, 0x22, 0x8002, 8, 8, 9, 8, 10, 8, 12, 24, 5, 1, 0];
-            let mut n = 0;
-            let cfgs = (glx.glXChooseFBConfig)(dpy, screen, want.as_ptr(), &mut n);
-            if cfgs.is_null() || n < 1 {
-                return Err("no suitable OpenGL framebuffer".into());
-            }
-            let cfg = *cfgs;
-            let vis = &*(glx.glXGetVisualFromFBConfig)(dpy, cfg);
+            let mut cfg = null_mut();
+            let (visual, depth) = if let Some(glx) = &glx {
+                // RGBA8, 24 bit depth, double buffered, true colour
+                let want = [0x8012, 1, 0x8010, 1, 0x8011, 1, 0x22, 0x8002, 8, 8, 9, 8, 10, 8, 12, 24, 5, 1, 0];
+                let mut n = 0;
+                let cfgs = (glx.glXChooseFBConfig)(dpy, screen, want.as_ptr(), &mut n);
+                if cfgs.is_null() || n < 1 {
+                    return Err("no suitable OpenGL framebuffer".into());
+                }
+                cfg = *cfgs;
+                let v = &*(glx.glXGetVisualFromFBConfig)(dpy, cfg);
+                (v.visual, v.depth)
+            } else {
+                ((x.XDefaultVisual)(dpy, screen), (x.XDefaultDepth)(dpy, screen))
+            };
             let mut a: Attrs = std::mem::zeroed();
-            a.colormap = (x.XCreateColormap)(dpy, root, vis.visual, 0);
+            a.colormap = (x.XCreateColormap)(dpy, root, visual, 0);
             a.event_mask = MASK;
-            let win = (x.XCreateWindow)(dpy, root, 0, 0, w, h, 0, vis.depth, 1, vis.visual, (1 << 13) | (1 << 11) | (1 << 3), &mut a);
+            let win = (x.XCreateWindow)(dpy, root, 0, 0, w, h, 0, depth, 1, visual, (1 << 13) | (1 << 11) | (1 << 3), &mut a);
             let name = CString::new(title).unwrap();
             (x.XStoreName)(dpy, win, name.as_ptr());
             let atom = |s: &str| (x.XInternAtom)(dpy, CString::new(s).unwrap().as_ptr(), 0);
@@ -256,15 +272,17 @@ impl Window {
             let icons = pictures(icon).concat();
             tell("_NET_WM_ICON", 6, 32, icons.as_ptr().cast(), icons.len());
             (x.XMapWindow)(dpy, win);
-            let make = (glx.glXGetProcAddressARB)(c"glXCreateContextAttribsARB".as_ptr());
-            if make.is_null() {
-                return Err("OpenGL 3.3 is not available".into());
-            }
-            type Make = unsafe extern "C" fn(Dpy, *mut c_void, *mut c_void, c_int, *const c_int) -> *mut c_void;
-            let make: Make = std::mem::transmute(make);
-            let ctx = make(dpy, cfg, null_mut(), 1, [0x2091, 3, 0x2092, 3, 0x9126, 1, 0].as_ptr());
-            if ctx.is_null() || (glx.glXMakeCurrent)(dpy, win, ctx) == 0 {
-                return Err("could not create an OpenGL 3.3 context".into());
+            if let Some(glx) = &glx {
+                let make = (glx.glXGetProcAddressARB)(c"glXCreateContextAttribsARB".as_ptr());
+                if make.is_null() {
+                    return Err("OpenGL 3.3 is not available".into());
+                }
+                type Make = unsafe extern "C" fn(Dpy, *mut c_void, *mut c_void, c_int, *const c_int) -> *mut c_void;
+                let make: Make = std::mem::transmute(make);
+                let ctx = make(dpy, cfg, null_mut(), 1, [0x2091, 3, 0x2092, 3, 0x9126, 1, 0].as_ptr());
+                if ctx.is_null() || (glx.glXMakeCurrent)(dpy, win, ctx) == 0 {
+                    return Err("could not create an OpenGL 3.3 context".into());
+                }
             }
             let bits = [0 as c_char; 8];
             let pix = (x.XCreateBitmapFromData)(dpy, win, bits.as_ptr(), 8, 8);
@@ -306,16 +324,28 @@ impl Window {
         }
     }
     pub fn proc_address(&self, name: &str) -> *const c_void {
-        unsafe { (self.glx.glXGetProcAddressARB)(CString::new(name).unwrap().as_ptr()) }
+        self.glx.as_ref().map_or(std::ptr::null(), |g| unsafe { (g.glXGetProcAddressARB)(CString::new(name).unwrap().as_ptr()) })
+    }
+    /// What Vulkan has to know to draw in it.
+    pub fn handles(&self) -> (*mut c_void, Xid) {
+        (self.dpy, self.win)
+    }
+    /// Closes it, so that another can be opened in its place.
+    pub fn close(self) {
+        unsafe {
+            (self.x.XDestroyWindow)(self.dpy, self.win);
+            (self.x.XCloseDisplay)(self.dpy);
+        }
     }
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
     pub fn set_vsync(&self, enabled: bool) -> bool {
+        let Some(glx) = &self.glx else { return crate::gl::vulkan::set_vsync(enabled) };
         unsafe {
             // GLX can return non-null stubs for unsupported extensions.
             let screen = (self.x.XDefaultScreen)(self.dpy);
-            let ptr = (self.glx.glXQueryExtensionsString)(self.dpy, screen);
+            let ptr = (glx.glXQueryExtensionsString)(self.dpy, screen);
             if ptr.is_null() { return false; }
             let extensions = CStr::from_ptr(ptr).to_bytes();
             let has = |name: &[u8]| extensions.split(|&b| b == b' ').any(|e| e == name);
@@ -338,7 +368,10 @@ impl Window {
         }
     }
     pub fn swap(&mut self) {
-        unsafe { (self.glx.glXSwapBuffers)(self.dpy, self.win) }
+        match &self.glx {
+            Some(g) => unsafe { (g.glXSwapBuffers)(self.dpy, self.win) },
+            None => crate::gl::vulkan::present(self.size),
+        }
     }
     pub fn grab(&mut self, on: bool) {
         if on == self.grabbed {

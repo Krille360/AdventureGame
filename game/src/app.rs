@@ -22,11 +22,16 @@ use ink::ui::*;
 use ink::*;
 use std::rc::Rc;
 
+mod canvas;
 mod cover;
 mod online;
 mod settings;
 use settings::Settings;
 
+/// A window for the workbench.
+pub fn window(w: u32, h: u32) -> Window {
+    canvas::open(w, h, 0).unwrap()
+}
 /// How finely the picture is drawn: the middle is exactly the size of the window.
 pub fn scale(fine: f32) -> f32 {
     if fine < 0.5 { lerp(0.5, 1.0, fine * 2.0) } else { lerp(1.0, 1.6, (fine - 0.5) * 2.0) }
@@ -126,11 +131,10 @@ impl App {
     fn new(trial: bool) -> Result<App, String> {
         let set = Settings::read();
         let (w, h) = if trial { (1600, 900) } else { set.frame.size };
-        let mut win = Window::open("Eldoria", crate::ICON, w, h)?;
+        let mut win = canvas::open(w, h, set.api)?;
         if !trial {
             win.restore(&set.frame);
         }
-        gl::load(&win)?;
         let mut ui = Ui::new(fonts());
         cover::hang(&mut ui);
         cover::first(&mut ui, &mut win);
@@ -700,6 +704,7 @@ pub fn run() {
         a.frame_t += dt;
         if a.frame_t > 2.0 {
             a.frame_t = 0.0;
+            canvas::well();
             a.keep_frame();
         }
         let t = now.elapsed().as_millis();
@@ -711,6 +716,7 @@ pub fn run() {
     }
     a.keep_frame();
     a.end();
+    canvas::close();
     put("game", "closed");
 }
 /// Plays by itself from a list of instructions and takes pictures along the way, for testing.
@@ -779,12 +785,15 @@ pub fn demo(script: &str) {
             "ready" => {
                 // the world, and every figure somebody waits for
                 a.frame(0.01, &input);
+                a.win.swap();
                 a.frame(0.01, &input);
+                a.win.swap();
                 a.build();
                 let t = std::time::Instant::now();
                 while (a.assets.studio.waiting() > 0 || a.stage.busy()) && t.elapsed().as_secs() < 90 {
                     input.take(&[]);
                     a.frame(0.02, &input);
+                    a.win.swap();
                     std::thread::sleep(std::time::Duration::from_millis(3));
                 }
             }
