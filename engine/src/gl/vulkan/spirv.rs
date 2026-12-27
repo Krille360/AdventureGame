@@ -27,12 +27,14 @@ fn level(src: &str) -> (String, Vec<f32>) {
     } + "\n").collect();
     (text, n)
 }
-/// What is given to the translator. Depth goes from nought to one here, and from minus one in OpenGL.
+/// What is given to the translator. Depth goes from nought to one here, and from minus one in OpenGL. On Windows git ends
+/// the lines in another way, and it has to be the same text all the same: that is what a translation is found by.
 fn text(src: &str, vertex: bool) -> String {
+    let src = src.replace('\r', "");
     if vertex {
         format!("#version 450\n{}\nvoid main(){{ main_(); gl_Position.z=(gl_Position.z+gl_Position.w)*.5; }}\n", src.replacen("void main(){", "void main_(){", 1))
     } else {
-        format!("#version 450\n{}", level(src).0)
+        format!("#version 450\n{}", level(&src).0)
     }
 }
 fn find(src: &str, vertex: bool) -> Option<Vec<u32>> {
@@ -187,6 +189,17 @@ mod tests {
             second.follow(&first).unwrap();
             assert!(second.pictures.len() <= super::super::PICTURES && first.pictures.is_empty(), "{name} looks at too many pictures");
             assert!(first.size.max(second.size) <= super::super::BLOCK, "{name} is told too much");
+        }
+    }
+    #[test]
+    fn a_shader_is_found_however_its_lines_end() {
+        for (name, v, f) in Renderer::shaders() {
+            for (src, vertex) in [(v, true), (f, false)] {
+                let unix = src.replace('\r', "");
+                let there = find(&unix, vertex);
+                assert!(there.is_some() && there == find(&unix.replace('\n', "\r\n"), vertex), "{name}");
+                assert_eq!(level(&unix).1, level(&unix.replace('\n', "\r\n")).1, "{name}");
+            }
         }
     }
     #[test]
