@@ -84,7 +84,10 @@ Spelare måste själva navigera, kommunicera och hitta varandra i spelvärlden.
 Den befintliga spelkartan ska först utökas till hela den fyrkantiga yta som minimapen kan representera.
 Därefter ska kartans storlek fördubblas ytterligare för att skapa ett betydligt större utrymme för utforskning, bosättningar och framtida stadsutveckling.
 Alla områden som inte redan innehåller städer eller etablerad bebyggelse ska bestå av vildmark.
+Den befintliga kartdelen har en rundad form och redan etablerad terräng. Vid expansionen ska den befintliga terrängen fortsätta naturligt ut över den gamla kartgränsen och fylla den nya fyrkantiga kartytan. Höjdskillnader, landskapsformer, vegetation och biomer ska övergå sömlöst i den nya vildmarken. Den ursprungliga kartdelen får inte framstå som en synlig cirkel, isolerad rund yta eller ö mitt i den större kartan. Befintlig terräng ska vara utgångspunkten för expansionen, inte ersättas av en fristående terräng runtomkring.
+
 Exakta kartdimensioner och om fördubblingen avser total yta eller sidlängd återstår att specificera.
+Exakt metod för terränggenerering och sammanfogning beslutas senare.
 
 ## 15. Orörd och dynamisk vildmark
 Vildmarken ska från början sakna färdigbyggda vägar och annan etablerad infrastruktur.
