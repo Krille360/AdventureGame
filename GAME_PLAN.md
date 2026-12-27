@@ -174,7 +174,7 @@ Spelet upplevs som trögt och har enligt rapport från speltest nått 100 % GPU-
 Ett separat rapporterat problem är att rörelsen hackar vid löpning, möjligen även vid snabb gång. Undersök bildtider, rörelseuppdateringar, interpolation och nätverkssynkronisering för att skilja renderingsproblem från ojämn rörelse.
 
 ## 37. Sparade fönster- och bildskärmsinställningar
-Spelet ska komma ihåg det senast använda visningsläget mellan spelsessioner: fullscreen, windowed fullscreen (kantlöst helskärmsläge) eller vanligt fönsterläge. Vid nästa start ska samma läge återställas automatiskt.
+Spelet ska komma ihåg det senast använda visningsläget mellan spelsessioner: fullscreen, windowed fullscreen (kantlöst helskärmsläge) eller vanligt fönsterläge. Vid nästa start ska samma läge återställas automatiskt. Vid allra första starten, när inga sparade visningsinställningar finns, ska spelet som standard starta i fullscreen (inte windowed fullscreen). Därefter ska spelarens senast sparade val alltid ha företräde.
 - Spara vald upplösning och storleken på det vanliga fönstret separat, så att tidigare fönsterdimensioner återställs även efter växling till helskärm.
 - Om spelet avslutades med ett maximerat vanligt fönster ska det starta maximerat nästa gång.
 - Spara inställningarna lokalt och återställ dem även efter omstart av datorn. Om tidigare upplösning eller bildskärm inte längre är tillgänglig ska spelet välja ett fungerande läge.
