@@ -200,7 +200,7 @@ fn cell(ui: &mut Ui, r: Rect, name: &str, on: bool) -> bool {
     ui.text(r.x + r.w * 0.5, r.y + r.h * 0.5 + size * 0.36, BOLD, size, Align::Mid, tint(if on { 0xffffff } else { PAPER }, if on || over { 1. } else { 0.8 }), name);
     ui.pressed(r)
 }
-fn choices(ui: &mut Ui, r: Rect, options: &[&str], current: usize) -> Option<usize> {
+pub(super) fn choices(ui: &mut Ui, r: Rect, options: &[&str], current: usize) -> Option<usize> {
     let step = (r.w + 5.) / options.len() as f32;
     let mut pick = None;
     for (i, name) in options.iter().enumerate() {

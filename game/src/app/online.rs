@@ -4,7 +4,7 @@ use wire::log::put;
 use super::*;
 use crate::play::online::{card as calling, Arrival, Online};
 use lobby::{press, BAD, GOLD, LEFT, PAPER, TOP};
-use settings::label;
+use settings::{choices, label};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -34,6 +34,59 @@ enum Step {
     New,
     Servers,
 }
+/// A server this computer remembers: one that somebody has added, or one of GLic's with a star.
+#[derive(Clone, Debug, PartialEq)]
+struct Kept {
+    s: Official,
+    star: bool,
+}
+impl Kept {
+    /// One that GLic knows nothing of has no id. It is called by its address until it has been visited.
+    fn own(address: &str) -> Kept {
+        Kept { s: Official { id: String::new(), name: address.into(), host: address.into() }, star: false }
+    }
+    fn written(&self) -> String {
+        format!("{}\t{}\t{}\t{}", if self.star { "star" } else { "-" }, self.s.id, self.s.host, self.s.name)
+    }
+    fn read(t: &str) -> Option<Kept> {
+        let mut l = t.split('\t').map(|t| wire::clean(t, 100));
+        let star = l.next()? == "star";
+        let s = Official { id: l.next()?, host: l.next()?, name: l.next()? };
+        (!s.host.is_empty()).then_some(Kept { s, star })
+    }
+}
+/// The three pages with servers.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Tab {
+    Official,
+    Unofficial,
+    Favorites,
+}
+const PAGES: [Tab; 3] = [Tab::Official, Tab::Unofficial, Tab::Favorites];
+/// What tells one server from another: its id at GLic, or else its address.
+fn key(s: &Official) -> &str {
+    if s.id.is_empty() { &s.host } else { &s.id }
+}
+/// A star that can be pressed. It is filled for a favourite.
+fn star(ui: &mut Ui, x: f32, y: f32, on: bool) -> bool {
+    let q = rect(x - 17., y - 17., 34., 34.);
+    let c = tint(if on { 0xffcf4a } else { PAPER }, if on { 1.0 } else if ui.over(q) { 0.8 } else { 0.35 });
+    let at = |i: usize, k: f32| {
+        let (s, c) = (i as f32 * std::f32::consts::PI / 5.0).sin_cos();
+        let r = if i.is_multiple_of(2) { 10. } else { 4.4 } * k;
+        [x + s * r, y - c * r]
+    };
+    for i in 0..10 {
+        let (a, b) = (i, i + 1);
+        if on {
+            ui.shape(&[[x, y], at(a, 1.), at(b, 1.)], c, c);
+        } else {
+            // only the outline
+            ui.shape(&[at(a, 0.80), at(a, 1.), at(b, 1.), at(b, 0.80)], c, c);
+        }
+    }
+    ui.pressed(q)
+}
 /// The servers, or the number of GLic's answer when that was no list. It is nought when GLic did not answer.
 type Found = Result<Vec<Official>, u16>;
 /// What has come of something that took its time.
@@ -49,16 +102,24 @@ pub(super) struct Join {
     /// What is written on each line. See `FIELDS`.
     lines: [String; 5],
     field: usize,
-    /// The servers GLic knows of, when they have come, and which of them is chosen. None is for an address of one's own.
+    /// The servers GLic knows of, when they have come.
     list: Vec<Official>,
+    /// The ones this computer remembers, and which page one looks at.
+    kept: Vec<Kept>,
+    tab: Tab,
     find: Option<Receiver<Found>>,
     /// When GLic was asked for them, whether anything has come of it yet, and what it said if it was no list.
     asked: Instant,
     told: bool,
     silent: Option<u16>,
-    chosen: Option<usize>,
+    /// Which of them is chosen, by its `key`.
+    chosen: Option<String>,
     /// Whether one has chosen oneself, and wants no other choice to be made.
     decided: bool,
+    /// Whether one is writing the address of a server to add.
+    adding: bool,
+    /// Whether the chosen server has asked for a password. An official one never does.
+    locked: bool,
     scroll: usize,
     /// Where one was the last time.
     last: String,
@@ -130,9 +191,15 @@ impl Join {
     pub(super) fn new(purse: &Arc<Purse>) -> Join {
         // the e-mail address and the server are remembered, passwords are not
         let t = std::fs::read_to_string(file()).unwrap_or_default();
-        let mut l = t.lines().map(|t| wire::clean(t, 100));
-        let (mail, last, address) = (l.next().unwrap_or_default(), l.next().unwrap_or_default(), l.next().unwrap_or_default());
-        let mut j = Join { step: Step::Login, field: if mail.is_empty() { MAIL } else { PASS }, lines: [mail, String::new(), String::new(), address, String::new()], list: Vec::new(), find: None, asked: Instant::now(), told: false, silent: None, chosen: None, decided: false, scroll: 0, last, note: String::new(), wait: None, done: None, way: Arc::new(Mutex::new(Way::Who)), to: String::new() };
+        let mut l = t.lines();
+        let mut one = || wire::clean(l.next().unwrap_or_default(), 100);
+        let (mail, last, address) = (one(), one(), one());
+        let mut kept: Vec<Kept> = l.filter_map(Kept::read).collect();
+        // before there were pages one only wrote an address
+        if !address.is_empty() && !kept.iter().any(|q| q.s.host == address) {
+            kept.push(Kept::own(&address));
+        }
+        let mut j = Join { step: Step::Login, field: if mail.is_empty() { MAIL } else { PASS }, lines: [mail, String::new(), String::new(), String::new(), String::new()], list: Vec::new(), kept, tab: Tab::Official, find: None, asked: Instant::now(), told: false, silent: None, chosen: None, decided: false, adding: false, locked: false, scroll: 0, last, note: String::new(), wait: None, done: None, way: Arc::new(Mutex::new(Way::Who)), to: String::new() };
         if purse.tag().is_some() {
             j.servers(purse);
             // what shows who one is gets old, and a new one is ready when one has chosen where to go
@@ -145,10 +212,13 @@ impl Join {
     }
     fn remember(&self) {
         let _ = std::fs::create_dir_all(data_dir());
-        let _ = std::fs::write(file(), format!("{}\n{}\n{}\n", self.lines[MAIL], self.last, self.lines[ADDRESS]));
+        let kept: String = self.kept.iter().map(|k| k.written() + "\n").collect();
+        // the third line was the address one had written, before there were several
+        let _ = std::fs::write(file(), format!("{}\n{}\n\n{kept}", self.lines[MAIL], self.last));
     }
     fn servers(&mut self, purse: &Arc<Purse>) {
-        (self.step, self.field, self.chosen, self.decided) = (Step::Servers, ADDRESS, None, false);
+        (self.step, self.field, self.chosen, self.decided, self.adding, self.locked) = (Step::Servers, DOOR, None, false, false, false);
+        self.begin();
         self.ask(purse);
     }
     fn ask(&mut self, purse: &Arc<Purse>) {
@@ -156,35 +226,116 @@ impl Join {
         let home = purse.home().to_string();
         self.find = away(move || glic::servers(&home, glic::PRODUCT).map_err(|e| e.http));
     }
+    /// What this computer remembers need not wait for GLic.
+    fn begin(&mut self) {
+        let Some(k) = self.kept.iter().find(|k| key(&k.s) == self.last) else { return };
+        self.tab = if k.star { Tab::Favorites } else { Tab::Unofficial };
+        self.chosen = Some(self.last.clone());
+        self.show_chosen();
+    }
     /// The lines on this page, from the top.
     fn shown(&self) -> &'static [usize] {
         match self.step {
             Step::Login => &[MAIL, PASS],
             Step::New => &[MAIL, TAG, PASS],
-            Step::Servers => &[ADDRESS, DOOR],
+            Step::Servers if self.adding => &[ADDRESS],
+            Step::Servers if self.locked => &[DOOR],
+            Step::Servers => &[],
         }
+    }
+    /// The servers on the page one looks at.
+    fn rows(&self) -> Vec<Official> {
+        let of = |f: fn(&Kept) -> bool| self.kept.iter().filter(|k| f(k)).map(|k| k.s.clone()).collect();
+        match self.tab {
+            Tab::Official => self.list.clone(),
+            Tab::Unofficial => of(|k| k.s.id.is_empty()),
+            Tab::Favorites => of(|k| k.star),
+        }
+    }
+    fn one(&self) -> Option<&Official> {
+        let k = self.chosen.as_deref()?;
+        self.list.iter().chain(self.kept.iter().map(|k| &k.s)).find(|s| key(s) == k)
+    }
+    fn has_star(&self, k: &str) -> bool {
+        self.kept.iter().any(|q| q.star && key(&q.s) == k)
+    }
+    /// Gives a server a star, or takes it back.
+    fn turn_star(&mut self, s: Official) {
+        match self.kept.iter_mut().find(|k| key(&k.s) == key(&s)) {
+            Some(k) => k.star = !k.star,
+            None => self.kept.push(Kept { s, star: true }),
+        }
+        // one of GLic's is only remembered for its star
+        self.kept.retain(|k| k.star || k.s.id.is_empty());
+        self.tidy();
+    }
+    fn forget(&mut self, k: &str) {
+        self.kept.retain(|q| key(&q.s) != k);
+        self.tidy();
+    }
+    fn add(&mut self) {
+        let a = wire::clean(&self.lines[ADDRESS], 100);
+        if !self.kept.iter().any(|k| k.s.host == a && k.s.id.is_empty()) {
+            self.kept.push(Kept::own(&a));
+        }
+        self.lines[ADDRESS].clear();
+        self.choose(Some(a));
+        self.show_chosen();
+        self.tidy();
+    }
+    /// After something has gone from the lists, or come to them.
+    fn tidy(&mut self) {
+        self.scroll = self.scroll.min(self.rows().len().saturating_sub(ROWS));
+        if self.chosen.is_some() && self.one().is_none() {
+            self.chosen = None;
+        }
+    }
+    fn show_chosen(&mut self) {
+        let at = self.rows().iter().position(|s| Some(key(s)) == self.chosen.as_deref());
+        self.scroll = at.unwrap_or(0).saturating_sub(ROWS - 1);
+    }
+    /// Another page. Only a server that can be seen there is chosen.
+    fn turn_to(&mut self, tab: Tab) {
+        (self.tab, self.adding) = (tab, false);
+        let l = self.rows();
+        if !l.iter().any(|s| Some(key(s)) == self.chosen.as_deref()) {
+            self.choose(l.first().map(|s| key(s).to_string()));
+            self.decided = self.chosen.is_some();
+        }
+        self.show_chosen();
+    }
+    /// One of the servers, by its key.
+    fn choose(&mut self, k: Option<String>) {
+        if self.chosen != k {
+            (self.chosen, self.locked) = (k, false);
+            self.lines[DOOR].clear();
+        }
+        (self.adding, self.decided, self.field) = (false, true, DOOR);
+        self.note.clear();
     }
     /// The servers have been told of: the one from the last time is chosen, or the first. When GLic did not answer, the
     /// ones that were known already stay. Whoever has chosen already keeps what they chose, as long as it is there.
     fn found(&mut self, l: Found) {
         (self.find, self.told, self.silent) = (None, true, l.as_ref().err().copied());
-        let mine = self.chosen.and_then(|i| self.list.get(i)).map(|s| s.id.clone());
         self.list = l.unwrap_or(std::mem::take(&mut self.list));
-        let is = |id: &str| self.list.iter().position(|s| s.id == id);
-        self.scroll = self.scroll.min(self.list.len().saturating_sub(ROWS));
-        self.chosen = mine.and_then(|id| is(&id));
-        if self.chosen.is_some() || self.decided {
+        // one with a star may have a new name or a new address
+        for s in &self.list {
+            self.kept.iter_mut().filter(|k| k.s.id == s.id).for_each(|k| k.s.clone_from(s));
+        }
+        self.tidy();
+        if self.chosen.is_some() || self.decided || self.tab != Tab::Official {
             return;
         }
-        let own = !self.lines[ADDRESS].is_empty() && self.last == self.lines[ADDRESS];
-        self.chosen = is(&self.last).or_else(|| if own { None } else { is(&glic::favourite().unwrap_or_default()).or((!self.list.is_empty()).then_some(0)) });
-        self.scroll = self.chosen.unwrap_or(0).saturating_sub(ROWS - 1);
+        let is = |k: &str| self.list.iter().find(|s| s.id == k).map(|s| s.id.clone());
+        self.chosen = is(&self.last).or_else(|| is(&glic::favourite().unwrap_or_default())).or(self.list.first().map(|s| s.id.clone()));
+        self.show_chosen();
     }
     /// What is missing before one can go on, if anything is.
     fn missing(&self) -> &'static str {
         let l = |i: usize| self.lines[i].trim();
         match self.step {
-            Step::Servers if self.chosen.is_none() && l(ADDRESS).is_empty() => "Choose a server, or write the address of one.",
+            Step::Servers if self.adding && l(ADDRESS).is_empty() => "Write the server’s address.",
+            Step::Servers if !self.adding && self.chosen.is_none() => "Choose a server.",
             Step::Servers => "",
             _ if !l(MAIL).contains('@') => "Write your e-mail address.",
             Step::New if l(TAG).chars().count() < 2 => "A gamertag has at least two letters.",
@@ -198,6 +349,10 @@ impl Join {
         if !self.note.is_empty() {
             return;
         }
+        if self.step == Step::Servers && self.adding {
+            self.add();
+            return self.remember();
+        }
         let (p, l) = (purse.clone(), self.lines.clone().map(|l| l.trim().to_string()));
         // spaces belong to a password
         let word = self.lines[PASS].clone();
@@ -205,10 +360,10 @@ impl Join {
             Step::Login => away(move || p.login(&l[MAIL], &word).map_or_else(|e| Did::No(e.text), |_| Did::In)),
             Step::New => away(move || p.register(&l[MAIL], &l[TAG], &word).map_or_else(|e| Did::No(e.text), |now| if now { Did::In } else { Did::Letter })),
             Step::Servers => {
-                let one = self.chosen.and_then(|i| self.list.get(i));
-                self.last = one.map_or(l[ADDRESS].clone(), |s| s.id.clone());
-                let (to, door) = (one.map_or(l[ADDRESS].clone(), |s| s.host.clone()), self.lines[DOOR].clone());
-                self.to = one.map_or(to.clone(), |s| s.name.clone());
+                let Some(one) = self.one().cloned() else { return };
+                self.last = key(&one).to_string();
+                let (to, door) = (one.host, if self.shown().contains(&DOOR) { self.lines[DOOR].clone() } else { String::new() });
+                self.to = one.name;
                 self.way = Arc::new(Mutex::new(Way::Who));
                 let way = self.way.clone();
                 away(move || match p.enter(&to, &door, &|w| *way.lock().unwrap() = w) {
@@ -259,6 +414,8 @@ impl App {
                         j.note = format!("GLic has sent a letter to {}. Confirm the address in it, and then log in.", j.lines[MAIL].trim());
                     }
                     Did::There(t) => {
+                        // one that was added is called what it calls itself, now that it has been heard
+                        j.kept.iter_mut().filter(|k| k.s.id.is_empty() && k.s.host == j.last).for_each(|k| k.s.name = wire::clean(&t.1.server, 40));
                         j.remember();
                         self.arrive_at(t.0, t.1);
                         return None;
@@ -267,6 +424,10 @@ impl App {
                         // GLic may have had enough of what this computer remembered
                         if j.step == Step::Servers && self.purse.tag().is_none() {
                             (j.step, j.field) = (Step::Login, PASS);
+                        }
+                        // an official server never has a password of its own. Any other is asked for it here, when it wants one
+                        if j.step == Step::Servers && j.one().is_some_and(|s| s.id.is_empty()) && why.contains("password") {
+                            (j.locked, j.field) = (true, DOOR);
                         }
                         j.note = why;
                     }
@@ -277,8 +438,9 @@ impl App {
         let there = j.step == Step::Servers;
         let blink = (self.time * 2.0).fract() < 0.5;
         let ui = &mut self.ui;
-        let rows = j.list.len().clamp(1, ROWS) as f32;
-        let (title, h) = match j.step { Step::Login => ("Log in", 440.), Step::New => ("New account", 512.), Step::Servers => ("Choose a server", 446. + rows * 58.) };
+        let l = if there { j.rows() } else { Vec::new() };
+        let (rows, foot) = (l.len().clamp(1, ROWS) as f32, if j.tab == Tab::Unofficial { 38. } else { 0. });
+        let (title, h) = match j.step { Step::Login => ("Log in", 440.), Step::New => ("New account", 512.), Step::Servers => ("Choose a server", 340. + rows * 58. + foot + j.shown().len() as f32 * 76.) };
         let tag = self.purse.tag().unwrap_or_default();
         let r = lobby::page(ui, rect(ui.w * LEFT, TOP, 560., h), title, "");
         let mut y = r.y;
@@ -290,50 +452,82 @@ impl App {
             let w = ui.width(BOLD, 14., "Log out");
             ui.text(end - w - 16., y - 38., BODY, 15., Align::Right, tint(PAPER, 0.9), &tag);
             y += 8.;
+            if let Some(i) = choices(ui, rect(r.x, y, r.w, 36.), &["Official", "Unofficial", "Favorites"], j.tab as usize).filter(|_| !busy) {
+                if j.tab != PAGES[i] {
+                    j.turn_to(PAGES[i]);
+                }
+            }
+            y += 46.;
             let q = rect(r.x, y, r.w, rows * 58. - 8.);
             if q.has(ui.mouse.pos) && ui.mouse.wheel != 0. {
-                let most = j.list.len().saturating_sub(ROWS);
+                let most = l.len().saturating_sub(ROWS);
                 j.scroll = if ui.mouse.wheel > 0. { j.scroll.saturating_sub(1) } else { (j.scroll + 1).min(most) };
             }
-            if j.list.is_empty() {
+            if l.is_empty() {
                 let t = match j.silent {
+                    _ if j.tab == Tab::Favorites => "No favorites yet. Press the star beside a server.".into(),
+                    _ if j.tab == Tab::Unofficial => "Servers that others run. Add one by its address.".into(),
                     _ if !j.told => "Asking GLic which servers there are…".into(),
-                    None => "GLic sees no official servers just now. Write the address of one.".into(),
-                    Some(0) => "GLic did not answer. Write the address of a server.".into(),
-                    Some(404) => "GLic does not know this game. Write the address of a server.".into(),
-                    Some(c) => format!("GLic has a problem ({c}). Write the address of a server."),
+                    None => "GLic sees no official servers just now.".into(),
+                    Some(0) => "GLic did not answer.".into(),
+                    Some(404) => "GLic does not know this game.".into(),
+                    Some(c) => format!("GLic has a problem ({c})."),
                 };
                 ui.fill(q, tint(0x232247, 0.8));
                 ui.text(q.x + q.w * 0.5, q.y + q.h * 0.5 + 5., BODY, 15., Align::Mid, tint(PAPER, 0.8), &t);
             }
-            for (i, s) in j.list.iter().enumerate().skip(j.scroll).take(ROWS) {
-                let q = rect(q.x, q.y + (i - j.scroll) as f32 * 58., q.w, 50.);
-                let (on, over) = (j.chosen == Some(i), ui.over(q));
+            let (mut picked, mut starred) = (None, None);
+            for (n, s) in l.into_iter().skip(j.scroll).take(ROWS).enumerate() {
+                let q = rect(q.x, q.y + n as f32 * 58., q.w, 50.);
+                let (on, over) = (j.chosen.as_deref() == Some(key(&s)), ui.over(q));
                 ui.sideways(q, tint(if on { 0x3d3b78 } else if over { 0x302f5e } else { 0x232247 }, 0.95), tint(if on { 0x2a2856 } else { 0x1b1a38 }, 0.95));
                 if on {
                     ui.frame(q, 0., 2., tint(GOLD, 0.95));
                     lobby::gem(ui, q.x + 22., q.y + 25., 9., 1.);
                 }
                 ui.text(q.x + 42., q.y + 32., HEAD_F, 19., Align::Left, tint(PAPER, 1.0), &s.name);
-                ui.text(q.x + q.w - 16., q.y + 31., BODY, 13., Align::Right, tint(PAPER, 0.65), &s.host);
-                if ui.pressed(q) && !busy {
-                    (j.chosen, j.decided) = (Some(i), true);
+                // the address is what it is called when nothing else is known of it
+                if s.host != s.name {
+                    ui.text(q.x + q.w - 44., q.y + 31., BODY, 13., Align::Right, tint(PAPER, 0.65), &s.host);
+                }
+                let lit = star(ui, q.x + q.w - 24., q.y + 25., j.has_star(key(&s)));
+                if busy {
+                    continue;
+                }
+                if lit {
+                    starred = Some(s);
+                } else if ui.pressed(q) {
+                    picked = Some(key(&s).to_string());
                 }
             }
+            if picked.is_some() {
+                j.choose(picked);
+            }
+            if let Some(s) = starred {
+                j.turn_star(s);
+                j.remember();
+            }
             y += rows * 58. + 4.;
+            if j.tab == Tab::Unofficial {
+                if lobby::link(ui, r.x + ui.width(BOLD, 14., "Add Server"), y + 14., "Add Server", GOLD) && !busy {
+                    (j.adding, j.locked, j.field) = (!j.adding, false, ADDRESS);
+                    j.note.clear();
+                }
+                let own = j.one().filter(|s| s.id.is_empty() && !j.adding).map(|s| key(s).to_string());
+                if let Some(k) = own.filter(|_| lobby::link(ui, r.x + r.w, y + 14., "Remove", PAPER) && !busy) {
+                    j.forget(&k);
+                    j.remember();
+                }
+                y += 38.;
+            }
         }
         for i in j.shown() {
             let (name, hint) = FIELDS[*i];
-            label(ui, r.x, y + 16., if *i == ADDRESS && !j.list.is_empty() { "Another server" } else { name }, GOLD);
+            label(ui, r.x, y + 16., name, GOLD);
             let t = if matches!(*i, PASS | DOOR) { "•".repeat(j.lines[*i].chars().count()) } else { j.lines[*i].clone() };
             let hint = if *i == PASS && j.step == Step::New { "at least 8 letters" } else { hint };
-            // the line with the address is only lit when it is the one that counts
-            let on = j.field == *i && !busy && (*i != ADDRESS || j.chosen.is_none());
-            if line(ui, rect(r.x, y + 24., r.w, 40.), &t, hint, on, blink) && !busy {
+            if line(ui, rect(r.x, y + 24., r.w, 40.), &t, hint, j.field == *i && !busy, blink) && !busy {
                 j.field = *i;
-                if *i == ADDRESS {
-                    (j.chosen, j.decided) = (None, true);
-                }
             }
             y += 76.;
         }
@@ -346,6 +540,10 @@ impl App {
         let button = |ui: &mut Ui, x: f32, w: f32, t: &str, main: bool| press(ui, rect(r.x + x, foot, w, 50.), t, main);
         if button(ui, 0., 130., if busy { "Cancel" } else { "Back" }, false) || input.hit.contains(&key::ESC) {
             if !busy {
+                if there && j.adding {
+                    j.choose(j.chosen.clone());
+                    return Some(j);
+                }
                 return None;
             }
             // whatever comes of it now, nobody waits for it
@@ -354,7 +552,7 @@ impl App {
         }
         let other = match j.step { Step::Login => "New account", Step::New => "I have one", Step::Servers => "" };
         let swap = !busy && !other.is_empty() && button(ui, 142., 166., other, false);
-        let go = !busy && (button(ui, r.w - 184., 184., match j.step { Step::Login => "Log in", Step::New => "Make account", Step::Servers => "Join" }, true) | input.hit.contains(&key::ENTER));
+        let go = !busy && (button(ui, r.w - 184., 184., match j.step { Step::Login => "Log in", Step::New => "Make account", Step::Servers if j.adding => "Add", Step::Servers => "Join" }, true) | input.hit.contains(&key::ENTER));
         if busy {
             return Some(j);
         }
@@ -368,7 +566,14 @@ impl App {
             j.field = if j.lines[MAIL].is_empty() { MAIL } else { j.shown()[1] };
             return Some(j);
         }
+        if go {
+            j.go(&self.purse);
+            return Some(j);
+        }
         let l = j.shown();
+        if l.is_empty() {
+            return Some(j);
+        }
         let n = l.iter().position(|i| *i == j.field).unwrap_or(0);
         if input.hit.contains(&key::TAB) || input.hit.contains(&key::DOWN) {
             j.field = l[(n + 1) % l.len()];
@@ -384,13 +589,6 @@ impl App {
             if j.lines[j.field].chars().count() < most {
                 j.lines[j.field].push(c);
             }
-            // whoever writes an address means it
-            if j.field == ADDRESS {
-                (j.chosen, j.decided) = (None, true);
-            }
-        }
-        if go {
-            j.go(&self.purse);
         }
         Some(j)
     }
@@ -627,30 +825,96 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn nobody(last: &str, kept: Vec<Kept>) -> Join {
+        let p = Arc::new(Purse::open(std::env::temp_dir().join("eldoria-nobody/login.txt"), "http://127.0.0.1:9".into()));
+        let mut j = Join { step: Step::Servers, field: DOOR, lines: Default::default(), last: last.into(), kept, tab: Tab::Official, chosen: None, ..Join::new(&p) };
+        j.begin();
+        j
+    }
+    fn one(i: &str) -> Official {
+        Official { id: i.to_string(), name: i.to_uppercase(), host: format!("{i}.example.se:4747") }
+    }
+    fn k(t: &str) -> Option<String> {
+        Some(t.to_string())
+    }
     /// The list is asked for again while one looks at it, and that takes nothing from whoever looks.
     #[test]
     fn a_new_list_leaves_the_choice_alone() {
-        let nobody = Arc::new(Purse::open(std::env::temp_dir().join("eldoria-nobody/login.txt"), "http://127.0.0.1:9".into()));
-        let mut j = Join { lines: Default::default(), last: "b".into(), ..Join::new(&nobody) };
-        let l = |l: &[&str]| Ok(l.iter().map(|i| Official { id: i.to_string(), name: i.to_uppercase(), host: format!("{i}.example.se:4747") }).collect::<Vec<_>>());
+        let l = |l: &[&str]| Ok(l.iter().map(|i| one(i)).collect::<Vec<_>>());
+        let mut j = nobody("b", vec![]);
         // a server that comes later is found, and the one from the last time is chosen
         j.found(l(&[]));
         assert!(j.told && j.silent.is_none() && j.chosen.is_none());
         j.found(l(&["a", "b"]));
-        assert_eq!(j.chosen, Some(1));
+        assert_eq!(j.chosen, k("b"));
         // no answer empties nothing
         j.found(Err(404));
-        assert_eq!((j.silent, j.list.len(), j.chosen), (Some(404), 2, Some(1)));
-        (j.chosen, j.decided) = (Some(0), true);
+        assert_eq!((j.silent, j.list.len(), j.chosen.clone()), (Some(404), 2, k("b")));
+        j.choose(k("a"));
         j.found(l(&["c", "b", "a"]));
-        assert_eq!(j.chosen, Some(2));
-        // whoever writes an address goes on writing
-        j.chosen = None;
-        j.found(l(&["a", "b"]));
-        assert_eq!(j.chosen, None);
+        assert_eq!(j.chosen, k("a"));
+        // nothing is asked for but which one
+        assert!(j.shown().is_empty() && j.missing().is_empty());
         // and nobody is sent to another server than they chose
-        j.chosen = Some(0);
         j.found(l(&["b"]));
-        assert_eq!(j.chosen, None);
+        assert!(j.chosen.is_none() && !j.missing().is_empty());
+    }
+    #[test]
+    fn a_server_is_added_by_its_address_and_asked_for_no_more_than_it_wants() {
+        let mut j = nobody("", vec![]);
+        (j.tab, j.adding) = (Tab::Unofficial, true);
+        assert!(j.shown() == [ADDRESS] && !j.missing().is_empty());
+        for _ in 0..2 {
+            j.lines[ADDRESS] = " my.house ".into();
+            j.add();
+        }
+        assert!(j.rows().len() == 1 && j.chosen == k("my.house") && !j.adding && j.shown().is_empty() && j.missing().is_empty());
+        // what was the password of one server is not said to another
+        j.locked = true;
+        j.lines[DOOR] = "hers".into();
+        assert_eq!(j.shown(), [DOOR]);
+        j.list = vec![one("a")];
+        j.choose(k("a"));
+        assert!(j.shown().is_empty() && j.lines[DOOR].is_empty());
+        // where one was the last time is where one is again, whatever GLic has to say
+        let mut j = nobody("my.house", j.kept);
+        assert!(j.tab == Tab::Unofficial && j.chosen == k("my.house"));
+        j.found(Ok(vec![one("a")]));
+        assert_eq!(j.chosen, k("my.house"));
+        // nobody joins a server that is on another page
+        j.turn_to(Tab::Favorites);
+        assert!(j.chosen.is_none() && !j.missing().is_empty());
+        j.found(Ok(vec![one("a")]));
+        assert!(j.chosen.is_none());
+        j.turn_to(Tab::Official);
+        assert_eq!(j.chosen, k("a"));
+        j.turn_to(Tab::Unofficial);
+        assert_eq!(j.chosen, k("my.house"));
+        j.forget("my.house");
+        assert!(j.rows().is_empty() && j.chosen.is_none());
+    }
+    /// A favourite is there whatever GLic says, and is known by the same thing as before.
+    #[test]
+    fn a_star_stays_on_its_server() {
+        let mut j = nobody("a", vec![Kept::own("my.house")]);
+        j.found(Ok(vec![one("a"), one("b")]));
+        j.turn_star(one("a"));
+        j.turn_star(Kept::own("my.house").s);
+        let kept: Vec<Kept> = j.kept.iter().map(|k| Kept::read(&k.written()).unwrap()).collect();
+        assert_eq!(kept, j.kept);
+        for bad in ["", "somebody@example.org", "star\ta\t\tb"] {
+            assert!(Kept::read(bad).is_none());
+        }
+        let mut j = nobody("a", kept);
+        assert_eq!((j.tab, j.rows().len(), j.chosen.clone()), (Tab::Favorites, 2, k("a")));
+        // it is not in GLic's list just now, and then it is, somewhere else
+        j.found(Ok(vec![]));
+        assert_eq!(j.one().map(|s| s.host.as_str()), Some("a.example.se:4747"));
+        j.found(Ok(vec![Official { host: "new.example.se:4747".into(), ..one("a") }]));
+        assert_eq!(j.one().map(|s| s.host.as_str()), Some("new.example.se:4747"));
+        // without its star an official one is only GLic's to remember, and one that was added stays where it was added
+        j.turn_star(one("a"));
+        j.turn_star(Kept::own("my.house").s);
+        assert!(j.rows().is_empty() && j.kept == [Kept::own("my.house")]);
     }
 }

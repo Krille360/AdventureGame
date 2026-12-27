@@ -74,7 +74,7 @@ If a server from an older egg says that it needs a token, make one and reinstall
 
 Press **Play** on the title page and log in with your GLic account, the same as in the launcher, or make a **New account** there. A launcher that [says who you are](glic.md#logged-in-by-the-launcher) saves you that. Otherwise it is asked for once: the computer remembers who you are until you press **Log out**. Your password is not written down anywhere.
 
-Then choose a server from the list, or write the address of another one: `127.0.0.1` on the same computer, the computer's address on the same network (`192.168.…`), or a public address or domain name. Add `:port` if it is not 4747. **Server password** is only for servers that have one.
+Then choose a server. **Official** has the ones GLic knows of. Any other is added under **Unofficial**, with **Add Server** and its address: `127.0.0.1` on the same computer, the computer's address on the same network (`192.168.…`), or a public address or domain name. Add `:port` if it is not 4747. If it has a password of its own, the game asks for it when one joins. A star puts a server under **Favorites** as well. The game keeps them in `online.txt` among its other files, without passwords.
 
 Then choose one of your heroes on that server, or make a new one and go straight into the world. The game has to be the very same version as the server: see [Updates](#updates).
 
