@@ -42,7 +42,7 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
     let t = 0.135 / at.thigh;
     let thigh = b.thigh_radius();
     let hip = (0.098 * k).max((thigh + 0.004 - t * knee) / (1.0 - t));
-    let mut o = Vec::with_capacity(11);
+    let mut o = Vec::with_capacity(13);
     for (leg, s) in [(LEG_L, 1.0), (LEG_R, -1.0)] {
         let (h, n, a) = (m[leg].pos(), m[leg + 1].pos(), m[leg + 2].pos());
         o.push(Limb { a: h, b: n, r0: hip, r1: knee });
@@ -61,6 +61,32 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
         o.push(Limb { a: m[arm + 1].pos(), b: m[arm + 2].point(v3(0., -0.06, 0.)), r0: b.arm_at(at.upper) + 0.016, r1: 0.045 });
     }
     o
+}
+
+/// A swinging arm can cross the cloth in a single frame. A radial push
+/// alone would then keep the cape trapped on the inside of the elbow.
+/// Work in the chest frame so turns and leaning use the same constraint.
+fn clear_arms(p: Vec3, chest: &Mat4, solid: &[Limb], gap: f32) -> Vec3 {
+    let back = chest.dir(v3(0., 0., -1.)).norm();
+    let depth = (p - chest.pos()).dot(back);
+    let mut reach = depth;
+    for i in [8, 9, 11, 12] {
+        let arm = &solid[i];
+        let a = arm.a - p;
+        let d = arm.b - arm.a;
+        let side = d - back * d.dot(back);
+        let t = (-a.dot(side) / side.dot(side).max(1e-6)).clamp(0., 1.);
+        let q = a + d * t;
+        let r = lerp(arm.r0, arm.r1, t) + gap;
+        let along = q.dot(back);
+        let across = q - back * along;
+        let h = r * r - across.dot(across);
+        if h > 0. && along > -r {
+            // Avoid pulling the cape out to a hand reaching far behind it.
+            reach = reach.max(depth + (along + h.sqrt()).min(0.13));
+        }
+    }
+    p + back * (reach - depth)
 }
 
 /// Something carried on the back, over the cape: a rod, or a disc if both ends are the same. The cape lies flat under it.
@@ -258,18 +284,21 @@ impl Drape {
     /// Lays something on the outside of a cape. `back` is the way out from the wearer.
     pub fn over(&self, p: Vec3, back: Vec3, gap: f32) -> Vec3 {
         // how deep the cape lies under this place: the nearest points as seen from behind, weighed together
-        let (mut sum, mut all) = (0.0, 0.0);
+        let (mut sum, mut all, mut crest) = (0.0, 0.0, f32::NEG_INFINITY);
         for q in &self.p[self.cols..] {
             let d = *q - p;
             let depth = d.dot(back);
             let aside = (d - back * depth).len();
             if aside < 0.075 && depth.abs() < 0.30 {
                 let k = 1.0 - aside / 0.075;
+                // A nearby fold still needs clearance when its neighbours
+                // lie much farther in. Fade its influence across the lock.
+                crest = crest.max(depth - 1.15 * aside);
                 sum += depth * k;
                 all += k;
             }
         }
-        if all < 0.05 { p } else { p + back * (sum / all + gap).clamp(0.0, 0.16) }
+        if all < 0.05 { p } else { p + back * ((sum / all).max(crest) + gap).clamp(0.0, 0.16) }
     }
     /// The skirt as it hangs at rest, for finding out what it covers.
     pub fn cover(&self) -> Option<Cover> {
@@ -465,6 +494,9 @@ impl Drape {
                         }
                         p += to * (reach - r);
                         p = home.lerp(p, free);
+                        if let Some(inner) = under {
+                            p = p.lerp(inner.push(p, 0.009 + self.pleats), free);
+                        }
                         // the yoke keeps its fit until a thigh comes up under it
                         if free < 1.0 {
                             for (s, k) in lifted {
@@ -480,6 +512,10 @@ impl Drape {
                         let t = (i/w) as f32 / (h-1) as f32;
                         let free = ease(0.32, 0.84, t);
                         p = home.lerp(p, 0.2 + 0.8*free);
+                        if let Some(inner) = under { p = inner.push(p, 0.016); }
+                        for arm in [8, 9, 11, 12] {
+                            p = solid[arm].push(p, 0.012);
+                        }
                         p += front * ((home-p).dot(front) - 0.006*free).max(0.0);
                     } else {
                         let mut held = 0.0;
@@ -502,10 +538,13 @@ impl Drape {
                             self.old[i] = self.old[i].lerp(p, 0.4 * held);
                         }
                     }
+                    if self.kind == Kind::Cape && it == 2 {
+                        p = clear_arms(p, m, solid, 0.023);
+                    }
                     p.y = p.y.max(floor + 0.02);
                     self.p[i] = p;
                 }
-                let _ = it;
+
             }
         }
         self.weave();
@@ -533,6 +572,12 @@ impl Drape {
                 let to = r.norm();
                 let reach = [0, 1, 3, 4].iter().fold(r.len(), |a, &i| a.max(exit(axis, to, &solid[i], 0.012)));
                 *p = axis + to * reach;
+            }
+        }
+        if self.kind == Kind::Cape {
+            let solid = solid();
+            for p in &mut self.p[self.cols..] {
+                *p = clear_arms(*p, m, &solid, 0.023);
             }
         }
         self.old.copy_from_slice(&self.p);
@@ -668,7 +713,7 @@ impl Back<'_> {
         if q.z < 0.02 {
             let back = self.chest.dir(v3(0., 0., -1.)).norm();
             for c in &self.capes {
-                p = c.over(p, back, 0.024);
+                p = c.over(p, back, 0.034);
             }
         }
         p
@@ -735,11 +780,13 @@ impl Strands {
                                 ribs.r0 = 0.079;
                                 ribs.r1 = 0.086;
                                 p[i] = ribs.push(p[i], 0.011);
-                                p[i] = on.lay(p[i]);
+
                             } else {
                                 p[i] = s.push(p[i], 0.013);
                             }
                         }
+                        // Arm constraints must not push the lock back through the cape.
+                        if !front { p[i] = on.lay(p[i]); }
                         if front {
                             let depth = (p[i] - centre).dot(forward);
                             let limit = 0.018 + 0.050 * ease(0., 0.15, rest[0].y - rest[i].y);
@@ -768,6 +815,28 @@ impl Strands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_swinging_arm_cannot_trap_the_cape_on_its_front() {
+        for yaw in [0., 1.4, -2.8] {
+            let m = Mat4::trs(v3(3.,1.,-5.), Quat::axis(Vec3::Y, yaw), Vec3::ONE);
+            let arm = Limb { a: m.point(v3(0.18,0.1,-0.14)), b: m.point(v3(0.18,-0.2,-0.14)), r0: 0.055, r1: 0.055 };
+            let rods = [arm; 13];
+            let p = m.point(v3(0.18,0.,-0.105));
+            let out = clear_arms(p, &m, &rods, 0.023);
+            assert!((out - m.point(v3(0.18,0.,-0.218))).len() < 0.0001);
+            assert!((clear_arms(out, &m, &rods, 0.023)-out).len() < 0.0001);
+        }
+    }
+
+    #[test]
+    fn hair_clears_a_raised_fold_in_the_cape() {
+        let c = Cut { kind: Kind::Cape, cols: 7, rows: 5, closed: false, bone: CHEST, stiff: 0.2, colour: hex(0xffffff), trim: None, pleats: 0., part: 0 };
+        let mut d = Drape::new(c, |x, y| v3((x-0.5)*0.20, y*0.2, -0.10));
+        d.p[17].z = -0.18;
+        let p = d.over(v3(0., 0.1, -0.12), v3(0.,0.,-1.), 0.034);
+        assert!(p.z <= -0.2139);
+    }
 
     #[test]
     fn cloth_clears_the_upper_thigh_at_both_width_limits() {

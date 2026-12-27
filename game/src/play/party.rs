@@ -347,8 +347,10 @@ impl Play {
                                 self.release(id, "lmb");
                             } else if ready(self, "c") && m.boss {
                                 self.tap(id, "c");
-                            } else if ready(self, "rmb") && r[1] < 0.3 {
+                            } else if l < 1.55 && ready(self, "rmb") {
                                 self.tap(id, "rmb");
+                            } else if ready(self, "r") && r[1] < 0.3 {
+                                self.tap(id, "r");
                             } else if ready(self, "q") && r[2] < 0.1 {
                                 self.tap(id, "q");
                             } else {

@@ -225,7 +225,7 @@ fn cloth_piece(b: &Body, g: &Garment, p: Vec3) -> f32 {
         return e;
     }
     let relief = if g.relief > 0.0 { g.relief * b.relief(p) } else { 0.0 };
-    let o = cut(b.skin(p, g.snug) - (g.out)(&s) - relief, e, 0.0035);
+    let o = cut(b.skin_layer(p, g.snug, true) - (g.out)(&s) - relief, e, 0.0035);
     match &g.extra {
         Some(x) => o.min(x(b, p)),
         None => o,
@@ -235,6 +235,48 @@ fn cloth_piece(b: &Body, g: &Garment, p: Vec3) -> f32 {
 fn untouched(s: &Shape, neck: f32, now: impl Fn(Vec3) -> f32, then: impl Fn(Vec3) -> f32) -> bool {
     s.pos.iter().zip(&s.normal).step_by(3).filter(|p| p.0.y > neck - 0.16).all(|(p, n)| [*p, *p + *n * 0.006].into_iter().all(|q| now(q) == then(q)))
 }
+/// Split an edge only when both ends are in the detail patch. Its two
+/// incident triangles then agree on the new point even at the boundary.
+fn refine_skin(shape: &mut Shape, b: &Body, covered: bool, step: f32) {
+    let (chest, radius) = b.chest();
+    let inside: Vec<_> = shape.pos.iter().map(|p| {
+        let y = p.y - b.at.hip.y;
+        p.z > 0.014 && ((!covered && p.x.abs() < 0.044 && (-0.17..-0.032).contains(&y))
+            || (b.b.female && p.x.abs() < 0.026 && (y - chest.y).abs() < radius))
+    }).collect();
+    let field = |p| b.skin_layer(p, 0., covered);
+    let mut edges = std::collections::HashMap::new();
+    let mut split = |a: u32, b: u32| *edges.entry((a.min(b), a.max(b))).or_insert_with(|| {
+        let mut p = (shape.pos[a as usize] + shape.pos[b as usize]) * 0.5;
+        let e = step * 0.09;
+        p -= gradient(&field, p, e) * field(p).clamp(-step * 0.24, step * 0.24);
+        shape.pos.push(p);
+        shape.normal.push(gradient(&field, p, e));
+        (shape.pos.len() - 1) as u32
+    });
+    let count = shape.idx.len();
+    for i in (0..count).step_by(3) {
+        let tri = [shape.idx[i], shape.idx[i+1], shape.idx[i+2]];
+        let flags = tri.map(|v| inside[v as usize]);
+        let Some(j) = (0..3).find(|&j| flags[j] && flags[(j+1)%3]) else { continue };
+        let [a, b, c] = [tri[j], tri[(j+1)%3], tri[(j+2)%3]];
+        let ab = split(a, b);
+        if flags[(j+2)%3] {
+            let (bc, ca) = (split(b, c), split(c, a));
+            shape.idx[i..i+3].copy_from_slice(&[a, ab, ca]);
+            shape.idx.extend([ab, b, bc, ca, bc, c, ab, bc, ca]);
+        } else {
+            shape.idx[i..i+3].copy_from_slice(&[a, ab, c]);
+            shape.idx.extend([ab, b, c]);
+        }
+    }
+}
+
+fn pelvis_covered(body: &Body, garments: &[Garment]) -> bool {
+    let s = body.spot(v3(0., body.at.hip.y - 0.058, 0.07));
+    garments.iter().any(|g| !g.trim && (g.edge)(&s) < 0.)
+}
+
 /// Carves body and clothes, or takes over what is there already.
 pub fn carved(b: &Body, wear: &[Garment], how: &Carving) -> Pieces {
     let at = b.at;
@@ -254,20 +296,24 @@ pub fn carved(b: &Body, wear: &[Garment], how: &Carving) -> Pieces {
     ];
     // When trousers or underwear cover the pelvis the body must fit inside them.
     // Include this in the reuse decision when the player changes layers.
-    let covered = |body: &Body, garments: &[Garment]| {
-        let s = body.spot(v3(0.,body.at.hip.y-0.058,0.07));
-        !body.b.female && garments.iter().any(|g| !g.trim && (g.edge)(&s) < 0.)
-    };
-    let fitted = covered(b, wear);
+    let fitted = pelvis_covered(b, wear);
     let old = how.before.as_ref();
-    let same_layer = old.is_some_and(|o| fitted == covered(o.body, o.wear));
+    let same_layer = old.is_some_and(|o| fitted == pelvis_covered(o.body, o.wear));
     // a face loses its nose when it is carved too coarsely, and the rest of somebody only a fold or two
     let fine = |face: bool| if !how.hurry { how.fine } else { how.fine.max(if face { 1.45 } else { 2.1 }) };
     std::thread::scope(|t| {
         let skin: [_; 3] = std::array::from_fn(|i| t.spawn(move || {
             give_way();
             let kept = old.filter(|_| i != 0 || same_layer).filter(|o| o.built || o.but_face && i != 1 && untouched(&o.pieces.skin[i], at.neck, |p| skin_piece(b, i, p, fitted), |p| skin_piece(o.body, i, p, fitted)));
-            kept.map_or_else(|| Arc::new(carve_with(|p| skin_piece(b, i, p, fitted), boxes[i].0, boxes[i].1, boxes[i].2 * fine(i == 1), how.hands, how.stop)), |o| o.pieces.skin[i].clone())
+            kept.map_or_else(|| {
+                let step = boxes[i].2 * fine(i == 1);
+                let mut shape = carve_with(|p| skin_piece(b, i, p, fitted), boxes[i].0, boxes[i].1,
+                    step, how.hands, how.stop);
+                if i == 0 && !how.hurry && how.fine <= 1.1 && !(how.stop)() {
+                    refine_skin(&mut shape, b, fitted, step);
+                }
+                Arc::new(shape)
+            }, |o| o.pieces.skin[i].clone())
         }));
         let wear: Vec<_> = wear.iter().enumerate().map(|(i, g)| t.spawn(move || {
             give_way();
@@ -291,6 +337,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
         let (bones, weights) = b.weights(p);
         SkinVert { v: vert(p, n, c, m, part), bones, weights, uv }
     };
+    let covered = pelvis_covered(b, wear);
     let tint = |p: Vec3, n: Vec3| {
         let s = b.spot(p);
         let k = at.thigh;
@@ -299,7 +346,13 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
             + 0.40 * ease(l + 0.075, l + 0.17, s.arm)
             + 0.20 * bump(s.arm, l + 0.09, 0.012)
             + if p.y < 0.03 { 0.25 } else { 0.0 };
-        let c = shade(skin.colour.mix(skin.warm, warm.min(0.6)), skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026);
+        // Long occlusion probes wash a warm shadow across narrow folds.
+        let local = ease(0.055, 0.022, p.x.abs()) * ease(0.012, 0.05, p.z)
+            * (ease(0.13, 0.07, (s.y - b.chest().0.y).abs())
+                + ease(0.09, 0.05, (s.y + 0.085).abs()));
+        let probe = lerp(0.026, 0.006, local);
+        let open = b.skin_layer(p + n * probe, 0., covered) / probe;
+        let c = shade(skin.colour.mix(skin.warm, warm.min(0.6)), skin.warm, open);
         if p.z < 0.0 {
             return c;
         }
@@ -307,14 +360,9 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
         let d = dist / radius;
         let tone = ease(0.055, 0.083, p.z) * (0.40 * ease(1.21, 0.72, d) + 0.27 * ease(0.46, 0.14, d));
         let c = c.mix(skin.warm.lit(0.61), tone);
-        let local = ease(0.042, 0.016, p.x.abs()) * ease(0.024, 0.056, p.z)
-            * ease(-0.025, -0.074, s.y) * ease(-0.18, -0.14, s.y);
-        let c = c.mix(skin.warm.lit(0.78), local * 0.42);
-        if !b.b.female { return c; }
-        // the line between, drawn a little darker and thinning out upwards
-        let (m, r) = b.chest();
-        let k = bump(p.x, 0.0, 0.008) * ease(m.y - r, m.y - r * 0.6, s.y) * ease(m.y + r * 0.95, m.y + r * 0.25, s.y) * ease(0.062, 0.085, r);
-        c.mix(skin.warm.lit(0.62), (k * 0.34 * b.cleft()).min(0.85))
+        if covered { return c; }
+        let (warmth, depth) = b.pelvic_tone(p);
+        c.mix(skin.warm.lit(0.72), warmth).lit(1. - depth)
     };
     let ([bs, hs, fs], ws) = (&pieces.skin, &pieces.wear);
     if std::env::var("COUNT").is_ok() {
@@ -384,6 +432,24 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
 mod tests {
     use super::*;
     use crate::actors::outfit::*;
+    #[test]
+    fn partial_detail_subdivision_keeps_shared_edges_closed() {
+        let b = Body::new(Build::default());
+        let c = v3(0.040, b.at.hip.y-0.073, 0.067);
+        let mut mesh = carve(|p| (p-c).len()-0.018, c-Vec3::ONE*0.027, c+Vec3::ONE*0.027, 0.004);
+        let old = mesh.idx.len();
+        refine_skin(&mut mesh, &b, false, 0.004);
+        assert!(mesh.idx.len() > old && mesh.idx.len() < 4*old);
+        let mut edges = std::collections::HashMap::new();
+        for tri in mesh.idx.chunks_exact(3) {
+            for j in 0..3 {
+                let (a,b) = (tri[j],tri[(j+1)%3]);
+                *edges.entry((a.min(b),a.max(b))).or_insert(0) += 1;
+            }
+        }
+        assert!(edges.values().all(|n| *n == 2));
+    }
+
     #[test]
     fn clothes_have_no_holes() {
         let b = Body::new(Build::default());

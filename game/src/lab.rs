@@ -170,7 +170,7 @@ pub fn run(args: &[String]) {
                 p.anim.stance = if out && c.id != "hunter" { crate::play::fighter::stance_of(c.stance) } else { Stance::None };
                 p.anim.grip = out && c.id != "hunter";
                 p.anim.left_grip = p.anim.bow || c.id == "knight" && out;
-                p.anim.sheath = c.id == "swordsman";
+                p.anim.sheath = matches!(c.id, "swordsman" | "knight");
                 p.anim.load = match c.id { "hunter" => 1, "knight" if !out => 2, "smith" if !out => 3, _ => 0 };
                 if c.id == "mage" {
                     p.anim.cane = -a.models.get(&format!("staff{tier}")).span().0.y;

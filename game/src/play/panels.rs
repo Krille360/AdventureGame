@@ -425,8 +425,11 @@ impl Play {
         let basic = fighter::basic(c.id);
         let one = |id: &str, k: &Skill, key: &str| Art { icon: k.icon, title: k.name.into(), grade: self.letter(id), pips: Some(s.mastery(id)), text: format!("{}{}", k.desc, self.cost_text(k)), key: self.bindings.label(key), small: true, ..Default::default() };
         let mut known = vec![one(basic, &c.basic, "LMB")];
-        for t in LIBRARY.iter().filter(|t| t.cls == c.id && s.knows(t.id)) {
-            let mut a = one(t.id, &t.skill, if t.id == "knight.rmb" { "RMB" } else { "" });
+        if let Some((id, skill)) = fighter::secondary_skill(c.id) {
+            known.push(one(id, &skill, "RMB"));
+        }
+        for t in LIBRARY.iter().filter(|t| t.cls == c.id && t.id != secondary(c.id) && s.knows(t.id)) {
+            let mut a = one(t.id, &t.skill, "");
             a.acts = t.bindings().map(|k| button(self.bindings.label(key_name(k)), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
             known.push(a);
         }
@@ -514,7 +517,7 @@ impl Play {
         }
         let mut opts = vec![button("Crafting", |p| p.go(Page::Camp))];
         if cls.id == "hunter" {
-            body.insert(1,Block::Soft(format!("Quiver {}/50 · Knife [{}] · Buy arrows at the weaponsmith.",s.arrows(),self.bindings.label("N"))));
+            body.insert(1,Block::Soft(format!("Quiver {}/50 · Knife [{}] · Buy arrows at the weaponsmith.",s.arrows(),self.bindings.label("RMB"))));
             opts.push(button("Craft 10 arrows · 2 sticks + 1 iron ore", |p| {
                 p.s.why("arrows make");
                 if p.s.restock_arrows(true)>0 { p.store(); p.tell("Made 10 arrows."); }

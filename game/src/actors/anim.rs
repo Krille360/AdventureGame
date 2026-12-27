@@ -37,6 +37,7 @@ pub type Pose = [[f32; 3]; LOOSE];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Rest {
     Hip,
+    Knight,
     /// How big its head is, and whether there is a shield as well.
     Hammer { size: f32, shield: bool },
     Bow,
@@ -339,6 +340,14 @@ impl Anim {
                     add(FORE_L, -0.49, 0., 0.);
                 }
             }
+            Stance::Sword if matches!(self.rest, Rest::Knight) => {
+                // Keep the longer blade outside the shield and the sight line.
+                add(ARM_R, -0.29, -0.14, -0.30);
+                add(FORE_R, -0.65, 0., 0.);
+                add(WEAPON, 1.24, 0., 0.46);
+                add(ARM_L, -0.22, 0.05, 0.23);
+                add(FORE_L, -0.49, 0., 0.);
+            }
             Stance::Sword if g.ready => {
                 add(ARM_R, -0.35, -0.10, -0.12);
                 add(FORE_R, -0.75, 0.0, 0.0);
@@ -611,7 +620,7 @@ impl Anim {
         let swing = (lerp(0.36, 0.54, gear.min(1.0)) + 0.18 * (gear - 1.0).max(0.0)) * size * calm;
         let bend = (0.02 + 1.02 * gear.min(1.0) + 0.42 * (gear - 1.0).max(0.0)) * m;
         for (arm, s, front) in [(ARM_L, 1.0, ahead), (ARM_R, -1.0, -ahead)] {
-            let loaded = self.stance == Stance::Axe && (arm == ARM_R || self.left_grip);
+            let loaded = (self.stance == Stance::Axe || matches!(self.rest, Rest::Knight) && self.stance == Stance::Sword) && (arm == ARM_R || self.left_grip);
             let steady = if loaded { 0.14 } else if arm == ARM_R && staff { 0.28 } else { 1.0 };
             let tense = if loaded { 0.08 } else if arm == ARM_R && staff || ready { 0.25 } else { 1.0 };
             o[arm][0] = (0.05 + 0.13 * run - swing * front) * steady * m;

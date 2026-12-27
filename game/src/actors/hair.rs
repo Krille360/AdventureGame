@@ -38,23 +38,26 @@ pub enum Style {
     Taper,
     Cascade,
     Shag,
+    Lob,
+    Quiff,
+    Tousled,
 }
 /// Every style there is. New ones go last, because a saved hero remembers the number.
-pub const STYLES: [Style; 25] = [Style::Long, Style::Bob, Style::Ponytail, Style::Bun, Style::Braid, Style::Short, Style::Swept, Style::Wild, Style::Bald, Style::HalfUp, Style::Crown, Style::Layers, Style::Flow, Style::Hime, Style::Wavy, Style::Side, Style::Twin, Style::LowTwin, Style::Drill, Style::Chignon, Style::Wolf, Style::Spiky, Style::Taper, Style::Cascade, Style::Shag];
+pub const STYLES: [Style; 28] = [Style::Long, Style::Bob, Style::Ponytail, Style::Bun, Style::Braid, Style::Short, Style::Swept, Style::Wild, Style::Bald, Style::HalfUp, Style::Crown, Style::Layers, Style::Flow, Style::Hime, Style::Wavy, Style::Side, Style::Twin, Style::LowTwin, Style::Drill, Style::Chignon, Style::Wolf, Style::Spiky, Style::Taper, Style::Cascade, Style::Shag, Style::Lob, Style::Quiff, Style::Tousled];
 type Named = &'static [(Style, &'static str)];
-/// Whether there is hair over the forehead, which can be longer or shorter. All of them but two have it.
+/// Whether there is hair over the forehead, which can be longer or shorter.
 pub fn has_fringe(s: Style) -> bool {
-    !matches!(s, Style::Bald | Style::Swept)
+    !matches!(s, Style::Bald | Style::Swept | Style::Quiff)
 }
 /// What women and men can choose between.
 pub const WOMEN: Named = &[
     (Style::Long, "Long"), (Style::HalfUp, "Half-up with side braids"), (Style::Crown, "Crown braid"), (Style::Layers, "Long layers"), (Style::Flow, "Flowing, very long"), (Style::Hime, "Princess cut"), (Style::Wavy, "Wavy"),
-    (Style::Ponytail, "Ponytail"), (Style::Side, "Side tail"), (Style::Twin, "Twin tails"), (Style::Braid, "Braid"), (Style::LowTwin, "Two low braids"), (Style::Drill, "Ringlets"), (Style::Bob, "Bob"), (Style::Bun, "Bun"),
-    (Style::Chignon, "Low chignon"), (Style::Wolf, "Wolf cut"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Wild, "Messy"), (Style::Spiky, "Spiky"), (Style::Cascade, "Soft cascade"), (Style::Shag, "Feathered shag"), (Style::Bald, "None"),
+    (Style::Ponytail, "Ponytail"), (Style::Side, "Side tail"), (Style::Twin, "Twin tails"), (Style::Braid, "Braid"), (Style::LowTwin, "Two low braids"), (Style::Drill, "Ringlets"), (Style::Bob, "Bob"), (Style::Lob, "Long bob"), (Style::Bun, "Bun"),
+    (Style::Chignon, "Low chignon"), (Style::Wolf, "Wolf cut"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Wild, "Messy"), (Style::Spiky, "Spiky"), (Style::Cascade, "Soft cascade"), (Style::Shag, "Feathered shag"), (Style::Tousled, "Windswept crop"), (Style::Bald, "None"),
 ];
 pub const MEN: Named = &[
-    (Style::Wild, "Messy"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Spiky, "Spiky"), (Style::Wolf, "Wolf cut"), (Style::Swept, "Swept back"), (Style::HalfUp, "Half-up"), (Style::Layers, "Layered"), (Style::Long, "Long"),
-    (Style::Flow, "Very long"), (Style::Ponytail, "Ponytail"), (Style::Wavy, "Wavy"), (Style::Braid, "Braid"), (Style::Bun, "Topknot"), (Style::Cascade, "Soft cascade"), (Style::Shag, "Feathered shag"), (Style::Bald, "None"),
+    (Style::Wild, "Messy"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Spiky, "Spiky"), (Style::Wolf, "Wolf cut"), (Style::Swept, "Swept back"), (Style::Quiff, "Side quiff"), (Style::HalfUp, "Half-up"), (Style::Layers, "Layered"), (Style::Long, "Long"),
+    (Style::Flow, "Very long"), (Style::Ponytail, "Ponytail"), (Style::Wavy, "Wavy"), (Style::Braid, "Braid"), (Style::Bun, "Topknot"), (Style::Cascade, "Soft cascade"), (Style::Shag, "Feathered shag"), (Style::Tousled, "Windswept crop"), (Style::Bald, "None"),
 ];
 
 /// Strings of bones that hair hangs on: where each starts and how far down it reaches.
@@ -519,8 +522,8 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
     let at = |q: Vec3| b.skull + q * b.big;
     let string = |a: Vec3, z: Vec3| (0..=LINKS).map(|i| at(a.lerp(z, i as f32 / LINKS as f32))).collect::<Vec<_>>();
     match style {
-        Style::Cascade | Style::Shag | Style::Long | Style::Layers | Style::Flow | Style::Hime | Style::Wavy | Style::HalfUp | Style::Crown => {
-            let k = match style { Style::Cascade => 1.32, Style::Shag => 0.62, Style::Flow => 1.65, Style::Layers => 1.10, Style::Hime => 1.25, Style::Crown => 0.95, _ => 1.0 };
+        Style::Lob | Style::Cascade | Style::Shag | Style::Long | Style::Layers | Style::Flow | Style::Hime | Style::Wavy | Style::HalfUp | Style::Crown => {
+            let k = match style { Style::Lob => 0.46, Style::Cascade => 1.32, Style::Shag => 0.62, Style::Flow => 1.65, Style::Layers => 1.10, Style::Hime => 1.25, Style::Crown => 0.95, _ => 1.0 };
             for (x, z, x1, z1, l) in [(0.078, 0.036, 0.094, 0.116, 0.245 * k), (0.072, -0.060, 0.090, -0.102, 0.40 * k)] {
                 for s in [-1.0, 1.0] {
                     chains.points.push(string(v3(s * x, -0.065, z), v3(s * x1, -0.065 - l, z1)));
@@ -606,6 +609,12 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             h.frame(-0.088, 0.0170);
             h.fringe(9, 0.108, 0.35, 0.0175);
         }
+        Style::Lob => {
+            h.cap(0.010, soft);
+            h.fall(style, 0.178, 0.158);
+            h.frame(-0.151, 0.016);
+            h.fringe(9, 0.105, 0.64, 0.015);
+        }
         Style::Bob => {
             h.cap(0.0105, soft);
             h.fall(style, 0.123, 0.11);
@@ -658,7 +667,13 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             h.mop(7, 0.030, 1.35, 0.0210, 0.032, 0.7);
             h.fringe(8, 0.100, -0.65, 0.0190);
         }
-        Style::Swept => {
+        Style::Tousled => {
+            h.cap(0.008, soft);
+            h.mop(11, -0.040, 0.68, 0.015, 0.013, 0.49);
+            h.mop(10, 0.006, 1.12, 0.019, 0.028, 0.88);
+            h.fringe(10, 0.099, 0.48, 0.014);
+        }
+        Style::Swept | Style::Quiff => {
             h.cap(0.0110, table(&[(0., 0.070), (0.8, 0.060), (1.2, 0.010), (1.42, -0.018), (1.75, -0.008), (2.2, -0.040), (PI, -0.058)]));
             // up from the forehead in a wave, and back over the crown
             let k = if h.fine < 2.0 { 17 } else { 9 };
@@ -674,9 +689,14 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
                     let path: Vec<Vec3> = (0..=16).map(|i| {
                         let u = i as f32 / 16.0;
                         // over the top of the head rather than through it
-                        let d = ((a - o).norm() * (1.0 - u) + (z - o).norm() * u + v3(0., 1.25 * (u * PI).sin() * (1.0 - 0.75 * t * t), 0.)).norm();
+                        // Keep the scalp centre fixed. Comb the middle of
+                        // each lock sideways, tapering to zero at both ends.
+                        let wave = (u * PI).sin();
+                        let sweep = if style == Style::Quiff { wave * (1. - t*t) } else { 0. };
+                        let lift = v3(0.51*sweep, 1.25 * wave * (1.0 - 0.75 * t * t), 0.18*sweep);
+                        let d = ((a - o).norm() * (1.0 - u) + (z - o).norm() * u + lift).norm();
                         let up = lerp(0.008, 0.020 + 0.004 * layer as f32, ease(0.0, 0.5, u)) + 0.024 * (1.0 - t * t) * bump(u, 0.16, 0.22);
-                        o + d * (1.0 / v3(d.x / 0.0800, d.y / 0.0935, d.z / 0.0985).len() + up)
+                        o + d * (1.0 / v3(d.x / 0.0800, d.y / 0.0935, d.z / 0.0985).len() + up + 0.016*sweep*bump(u,0.28,0.21))
                     }).collect();
                     h.dress(&path, 0.0185 * if h.fine < 2.0 { 1.0 } else { 1.7 }, 0.0080);
                 }
@@ -866,7 +886,7 @@ impl Hair<'_> {
                         p.x *= 1. - 0.12*neck + 0.18*shoulder;
                         p.z = lerp(start.z,-0.050-0.054*u,neck)-0.036*shoulder;
                     }
-                    if style==Style::Bob {
+                    if matches!(style, Style::Bob | Style::Lob) {
                         p.x *= 1. - 0.16*ease(0.60,1.,t);
                         p.z += 0.009*ease(0.60,1.,t);
                     }

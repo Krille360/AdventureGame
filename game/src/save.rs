@@ -325,7 +325,7 @@ impl Save {
         }
     }
     pub fn knows(&self, id: &str) -> bool {
-        id == "knight.rmb" || self.on(&format!("learned.{id}"))
+        id == secondary(self.cls()) || self.on(&format!("learned.{id}"))
     }
     /// Born with a skill, it can be weaker or far stronger than what a teacher gives.
     pub fn gift(&self, id: &str) -> f32 {

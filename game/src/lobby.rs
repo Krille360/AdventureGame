@@ -52,13 +52,13 @@ const SHOEC: [u32; 6] = [0x6d4634, 0x2a2434, 0x7c2f38, 0xd8dcd4, 0x35507f, 0xc08
 /// How a bust is held, and what one is told about it.
 const HELD: [(&str, &str); 7] = [("As the clothes are sewn", ""), ("Natural", "Nothing holds it. Lower, softer, a little apart."), ("Lifted", "Carried from below, full on top."), ("Pushed together", "Up and in, with a deep line between."), ("Banded", "A band straight across that it swells over."), ("Apart", "Each side for itself, with room between."), ("Bound flat", "Pressed close to the ribs. Good for archery.")];
 type List = &'static [(u8, &'static str)];
-const TOPS: [List; 2] = [&[(39, "Sunspire doublet"), (40, "Frost lily blouse"), (35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),
+const TOPS: [List; 2] = [&[(41, "Pearl petal bodice"), (39, "Sunspire doublet"), (40, "Frost lily blouse"), (35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),
     (37, "Dawn petal crop"), (38, "Sable wrap crop"), (25, "Velvet heart crop"), (26, "Laced crop vest"), (27, "Dancer bolero"),
     (28, "Sun halter"), (29, "One-shoulder top"), (30, "Starlight cutout"),
-    (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(39, "Sunspire doublet"), (40, "Frost lily blouse"), (35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),(31, "Miner’s henley"), (32, "Guard tunic"), (33, "Sleeveless gambeson"), (10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
+    (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(42, "Marshal crosscoat"), (39, "Sunspire doublet"), (40, "Frost lily blouse"), (35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),(31, "Miner’s henley"), (32, "Guard tunic"), (33, "Sleeveless gambeson"), (10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
 const BOTTOMS: [List; 2] = [&[(0, "Pleated miniskirt"), (1, "Tartan miniskirt"), (2, "Swinging miniskirt"), (3, "Leather miniskirt"), (4, "Layered miniskirt"), (5, "Long skirt with slit"), (6, "Shorts"), (7, "High-cut shorts"), (8, "Sarong"), (9, "Ribbon briefs"), (10, "Battle skirt"), (12, "Bodysuit and train"), (13, "Wrap miniskirt"), (11, "Trousers")], &[(11, "Trousers"), (6, "Shorts"), (14, "Riding breeches"), (15, "Scout trousers")]];
 const LEGS: List = &[(0, "Bare"), (1, "Thigh-highs"), (2, "Garter straps"), (3, "Sheer tights"), (4, "Fishnet tights"), (7, "Fishnet thigh-highs"), (5, "Leather straps"), (6, "One stocking")];
-const SHOES: [List; 2] = [&[(0, "Ankle boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Pumps"), (6, "Strapped heels"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (0, "Short boots"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")]];
+const SHOES: [List; 2] = [&[(0, "Ankle boots"), (8, "Sunwing boots"), (9, "Ribbon heels"), (12, "Briar lace-ups"), (13, "Snowpass boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Pumps"), (6, "Strapped heels"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (10, "Ironkeep greaves"), (11, "Forge boots"), (12, "Briar lace-ups"), (13, "Snowpass boots"), (0, "Short boots"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")]];
 const SHOW: [List; 2] = [&[(0, "Covered"), (1, "Fitted"), (2, "Daring"), (3, "Bold")], &[(0, "Buttoned"), (1, "Open collar"), (2, "Open shirt"), (3, "Bare chest")]];
 const KIN: List = &[(1, "Cat"), (2, "Wolf"), (3, "Fox"), (4, "Hare"), (5, "Bear"), (6, "Lion")];
 const NAMES: [[&[&str]; 2]; 6] = [
@@ -856,6 +856,7 @@ impl Maker {
     fn of_sex(&mut self, f: bool) {
         let l = &mut self.look;
         l.build.female = f;
+        if f { l.extra.beard = 0; }
         if !styles(f).iter().any(|s| s.0 == l.style) {
             l.style = styles(f)[0].0;
         }
@@ -875,7 +876,7 @@ impl Maker {
         let l = &mut self.look;
         // a dwarf without a beard is somebody's choice, and never an oversight
         let (was, is) = (l.build.race == Race::Dwarf, PEOPLES[v].1 == Race::Dwarf);
-        if !was && is && l.extra.beard == 0 {
+        if !l.build.female && !was && is && l.extra.beard == 0 {
             l.extra.beard = DWARF_BEARDS[0];
         } else if was && !is && l.extra.beard == DWARF_BEARDS[0] {
             l.extra.beard = 0;
@@ -994,11 +995,15 @@ impl Maker {
     fn face(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
         let f = self.look.build.female;
         if self.sections[1]==0 {
-            title(ui, x, y, "Hairstyle");
-            let l: Vec<(u8, &str)> = styles(f).iter().enumerate().map(|(i, s)| (i as u8, s.1)).collect();
-            let on = styles(f).iter().position(|s| s.0 == self.look.style).unwrap_or(0);
-            if let Some(v) = seg(ui, x, y, w, &l, on as u8) {
-                self.look.style = styles(f)[v as usize].0;
+            for shared in [false, true] {
+                title(ui, x, y, if shared { "Unisex hairstyles" } else if f { "Women's hairstyles" } else { "Men's hairstyles" });
+                let choices: Vec<_> = styles(f).iter().enumerate()
+                    .filter(|(_, s)| styles(!f).iter().any(|other| other.0 == s.0) == shared)
+                    .map(|(i, s)| (i as u8, s.1)).collect();
+                let on = styles(f).iter().position(|s| s.0 == self.look.style).unwrap_or(0);
+                if let Some(v) = seg(ui, x, y, w, &choices, on as u8) {
+                    self.look.style = styles(f)[v as usize].0;
+                }
             }
             if hair::has_fringe(self.look.style) {
                 title(ui, x, y, "Length of the fringe");
@@ -1132,7 +1137,7 @@ impl Maker {
         title(ui, x, y, k.tagline);
         *y += ui.paragraph(x, *y + 6.0, w, BODY, 14.0, 1.45, tint(INK, 1.0), k.about) + 8.0;
         match k.id {
-            "hunter" => note(ui,x,y,w,"Start with a bow, 50 arrows and a knife. Craft arrows in your bag or visit a weaponsmith."),
+            "hunter" => note(ui,x,y,w,"Primary draws the bow. Secondary uses the knife. Start with 50 arrows. Craft arrows in your bag or visit a weaponsmith."),
             "mage" => note(ui,x,y,w,"Start with 120 mana. A fireball costs 12. Pause casting for three seconds to recover or drink a mana potion."),
             _ => note(ui,x,y,w,&format!("Starting attack · {}",k.basic.name)),
         }

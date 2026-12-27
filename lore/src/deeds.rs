@@ -1074,7 +1074,7 @@ pub fn fate(cls: &str, roll: &mut dyn FnMut() -> f64) -> Vec<(&'static str, &'st
         }
         n += 1;
     }
-    let mut pool: Vec<&'static str> = LIBRARY.iter().filter(|t| t.cls == cls && t.id != "knight.rmb").map(|t| t.id).collect();
+    let mut pool: Vec<&'static str> = LIBRARY.iter().filter(|t| t.cls == cls && t.id != secondary(cls)).map(|t| t.id).collect();
     let mut out = Vec::new();
     for _ in 0..n {
         if pool.is_empty() {
@@ -1124,6 +1124,19 @@ mod frontier_tests {
     #[test]
     fn a_chat_is_nobodys_business_but_an_audience_is_kept() {
         assert!(!kept("met.empire|Smith|-1183|272") && kept("met.elf") && kept("met.human") && kept("bag.apple"));
+    }
+    #[test]
+    fn mouse_actions_are_independent_of_gifts() {
+        for c in CLASSES.iter() {
+            for t in LIBRARY.iter().filter(|t| t.cls == c.id) {
+                assert!(t.bindings().all(|k| !matches!(k, "lmb" | "rmb")));
+            }
+            for i in 0..50 {
+                assert!(fate(c.id, &mut || i as f64 / 50.).iter().all(|g| g.0 != secondary(c.id)));
+            }
+        }
+        assert!(tome("hunter.rmb").unwrap().bindings().next().is_some());
+        assert_eq!(secondary("hunter"), "hunter.knife");
     }
     #[test]
     fn the_knight_keeps_both_a_gift_and_the_shield() {

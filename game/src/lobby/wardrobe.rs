@@ -31,6 +31,7 @@ pub(super) fn base_layer(underwear: bool) -> Wear {
 pub(super) struct Browser {
     kind: u8,
     class: u8,
+    fit: u8,
     page: usize,
     motion: u8,
     breeze: u8,
@@ -57,12 +58,12 @@ struct Collection {
     accent: u32,
 }
 const SETS: [Collection; 6] = [
-    Collection { id: "swordsman", name: "Rose duelist", pieces: [&[24, 39, 0, 3, 5, 16, 23, 10, 25, 27, 29], &[0, 1, 2, 6, 13], &[1, 2, 6], &[0, 3]], mens: [10, 6, 0, 0], accent: 0x983957 },
-    Collection { id: "knight", name: "Dawn guard", pieces: [&[7, 36, 37, 2, 14, 19, 1, 26, 30], &[10, 3, 11], &[5, 1], &[2, 1]], mens: [1, 11, 0, 1], accent: 0x704055 },
-    Collection { id: "hunter", name: "Briar scout", pieces: [&[8, 38, 4, 6, 12, 20, 26, 28, 29], &[13, 6, 7, 9], &[6, 5, 0], &[1, 0, 4]], mens: [8, 6, 0, 1], accent: 0x63402d },
-    Collection { id: "mage", name: "Starfall", pieces: [&[13, 40, 35, 36, 37, 3, 5, 9, 14, 18, 22, 25, 27, 30], &[4, 2, 5, 8, 12], &[7, 3, 4], &[3, 4]], mens: [9, 11, 0, 4], accent: 0x8770ad },
-    Collection { id: "alchemist", name: "Amber vial", pieces: [&[17, 35, 38, 0, 1, 9, 11, 21, 28, 30], &[1, 4, 8, 11, 12], &[3, 2, 7], &[0, 3]], mens: [9, 11, 0, 0], accent: 0x316763 },
-    Collection { id: "smith", name: "Ember forge", pieces: [&[19, 8, 10, 15, 21, 26, 29], &[3, 6, 7, 11], &[5, 4, 0], &[0, 1]], mens: [1, 11, 0, 0], accent: 0x492f37 },
+    Collection { id: "swordsman", name: "Rose duelist", pieces: [&[24, 41, 39, 0, 3, 5, 16, 23, 10, 25, 27, 29], &[0, 1, 2, 6, 13], &[1, 2, 6], &[0, 3, 9, 11]], mens: [10, 6, 0, 0], accent: 0x983957 },
+    Collection { id: "knight", name: "Dawn guard", pieces: [&[7, 42, 36, 37, 2, 14, 19, 1, 26, 30], &[10, 3, 11], &[5, 1], &[2, 1, 8, 10]], mens: [1, 11, 0, 1], accent: 0x704055 },
+    Collection { id: "hunter", name: "Briar scout", pieces: [&[8, 38, 4, 6, 12, 20, 26, 28, 29], &[13, 6, 7, 9], &[6, 5, 0], &[1, 0, 4, 12]], mens: [8, 6, 0, 1], accent: 0x63402d },
+    Collection { id: "mage", name: "Starfall", pieces: [&[13, 40, 35, 36, 37, 3, 5, 9, 14, 18, 22, 25, 27, 30], &[4, 2, 5, 8, 12], &[7, 3, 4], &[3, 4, 8, 13]], mens: [9, 11, 0, 4], accent: 0x8770ad },
+    Collection { id: "alchemist", name: "Amber vial", pieces: [&[17, 35, 38, 0, 1, 9, 11, 21, 28, 30], &[1, 4, 8, 11, 12], &[3, 2, 7], &[0, 3, 9, 11]], mens: [9, 11, 0, 0], accent: 0x316763 },
+    Collection { id: "smith", name: "Ember forge", pieces: [&[19, 8, 10, 15, 21, 26, 29], &[3, 6, 7, 11], &[5, 4, 0], &[0, 1, 10, 11, 13]], mens: [1, 11, 0, 0], accent: 0x492f37 },
 ];
 impl Collection {
     fn outfit(&self, female: bool) -> [u8; 4] {
@@ -325,7 +326,7 @@ impl Maker {
                 self.look.wear.show = v;
             }
         }
-        let items = if b.kind == UNDER {
+        let mut items = if b.kind == UNDER {
             title(ui,x,y,"Underwear");
             let wear=&mut self.look.wear;
             if female && text_button(ui,rect(x,*y,w*0.5-4.,34.),if wear.bra {"Remove bra"} else {"Wear bra"},wear.bra,1.) {wear.bra ^= true;}
@@ -348,6 +349,17 @@ impl Maker {
             }
             catalogue(female, b.kind, b.class, CLASSES[self.cls].id)
         };
+        if matches!(b.kind, TOP | BOTTOM | SHOE) {
+            let other = lists(!female)[(b.kind - TOP) as usize];
+            if let Some(v) = seg(ui, x, y, w, &[(0, "All cuts"), (1, if female { "Women" } else { "Men" }), (2, "Unisex")], b.fit) {
+                b.fit = v;
+                b.page = 0;
+                b.variants = None;
+            }
+            if b.fit != 0 {
+                items.retain(|i| other.iter().any(|o| o.0 == i.id) == (b.fit == 2));
+            }
+        }
         if matches!(b.kind, CAPE | SCARF) {
             let cape = b.kind == CAPE;
             let w = &mut self.look.wear;
@@ -467,6 +479,20 @@ impl Maker {
 mod tests {
     use super::*;
     use crate::actors::outfit::dress_only;
+
+    #[test]
+    fn boots_and_hair_are_offered_for_their_intended_builds() {
+        for female in [false, true] {
+            let shoes = catalogue(female, SHOE, 0, "hunter");
+            for id in 8..=13 {
+                let fits = id >= 12 || (id < 10) == female;
+                assert_eq!(shoes.iter().any(|i| i.id == id), fits);
+            }
+            for (style, fits) in [(hair::Style::Lob, female), (hair::Style::Quiff, !female), (hair::Style::Tousled, true)] {
+                assert_eq!(styles(female).iter().any(|s| s.0 == style), fits);
+            }
+        }
+    }
 
     #[test]
     fn accessories_and_their_fabrics_are_independent() {

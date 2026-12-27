@@ -171,10 +171,22 @@ pub fn class(id: &str) -> &'static ClassDef {
 }
 pub const EXTRA_SLOTS: [&str; 7] = ["f1", "f2", "f3", "f4", "f5", "f6", "f7"];
 pub const BINDINGS: [&str; 16] = ["rmb", "z", "x", "c", "r", "g", "v", "t", "q", "f1", "f2", "f3", "f4", "f5", "f6", "f7"];
+/// Equipment actions are independent of learned spells and birth gifts.
+/// The historical hunter.rmb id still denotes the learnable Triple Shot.
+pub fn secondary(cls: &str) -> &'static str {
+    match cls {
+        "hunter" => "hunter.knife",
+        "knight" => "knight.rmb",
+        "smith" => "smith.rmb",
+        "mage" => "mage.rmb",
+        "alchemist" => "alchemist.swap",
+        _ => "swordsman.rmb",
+    }
+}
 impl Tome {
     pub fn bindings(&self) -> impl Iterator<Item = &'static str> + '_ {
         let extra = !self.slots.is_empty() && !self.skill.passive;
-        self.slots.iter().copied().chain(EXTRA_SLOTS.into_iter().filter(move |_| extra)).filter(move |k| self.cls != "knight" || *k != "rmb").filter(move |_| self.id != "knight.rmb")
+        self.slots.iter().copied().chain(EXTRA_SLOTS.into_iter().filter(move |_| extra)).filter(move |k| *k != "rmb" && *k != "lmb").filter(move |_| self.id != secondary(self.cls))
     }
 }
 pub fn tome(id: &str) -> Option<&'static Tome> {

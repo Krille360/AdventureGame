@@ -18,7 +18,7 @@ pub fn sun_hour(d: f32) -> f32 {
 /// Which model somebody of a calling fights with.
 pub fn weapon_of(cls: &str, tier: usize) -> String {
     match cls {
-        "knight" | "smith" => format!("hammer{tier}"),
+        "smith" => format!("hammer{tier}"),
         "hunter" => format!("bow{tier}"),
         "mage" => format!("staff{tier}"),
         "alchemist" => "flask".into(),
@@ -108,20 +108,42 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         }
     }
     let mut put = |mesh: &'a gl::Mesh, m: Mat4| s.fixed.push(still(mesh, m, p.pos, 2.5));
+    let strap = |from: Vec3, to: Vec3| {
+        let line = to - from;
+        Mat4::trs(from, Quat::between(Vec3::Y, line.norm()), v3(p.scale, line.len(), p.scale))
+    };
+    let anchor = |sign: f32, y: f32| p.hold(CHEST).point(v3(sign*0.104, y, p.cast.spine[0]));
     let belt = p.hold(HIPS) * Mat4::trs(Vec3::ZERO, Quat::ID, v3(p.cast.belt.x / 0.23, 1., p.cast.belt.z / 0.145));
     match cls {
         _ if w.only_hands && !(w.out || w.held || w.ready) => {}
-        "swordsman" => {
+        "swordsman" | "knight" => {
+            let heavy = cls == "knight";
+            if heavy && (w.ready || !w.only_hands) {
+                let mount = p.hold(CHEST) * p.knight_shield();
+                put(&a.shield, if w.ready { shield } else { mount });
+                if !w.ready {
+                    for side in [-1., 1.] {
+                        put(&a.hanger, strap(anchor(side, 0.106), mount.point(v3(0., side*0.075, 0.))));
+                    }
+                }
+            }
             let hips = p.hold(HIPS);
             if !w.only_hands { put(&a.suspension, belt); }
             let long = a.sword_length(tier);
-            let length = 0.76 * p.gear_ratio();
+            let length = p.sword_length(heavy);
+            let width = if heavy { 1.0 } else { 0.79 };
             let scale = length / 1.03;
-            let sword = Mat4::trs(Vec3::ZERO, Quat::ID, v3(0.79, length/long, 0.79));
+            let sword = Mat4::trs(Vec3::ZERO, Quat::ID, v3(width, length/long, width));
             // the flat of it against the thigh, so that neither the edge nor the guard stands out where the arm swings
             let rest = hips * p.sheath(scale);
-            let wide = (a.sword_width(tier) * 0.79 + 0.007) / 0.038;
-            if !w.only_hands { put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(wide.max(0.85), scale, 1.10))); }
+            let wide = (a.sword_width(tier) * width + 0.007) / 0.038;
+            if !w.only_hands {
+                let scabbard = rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(wide.max(0.85), scale, 1.10));
+                put(&a.scabbard, scabbard);
+                for (z, y) in [(0.036, 0.175), (-0.052, 0.43)] {
+                    put(&a.hanger, strap(belt.point(v3(0.223,0.081,z)), scabbard.point(v3(0.,y,0.017))));
+                }
+            }
             if w.out || !w.only_hands { put(mesh, (if w.out { p.hold(WEAPON) } else { rest }) * sword); }
         }
         "hunter" => {
@@ -130,7 +152,17 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
                 put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, quiver);
                 put(&a.knife_belt, belt);
             }
-            let hip=p.hold(HIPS)*Mat4::trs(v3(-p.cast.belt.x-0.036,0.005,0.),axis(side,PI+0.28),Vec3::ONE);
+            let hip = p.hold(HIPS)*p.knife_rest();
+            if !w.only_hands {
+                put(&a.hanger, strap(belt.point(v3(-0.232,0.083,0.)), hip.point(v3(-0.019,0.103,0.))));
+                for sign in [-1.,1.] {
+                    put(&a.hanger, strap(anchor(sign, sign*0.110), quiver.point(v3(0.,-sign*0.18,0.))));
+                    if !p.anim.bow {
+                        let mount = p.hold(CHEST)*p.bow_rest();
+                        put(&a.hanger, strap(quiver.pos(), mount.point(v3(0.,sign*0.083*p.bow_ratio(),0.))));
+                    }
+                }
+            }
             if p.anim.knife || !w.only_hands { put(&a.knife,if p.anim.knife {p.hold(WEAPON)}else{hip}); }
             if !w.only_hands { put(&a.knife_sheath,hip); }
             if w.only_hands && !p.anim.bow { return; }
@@ -159,10 +191,14 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
                     Quat::between(z,dir),v3(0.24*k,0.24*k,0.71*k)));
             }
         }
-        "knight" | "smith" => {
+        "smith" => {
             let size = super::forge::size(tier);
             let rest = p.hold(CHEST) * p.hammer_rest(size);
-            if cls == "knight" && (w.ready || !w.only_hands) { put(&a.shield, if w.ready { shield } else { p.hold(CHEST) * p.shield_rest(size) }); }
+            if !w.only_hands && !w.out {
+                for (sign, y) in [(-1., 0.12), (1., 0.50)] {
+                    put(&a.hanger, strap(anchor(sign, sign*0.116), rest.point(v3(-0.046,y,0.))));
+                }
+            }
             // empty, they lie under a cape
             if !w.only_hands && !(w.out && p.caped()) { put(&a.hammer_loops, rest); }
             if w.out || !w.only_hands { put(mesh, if w.out { Mat4::at(w.aside) * p.hold(WEAPON) } else { rest }); }

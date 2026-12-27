@@ -335,7 +335,7 @@ impl Hud {
         // skills, from the right
         let h = &p.men[0];
         if h.is("hunter") || h.is("mage") {
-            let msg = if h.is("hunter") {format!("Arrows {}/50   ·   Range {:.0}%   ·   [{}] Knife",p.s.arrows(),100.*p.s.range_skill(),p.bindings.label("N"))}
+            let msg = if h.is("hunter") {format!("Arrows {}/50   ·   Range {:.0}%   ·   [{}] Knife",p.s.arrows(),100.*p.s.range_skill(),p.bindings.label("RMB"))}
                 else {format!("Mana {:.0} / {:.0}{}",h.res.floor(),h.pool,if h.buff("mana_delay") {"  ·  Recovering soon"} else {""})};
             ui.label(ui.w-24.,ui.h-if ui.w<980.{263.}else{167.},BOLD,14.,Align::Right,paper,&msg);
         }

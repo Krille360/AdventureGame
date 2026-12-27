@@ -62,3 +62,11 @@ Grundmodeller och topologi, därefter riggning och deformation, ansikts- och kro
 - Bygg frisyrer och skägg från förankrade rötter, med individuella längder, riktningar och mjuka böjar. Låt styva partier, flätor och lösa hårtoppar reagera olika. På högsta detaljnivå ska enskilda hårstrån kunna röra sig självständigt. Mät kostnaden för närbild och folksamling separat.
 - Samma vindfält ska styra hår, skägg och tyg. Kontrollera vindstilla, svag vind, byar, storm och riktningsbyte under gång och löpning. Kontrollera sömmar och fästen, särskilt vid hals, axlar och midja. Jämför OpenGL och Vulkan med skuggor på och av.
 - Välj färdiga plaggvarianter med färgade miniatyrer direkt vid plagget. Mantlar och halsdukar ska ha egna kort och kunna bytas oberoende. Behåll gamla sparade färger tills spelaren väljer nytt. Lägg till matchande underkläder med skira partier i flera färger som även går att bära separat.
+
+## 12. Passform, vapen och musknappar
+
+- Kontrollera alla sju spelbara folk på båda kroppstyperna och vid olika kroppslängder. Granska hudens konturer och färg i närbild. Kontrollera att täckande plagg följer en slät kroppsyta och att övergången till synlig hud saknar hål.
+- Visa kvinnospecifika, mansspecifika och gemensamma snitt för överdelar, underdelar och skor. Gruppera frisyrerna på samma sätt. Skägg hör till män. Bevara sparade nummer när nya alternativ läggs till.
+- Testa lång mantel med vida ärmar, långt hår, halsduk, kjol och vapen vid gång, löpning, vändningar och vindbyar. Kontrollera även att byxor sitter innanför stövelskaften.
+- Fäst baljor i bältet och låt ryggremmar följa bröstkorgen. Händer, kollisionsvolymer och ritade vapen ska använda samma fästpunkter. Heavy Knight bär sköld och ett svärd som är ungefär 26 procent längre än en lika lång Swordsman har. Smeden behåller hammaren.
+- Vänster och höger musknapp är som standard primär och sekundär utrustningshandling för varje klass. Gåvor och inlärda färdigheter använder andra platser. Jägaren har båge och kniv från början. Triple Shot kan fortfarande vara en startgåva eller läras in senare. Den får aldrig ersätta kniven.

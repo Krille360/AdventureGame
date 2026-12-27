@@ -6,6 +6,35 @@ use crate::actors::gestures::RISE;
 use super::*;
 use crate::actors::clips;
 
+fn reserve_mouse(save: &mut Save) {
+    let cls = save.cls();
+    let slot = |key: &str| format!("slot.{cls}.{key}");
+    let fixed = secondary(cls);
+    for key in BINDINGS {
+        if save.word(&slot(key)) == fixed {
+            save.say(&slot(key), "");
+        }
+    }
+    if let Some(old) = tome(save.word(&slot("rmb"))).filter(|t| t.cls == cls) {
+        if !old.bindings().any(|k| save.word(&slot(k)) == old.id) {
+            if let Some(k) = old.bindings().find(|k| save.word(&slot(k)).is_empty()) {
+                save.say(&slot(k), old.id);
+            }
+        }
+    }
+    save.say(&slot("rmb"), "");
+}
+
+pub fn secondary_skill(cls: &str) -> Option<(&'static str, Skill)> {
+    let id = secondary(cls);
+    let skill = match id {
+        "hunter.knife" => Skill { name: "Hunter knife", icon: "sword", cost: 0., cd: 0.52, desc: "Close-range slash.", support: false, ult: false, instant: false, passive: false },
+        "alchemist.swap" => Skill { name: "Switch Flask", icon: "swap", cost: 0., cd: 0.15, desc: "Cycle between known flasks.", support: false, ult: false, instant: true, passive: false },
+        _ => tome(id)?.skill,
+    };
+    Some((id, skill))
+}
+
 pub const WALK: f32 = 2.75;
 /// Shift held: long quick steps.
 pub const SPRINT: f32 = 5.4;
@@ -214,7 +243,8 @@ pub fn slung(cls: &str) -> u8 {
 /// Where a class has its weapon while nobody needs it.
 pub fn rest_of(cls: &str, tier: usize) -> Rest {
     match cls {
-        "knight" | "smith" => Rest::Hammer { size: super::forge::size(tier), shield: cls == "knight" },
+        "knight" => Rest::Knight,
+        "smith" => Rest::Hammer { size: super::forge::size(tier), shield: false },
         "hunter" => Rest::Bow,
         _ => Rest::Hip,
     }
@@ -249,11 +279,8 @@ impl Fighter {
             helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None, peer: None, net: None, key: 0, group: 0, outlaw: None, shown: (0, 0.0, false),
         };
         if ai {
-            f.slots = ["rmb", "z", "x", "c", "q"].iter().filter_map(|k| LIBRARY.iter().find(|t| t.cls == c.id && t.k == *k).map(|t| (*k, t.id))).collect();
-            if cls == "alchemist" {
-                f.slots.retain(|s| s.0 != "rmb");
-                f.slots.push(("rmb", "alchemist.swap"));
-            }
+            f.slots = ["z", "x", "c", "q"].iter().filter_map(|k| LIBRARY.iter().find(|t| t.cls == c.id && t.k == *k).map(|t| (*k, t.id))).collect();
+            if cls == "hunter" { f.slots.push(("r", "hunter.rmb")); }
         }
         f.measure(None);
         f.life = f.max;
@@ -467,15 +494,7 @@ impl Play {
     }
     /// Someone's keys, from what they have learned.
     pub fn refit(&mut self) {
-        // Preserve an old secondary binding when reserving RMB for the shield.
-        if self.s.cls() == "knight" && self.s.word("slot.knight.rmb") != "knight.rmb" {
-            if let Some(old) = tome(self.s.word("slot.knight.rmb")) {
-                if let Some(k) = old.bindings().find(|k| self.s.word(&format!("slot.knight.{k}")).is_empty()) {
-                    self.s.say(&format!("slot.knight.{k}"), old.id);
-                }
-            }
-            self.s.say("slot.knight.rmb", "knight.rmb");
-        }
+        reserve_mouse(&mut self.s);
         // Older saves could contain a birth gift without a key binding.
         // Repair once, preserving any bindings the player already chose.
         if !self.s.on("gifts.bound") {
@@ -498,13 +517,9 @@ impl Play {
         let cls = s.cls();
         let mut l: Vec<(&'static str, &'static str)> = Vec::new();
         for k in BINDINGS {
-            if let Some(t) = tome(s.word(&format!("slot.{cls}.{k}"))).filter(|t| s.knows(t.id)) {
+            if let Some(t) = tome(s.word(&format!("slot.{cls}.{k}"))).filter(|t| s.knows(t.id) && t.bindings().any(|key| key == k)) {
                 l.push((k, t.id));
             }
-        }
-        if cls == "alchemist" && (s.knows("alchemist.firebrew") || s.knows("alchemist.frostbrew")) {
-            l.retain(|e| e.0 != "rmb");
-            l.push(("rmb", "alchemist.swap"));
         }
         let c = class(cls);
         let f = &mut self.men[0];
@@ -521,15 +536,11 @@ impl Play {
     pub fn skill_at(&self, id: u32, key: &str) -> Option<(&'static str, Skill)> {
         let f = self.m(id);
         match key {
-            "knife" if f.is("hunter") => Some(("hunter.knife", Skill { name:"Hunter knife", icon:"sword", cost:0., cd:0.52, desc:"Close-range slash.", support:false, ult:false, instant:false, passive:false })),
-            "rmb" if f.is("knight") => tome("knight.rmb").map(|t| (t.id, t.skill)),
+            "rmb" => secondary_skill(f.cls.id),
             "lmb" => Some((basic(f.cls.id), f.cls.basic)),
             "dodge" => Some((dodge(f.cls.id), f.cls.dodge)),
             _ => {
                 let id = f.slots.iter().find(|s| s.0 == key)?.1;
-                if id == "alchemist.swap" {
-                    return Some((id, Skill { name: "Switch Flask", icon: "swap", cost: 0.0, cd: 0.15, desc: "Cycle between acid, fire and frost.", support: false, ult: false, instant: true, passive: false }));
-                }
                 tome(id).map(|t| (t.id, t.skill))
             }
         }
@@ -1304,15 +1315,21 @@ impl Play {
             p.anim.grip = !f.eats.is_empty() || !(sheathed && f.tool.is_empty()) || p.anim.clip.is_some_and(|c| c.hit > 0.0);
             let handle = if !f.tool.is_empty() { format!("tool.{}", f.tool.trim_start_matches("tool.")) }
                 else if !f.eats.is_empty() { format!("held.{}", f.eats) }
-                else { super::scene::weapon_of(class.id, f.tiers[0]) };
+                else { super::scene::weapon_of(class.id, tier) };
             p.anim.handle = if a.models.has(&handle) { a.models.get(&handle).handle.max(0.012) } else { 0.016 };
             p.anim.shaft = if a.models.has(&handle) && class.id != "alchemist" { let (lo, hi) = a.models.get(&handle).span(); [lo.y, hi.y] } else { [0.0; 2] };
+            if matches!(class.id, "swordsman" | "knight") && f.tool.is_empty() && f.eats.is_empty() {
+                let heavy = class.id == "knight";
+                let k = p.sword_length(heavy) / a.sword_length(tier);
+                p.anim.shaft = p.anim.shaft.map(|y| y*k);
+                if !heavy { p.anim.handle *= 0.79; }
+            }
             if let Some(m) = (!f.eats.is_empty()).then(|| a.meal(f.eats, false)).flatten() {
                 (p.anim.handle, p.anim.bite_offset, p.anim.rim) = (m.handle, m.top, m.rim);
             }
             p.walls = walls;
             p.anim.cane = if class.id == "mage" { -p.anim.shaft[0] } else { 0.0 };
-            p.anim.sheath = class.id == "swordsman" && !riding;
+            p.anim.sheath = matches!(class.id, "swordsman" | "knight") && !riding;
             p.anim.load = match class.id { "hunter" => 1, "knight" if p.anim.stowed() => 2, "smith" if p.anim.stowed() => 3, _ => 0 };
             if class.id=="hunter" && f.eats.is_empty() && f.tool.is_empty() {
                 p.anim.grip=knife;
@@ -1324,7 +1341,7 @@ impl Play {
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);
             p.update(dt, time, gait, wind - vel * 0.40, near);
             if p.anim.trailing() && class.blade[1] > 0.0 && near {
-                let end = if class.id=="swordsman" { 0.76*p.gear_ratio() } else { class.blade[1] };
+                let end = if matches!(class.id, "swordsman" | "knight") { p.sword_length(class.id == "knight") } else { class.blade[1] };
                 let begin = class.blade[0]*end/class.blade[1];
                 blade = Some((p.at(WEAPON, v3(0., begin, 0.)), p.at(WEAPON, v3(0., end, 0.))));
             }
@@ -1449,6 +1466,18 @@ pub use lore::growth::{basic, dodge};
 #[cfg(test)]
 mod mana_tests {
     use super::*;
+    #[test]
+    fn hunter_keeps_triple_shot_without_displacing_a_chosen_skill() {
+        let mut s = Save::fresh("Ada", "hunter", "human");
+        s.say("slot.hunter.rmb", "hunter.rmb");
+        s.say("slot.hunter.z", "hunter.z");
+        reserve_mouse(&mut s);
+        reserve_mouse(&mut s);
+        assert_eq!(s.word("slot.hunter.z"), "hunter.z");
+        assert_eq!(s.word("slot.hunter.x"), "hunter.rmb");
+        assert_eq!(secondary_skill("hunter").unwrap().0, "hunter.knife");
+        assert!(s.word("slot.hunter.rmb").is_empty());
+    }
     #[test]
     fn backing_out_discards_a_pending_hit_without_refunding_energy() {
         let mut f = Fighter::new(0, "Test", "swordsman", Look::default(), false, 1);

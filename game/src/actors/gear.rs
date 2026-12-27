@@ -14,10 +14,17 @@ pub enum Weapon {
 }
 /// A leather suspension belt in hip coordinates, for a sword.
 pub fn suspension() -> gl::Mesh {
-    let mut b = girdle();
-    for z in [-0.035, 0.035] {
-        b.next().cube(v3(0.238, 0.047, z), v3(0.044, 0.098, 0.022), hex(0x694331), mat::WOOD);
+    girdle().upload()
+}
+/// A stitched, buckled strap along local Y. The ends are fitted to the
+/// actual belt, back or sheath instead of a fixed mannequin.
+pub fn hanger() -> gl::Mesh {
+    let mut b = Builder::new();
+    b.cube(v3(0.,0.5,0.), v3(0.032,1.,0.009), hex(0x653c27), mat::WOOD);
+    for side in [-1.,1.] {
+        b.next().cube(v3(side*0.013,0.5,0.), v3(0.0016,0.98,0.010), hex(0xc69d63), mat::CLOTH);
     }
+    b.next().cube(v3(0.,0.33,0.), v3(0.038,0.092,0.014), hex(0xe4b464), mat::METAL);
     b.upload()
 }
 /// The same belt for somebody with a knife, whose sheath hangs from it by itself.

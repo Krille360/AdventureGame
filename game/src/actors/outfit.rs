@@ -104,7 +104,7 @@ fn pin(b: &Body, a: f32) -> Vec3 {
 }
 fn cape(b: &Body, len: f32, colour: Rgb, trim: Option<Rgb>, part: u8, from: f32) -> Drape {
     let at = b.at;
-    let rows = ((len / 0.085) as usize).clamp(6, 13);
+    let rows = ((len / 0.065).ceil() as usize).clamp(8, 17);
     let pins: Vec<Vec3> = (0..=60)
         .map(|i| {
             // along the shoulders from the left around the back
@@ -112,11 +112,13 @@ fn cape(b: &Body, len: f32, colour: Rgb, trim: Option<Rgb>, part: u8, from: f32)
         })
         .collect();
     let w = at.shoulder.x + if from > 1.5 { 0.045 } else { 0.075 };
-    Drape::new(Cut { kind: Kind::Cape, cols: 15, rows, closed: false, bone: CHEST, stiff: 3.0, colour, trim, pleats: 0.004, part }, move |u, t| {
+    Drape::new(Cut { kind: Kind::Cape, cols: 21, rows, closed: false, bone: CHEST, stiff: 3.0, colour, trim, pleats: 0.004, part }, move |u, t| {
         let p = pins[(u * 60.0).round() as usize];
         let x = lerp(1.0, -1.0, u);
-        let q = v3(x * w * (1.0 + 0.45 * t), p.y - len * t, -0.155 - 0.10 * t + 0.16 * x * x * x * x);
-        p.lerp(q, ease(0.0, 0.24, t))
+        let q = v3(x * w * (1.0 + 0.45 * t), p.y - len * t, -0.155 - 0.10 * t + 0.070 * x * x * x * x);
+        let mut point = p.lerp(q, ease(0.0, 0.22, t));
+        point.y = q.y;
+        point
     })
 }
 
@@ -919,6 +921,23 @@ fn own_top(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Vec<G
     // anything short ends below the bust, however large it is
     let low = if f { (b.low() - 0.014).min(0.296) } else { 0.296 };
     match wear.top {
+        41 | 42 => {
+            let petal = wear.top == 41;
+            let sleeve = if petal { 0.118 } else { long };
+            let edge = move |s: &Spot| {
+                let hem = if petal { 0.119 + 0.017 * (s.round * 6.).cos() } else { 0.072 };
+                from(s, hem).max(neckline(s, if petal { 0.099 } else { 0.052 }, wide)).max(s.arm - sleeve)
+            };
+            let out = move |s: &Spot| 0.007 + folds(s, at.upper)
+                + if petal { 0.019 * bump(s.arm, 0.073, 0.044) } else { 0. };
+            w.push(garment(main, 0., edge).loose(out).snug(0.023));
+            let braid = move |s: &Spot| {
+                let line = if petal { band(s.y, 0.172, 0.009) }
+                    else { band(s.p.x * s.side, (s.y - 0.31) * 0.57, 0.014).max(-s.p.z) };
+                edge(s).max((-edge(s)-0.011).min(line.max(s.hole)))
+            };
+            w.push(garment(if petal { CREAM } else { GOLD }, 0., braid).loose(move |s| out(s)+0.003).snug(0.023).trim());
+        }
         39 | 40 => {
             let silk = wear.top == 40;
             let sleeve = if silk { at.upper + 0.065 } else { long };
@@ -1436,6 +1455,11 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
     let at = b.at;
     let two = wear.accent;
     let shin = at.thigh + at.shin;
+    let shaft: f32 = match wear.shoes {
+        0 => 0.17, 1 => if f { 0.39 } else { 0.36 }, 2 => 0.60, 7 => 0.20,
+        8 => 0.365, 9 => 0.125, 10 => 0.335, 11 => 0.18, 12 => 0.245, 13 => 0.295, _ => 0.,
+    };
+    let tuck = shin - shaft + 0.042;
     // with a bare waist it sits lower
     let bare = f && (matches!(wear.top, 25..=30 | 37 | 38) || (show > 1 && matches!(wear.top, 4..=7 | 11 | 13 | 15 | 18..=20 | 22 | 24)));
     let y = if f { if bare { 0.080 } else { 0.118 } } else { 0.090 };
@@ -1484,9 +1508,9 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
             hang(&|| skirt(b, y, mini(-0.004), 0.024, 0.0030, two.lit(0.90), Some(two.lit(1.30)), 28, 100));
             hang(&|| wrap(b, y + 0.002, mini(0.0), two));
         }
-        11 => w.push(legs(if f { two } else { two.lit(0.75) }, y + 0.006, shin - 0.10, 0.0044).snug(0.012)),
+        11 => w.push(legs(if f { two } else { two.lit(0.75) }, y + 0.006, (shin - 0.10).min(tuck), 0.0044).snug(0.012)),
         14 | 15 => {
-            let end = if wear.bottom == 14 { at.thigh+0.075 } else { shin-0.075 };
+            let end = (if wear.bottom == 14 { at.thigh+0.075 } else { shin-0.075 }).min(tuck);
             w.push(legs(two,y+0.005,end,0.0048).snug(0.014));
             w.push(garment(main,0.008,move |s| band(s.leg,end-0.023,0.018).max(s.hole)).trim());
         }
@@ -1546,9 +1570,35 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
     }
     let c = wear.shoe;
     match wear.shoes {
-        0 => boots(b, c, 0.17, Some(c.lit(1.35)), w),
-        1 => boots(b, c, if f { 0.39 } else { 0.36 }, Some(c.lit(1.35)), w),
-        2 => boots(b, c, 0.60, Some(GOLD), w),
+        8..=13 => {
+            let cut = wear.shoes;
+            let trim = match cut { 8 | 11 => GOLD, 10 => hex(0x909bab), _ => CREAM };
+            boots(b, c, shaft, Some(if cut == 13 { CREAM } else { c.lit(1.38) }), w);
+            let leg_x = b.foot_x();
+            let detail = move |s: &Spot| {
+                let h = shin - s.leg;
+                let x = s.p.x - leg_x;
+                let front = -s.p.z;
+                let line = match cut {
+                    8 => band(h + x.abs()*0.72, 0.298, 0.009).min(band(x, 0., 0.006)).max(front),
+                    9 => band((h-0.070).abs(), x*0.68, 0.008).min(band((h-0.070).abs(), -x*0.68, 0.008)).max(front),
+                    10 => (x.abs() - 0.043).max(0.093 + x.abs() - h).max(front).min(band(h, 0.066, 0.013)),
+                    11 => band(h, 0.066, 0.012).min(band(h + 0.23*s.p.z, 0.128, 0.009)),
+                    12 => {
+                        let row = ((h - 0.062).rem_euclid(0.046) - 0.023).abs();
+                        band(row, x.abs()*0.68, 0.006).max(x.abs()-0.034).max(front)
+                    }
+                    _ => band(h + 0.012*(s.round*4.).cos(), 0.235, 0.038),
+                };
+                line.max(0.041-h).max(h-shaft+0.027).max(s.hole).max(s.y+0.1)
+            };
+            let layer = if cut == 13 { 0.027 } else { 0.018 };
+            w.push(garment(trim, layer, detail).snug(0.045).of(if matches!(cut, 8 | 10 | 11) { mat::METAL } else { mat::PLAIN }).trim());
+            if cut == 9 { heel(b, c.lit(0.52), w); }
+        }
+        0 => boots(b, c, shaft, Some(c.lit(1.35)), w),
+        1 => boots(b, c, shaft, Some(c.lit(1.35)), w),
+        2 => boots(b, c, shaft, Some(GOLD), w),
         3 => {
             boots(b, c, 0.055, None, w);
             w.push(garment(c, 0.0065, move |s| band(s.leg, shin - 0.055, 0.0065).max(s.hole).max(s.y + 0.1)).snug(0.02).trim());
@@ -1564,7 +1614,7 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
             w.push(garment(c, 0.008, move |s| band(s.leg, shin - 0.075, 0.010).max(s.hole).max(s.y + 0.1)).snug(0.018).of(mat::WOOD).trim());
         }
         7 => {
-            boots(b, c, 0.20, Some(c.lit(1.25)), w);
+            boots(b, c, shaft, Some(c.lit(1.25)), w);
             let shin = b.at.thigh + b.at.shin;
             for h in [0.075, 0.15] {
                 w.push(garment(LEATHER.lit(0.65), 0.013, move |s| band(s.leg, shin - h, 0.010).max(s.hole).max(s.y + 0.1)).snug(0.025).of(mat::WOOD).trim());

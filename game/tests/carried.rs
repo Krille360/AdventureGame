@@ -54,6 +54,15 @@ fn depth(p: Vec3) -> f32 {
 }
 #[test]
 fn no_blow_takes_the_hammer_through_the_shield() {
+    check_blows(false);
+}
+
+#[test]
+fn no_blow_takes_the_greatsword_through_the_shield() {
+    check_blows(true);
+}
+
+fn check_blows(sword: bool) {
     gl::blind();
     let blows: [(&str, Option<&'static Clip>); 10] = [("none", None), ("first", Some(&HEAVY1)), ("second", Some(&HEAVY2)), ("bash", Some(&BASH)), ("charge", Some(&CHARGE)), ("roar", Some(&ROAR)), ("slam", Some(&SLAM)), ("hurl", Some(&HURL)), ("leap", Some(&LEAPSLAM)), ("raise", Some(&RAISE))];
     let x = v3(1., 0., 0.);
@@ -64,6 +73,15 @@ fn no_blow_takes_the_hammer_through_the_shield() {
         (p.anim.grip, p.anim.left_grip) = (true, true);
         // the haft and the edges of the head are enough to tell
         let hammer: Vec<Vec3> = forge::hammer(tier).verts.iter().map(|v| v.pos).chain((-40..90).map(|i| v3(0., i as f32 * 0.01, 0.))).collect();
+        let points = if sword {
+            p.anim.rest = eldoria::actors::anim::Rest::Knight;
+            p.anim.stance = Stance::Sword;
+            let length = p.sword_length(true);
+            (-10..=50).flat_map(|i| {
+                let w = if (6..=8).contains(&i) { 0.135 } else { 0.052 };
+                [-w, 0., w].map(move |x| v3(x, i as f32 * length / 50., 0.))
+            }).collect()
+        } else { hammer };
         for (name, blow) in blows {
             for speed in [0.0, 5.0] {
                 p.anim.clip = None;
@@ -79,9 +97,30 @@ fn no_blow_takes_the_hammer_through_the_shield() {
                     let held = p.hold(WEAPON);
                     let held = Mat4::at(p.hold(HAND_R).point(p.socket(false)) - held.pos()) * held;
                     let to = hand.inverse() * held;
-                    let deep = hammer.iter().map(|q| depth(to.point(*q))).fold(0.0, f32::max);
-                    assert!(deep < 0.004, "{race:?}, hammer {tier}, {name} at {speed} m/s, picture {i}: {:.0} mm", deep * 1000.0);
+                    let deep = points.iter().map(|q| depth(to.point(*q))).fold(0.0, f32::max);
+                    assert!(deep < 0.004, "{race:?}, sword={sword}, tier {tier}, {name} at {speed} m/s, picture {i}: {:.0} mm", deep * 1000.0);
                 }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_knight_carries_a_longer_sword_on_every_build() {
+    gl::blind();
+    for race in eldoria::actors::body::RACES {
+        for female in [false, true] {
+            for tall in [0., 1.] {
+                let mut look = Look::default();
+                (look.build.race, look.build.female, look.tall) = (race, female, tall);
+                let p = Person::new(Rc::new(Draft::bare(look)), Stance::None, 0.);
+                let length = p.sword_length(true);
+                assert!(length > p.sword_length(false)*1.25);
+                let sheath = p.sheath(length/1.03);
+                assert!(sheath.point(v3(0.,length,0.)).y > -p.cast.rig.at.hip.y);
+                assert!(p.knife_rest().pos().x < -p.cast.belt.x);
+                assert!(p.bow_rest().pos().z < p.quiver_mount().pos().z);
+                assert!(p.knight_shield().pos().z < p.cast.spine[0]);
             }
         }
     }

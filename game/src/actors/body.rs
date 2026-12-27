@@ -417,9 +417,8 @@ impl Body {
         if self.b.female {
             let (c, r) = self.bust;
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
-            // rises gently from the collarbone, rounder below
             // Round the join across the sternum, especially under fabric.
-            let bridge = 0.008 + snug * 0.55;
+            let bridge = 0.0035 + snug * 0.65;
             let q = v3((p.x * p.x + bridge * bridge).sqrt(), p.y, p.z) - c;
             // Blend into the upper chest and carry more volume below the centre.
             let drop = (q.y / r).clamp(-1.0, 1.0);
@@ -443,7 +442,14 @@ impl Body {
             } else {
                 e
             };
-            o = melt(o, e, g.soft * lerp(0.78, 1.22, ease(-r * 0.65, r * 0.55, q.y)) + snug * 1.15);
+            let centre = ease(0.024, 0., p.x) * ease(0.020, 0., snug);
+            let blend = g.soft * lerp(0.78, 1.22, ease(-r * 0.65, r * 0.55, q.y));
+            o = melt(o, e, blend * (1. - 0.46 * centre) + snug * 1.15);
+            // Give touching surfaces a shallow crease, fading out as they separate.
+            if centre > 0. && p.z > 0.06 {
+                let contact = ease(0., 0.025, radii.x - c.x) * ease(0.06, 0.10, p.z);
+                o += 0.003 * centre * contact * bump(p.x, 0., 0.005) * bump(drop, 0., 0.72);
+            }
         } else {
             let (c, r) = self.bust;
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
@@ -623,16 +629,6 @@ impl Body {
         let x = x.abs();
         c.y + r * (self.grip.brim + 0.10 * bump(x, c.x, r * 0.8)) - 0.030 * bump(x, 0.0, 0.040)
     }
-    /// How deep the line between the two sides is, from nothing to one.
-    pub fn cleft(&self) -> f32 {
-        match self.b.hold {
-            Hold::Pressed => 1.35,
-            Hold::Lifted | Hold::Band => 1.12,
-            Hold::Free | Hold::Apart => 0.55,
-            Hold::Flat => 0.15,
-            Hold::Held => 1.0,
-        }
-    }
     /// How full the bust is: its middle and radius.
     pub fn chest(&self) -> (Vec3, f32) {
         self.bust
@@ -780,21 +776,56 @@ impl Body {
     }
     pub(super) fn skin_layer(&self, p: Vec3, snug: f32, covered: bool) -> f32 {
         let mut surface = self.surface(p, snug);
-        // Fitted clothes span the pelvis. The skin uses its own rounded forms.
-        if !self.b.female && snug == 0.0 && !covered {
-            let size = 0.78 + 0.44 * self.b.genital_size;
-            let q = v3(p.x.abs(), p.y - self.at.hip.y, p.z);
-            if q.x < 0.11 && (-0.25..0.10).contains(&q.y) && q.z > -0.035 {
-                let base = v3(0., -0.048, 0.055);
-                let end = base + v3(0., -0.076, 0.036)*size;
-                let shaft = rod(base, end, 0.017*size, 0.014*size).dist(q);
-                let tip = egg(q, end, v3(0.015,0.019,0.016)*size);
-                let sac = egg(q, v3(0.009,-0.096,0.061), v3(0.018,0.030,0.022));
-                let anatomy = melt(melt(shaft, tip, 0.003), sac, 0.009);
-                surface = melt(surface, anatomy, 0.012);
-            }
+        if snug != 0. { return surface; }
+        let y = p.y - self.at.hip.y;
+        if y < 0.02 && covered { return surface; }
+        if !self.b.female && p.x.abs() < 0.11 && (-0.25..0.10).contains(&y) && p.z > -0.035 {
+            let (shaft, glans, scrotum) = self.male_forms(v3(p.x, y, p.z));
+            surface = melt(surface, melt(melt(shaft, glans, 0.002), scrotum, 0.004), 0.009);
         }
-        if snug == 0.0 { surface - self.relief(p) } else { surface }
+        surface - self.relief(p)
+    }
+
+    // Distances in pelvic coordinates. Use the same boundaries for pigment
+    // and geometry, including the slight asymmetry of the scrotum.
+    fn male_forms(&self, q: Vec3) -> (f32, f32, f32) {
+        let size = 0.78 + 0.44 * self.b.genital_size;
+        let root = v3(0., -0.049, 0.066);
+        let bend = v3(0., -0.063, 0.089);
+        let end = bend + v3(0., -0.060, 0.009) * size;
+        let shaft = melt(rod(root, bend, 0.016, 0.015 * size).dist(q),
+            rod(bend, end, 0.015 * size, 0.012 * size).dist(q), 0.005);
+        let glans = egg(q, end + v3(0., -0.005, 0.) * size, v3(0.015, 0.018, 0.015) * size);
+        let lobe = |side: f32| egg(q, v3(0.011 * side, -0.100 - 0.003 * side, 0.059),
+            v3(0.018, 0.032, 0.023));
+        (shaft, glans, melt(lobe(-1.), lobe(1.), 0.005))
+    }
+
+    // Outer and inner labia follow the same arch as the central fold.
+    fn folds(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+        let extent = ease(0.012, 0.042, z) * ease(-0.035, -0.065, y) * ease(-0.112, -0.091, y);
+        let arch = bump(y, -0.073, 0.025);
+        let outer = (0.005 + 0.009 * arch) * (1. + 0.09 * self.b.hips);
+        let inner = 0.002 + 0.0035 * arch;
+        (extent * bump(x, outer, 0.0075), extent * bump(x, inner, 0.0034),
+            extent * bump(x, 0., 0.003))
+    }
+
+    pub(super) fn pelvic_tone(&self, p: Vec3) -> (f32, f32) {
+        let y = p.y - self.at.hip.y;
+        if p.z < 0.012 || p.x.abs() > 0.06 || !(-0.19..-0.025).contains(&y) {
+            return (0., 0.);
+        }
+        if self.b.female {
+            let (outer, inner, fold) = self.folds(p.x.abs(), y, p.z);
+            (0.24 * outer + 0.60 * inner, 0.52 * fold + 0.11 * inner)
+        } else {
+            let (shaft, glans, sac) = self.male_forms(v3(p.x, y, p.z));
+            let blend = ease(-0.035, -0.068, y) * ease(0.020, 0.046, p.z);
+            let tip = ease(0.002, -0.002, glans - shaft) * ease(0.004, 0., glans);
+            (blend * (0.18 * ease(0.006, 0., shaft) + 0.45 * tip),
+                blend * 0.24 * ease(0.006, 0., sac))
+        }
     }
     // The paint and the relief must follow the same landmarks as support changes.
     pub(super) fn chest_detail(&self, x: f32, y: f32) -> (f32, f32) {
@@ -820,14 +851,9 @@ impl Body {
             return ease(0.055, 0.083, p.z) * (base + tip);
         }
         if self.b.female && x < 0.055 && (-0.14..0.02).contains(&y) {
-            let t = ease(0.012, 0.045, p.z) * bump(y, -0.074, 0.025);
-            let arc = bump(y, -0.068, 0.032);
-            let outer = (0.005 + 0.011 * arc) * (1. + 0.09 * self.b.hips);
-            let inner = 0.003 + 0.003 * bump(y, -0.064, 0.016);
-            let mound = 0.0035 * bump(x,0.,0.030) * bump(y,-0.043,0.023);
-            let contour = 0.0042*bump(x,outer,0.010) + 0.0018*arc*bump(x,inner,0.0045)
-                - 0.0022*arc*bump(x,0.,0.004) - 0.0011*arc*bump(x,(outer+inner)*0.5,0.0035);
-            return mound*ease(0.018,0.052,p.z) + t*contour;
+            let (outer, inner, fold) = self.folds(x, y, p.z);
+            let mound = 0.0035 * bump(x, 0., 0.030) * bump(y, -0.043, 0.023);
+            return mound * ease(0.018, 0.052, p.z) + 0.005 * outer + 0.0026 * inner - 0.002 * fold;
         }
         0.0
     }
@@ -965,6 +991,25 @@ impl FlatXy for Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn uncovered_detail_and_colour_follow_the_same_surface() {
+        for race in RACES {
+            for genital_size in [0., 1.] {
+                let b = Body::new(Build { race, female: true, genital_size, ..Default::default() });
+                let tone = |x| b.pelvic_tone(v3(x, b.at.hip.y - 0.073, 0.06));
+                assert!(tone(0.0055).0 > tone(0.014).0 && tone(0.014).0 > tone(0.04).0);
+                assert!(tone(0.).1 > tone(0.0055).1);
+                assert_eq!(tone(-0.0055), tone(0.0055));
+                let b = Body::new(Build { race, female: false, genital_size, ..Default::default() });
+                let p = v3(0., b.at.hip.y-0.090, 0.093);
+                assert!(b.skin(p, 0.) < 0.);
+                assert!(b.skin_layer(p, 0., true) > b.skin(p, 0.));
+                assert!(b.pelvic_tone(p).0 > 0.);
+                assert!(b.male_forms(v3(0.011,-0.103,0.059)).2 < 0.);
+            }
+        }
+    }
+
     #[test]
     fn pelvic_centre_does_not_split_between_the_legs() {
         for female in [false, true] {

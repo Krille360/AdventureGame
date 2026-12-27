@@ -567,9 +567,26 @@ impl Person {
     pub fn gear_ratio(&self) -> f32 {
         1.0 + self.cast.look.leg_adjustment() / 1.80
     }
+    /// The world transform already includes stature. These dimensions also
+    /// drive hand targets, scabbard clearance and the endpoints of trails.
+    pub fn sword_length(&self, heavy: bool) -> f32 {
+        (if heavy { 0.96 } else { 0.76 }) * self.gear_ratio()
+    }
+    fn sheath_scale(&self) -> f32 {
+        self.sword_length(matches!(self.anim.rest, Rest::Knight)) / 1.03
+    }
+    pub fn knight_shield(&self) -> Mat4 {
+        let [high, low] = self.cast.spine;
+        let z = high.min(low) - if self.caped() { 0.093 } else { 0.065 };
+        Mat4::trs(v3(0., -0.024, z), Quat::axis(Vec3::Y, PI), Vec3::ONE)
+    }
+    pub fn knife_rest(&self) -> Mat4 {
+        Mat4::trs(v3(-self.cast.belt.x-0.032, 0.014, -0.013),
+            Quat::axis(v3(1.,0.,0.), PI+0.38), Vec3::ONE)
+    }
     pub fn bow_ratio(&self) -> f32 { 0.79 * self.gear_ratio() }
     pub fn quiver_mount(&self) -> Mat4 {
-        Mat4::trs(v3(-0.066,0.075,-0.180), Quat::axis(v3(0.,0.,1.),0.39),
+        Mat4::trs(v3(-0.066,0.075,self.cast.spine[0].min(self.cast.spine[1])-if self.caped() {0.102} else {0.082}), Quat::axis(v3(0.,0.,1.),0.39),
             Vec3::ONE * (0.82*self.gear_ratio()))
     }
     /// Where a hammer lies on the back, whose head is `size` times that of the smallest: the head up behind the left shoulder
@@ -615,6 +632,16 @@ impl Person {
         let q = self.quiver_mount();
         let z = v3(0., 0., 1.);
         Mat4::trs(v3(0.025, 0.030, q.pos().z - 0.070 * 0.82 * self.gear_ratio() - 0.010), Quat::axis(z, -0.56) * Quat::axis(Vec3::Y, -PI * 0.5), Vec3::ONE)
+    }
+    fn dressed_limbs(look: &Look, body: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
+        let mut rods = limbs(body, m);
+        let wear = look.wear;
+        let allowance = if matches!(wear.top, 13 | 40) { 0.026 } else if wear.jacket != 0 { 0.014 } else { 0. };
+        for i in [8, 9, 11, 12] {
+            rods[i].r0 += allowance;
+            rods[i].r1 += allowance;
+        }
+        rods
     }
     /// `near` people have cloth and hair that move for real, the others keep theirs still.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait, wind: Vec3, near: bool) {
@@ -854,7 +881,7 @@ impl Person {
             self.rest = 1.0;
             // stiff cloth follows the hips
             for d in &mut self.drapes {
-                d.settle(dt, &m, || limbs(&self.cast.body, &m));
+                d.settle(dt, &m, || Self::dressed_limbs(&self.cast.look, &self.cast.body, &m));
             }
             return;
         }
@@ -868,10 +895,10 @@ impl Person {
         }
         let dt = if self.rest < 0.1 { self.rest } else { dt };
         (self.rest, self.head) = (0.0, m[HEAD]);
-        let mut body = limbs(&self.cast.body, &m);
+        let mut body = Self::dressed_limbs(&self.cast.look, &self.cast.body, &m);
         if self.anim.sheath {
             // a cape falls over it, not through it
-            let long = 0.76 * self.gear_ratio() / 1.03;
+            let long = self.sheath_scale();
             let rest = m[HIPS] * self.sheath(long);
             body.push(Limb { a: rest.point(v3(0., 0.10, 0.)), b: rest.point(v3(0., 0.98 * long, 0.)), r0: 0.042, r1: 0.032 });
         }
@@ -890,7 +917,7 @@ impl Person {
                 Some(Pack { a: q.point(v3(0., -0.30, 0.)), b: q.point(v3(0., 0.30, 0.)), r: 0.060, depth: 0.048, back })
             }
             2 => {
-                let c = match self.anim.rest { Rest::Hammer { size, .. } => (m[CHEST] * self.shield_rest(size)).pos(), _ => m[CHEST].point(v3(0., 0.05, -0.255)) };
+                let c = match self.anim.rest { Rest::Knight => (m[CHEST]*self.knight_shield()).pos(), Rest::Hammer { size, .. } => (m[CHEST] * self.shield_rest(size)).pos(), _ => m[CHEST].point(v3(0., 0.05, -0.255)) };
                 let axis = m[CHEST].dir(Vec3::Y) * 0.22;
                 Some(Pack { a: c - axis, b: c + axis, r: 0.36, depth: 0.054, back })
             }
@@ -923,7 +950,7 @@ impl Person {
     }
     /// Where the scabbard hangs, seen from the hips: at the left side, slanting down and back.
     pub fn sheath(&self, long: f32) -> Mat4 {
-        Mat4::trs(v3(self.cast.belt.x + 0.027, 0.038, 0.028), Quat::axis(v3(1., 0., 0.), PI + 1.03) * Quat::axis(Vec3::Y, PI * 0.5), Vec3::ONE) * Mat4::at(v3(0., -0.15 * long, 0.))
+        Mat4::trs(v3(self.cast.belt.x + 0.031, 0.040, 0.012), Quat::axis(v3(1., 0., 0.), PI + 0.91) * Quat::axis(Vec3::Y, PI * 0.5), Vec3::ONE) * Mat4::at(v3(0., -0.15 * long, 0.))
     }
     /// The hands go to where the weapon rests, to leave it there or to take it.
     fn put_back(&self, pose: &mut [Quat; LOOSE], m: &mut [Mat4; LOOSE], world: Quat, much: f32, shift: Vec3, root: Mat4) {
@@ -937,7 +964,12 @@ impl Person {
             reach(pose, arm, chest, lengths, target, world.rot(elbow), wrist, much);
         };
         match self.anim.rest {
-            Rest::Hip => to(ARM_R, m[HIPS] * self.sheath(0.76 * self.gear_ratio() / 1.03), v3(1.0, -0.3, 0.2), v3(-0.8, -1.0, 0.2)),
+            Rest::Hip | Rest::Knight => {
+                to(ARM_R, m[HIPS] * self.sheath(self.sheath_scale()), v3(1.0,-0.3,0.2), v3(-0.8,-1.0,0.2));
+                if matches!(self.anim.rest, Rest::Knight) {
+                    to(ARM_L, m[CHEST] * self.knight_shield(), v3(-1.,-0.2,-0.1), v3(1.,-0.8,-0.5));
+                }
+            }
             Rest::Hammer { size, shield } => {
                 to(ARM_R, m[CHEST] * self.hammer_rest(size), v3(0.5, -1.0, -0.3), v3(-1.0, -0.4, -0.9));
                 if shield {
@@ -951,7 +983,7 @@ impl Person {
     /// Swings the left arm wide of the sword at the hip, hilt and scabbard both.
     fn clear_sheath(&self, pose: &mut [Quat; LOOSE], m: &mut [Mat4; LOOSE], shift: Vec3, root: Mat4) {
         let rig = &self.cast.rig;
-        let long = 0.76 * self.gear_ratio() / 1.03;
+        let long = self.sheath_scale();
         for _ in 0..3 {
             let rest = m[HIPS] * self.sheath(long);
             let (a, b) = (rest.point(v3(0., -0.17, 0.)), rest.point(v3(0., 0.98 * long, 0.)));

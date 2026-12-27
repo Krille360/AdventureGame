@@ -546,7 +546,7 @@ impl App {
                 f.y += 8.;
                 let at = rect(r.x, f.y, r.w, 32.);
                 if !capturing {
-                    if let Some(v) = choices(f.ui, at, &["Actions", "Items & menus", "Movement & knife"], self.key_group as usize) { self.key_group = v as u8; }
+                    if let Some(v) = choices(f.ui, at, &["Actions", "Items & menus", "Movement"], self.key_group as usize) { self.key_group = v as u8; }
                 } else {
                     label(f.ui, r.x, f.y + 22., "Press a key or mouse button  ·  Esc cancels", GOLD);
                 }
