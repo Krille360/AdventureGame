@@ -238,6 +238,9 @@ NPC:er ska själva kunna planera och bygga nya hus i befintliga städer och bos�
 ## 49. Bugg: onormalt hög löphastighet när stamina tar slut
 Vid löpning kan spelaren plötsligt få extremt hög hastighet när stamina tar slut. Undersök även om sprintläget förblir aktivt trots att stamina är noll. Förväntat beteende är att sprint avslutas och att spelaren återgår till normal rörelsehastighet utan plötslig acceleration. Felsök övergången mellan sprint och normal rörelse, hastighetsmodifierare och staminaåterhämtning. Testa med sprintknappen fortsatt nedtryckt och vid upprepade övergångar mellan sprint och normal rörelse. Grundorsaken är ännu inte fastställd.
 
+## 50. Bugg: byggnaders orientering och blockerade entréer
+Vissa byggnader och anläggningar, exempelvis Training Grounds i NPC-städer, placeras med entrén bort från vägen eller så att dörren hamnar inuti en annan byggnad och inte går att nå. Alla byggnader ska placeras och roteras så att huvudentrén (eller motsvarande ingång för öppna anläggningar) vetter mot en anslutande väg. Entrén ska ha fri passage och vara nåbar för både spelare och NPC:er. Kontrollera byggnadens hela fotavtryck, entréposition och gångväg till vägnätet innan placering godkänns. Om placeringen inte är giltig ska byggnaden flyttas, roteras eller få en annan lämplig tomt. Reglerna ska gälla både vid initial stadsgenerering och vid dynamiskt NPC-byggande enligt avsnitt 48. Inventera och korrigera även befintliga felplacerade byggnader med hänsyn till sparade världar. Testa särskilt Training Grounds, täta stadskvarter och olika byggnadsstorlekar. Exakt teknisk lösning och grundorsak återstår att fastställa.
+
 ---
 
 ## Slutlig vision
