@@ -190,6 +190,14 @@ Gå igenom befintlig grafik- och motorloggning och komplettera den för att unde
 - Loggar får inte innehålla hemligheter eller skickas till GLic utan spelarens uttryckliga godkännande av den aktuella loggen.
 - Verifiera att diagnostiken själv inte orsakar märkbara prestandaproblem. Exakta tröskelvärden, mätintervall och tillgängliga GPU-mätmetoder fastställs vid implementation.
 
+## 39. Prestanda och responsivitet i Character Designer
+Karaktärsskaparen upplevs som mycket seg, med märkbar fördröjning mellan användarens ändringar och när karaktärens utseende uppdateras eller laddas in. Gränssnittet och förhandsvisningen ska bli responsiva även vid upprepade snabba ändringar.
+- Profilera tiden från användarens val till uppdaterad förhandsvisning, inklusive modell- och texturinläsning, meshgenerering, shaderkompilering och GPU-uppladdning där relevant.
+- Undersök om onödiga omladdningar eller ombyggnader av hela karaktären sker vid enskilda ändringar. Återanvänd oförändrade resurser och utvärdera cache, förinläsning och asynkron resursinläsning utan att blockera gränssnittet.
+- Säkerställ att snabba ändringar inte bygger upp en kö av inaktuella förhandsvisningar och att det senaste valet alltid visas korrekt.
+- Använd prestandadiagnostiken i avsnitt 38 för att mäta initial laddning och svarstid vid exempelvis ändring av hår, skägg, kropp och övriga utseendeval. Jämför före och efter optimering utan att försämra karaktärens visuella kvalitet.
+Exakt orsak och lämpliga svarstidsmål fastställs efter profilering; ovanstående tekniker är förslag, inte konstaterade felorsaker.
+
 ---
 
 ## Slutlig vision
