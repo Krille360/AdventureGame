@@ -213,6 +213,14 @@ Undersök modellgeometri, normaler, hudmaterial och ljussättning i samband med 
 ## 43. Justerbar lugghöjd i Character Designer
 Spelaren ska kunna justera hur högt eller långt ned över pannan luggen når, på både manliga och kvinnliga karaktärer med frisyrer som har lugg. Anpassningen ska vara oberoende av övrig hårlängd där frisyren tillåter det. Luggen ska behålla sin naturliga form och undvika oavsiktlig genomträngning av ansiktet. Exakt justeringsintervall och modelleringsteknik fastställs vid implementation.
 
+
+## 44. Multithreading och parallell spelarkitektur
+Spelet ska stödja multithreading och utnyttja flera CPU-kärnor. Rendering ska ha en dedikerad tråd där grafikmotorn och grafik-API:t tillåter det, separerad från övrig spelberäkning, så att händelser kring spelaren inte i onödan blockerar bildrutorna.
+- Fördela lämpliga arbetsuppgifter såsom spelvärldens uppdateringar, NPC- och monsterlogik, pathfinding, fysik, animationer, nätverkshantering och resursinläsning på andra trådar eller en gemensam worker pool. Respektera serverns auktoritet över NPC:er och monster.
+- Använd tydligt dataägarskap, säkra synkroniseringspunkter och vid behov snapshots eller dubbelbuffring mellan simulering och rendering. Undvik race conditions, deadlocks och långa blockerande väntetider. Respektera motorns krav på huvudtråden och GPU-resurser.
+- Profilera befintlig trådanvändning, CPU-belastning per kärna, väntetider och bildtider före och efter förändringar. Koppla diagnostiken till avsnitt 36 och 38 och verifiera särskilt jämn rörelse vid löpning och i områden med många NPC:er.
+Målet är stabilare bildtider, bättre respons och effektivare användning av tillgängliga CPU-kärnor. Exakt trådfördelning och antal workers bestäms efter profilering och genomgång av motorns begränsningar. Multithreading ersätter inte separat GPU-optimering.
+
 ---
 
 ## Slutlig vision
