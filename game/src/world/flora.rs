@@ -90,6 +90,142 @@ fn crown(b: &mut Builder, balls: &[[f32; 4]], leaves: usize, size: f32, flat: f3
         }
     }
 }
+/// Clothes the crowns of a modelled tree. They come as clipped masses with flat sides, like something cut out of
+/// cardboard: each becomes a dark, rounded core with leaves scattered all over it, lit as if they were the mass itself.
+/// Everything else in the model, bark and vines and the long shoots at the edges, stays as it is.
+pub(crate) fn leafy(m: Builder, care: usize, leaves: usize, size: f32) -> Builder {
+    let key = |p: Vec3| ((p.x * 500.0).round() as i32, (p.y * 500.0).round() as i32, (p.z * 500.0).round() as i32);
+    let tris: Vec<[u32; 3]> = m.idx.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+    let green = |t: &[u32; 3]| m.verts[t[0] as usize].colour[3] == mat::LEAVES;
+    // what hangs together belongs to one mass
+    let mut at: HashMap<(i32, i32, i32), usize> = HashMap::new();
+    let mut up: Vec<usize> = Vec::new();
+    fn top(up: &mut [usize], mut i: usize) -> usize {
+        while up[i] != i {
+            up[i] = up[up[i]];
+            i = up[i];
+        }
+        i
+    }
+    for t in tris.iter().filter(|t| green(t)) {
+        let c = t.map(|i| {
+            let n = at.len();
+            *at.entry(key(m.verts[i as usize].pos)).or_insert_with(|| {
+                up.push(n);
+                n
+            })
+        });
+        let a = top(&mut up, c[0]);
+        for i in &c[1..] {
+            let b = top(&mut up, *i);
+            up[b] = a;
+        }
+    }
+    let mut masses: HashMap<usize, Vec<[u32; 3]>> = HashMap::new();
+    let mut o = Builder::new();
+    for t in &tris {
+        if green(t) {
+            let k = top(&mut up, at[&key(m.verts[t[0] as usize].pos)]);
+            masses.entry(k).or_default().push(*t);
+        }
+    }
+    // a mass is closed all round; ferns and shoots have edges
+    masses.retain(|_, l| {
+        let mut edges: HashMap<_, usize> = HashMap::new();
+        for t in l.iter() {
+            for k in 0..3 {
+                let (a, b) = (key(m.verts[t[k] as usize].pos), key(m.verts[t[(k + 1) % 3] as usize].pos));
+                *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        l.len() >= 16 && edges.values().filter(|n| **n == 2).count() * 10 >= edges.len() * 9
+    });
+    let mut keep = vec![u32::MAX; m.verts.len()];
+    for t in &tris {
+        if green(t) && masses.contains_key(&top(&mut up, at[&key(m.verts[t[0] as usize].pos)])) {
+            continue;
+        }
+        for i in t {
+            if keep[*i as usize] == u32::MAX {
+                keep[*i as usize] = o.verts.len() as u32;
+                o.verts.push(m.verts[*i as usize]);
+            }
+            o.idx.push(keep[*i as usize]);
+        }
+    }
+    // in the same order every time, whatever the table thinks
+    let mut masses: Vec<Vec<[u32; 3]>> = masses.into_values().collect();
+    let p = |i: u32| m.verts[i as usize].pos;
+    let mids: Vec<(Vec3, Vec3)> = masses.iter().map(|l| {
+        let (lo, hi) = l.iter().flatten().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(a, b), i| (a.min(p(*i)), b.max(p(*i))));
+        ((lo + hi) * 0.5, (hi - lo) * 0.5)
+    }).collect();
+    let mut order: Vec<usize> = (0..masses.len()).collect();
+    order.sort_by_key(|&i| key(mids[i].0));
+    let area = |t: &[u32; 3]| (p(t[1]) - p(t[0])).cross(p(t[2]) - p(t[0])).len() * 0.5;
+    let total: f32 = masses.iter().flatten().map(area).sum();
+    let mut r = Rng::new(4711 + leaves as u32);
+    o.part = m.part;
+    o.next();
+    for k in order {
+        let l = std::mem::take(&mut masses[k]);
+        let (c, half) = mids[k];
+        // round where the model has corners
+        let round = |q: Vec3| v3((q.x - c.x) / half.x.max(0.05), (q.y - c.y) / half.y.max(0.05), (q.z - c.z) / half.z.max(0.05));
+        let normal = |q: Vec3| { let u = round(q); v3(u.x / half.x, u.y / half.y, u.z / half.z).norm() };
+        let mean = l.iter().fold([0.0f32; 3], |s, t| { let q = m.verts[t[0] as usize].colour; [s[0] + q[0] as f32, s[1] + q[1] as f32, s[2] + q[2] as f32] }).map(|v| (v / l.len() as f32) as u8);
+        let mean = Rgb(mean[0], mean[1], mean[2]);
+        let core = [0.93, 0.90, 0.88][care];
+        for t in &l {
+            for i in t {
+                let q = p(*i);
+                let u = round(q);
+                o.idx.push(o.verts.len() as u32);
+                o.verts.push(vert(c + (q - c) * core, normal(q), mean.lit([0.76, 0.66, 0.60][care] + 0.16 * u.y), mat::LEAVES, o.part));
+            }
+        }
+        for t in &l {
+            let want = leaves as f32 * area(t) / total;
+            for _ in 0..(want + r.f()) as usize {
+                let (mut a, mut b) = (r.f(), r.f());
+                if a + b > 1.0 {
+                    (a, b) = (1.0 - a, 1.0 - b);
+                }
+                let q = p(t[0]) + (p(t[1]) - p(t[0])) * a + (p(t[2]) - p(t[0])) * b;
+                let q = c + (q - c) * r.range(0.90, 1.05);
+                if mids.iter().enumerate().any(|(j, (d, h))| j != k && v3((q.x - d.x) / h.x, (q.y - d.y) / h.y, (q.z - d.z) / h.z).len() < 0.78) {
+                    continue;
+                }
+                let n = normal(q);
+                let u = round(q).y.clamp(-1.0, 1.0);
+                let tilt = (n + v3(r.range(-0.5, 0.5), r.range(-0.7, 0.2), r.range(-0.5, 0.5))).norm();
+                let side = tilt.cross(v3(0.13, 1.0, 0.09)).norm();
+                let down = side.cross(tilt);
+                let g = r.range(-0.6, 0.6);
+                let (side, down) = (side * g.cos() + down * g.sin(), down * g.cos() - side * g.sin());
+                let s = size * r.range(0.72, 1.28);
+                let tone = mean.lit(0.76 + 0.40 * (u * 0.5 + 0.5) + r.range(-0.08, 0.08));
+                let vein = (n * 0.72 + tilt * 0.28).norm();
+                let i = o.verts.len() as u32;
+                let ring: &[(f32, f32, f32)] = if care > 1 {
+                    &[(0.0, 0.95, 0.0), (0.46, 0.38, 0.0), (0.50, -0.30, 0.0), (0.0, -1.30, -0.22), (-0.50, -0.30, 0.0), (-0.46, 0.38, 0.0), (0.0, 0.02, 0.10)]
+                } else {
+                    &[(0.0, 1.0, 0.0), (0.62, 0.0, 0.0), (0.0, -1.15, 0.0), (-0.62, 0.0, 0.0)]
+                };
+                for &(x, y, z) in ring {
+                    let fold = tilt * (s * (0.20 * x.abs() - z));
+                    o.verts.push(vert(q + side * (x * s) + down * (y * s) - fold, (vein + side * (x * 0.4)).norm(), tone.lit(1.0 - y * 0.08), mat::LEAVES, o.part));
+                }
+                if care > 1 {
+                    (0..6).for_each(|k| o.idx.extend([i + 6, i + k, i + (k + 1) % 6]));
+                } else {
+                    o.idx.extend([i, i + 1, i + 2, i, i + 2, i + 3]);
+                }
+            }
+        }
+    }
+    o
+}
 /// Paints what was made in middle grey.
 fn paint(l: &mut [Vert], c: Rgb) {
     for v in l {
@@ -191,11 +327,11 @@ fn shape(k: Kind, care: usize) -> Builder {
     let q = |n: usize| if near { n } else { n / 14 };
     let s = |v: f32| if near { v } else { v * 3.0 };
     match k {
-        Kind::Broad => return super::built::frontier::model(match care {
+        Kind::Broad => return leafy(super::built::frontier::model(match care {
             0 => include_bytes!("../../assets/oak_far.mesh"),
             1 => include_bytes!("../../assets/oak.mesh"),
             _ => include_bytes!("../../assets/oak_close.mesh"),
-        }, None),
+        }, None), care, [230, 2600, 5200][care], [0.40, 0.20, 0.155][care]),
         Kind::Glowcap => {
             for (x, z, h, w) in [(0.0, 0.0, 0.30, 0.17), (0.16, 0.08, 0.20, 0.11), (-0.12, 0.12, 0.15, 0.09)] {
                 b.next().bar(v3(x, 0., z), v3(x, h, z), 0.035, 0.025, [6, 8, 18][care], hex(0xe6e2ea), mat::PLAIN);
@@ -250,14 +386,14 @@ fn shape(k: Kind, care: usize) -> Builder {
                 }
             }
         }
-        Kind::Silver => return super::built::frontier::model(match care {
+        Kind::Silver => return leafy(super::built::frontier::model(match care {
             0 => include_bytes!("../../assets/canopy.mesh"),
             1 => include_bytes!("../../assets/rainforest.mesh"),
             _ => include_bytes!("../../assets/rainforest_close.mesh"),
-        }, None),
+        }, None), care, [320, 3400, 6400][care], [0.80, 0.40, 0.31][care]),
         Kind::Acacia => {
             if near {
-                let forks = super::built::frontier::model(include_bytes!("../../assets/acacia_forks.mesh"), None);
+                let forks = leafy(super::built::frontier::model(include_bytes!("../../assets/acacia_forks.mesh"), None), care, [0, 500, 1100][care], [0.0, 0.15, 0.10][care]);
                 b.append(&forks.verts, &forks.idx);
             }
             let l = [[0., 4.9, 0., 1.9], [1.7, 4.7, 0.4, 1.4], [-1.6, 4.75, -0.5, 1.5], [0.3, 4.7, -1.6, 1.3], [-0.4, 4.75, 1.6, 1.3]];

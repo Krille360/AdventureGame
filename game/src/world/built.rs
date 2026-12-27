@@ -1131,11 +1131,11 @@ fn canopy(cells: &mut Cells, solids: &mut Solids, p: Vec3, i: usize) {
     let bark = hex(0x654332);
     let h = 6.4 + (i%4) as f32*0.86;
     let crown = p+Vec3::Y*h;
-    let base = frontier::model(include_bytes!("../../assets/balcony_tree.mesh"),None);
+    let base = super::flora::leafy(frontier::model(include_bytes!("../../assets/balcony_tree.mesh"),None),1,2400,0.34);
     b.next().push(Mat4::trs(p,Quat::axis(Vec3::Y,i as f32*2.4),v3(1.,h/7.,1.)));
     b.append(&base.verts,&base.idx);
     if i%3==0 {
-        let top = frontier::model(include_bytes!("../../assets/balcony_crown.mesh"),None);
+        let top = super::flora::leafy(frontier::model(include_bytes!("../../assets/balcony_crown.mesh"),None),1,2000,0.36);
         b.append(&top.verts,&top.idx);
     }
     b.pop();
