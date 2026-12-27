@@ -171,6 +171,15 @@ Spelet upplevs som trögt och har enligt rapport från speltest nått 100 % GPU-
 - Utvärdera justerbara grafikinställningar, FPS-begränsning och VSync så att spelet inte behöver rendera fler bildrutor än önskat.
 - Jämför före och efter varje större optimering. Målet är högre och jämnare FPS, lägre onödig GPU-belastning och bibehållen visuell kvalitet utan synlig pop-in. Konkreta FPS-mål och prestandabudgetar fastställs efter baslinjemätning.
 
+Ett separat rapporterat problem är att rörelsen hackar vid löpning, möjligen även vid snabb gång. Undersök bildtider, rörelseuppdateringar, interpolation och nätverkssynkronisering för att skilja renderingsproblem från ojämn rörelse.
+
+## 37. Sparade fönster- och bildskärmsinställningar
+Spelet ska komma ihåg det senast använda visningsläget mellan spelsessioner: fullscreen, windowed fullscreen (kantlöst helskärmsläge) eller vanligt fönsterläge. Vid nästa start ska samma läge återställas automatiskt.
+- Spara vald upplösning och storleken på det vanliga fönstret separat, så att tidigare fönsterdimensioner återställs även efter växling till helskärm.
+- Om spelet avslutades med ett maximerat vanligt fönster ska det starta maximerat nästa gång.
+- Spara inställningarna lokalt och återställ dem även efter omstart av datorn. Om tidigare upplösning eller bildskärm inte längre är tillgänglig ska spelet välja ett fungerande läge.
+- Verifiera återställningen genom att avsluta och starta om spelet i samtliga visningslägen, inklusive maximerat och icke-maximerat fönster.
+
 ---
 
 ## Slutlig vision
