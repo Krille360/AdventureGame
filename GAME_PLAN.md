@@ -129,6 +129,15 @@ En ny stad som växer fram i vildmarken helt utanför befintliga länders gräns
 Med tiden ska självständiga städer kunna gå samman eller en stad kunna införliva en annan. Därigenom kan ett nytt, mindre land bildas med flera städer. Landet ska kunna fortsätta växa när fler självständiga städer införlivas och därefter omfattas av de befintliga systemen för nationell beskattning, inrikeshandel, internationella handelsavtal, diplomati och territoriella förändringar.
 Exakta villkor för sammanslagning och införlivande, val av nationell ledare och hur nya landsgränser fastställs återstår att utforma. Spelarbyggda bosättningar ska på så sätt kunna bli ursprunget till helt nya länder utan att dessa behöver vara förutbestämda.
 
+## 26. Dvärgarnas karaktärsdesign
+Dvärgarnas befintliga karaktärsmodeller ska omarbetas för att ge dem en tydlig egen visuell identitet. De ska ha robusta, kraftiga och relativt muskulösa kroppar som standard, samt öron och ansiktsdrag som passar dvärgar snarare än alver. Deras karaktärsmodeller ska fungera med det gemensamma systemet för hår, skägg och kroppsanpassning.
+
+## 27. Gemensamt karaktärssystem för hår, skägg och muskulatur
+Karaktärssystemet ska utökas för samtliga spelbara folk och NPC-karaktärer, inte enbart dvärgar. Det befintliga begränsade skäggutbudet ska ersättas eller kompletteras med flera valbara skäggtyper, på motsvarande sätt som frisyrer. Frisyrernas tillgänglighet ska kunna styras per kön, så att manliga och kvinnliga karaktärer får avsedda urval. Alla karaktärsmodeller ska utformas för att stödja varierande muskulatur, inklusive mycket kraftigt muskulösa kroppar. Dvärgar ska ha en relativt muskulös grundform, men muskulatur ska kunna anpassas även för övriga folk. Exakta modeller, antal frisyrer och skägg samt teknisk metod för kroppsanpassning beslutas senare.
+
+## 28. Omarbetning av dvärgarnas huvudstad
+Dvärgarnas huvudstad och startområde ska ses över. De befintliga lågupplösta byggnadsmodellerna ska ersättas med nya, mer detaljerade modeller skapade i Blender, med en sammanhängande arkitektonisk identitet anpassad för dvärgar. Hela huvudstadens byggnadsbestånd ska inventeras och jämföras med övriga städer, så att saknade butiker, verksamheter och relevanta byggnadstyper kan läggas till. Staden ska även uppfylla spelplanens tidigare krav på funktionella byggnader, tillgängliga interiörer, NPC-arbete och ekonomi. Exakt arkitektur och modellista fastställs efter genomgång av den befintliga staden.
+
 ---
 
 ## Slutlig vision
