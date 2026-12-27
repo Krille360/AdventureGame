@@ -82,6 +82,8 @@ struct App {
     whole: u8,
     setting: bool,
     tab: u8,
+    /// How far down on the page with the graphics.
+    leaf: settings::Scroll,
     rebind: Option<usize>,
     key_group: u8,
     save_note: &'static str,
@@ -152,7 +154,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set, frame_t: 0.0, whole: if set.show > 0 { set.show } else { 2 }, resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set, frame_t: 0.0, whole: if set.show > 0 { set.show } else { 2 }, resolution: Default::default(), setting: false, tab: 0, leaf: Default::default(), rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town"]);
         if !trial {

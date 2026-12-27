@@ -8,7 +8,7 @@ const PRESETS: [&str; 6] = ["Fastest", "Low", "Medium", "High", "Ultra", "Extrem
 /// How finely each of them draws. See `scale`.
 pub(super) const FINE: [f32; 6] = [0.35, 0.5, 0.75, 1., 1., 1.];
 const DETAIL: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
-const TABS: [&str; 6] = ["Display", "Graphics", "Effects", "Picture", "Audio", "Controls"];
+const TABS: [&str; 4] = ["Display", "Graphics", "Audio", "Controls"];
 /// The most pictures in a second, with nought for as many as there can be.
 const LIMITS: [u16; 7] = [0, 30, 60, 90, 120, 144, 240];
 /// How far down dynamic resolution may go.
@@ -189,6 +189,44 @@ impl Settings {
     }
 }
 
+/// How far down one has come on a page that is longer than there is room for, and where its parts begin.
+#[derive(Default)]
+pub(super) struct Scroll {
+    at: f32,
+    want: f32,
+    long: f32,
+    parts: Vec<(&'static str, f32)>,
+    asked: Option<usize>,
+    /// When the last picture of it was.
+    seen: f32,
+}
+impl Scroll {
+    /// The furthest down there is anything to see.
+    fn most(&self, high: f32) -> f32 {
+        (self.long - high).max(0.)
+    }
+    /// The part one is looking at: the one that was asked for, and otherwise what lies by a line that goes from the top of
+    /// what one sees to the bottom of it while one goes from one end of the page to the other.
+    fn part(&self, high: f32) -> usize {
+        self.asked.unwrap_or_else(|| {
+            let line = self.want + high * self.want / self.most(high).max(1.) + 1.;
+            self.parts.iter().rposition(|p| p.1 <= line).unwrap_or(0)
+        })
+    }
+    fn go_to(&mut self, i: usize, high: f32) {
+        self.want = self.parts[i].1.clamp(0., self.most(high));
+        self.asked = Some(i);
+    }
+    fn go(&mut self, by: f32, high: f32, time: f32) {
+        let dt = (time - self.seen).clamp(0., 0.1);
+        self.seen = time;
+        if by != 0. { self.asked = None; }
+        self.want = (self.want + by).clamp(0., self.most(high));
+        self.at = damp(self.at, self.want, 22., dt);
+        if (self.at - self.want).abs() < 0.5 { self.at = self.want; }
+    }
+}
+
 pub(super) fn label(ui: &mut Ui, x: f32, y: f32, t: &str, col: u32) {
     ui.text(x, y, BOLD, 15., Align::Left, tint(col, 1.), t);
 }
@@ -221,18 +259,26 @@ struct Form<'a> {
     step: f32,
     /// What there is to know about the line the pointer is on.
     hint: &'static str,
+    /// Where one can see them, and which parts there have been.
+    view: Rect,
+    parts: Vec<(&'static str, f32)>,
 }
 impl Form<'_> {
     /// A name for the lines that follow.
-    fn head(&mut self, t: &str) {
+    fn head(&mut self, t: &'static str) {
+        self.parts.push((t, self.y));
         let (x, y) = (self.r.x, self.y + 17.);
         let w = self.ui.text(x, y, HEAD_F, 14., Align::Left, tint(GOLD, 0.95), t);
         self.ui.sideways(rect(x + w + 12., y - 5., self.r.w - w - 12., 1.), tint(GOLD, 0.45), tint(GOLD, 0.05));
         self.y += 24.;
     }
+    /// A little air before the next part.
+    fn gap(&mut self) {
+        self.y += 12.;
+    }
     fn row(&mut self, name: &str, hint: &'static str) -> Rect {
         let q = rect(self.r.x - 12., self.y, self.r.w + 24., self.step);
-        if q.has(self.ui.mouse.pos) {
+        if q.has(self.ui.mouse.pos) && self.view.has(self.ui.mouse.pos) {
             self.ui.sideways(q, tint(0x43427a, 0.55), tint(0x43427a, 0.1));
             self.hint = hint;
         }
@@ -346,7 +392,7 @@ impl App {
         if !capturing {
             let next = input.hit.contains(&key::TAB).then_some((self.tab as usize + 1) % TABS.len());
             if let Some(tab) = choices(ui, rect(r.x, r.y, r.w, 38.), &TABS, self.tab as usize).or(next) {
-                self.tab = tab as u8;
+                (self.tab, self.leaf) = (tab as u8, Scroll::default());
                 return false;
             }
         }
@@ -354,14 +400,8 @@ impl App {
         gem(ui, r.x + (r.w + 5.) * at / TABS.len() as f32 - 2.5, r.y + 38., 6., 1.);
         let old = self.set;
         let s = &mut self.set;
-        let mut f = Form { ui, r, y: r.y + 54., step: 44., hint: "" };
         let foot = r.y + r.h - 48.;
-        // the same on two of the pages, since it counts for both
-        let preset = |f: &mut Form, s: &mut Settings| {
-            let now = s.preset();
-            let mut i = now.unwrap_or(u8::MAX);
-            if f.pick(if now.is_some() { "Preset" } else { "Preset  ·  Custom" }, "Sets everything here, under Effects, and the render scale at once.", &PRESETS, &mut i) { s.choose(i); }
-        };
+        let mut f = Form { ui, r, y: r.y + 54., step: 44., hint: "", view: r, parts: Vec::new() };
         match self.tab {
             0 => {
                 f.pick("Window", ["F11 changes to the whole screen and back at any time.", "Covers the screen, and other windows can lie on top of it. F11 changes at any time.", "Has the screen to itself, which is the quickest. F11 changes at any time."][s.show.min(2) as usize], &["Windowed", "Borderless", "Fullscreen"], &mut s.show);
@@ -388,14 +428,26 @@ impl App {
                 f.pick("FPS counter", "Shows how many pictures there are in a second.", &["Off", "Top L", "Top R", "Bottom L", "Bottom R"], &mut s.fps);
             }
             1 => {
-                f.step = 36.;
-                preset(&mut f, s);
+                // what sets the most of it at once, and the way to each part, stay where they are
+                let now = s.preset();
+                let mut i = now.unwrap_or(u8::MAX);
+                if f.pick(if now.is_some() { "Preset" } else { "Preset  ·  Custom" }, "Sets all of this and the render scale at once, except Picture and Motion.", &PRESETS, &mut i) { s.choose(i); }
+                let bar = rect(r.x, f.y + 6., r.w, 26.);
+                let view = rect(r.x - 12., bar.y + bar.h + 12., r.w + 24., foot - 14. - bar.y - bar.h - 12.);
+                let leaf = &mut self.leaf;
+                let k = |c: u16| input.hit.contains(&c) as i32 as f32;
+                let by = (k(key::DOWN) - k(key::UP)) * 80. - if view.has(f.ui.mouse.pos) { f.ui.mouse.wheel * 80. } else { 0. };
+                leaf.go(by, view.h, self.time);
+                f.ui.clip(view);
+                (f.view, f.step, f.r.w, f.y) = (view, 40., r.w - 16., view.y - leaf.at);
+                let top = f.y;
                 let g = &mut s.graphics;
                 f.head("Materials");
                 f.pick("Anti-aliasing", "Smooths jagged edges.", &["Off", "FXAA", "Crisp FXAA", "Ultra AA"], &mut g.aa);
                 f.pick("Surface detail", "Grain in wood, stone and cloth, and finer shapes close by from Ultra and up.", &["Basic", "Low", "Medium", "High", "Ultra", "Ultra+", "Max"], &mut g.surfaces);
                 f.pick("Lighting", "From flat colours to light that bounces, glows through leaves and hangs in the air.", &["Basic", "Cel", "Soft", "Rich"], &mut g.lighting);
                 f.pick("Water", "Waves, light on the bottom and foam.", &DETAIL, &mut g.water);
+                f.gap();
                 f.head("World");
                 f.pick("View distance", "How far away hills, houses and forests can be seen. Haze hides the rest.", &["Near", "Medium", "Far", "Very far"], &mut g.view);
                 f.pick("Buildings", "How near a house has to be to show every beam and roof tile.", &DETAIL, &mut g.lod);
@@ -403,14 +455,13 @@ impl App {
                 f.pick("Trees", "How near a tree has to be to show all its leaves.", &DETAIL, &mut g.trees);
                 f.pick("Grass distance", "How far away grass and flowers grow.", &["24 m", "32 m", "40 m", "56 m", "80 m"], &mut g.grass);
                 f.pick("Grass density", "How close grass and flowers stand.", &["Off", "Sparse", "Normal", "Lush", "Dense"], &mut g.density);
+                f.gap();
                 f.head("Shadows");
                 f.pick("Shadow edges", "How soft the edges are. Without shadows the game runs much faster.", &["No shadows", "Hard", "Soft", "Ultra soft"], &mut g.shadows);
                 f.pick("Shadow resolution", "How finely shadows are drawn. The highest needs a graphics card with room to spare.", &["1024", "1536", "2048", "3072", "4096", "6144"], &mut g.shadow_map);
                 f.pick("Shadow distance", "How far from the hero shadows fall. The same resolution has to last for all of it.", &["30 m", "45 m", "58 m", "80 m", "110 m"], &mut g.shadow_far);
-            }
-            2 => {
-                preset(&mut f, s);
-                let g = &mut s.graphics;
+                f.gap();
+                f.head("Effects");
                 f.pick("Ambient occlusion", "Soft shade in corners and where things meet.", &["Off", "Low", "High", "Ultra"], &mut g.occlusion);
                 f.pick("Contact shadows", "Small shadows right where something stands, too small for the others.", &["Off", "8 steps", "16 steps"], &mut g.contact);
                 f.pick("Bloom", "A glow around lamps, magic and other bright things.", &["Off", "Soft", "Wide"], &mut g.bloom);
@@ -418,8 +469,8 @@ impl App {
                 f.pick("Reflections", "What wet streets show of what is around them. Ultra has them in metal too.", &["Off", "Low", "High", "Ultra"], &mut g.mirrors);
                 f.pick("Particles", "Sparks, smoke, leaves and magic. Warnings on the ground are always shown.", &DETAIL, &mut g.particles);
                 f.pick("Rain and snow", "How many drops and flakes there are around the camera.", &DETAIL, &mut g.weather);
-            }
-            3 => {
+                f.gap();
+                f.head("Picture");
                 let p = &mut s.picture;
                 f.mid(730, "Brightness", "Lifts what is dark without burning out what is bright.", &mut p.brightness, |v| pct(0.5 + v));
                 f.mid(731, "Contrast", "How far apart dark and bright are.", &mut p.contrast, |v| pct(0.75 + v * 0.5));
@@ -427,16 +478,42 @@ impl App {
                 f.slide(733, "Sharpness", "Brings out edges. Good together with a lower render scale.", &mut p.sharpness, pct);
                 f.slide(734, "Dark corners", "How much darker the picture is towards its corners.", &mut p.vignette, pct);
                 f.mid(703, "Ink outlines", "How thick the drawn lines around everything are. At 0 % there are none.", &mut s.ink, |v| pct(v * 2.));
-                f.y += 8.;
+                f.gap();
                 f.head("Motion");
                 f.slide(735, "Camera shake", "How much blows, landings and dragons shake the camera.", &mut s.shake, pct);
                 f.flag("Speed effects", "Lines along the edges and a wider view at great speed.", ["Off", "On"], &mut s.rush);
-                if press(f.ui, rect(r.x + r.w - 312., foot, 158., 48.), "Reset picture", false) {
+                f.gap();
+                let q = f.row("Picture and motion", "Brightness and everything else under Picture and Motion as it was from the beginning. The rest stays.");
+                if cell(f.ui, rect(q.x + q.w - 150., q.y, 150., q.h), "Reset these", false) {
                     let d = Settings::default();
                     (s.picture, s.ink, s.shake, s.rush) = (d.picture, d.ink, d.shake, d.rush);
                 }
+                f.ui.unclip();
+                leaf.long = f.y + 6. - top;
+                leaf.parts = f.parts.iter().map(|p| (p.0, p.1 - top)).collect();
+                // the parts, as words to press
+                let on = leaf.part(view.h);
+                let each = bar.w / leaf.parts.len() as f32;
+                for (i, (name, _)) in leaf.parts.clone().into_iter().enumerate() {
+                    let q = rect(bar.x + i as f32 * each, bar.y, each, bar.h);
+                    let (over, on) = (f.ui.over(q), i == on);
+                    f.ui.text(q.x + q.w * 0.5, q.y + 18., BOLD, 14., Align::Mid, tint(if on { GOLD } else if over { 0xffffff } else { PAPER }, if on || over { 1. } else { 0.65 }), name);
+                    f.ui.fill(rect(q.x + 3., q.y + q.h, q.w - 6., if on { 2.5 } else { 1. }), tint(GOLD, if on { 0.95 } else { 0.25 }));
+                    if f.ui.pressed(q) { leaf.go_to(i, view.h); }
+                }
+                let most = leaf.most(view.h);
+                if most > 0. {
+                    let (x, long) = (r.x + r.w - 4., view.h);
+                    let k = view.h / leaf.long;
+                    if f.ui.drag(736, rect(x - 7., view.y, 18., long)) {
+                        leaf.want = (((f.ui.mouse.pos[1] - view.y) / long - k * 0.5) / (1. - k)).clamp(0., 1.) * most;
+                        (leaf.at, leaf.asked) = (leaf.want, None);
+                    }
+                    f.ui.panel(rect(x, view.y, 4., long), 2., tint(GOLD, 0.15));
+                    f.ui.panel(rect(x, view.y + leaf.at / most * long * (1. - k), 4., long * k), 2., tint(GOLD, 0.8));
+                }
             }
-            4 => {
+            2 => {
                 for (i, (name, hint, v)) in [
                     ("Master volume", "Everything at once.", &mut s.volume),
                     ("Music", "", &mut s.music),
@@ -483,11 +560,11 @@ impl App {
         let hint = f.hint;
         let back = press(ui, rect(r.x + r.w - 142., foot, 142., 48.), "Back", true)
             || input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE);
-        let room = r.w - if matches!(self.tab, 3 | 5) { 336. } else { 166. };
+        let room = r.w - if self.tab == 3 { 336. } else { 166. };
         let (w, h) = self.size;
         let k = self.r.scale;
         let says = match (hint, self.tab) {
-            ("", 0..=2) => format!("The world is drawn at {} × {} and the words at {w} × {h}.", (w as f32 * k) as u32, (h as f32 * k) as u32),
+            ("", 0 | 1) => format!("The world is drawn at {} × {} and the words at {w} × {h}.", (w as f32 * k) as u32, (h as f32 * k) as u32),
             ("", _) => "Changes count at once.".into(),
             (t, _) => t.into(),
         };
@@ -682,6 +759,30 @@ mod tests {
                 assert_eq!((saved.vsync, saved.adaptive), (mode, target));
             }
         }
+    }
+    #[test]
+    fn every_part_of_a_long_page_can_be_reached() {
+        let mut l = Scroll { long: 1400., parts: vec![("A", 0.), ("B", 300.), ("C", 900.), ("D", 1100.), ("E", 1300.)], ..Default::default() };
+        let mut time = 0.;
+        let mut go = |l: &mut Scroll, by: f32, high: f32| {
+            time += 0.016;
+            l.go(by, high, time);
+        };
+        for i in 0..5 {
+            l.go_to(i, 500.);
+            for _ in 0..200 { go(&mut l, 0., 500.); }
+            // it is in sight, and it is the one that is lit
+            assert_eq!((l.part(500.), l.at), (i, l.want));
+            assert!(l.parts[i].1 >= l.at && l.parts[i].1 < l.at + 500.);
+        }
+        // by the wheel one passes them all in turn, and stops at both ends
+        go(&mut l, -1e6, 500.);
+        let mut seen = vec![l.part(500.)];
+        for _ in 0..200 { go(&mut l, 20., 500.); if seen.last() != Some(&l.part(500.)) { seen.push(l.part(500.)); } }
+        assert_eq!((seen, l.want), (vec![0, 1, 2, 3, 4], 900.));
+        // with room for all of it there is nowhere to go
+        go(&mut l, 50., 2000.);
+        assert_eq!(l.want, 0.);
     }
     #[test]
     fn the_window_is_remembered() {
