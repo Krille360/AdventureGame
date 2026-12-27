@@ -210,7 +210,7 @@ impl Play {
         }
         self.snd("quest", None, 1.0);
         self.store();
-        xp
+        xp / self.sharers() as f32
     }
     pub fn active(&self) -> Option<Quest> {
         let id = self.s.u("track").checked_sub(1)?;

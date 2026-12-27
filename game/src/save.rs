@@ -427,7 +427,7 @@ pub fn look_text(l: &Look) -> String {
     o += &format!("shape {} {} {} {} {} {} {} {}\n", b.chin, b.point, b.width, b.head, b.gap, b.eye_y, b.mouth_y, b.wide);
     o += &format!("face {} {} {} {} {} {}\n", l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall);
     let e = &l.extra;
-    o += &format!("extra {} {} {} {} {}\n", e.kin, e.horns, e.crown as u8, e.helm as u8, e.beard as u8);
+    o += &format!("extra {} {} {} {} {}\n", e.kin, e.horns, e.crown as u8, e.helm as u8, e.beard);
     o += &format!("marks {} {} {} {} {} {} {} {} {}\n", e.glasses as u8, e.scar as u8, e.makeup as u8, e.full as u8, e.wings, c(e.fur), c(e.horn), c(e.mark), e.shaved as u8);
     let w = &l.wear;
     let some = |c_: Option<Rgb>| c_.map_or("none".into(), c);
@@ -446,7 +446,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             l.build = Build { female: at(0, 1.0) == 1.0, race, bust: part(2), muscle: part(3), hips: part(4), seat: part(5), jaw: part(6), cheeks: part(7), nose: part(8), ears: part(9), ..l.build };
         }
         "face" => (l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (part(0), part(1), part(2), part(3), part(4), part(5)),
-        "extra" => l.extra = Extra { kin: at(0, 0.0).clamp(0.0, 6.0) as u8, horns: at(1, 0.0).clamp(0.0, 2.0), crown: at(2, 0.0) > 0.0, helm: at(3, 0.0) > 0.0, beard: at(4, 0.0) > 0.0, ..l.extra },
+        "extra" => l.extra = Extra { kin: at(0, 0.0).clamp(0.0, 6.0) as u8, horns: at(1, 0.0).clamp(0.0, 2.0), crown: at(2, 0.0) > 0.0, helm: at(3, 0.0) > 0.0, beard: at(4, 0.0).clamp(0.0, 10.0) as u8, ..l.extra },
         "bust" => {
             let b = &mut l.build;
             (b.bust_width, b.projection, b.spacing, b.drape) = (part(0), part(1), part(2), part(3));
@@ -534,6 +534,16 @@ mod tests {
         s.add("trained.agi", 2.0);
         assert_eq!(before.0, s.free_points());
         assert!(s.haste() > before.1 && s.power("swordsman") > before.2);
+    }
+    #[test]
+    fn a_beard_is_kept_and_an_old_one_is_still_one() {
+        let mut s = Save::fresh("Grim", "smith", "dwarf");
+        s.look.build.female = false;
+        s.look.extra.beard = 10;
+        assert_eq!(Save::parse(&s.text()).look.extra.beard, 10);
+        // when there was only one kind it was there or it was not
+        let old = |n: &str| Save::parse(&format!("eldoria 11\nextra 0 0 0 0 {n}")).look.extra.beard;
+        assert_eq!((old("0"), old("1"), old("99"), old("-3")), (0, 1, 10, 0));
     }
     #[test]
     fn legacy_dress_has_neutral_shape_and_keeps_its_piece_ids() {

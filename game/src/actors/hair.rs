@@ -8,6 +8,9 @@ use ink::mesh::*;
 use ink::sculpt::*;
 use ink::*;
 
+mod beard;
+pub use beard::{beard, shadow, BEARDS};
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Style {
     Long,
@@ -95,6 +98,8 @@ pub struct Hair<'a> {
     chains: Chains,
     // Front and rear guides must never share the same lock.
     front: Option<bool>,
+    /// It grows on the chin and not on the scalp.
+    beard: bool,
     seed: Rng,
     fine: f32,
 }
@@ -130,6 +135,12 @@ impl Hair<'_> {
         v[HEAD] = 1.0;
         let n = self.chains.points.len();
         let depth = (self.b.skull.y - w.y) / self.b.big;
+        if self.beard {
+            // what hangs down over the chest lags behind when the head turns
+            let g = ease(0.115, 0.27, depth) * 0.55;
+            (v[HEAD], v[CHEST]) = (1.0 - g, g);
+            return pack_weights(&v);
+        }
         // The entire scalp and both temples rotate rigidly with the skull.
         if n == 0 || depth <= 0.065 { return ([HEAD as u8,0,0,0],[255,0,0,0]); }
         {
@@ -279,7 +290,7 @@ impl Hair<'_> {
                 let z = p.z + 0.014;
                 let yaw = x.atan2(z);
                 let size = 0.85 + self.b.b.ears * 0.30;
-                let long = !matches!(self.b.b.race, Race::Human | Race::Beast);
+                let long = !self.b.b.race.round_eared();
                 let centre = if long { 1.67 } else { 1.61 };
                 let dy = (p.y + 0.019) / (0.036 * size);
                 let da = (yaw - centre) / (0.37 * size);
@@ -543,7 +554,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             p += v3(dx*(1.9-t*2.6),0.42+t*0.95,-0.55*(1.-t*1.35)).norm()*(0.0205*horn.powf(0.8)/b.big);
         }
     }
-    let mut h = Hair { horn, kin, roots, socket, ear_up, ear_width, curve, b, m, colour, part: 60, chains, front: None, seed: Rng::new(seed), fine };
+    let mut h = Hair { horn, kin, roots, socket, ear_up, ear_width, curve, b, m, colour, part: 60, chains, front: None, beard: false, seed: Rng::new(seed), fine };
     let table = |p: &'static [(f32, f32)]| {
         move |a: f32| {
             let i = p.iter().position(|q| q.0 >= a).unwrap_or(p.len() - 1).max(1);
@@ -954,6 +965,10 @@ impl Hair<'_> {
     }
     // A three-strand plait traces a figure eight across the centreline.
     fn weave(&mut self, path: impl Fn(f32) -> Vec3, n: usize, radius: f32) {
+        self.weave_by(path, n, radius, |p| p.norm());
+    }
+    /// `out` is which way its back is turned, by place.
+    fn weave_by(&mut self, path: impl Fn(f32) -> Vec3, n: usize, radius: f32, out: impl Fn(Vec3) -> Vec3) {
         let steps = n * 6;
         let rings = if self.fine > 1.4 { 5u32 } else { 8 };
         for strand in 0..3 {
@@ -962,7 +977,7 @@ impl Hair<'_> {
             for i in 0..=steps {
                 let t = i as f32 / steps as f32;
                 let axis = (path(t + 0.002) - path(t - 0.002)).norm();
-                let side = axis.cross(path(t).norm()).norm();
+                let side = axis.cross(out(path(t))).norm();
                 let outward = axis.cross(side);
                 let angle = TAU * ((n as f32 / 4.0).round() * t + strand as f32 / 3.0);
                 let r = radius;

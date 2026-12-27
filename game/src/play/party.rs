@@ -49,7 +49,7 @@ pub fn look_of(name: &str) -> Look {
         "Ithrael" => l(Build { race: Race::Elf, ..b(false, 0., 0.4) }, 0xf3d0b4, 0xdfe6ea, 0x2f8f84, Long, Ranger, 0x2f6f78, 0x1f5560, 315),
         "Orso" => {
             let mut k = l(Build { race: Race::Beast, ..b(false, 0., 1.0) }, 0xc98f64, 0x6b4a34, 0x7a5a3a, Wild, Knight, 0xa8553a, 0x7a3a2a, 316);
-            (k.extra.kin, k.tall, k.extra.beard) = (5, 1.0, true);
+            (k.extra.kin, k.tall, k.extra.beard) = (5, 1.0, 1);
             k
         }
         "Nyx" => l(b(true, 0.6, 0.5), 0xf0d0c0, 0x4d3b52, 0x8a62b0, Ponytail, Traveller, 0x2f2a3d, 0x5b4a86, 317),

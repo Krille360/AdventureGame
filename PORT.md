@@ -12,6 +12,7 @@ The [JavaScript version](https://github.com/Krille360/AdventureGame/tree/36cdded
 ## What differs
 
 - Bodies, faces, hair and clothes are sculpted anew for this engine, so people are recognisable but not identical. Townsfolk wear simpler outfits than the hero can.
+- Men have ten kinds of beard to choose between, and muscles that go from none to a great many. Dwarves have faces, ears and bodies of their own.
 - Foliage in front of the hero opens up, so that the camera always sees them.
 - Saves from the browser version cannot be read.
 - Touch controls are left out.

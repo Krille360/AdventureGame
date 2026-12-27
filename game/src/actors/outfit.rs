@@ -671,9 +671,9 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             let sleeve = at.upper - 0.04;
             w.push(garment(main, 0.0, move |s| from(s, 0.0).max(neckline(s, 0.090 + deeper * 1.2, 0.070)).max(s.arm - sleeve)).loose(move |s| 0.0065 + 0.008 * bump(s.arm, sleeve - 0.015, 0.025) + folds(s, 0.16)));
             // an apron of thick leather
-            w.push(garment(LEATHER, 0.0135, move |s| (-0.045 - s.y).max(s.y - 0.400 + 0.9 * (s.p.x - 0.075).max(0.0)).max(s.round - 1.25).max(s.hole)).snug(0.06).of(mat::WOOD));
+            w.push(garment(LEATHER, 0.0135, move |s| (-0.045 - s.y).max(s.y - 0.400 + 0.9 * (s.p.x - 0.075).max(0.0)).max(s.round - 1.25).max(s.hole)).snug(0.06).of(mat::WOOD).loose(|s| 0.0135 + 0.016 * ease(0.09, -0.03, s.y)));
             belt(waist - 0.03, &mut w, LEATHER.lit(0.6), b);
-            hang(&|| skirt(b, 0.02, 0.36, 0.06, 0.002, LEATHER, None, 24, 100));
+            hang(&|| skirt(b, waist - 0.045, 0.43, 0.075, 0.006, LEATHER, None, 28, 100));
             bracers(b, LEATHER.lit(0.8), LEATHER.lit(0.6), mat::WOOD, &mut w);
             boots(b, LEATHER.lit(0.7), 0.30, None, &mut w);
         }

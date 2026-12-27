@@ -41,7 +41,8 @@ pub struct Extra {
     pub horns: f32,
     pub crown: bool,
     pub helm: bool,
-    pub beard: bool,
+    /// A number from `hair::BEARDS`.
+    pub beard: u8,
     pub glasses: bool,
     pub scar: bool,
     pub makeup: bool,
@@ -99,7 +100,7 @@ impl Default for Wear {
 }
 impl Default for Extra {
     fn default() -> Self {
-        Extra { kin: 0, horns: 0.0, crown: false, helm: false, beard: false, glasses: false, scar: false, makeup: false, full: false, shaved: false, fur: hex(0x8a8790), wings: 0.0, horn: hex(0x2a1f28), mark: hex(0) }
+        Extra { kin: 0, horns: 0.0, crown: false, helm: false, beard: 0, glasses: false, scar: false, makeup: false, full: false, shaved: false, fur: hex(0x8a8790), wings: 0.0, horn: hex(0x2a1f28), mark: hex(0) }
     }
 }
 impl Default for Look {
@@ -131,7 +132,7 @@ impl Look {
         self.build.stature = self.effective_height() - 0.5;
         if self.build.race == Race::Dwarf {
             self.build.wide = 0.48 + 0.52 * self.build.wide;
-            self.build.muscle = 0.38 + 0.62 * self.build.muscle;
+            self.build.muscle = 0.50 + 0.50 * self.build.muscle;
             self.build.waist = 0.32 + 0.68 * self.build.waist;
             self.build.jaw = 0.38 + 0.62 * self.build.jaw;
         }
@@ -149,6 +150,10 @@ impl Look {
             _ => (hold, edge),
         };
         self
+    }
+    /// Which beard there is to see: none on a woman, and none on the snout of an animal.
+    pub fn bearded(&self) -> u8 {
+        if self.build.female || self.build.muzzle || self.extra.full && self.extra.kin > 0 { 0 } else { self.extra.beard }
     }
     /// How the bust is held in what is worn now.
     pub fn held(&self) -> Hold {
@@ -212,7 +217,7 @@ impl Draft {
         let look = look.whole();
         let time = std::time::Instant::now();
         let body = Body::new(look.build);
-        let skin = Skin { fur: look.extra.kin > 0 && look.extra.full && !look.extra.shaved, colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42) };
+        let skin = Skin { fur: look.extra.kin > 0 && look.extra.full && !look.extra.shaved, colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42), beard: (look.bearded(), look.skin.mix(look.hair.mix(hex(0x2a1a28), 0.45), 0.80)) };
         let d = garments(&body, &look);
         let mut model = sculpt(&body, &skin, &d, fine);
         super::finery::sew(&mut model, &body, &look, fine);
@@ -233,6 +238,9 @@ impl Draft {
             eprintln!("without hair {} after {:?}", model.idx.len() / 3, time.elapsed());
         }
         let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine, look.extra.horns, look.extra.kin);
+        if look.bearded() > 0 {
+            hair::beard(&mut model, &body, look.bearded(), look.hair, look.seed, fine);
+        }
         if std::env::var("COUNT").is_ok() {
             eprintln!("fine {fine}: {} triangles after {:?}", model.idx.len() / 3, time.elapsed());
         }
@@ -248,7 +256,7 @@ impl Draft {
     pub fn paint(&self, face_px: usize) -> Vec<u8> {
         let l = &self.look;
         let body = Body::new(l.build);
-        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 13.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle };
+        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 13.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle, beard: l.bearded() };
         face::pixels(&paint, face_px)
     }
     pub fn finish(self, face_px: usize) -> Cast {

@@ -80,6 +80,12 @@ impl Hold {
         }
     }
 }
+impl Race {
+    /// Whether the ears are those of a human. All others have long ones with a point.
+    pub fn round_eared(self) -> bool {
+        matches!(self, Race::Human | Race::Beast | Race::Dwarf)
+    }
+}
 /// What the shape of someone depends on. All of it lies between 0 and 1.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Build {
@@ -169,6 +175,8 @@ pub struct Body {
     seat: (Vec3, f32),
     arm_dir: (f32, f32),
     leg_dir: (f32, f32),
+    /// How much muscle there really is: up to 1 for most, and near 2 for those who do little else than lift things.
+    pub bulk: f32,
     /// Middle of the head.
     pub skull: Vec3,
     pub big: f32,
@@ -196,7 +204,9 @@ pub struct Spot {
 impl Body {
     pub fn new(b: Build) -> Body {
         let f = b.female;
-        let m = b.muscle + if b.race == Race::Orc { 0.5 } else { 0.0 };
+        // the last half of the slider reaches much further than the first
+        let m = (b.muscle + (b.muscle - 0.5).max(0.0) * 1.5 + if b.race == Race::Orc { 0.5 } else { 0.0 }).min(2.0);
+        let slim = m.min(1.0);
         let h = b.hips - 0.5;
         let s = if f { b.seat } else { b.seat * 0.5 };
         let mut at = if f {
@@ -205,7 +215,7 @@ impl Body {
             Frame { hip: v3(0.088, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.176 + m * 0.027, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
         };
         let dwarf = b.race == Race::Dwarf;
-        if dwarf { at.hip.x *= 1.12; at.shoulder.x *= 1.19; at.upper *= 0.94; at.fore *= 0.95; }
+        if dwarf { at.hip.x *= 1.14; at.shoulder.x *= 1.19; at.upper *= 0.94; at.fore *= 0.95; }
         let leg = b.stature * 0.15 - if dwarf { 0.095 } else { 0. };
         at.thigh += leg * 0.52;
         at.shin += leg * 0.48;
@@ -224,8 +234,8 @@ impl Body {
                 (-0.040, [0.140 + h * 0.030, 0.082, 0.094 + h * 0.016]),
                 (0.030, [0.160 + h * 0.052 + s * 0.010, 0.088, 0.102 + h * 0.020]),
                 (0.100, [0.145 + h * 0.033, 0.084, 0.084]),
-                (0.190, [0.104 + m * 0.012, 0.074, 0.066]),
-                (0.260, [0.106 + m * 0.012, 0.076, 0.066]),
+                (0.190, [0.104 + slim * 0.012, 0.074, 0.066]),
+                (0.260, [0.106 + slim * 0.012, 0.076, 0.066]),
                 (0.340, [0.121 + m * 0.016, 0.084, 0.077]),
                 (0.430, [0.136 + m * 0.020, 0.082, 0.085]),
                 (0.480, [0.134 + m * 0.020, 0.070, 0.082]),
@@ -238,10 +248,10 @@ impl Body {
                 (-0.105, [0.030, 0.026, 0.036]),
                 (-0.080, [0.080, 0.056, 0.066]),
                 (-0.040, [0.132, 0.080, 0.088]),
-                (0.040, [0.140 + m * 0.010, 0.086, 0.096]),
-                (0.130, [0.132 + m * 0.010, 0.086, 0.084]),
-                (0.230, [0.128 + m * 0.014, 0.086, 0.080]),
-                (0.330, [0.146 + m * 0.026, 0.094, 0.092 + m * 0.010]),
+                (0.040, [0.140 + slim * 0.010, 0.086, 0.096]),
+                (0.130, [0.132 + slim * 0.010, 0.086, 0.084]),
+                (0.230, [0.128 + slim * 0.014, 0.086, 0.080]),
+                (0.330, [0.146 + m * 0.026, 0.094 + m * 0.004, 0.092 + m * 0.010]),
                 (0.430, [0.166 + m * 0.034, 0.098, 0.102 + m * 0.018]),
                 (0.505, [0.168 + m * 0.034, 0.088, 0.102 + m * 0.018]),
                 (0.550, [0.146 + m * 0.026, 0.068, 0.084 + m * 0.010]),
@@ -252,16 +262,16 @@ impl Body {
         let l = at.upper + at.fore;
         let u = at.upper;
         let arm = if f {
-            Curve::new(&[(-0.02, [0.046 + m * 0.010, 0.]), (0.03, [0.0475 + m * 0.011, 0.]), (0.11, [0.0430 + m * 0.013, 0.003]), (u - 0.05, [0.0345 + m * 0.006, 0.]), (u, [0.0335 + m * 0.004, -0.002]), (u + 0.075, [0.0360 + m * 0.008, 0.]), (l - 0.09, [0.0265 + m * 0.003, 0.]), (l, [0.0220, 0.])])
+            Curve::new(&[(-0.02, [0.046 + m * 0.010, 0.]), (0.03, [0.0475 + m * 0.011, 0.]), (0.085, [0.0445 + m * 0.009, 0.002]), (0.145, [0.0410 + m * 0.013, 0.003]), (u - 0.05, [0.0345 + m * 0.006, 0.]), (u, [0.0335 + m * 0.004, -0.002]), (u + 0.075, [0.0360 + m * 0.008, 0.]), (l - 0.09, [0.0265 + m * 0.003, 0.]), (l, [0.0220, 0.])])
         } else {
-            Curve::new(&[(-0.02, [0.056 + m * 0.018, 0.]), (0.04, [0.0600 + m * 0.022, 0.]), (0.13, [0.0530 + m * 0.024, 0.005]), (u - 0.05, [0.0430 + m * 0.010, 0.]), (u, [0.0415 + m * 0.007, -0.002]), (u + 0.08, [0.0460 + m * 0.014, 0.]), (l - 0.09, [0.0335 + m * 0.005, 0.]), (l, [0.0285 + m * 0.002, 0.])])
+            Curve::new(&[(-0.02, [0.056 + m * 0.018, 0.]), (0.04, [0.0600 + m * 0.022, 0.]), (0.105, [0.0550 + m * 0.017, 0.003]), (0.170, [0.0510 + m * 0.023, 0.006]), (u - 0.05, [0.0430 + m * 0.010, 0.]), (u, [0.0415 + m * 0.007, -0.002]), (u + 0.075, [0.0460 + m * 0.013, 0.]), (l - 0.09, [0.0335 + m * 0.008, 0.]), (l, [0.0285 + m * 0.002, 0.])])
         };
         let k = at.thigh;
         let l = at.thigh + at.shin;
         let leg = if f {
             Curve::new(&[(-0.02, [0.082 + h * 0.014, -0.004]), (0.05, [0.0910 + h * 0.021 + s * 0.006, -0.006]), (0.12, [0.0870 + h * 0.018 + s * 0.006, -0.002]), (0.24, [0.0750 + h * 0.012 + m * 0.006, 0.004]), (k - 0.07, [0.0550 + h * 0.004 + m * 0.004, 0.005]), (k, [0.0485 + m * 0.003, 0.004]), (k + 0.05, [0.0465 + m * 0.003, -0.003]), (k + 0.13, [0.0525 + m * 0.008, -0.012]), (k + 0.27, [0.0375 + m * 0.003, -0.007]), (l - 0.03, [0.0275, -0.002]), (l + 0.02, [0.0285, 0.])])
         } else {
-            Curve::new(&[(-0.02, [0.078 + m * 0.010, 0.]), (0.06, [0.0830 + m * 0.014, 0.]), (0.13, [0.0820 + m * 0.018, 0.002]), (0.25, [0.0750 + m * 0.016, 0.005]), (k - 0.06, [0.0610 + m * 0.008, 0.005]), (k, [0.0560 + m * 0.005, 0.003]), (k + 0.05, [0.0535 + m * 0.005, -0.004]), (k + 0.14, [0.0595 + m * 0.014, -0.012]), (k + 0.28, [0.0450 + m * 0.006, -0.007]), (l - 0.03, [0.0330, -0.002]), (l + 0.02, [0.0340, 0.])])
+            Curve::new(&[(-0.02, [0.078 + m * 0.010, 0.]), (0.06, [0.0830 + m * 0.014, 0.]), (0.13, [0.0820 + m * 0.019, 0.004]), (0.25, [0.0750 + m * 0.018, 0.007]), (k - 0.06, [0.0610 + m * 0.008, 0.005]), (k, [0.0560 + m * 0.005, 0.003]), (k + 0.05, [0.0535 + m * 0.005, -0.004]), (k + 0.14, [0.0595 + m * 0.017, -0.012]), (k + 0.28, [0.0450 + m * 0.006, -0.007]), (l - 0.03, [0.0330, -0.002]), (l + 0.02, [0.0340, 0.])])
         };
         let bust = if f { (v3(0.0590 + full * 0.0090, 0.402 - full * 0.013, 0.050 + full * 0.020), 0.0510 + full * 0.0325) } else { (v3(0.074 + m * 0.010, 0.420, 0.044 + m * 0.012), 0.070 + m * 0.010) };
         let mut grip = b.hold.grip();
@@ -289,7 +299,7 @@ impl Body {
             _ => 1.17,
         };
         // slender or broad: everything but the bones
-        let stout = (if dwarf { 1.12 } else { 1.0 }) + (b.wide - 0.5) * if f { 0.20 } else { 0.24 };
+        let stout = (if dwarf { 1.15 } else { 1.0 }) + (b.wide - 0.5) * if f { 0.20 } else { 0.24 };
         let big = big * (0.95 + b.head * 0.20 + b.head * b.head * 0.09);
         let mut trunk = trunk;
         trunk.v.iter_mut().for_each(|v| *v = [v[0] * (1.0 + (stout - 1.0) * 0.8), v[1] * stout, v[2] * stout]);
@@ -315,7 +325,7 @@ impl Body {
             (0.0080, [0.0742, 0.0858, -0.0060, 0.050]),
             (0.0400, [0.0705, 0.0825, -0.0090, 0.050]),
         ]);
-        Body { b, at, trunk, arm, leg, oval, bust, grip, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), skull: v3(0., at.head + if f { 0.0840 } else { 0.0950 } * big, 0.006), big }
+        Body { b, at, trunk, arm, leg, oval, bust, grip, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), bulk: m, skull: v3(0., at.head + if f { 0.0840 } else { 0.0950 } * big, 0.006), big }
     }
     /// The arm seen from its shoulder: x outwards, y along it upwards.
     pub fn to_arm(&self, p: Vec3) -> Vec3 {
@@ -387,13 +397,21 @@ impl Body {
                 e
             };
             o = melt(o, e, g.soft * lerp(0.78, 1.22, ease(-r * 0.65, r * 0.55, q.y)) + snug * 1.15);
+            if snug < 0.01 && self.bulk > 0.7 {
+                // a hard belly on those who have earned one
+                let front = ease(0.03, 0.06, p.z) * (self.bulk - 0.7);
+                o += 0.0034 * front * bump(p.x, 0.0, 0.009) * ease(0.02, 0.08, y) * ease(0.31, 0.27, y);
+                for k in [0.17, 0.225, 0.28] {
+                    o += 0.0022 * front * bump(y, k, 0.009) * ease(0.052, 0.036, p.x);
+                }
+            }
         } else {
             let (c, r) = self.bust;
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
             o = melt(o, egg(p, c, v3(r, r * 0.66, r * 0.72)), 0.03 + snug);
             if snug < 0.01 {
                 // the middle line and the abdomen
-                let m = self.b.muscle;
+                let m = self.bulk;
                 let front = ease(0.03, 0.07, p.z) * m;
                 o += 0.0050 * front * (bump(p.x, 0.0, 0.010) * ease(0.02, 0.08, y) * ease(0.44, 0.40, y) + bump(p.x, 0.062 + (y - 0.1) * 0.1, 0.012) * 0.7 * ease(0.04, 0.1, y) * ease(0.32, 0.26, y));
                 for k in [0.17, 0.23, 0.29] {
@@ -404,7 +422,8 @@ impl Body {
         // shoulders slope from the neck, and the back has its blades and spine
         let a = self.at.shoulder;
         let n = self.at.neck;
-        o = melt(o, rod(v3(0.020, n + 0.010, -0.018), v3(a.x - 0.010, a.y + 0.008, a.z), 0.030, 0.034 + self.b.muscle * 0.010).dist(p), 0.045);
+        let much = (self.bulk - 0.6).max(0.0) * if self.b.female { 0.5 } else { 1.0 };
+        o = melt(o, rod(v3(0.020 + much * 0.006, n + 0.010 + much * 0.012, -0.018), v3(a.x - 0.010, a.y + 0.008, a.z), 0.030 + much * 0.006, 0.034 + self.bulk.min(1.4) * 0.010).dist(p), 0.045);
         if snug < 0.01 {
             o += 0.0050 * bump(p.x, 0.0, 0.012) * ease(-0.03, -0.06, p.z) * ease(0.05, 0.12, y) * ease(0.50, 0.42, y);
             let v = self.collar();
@@ -438,7 +457,7 @@ impl Body {
         let flat = 1.0 - 0.22 * ease(self.at.upper + 0.08, l, t);
         let d = (q.x / flat).hypot(q.z - z) - r;
         let d = d * flat.max(0.86);
-        let top = if t < 0.0 { v3(q.x, t * 1.05, q.z).len() - self.arm.v[20][0] } else { d };
+        let top = if t < 0.0 { v3(q.x, t * 1.05, q.z - self.arm.at(0.0)[1]).len() - self.arm_at(0.0) } else { d };
         cut(if t < 0.0 { top } else { d }, t - l - 0.012, 0.012)
     }
     /// Palm, four fingers and a thumb. The palm looks inwards.
@@ -519,7 +538,8 @@ impl Body {
         self.at.hip.x + (self.at.thigh + self.at.shin) * self.leg_dir.0
     }
     fn neck(&self, p: Vec3) -> f32 {
-        let r = if self.b.female { 0.0325 } else { 0.0500 + self.b.muscle * 0.006 };
+        let thick = if self.b.race == Race::Dwarf { 0.005 } else { 0.0 };
+        let r = if self.b.female { 0.0325 + (self.bulk - 0.6).max(0.0) * 0.004 } else { 0.0500 + self.bulk * 0.006 } + thick;
         let n = self.at.neck;
         let c = self.skull;
         let mut o = rod(v3(0., n - 0.03, -0.014), v3(0., c.y - 0.01, -0.020), r * 1.06, r).dist(p);
@@ -530,7 +550,7 @@ impl Body {
         melt(o, rod(v3(r + 0.0015, c.y - 0.045, -0.024), v3(0.010, self.collar() + 0.004, 0.032), 0.0075, 0.0060).dist(p), 0.022)
     }
     /// The head without ears and neck. x is always positive here.
-    fn face(&self, p: Vec3) -> f32 {
+    pub(super) fn face(&self, p: Vec3) -> f32 {
         let q = (p - self.skull) * (1.0 / self.big);
         let b = &self.b;
         // a wider head is wider everywhere, also where the ears sit
@@ -543,18 +563,20 @@ impl Body {
         let my = (b.mouth_y - 0.5) * 0.013 - long * 0.35;
         let f = b.female;
         let beast = matches!(b.race, Race::Orc | Race::Goblin);
-        let j = (b.jaw - 0.5) * 0.019 + if beast { 0.012 } else { 0.0 };
+        // dwarves are hewn and not drawn: a broad nose, heavy brows, wide cheekbones and a jaw to match. Their women less so
+        let hewn = if b.race != Race::Dwarf || b.muzzle { 0.0 } else if f { 0.50 } else { 1.0 };
+        let j = (b.jaw - 0.5) * 0.019 + if beast { 0.012 } else { 0.0 } + 0.0065 * hewn;
         // men have a longer face and more jaw, everyone else a short one that narrows to a small chin
         let w = if f { 0.0 } else { 0.0035 };
         let down = if f { 0.0 } else { 0.0065 } + if beast { 0.006 } else { 0.0 };
         let mut o = egg(q, v3(0., 0.030, -0.014), v3(0.0800 + w * 0.4, 0.0935, 0.0985));
         // the face is drawn the way one would draw its outline: so wide and so deep at every height,
         // round over the cheeks and then quickly in to a small chin
-        let c = (b.cheeks - 0.5) * 0.016;
+        let c = (b.cheeks - 0.5) * 0.016 + 0.0050 * hewn;
         let y = if q.y < 0.0 { q.y * 0.0885 / (0.0885 + down + long) } else { q.y };
         let [half, front, mid, back] = self.oval.at(y);
         let low = ease(-0.026, -0.060, y);
-        let half = half + w * (0.4 + 0.9 * low * ease(-0.087, -0.074, y)) + j * bump(y, -0.050, 0.030) + c * bump(y, -0.028, 0.026) + (blunt * 0.9 + w * 0.5 + if beast { 0.004 } else { 0.0 }) * ease(-0.046, -0.074, y) * ease(-0.0885, -0.080, y);
+        let half = half + w * (0.4 + 0.9 * low * ease(-0.087, -0.074, y)) + j * bump(y, -0.050, 0.030) + c * bump(y, -0.028, 0.026) + (blunt * 0.9 + w * 0.5 + if beast { 0.004 } else { 0.0 } + 0.0060 * hewn) * ease(-0.046, -0.074, y) * ease(-0.0885, -0.080, y);
         let z = q.z - mid;
         let d = if z > 0.0 { front - mid } else { back };
         let (u, v) = (q.x / half, z / d);
@@ -565,14 +587,19 @@ impl Body {
         let e = cut(e, (y - 0.040).max(-0.0875 - y), 0.012);
         o = melt(o, e, 0.022);
         // the shallow beds the eyes are painted in, so that they stay flat from the side as well
-        o = melt(o, rod(v3(0.010, 0.0080, 0.0825), v3(0.0500, 0.0060, 0.0640), if f { 0.0030 } else { 0.0056 }, 0.0030).dist(q), 0.018);
+        o = melt(o, rod(v3(0.010, 0.0080, 0.0825), v3(0.0500, 0.0060, 0.0640), if f { 0.0030 } else { 0.0056 } + 0.0030 * hewn, 0.0030 + 0.0014 * hewn).dist(q), 0.018);
         o = cut(o, -egg(q, v3(0.0360 + apart, -0.0215 + lift, 0.1015), v3(0.0280, 0.0180, 0.0170)), 0.020);
         // a small nose with its tip a little up
-        let n = (b.nose - 0.4) * 0.006 + if f { 0.0 } else { 0.0030 };
+        let n = (b.nose - 0.4) * 0.006 + if f { 0.0 } else { 0.0030 } + 0.0052 * hewn;
         let ny = -0.0430 - down * 0.6;
         let (root, tip) = (v3(0., -0.0200, 0.0815), v3(0., ny - n * 0.3, 0.0895 + n));
         o = melt(o, rod(root, tip, 0.0016 + n * 0.3, 0.0024 + n * 0.4).dist(q), 0.010);
         o = melt(o, egg(q, v3(0.0036 + n * 0.5, ny - 0.0012, 0.0850 + n * 0.5), v3(0.0040 + n * 0.4, 0.0030, 0.0050)), 0.0060);
+        if hewn > 0.0 {
+            // the bridge is wide, and the tip round as a plum
+            o = melt(o, rod(v3(0., -0.0180, 0.0810), v3(0., ny + 0.004, 0.0880 + n * 0.8), 0.0030 + 0.0022 * hewn, 0.0040 + 0.0030 * hewn).dist(q), 0.010);
+            o = melt(o, egg(q, v3(0., ny - 0.0005, 0.0885 + n * 0.8), v3(0.0060 + 0.0048 * hewn, 0.0046 + 0.0028 * hewn, 0.0060 + 0.0030 * hewn)), 0.0060);
+        }
         if beast {
             o = melt(o, egg(q, v3(0., ny + 0.002, 0.088), v3(0.017, 0.012, 0.016 + if b.race == Race::Goblin { 0.020 } else { 0.0 })), 0.016);
         }
@@ -595,12 +622,12 @@ impl Body {
     }
     pub(super) fn ear(&self, p: Vec3) -> f32 {
         let q = (p - self.skull) * (1.0 / self.big) - v3(0.0755 * self.girth(), -0.0200, -0.0130);
-        let k = 0.85 + self.b.ears * 0.30;
+        let k = 0.85 + self.b.ears * 0.30 + if self.b.race == Race::Dwarf { 0.14 } else { 0.0 };
         let q = q * (1.0 / k);
         // lean the ear out from the head
         let (s, c) = 0.42f32.sin_cos();
         let q = v3(q.x * c + q.z * s, q.y, -q.x * s + q.z * c);
-        let o = if matches!(self.b.race, Race::Human | Race::Beast) {
+        let o = if self.b.race.round_eared() {
             let shell = melt(egg(q, v3(0.004, 0.004, -0.006), v3(0.0060, 0.0265, 0.0165)), egg(q, v3(0.004, -0.021, -0.001), v3(0.0052, 0.0095, 0.0085)), 0.008);
             let rim = (v3((q.y - 0.006) / 1.55, (q.z + 0.007) / 1.0, 0.0).flat_xy() - 0.0145).hypot((q.x - 0.0085) * 1.1) - 0.0026;
             let bowl = egg(q, v3(0.0125, 0.000, -0.002), v3(0.0075, 0.0125, 0.0085));

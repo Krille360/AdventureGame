@@ -14,8 +14,8 @@ use crate::realm::Realm;
 use crate::store::{called, Store};
 use crate::watch::{possible, Seen, Watch};
 use lore::deeds::{judge, Fallen, No, Told};
-use lore::growth;
-use lore::prey::{fill_board, prey, Sort, BROOD};
+use lore::growth::{self, share};
+use lore::prey::{fill_board, prey, Prey, Sort, BROOD};
 use lore::trade::{lot_key, rent_day, vacate, Rent};
 use lore::{Books, Hero};
 use eldoria::play::online::{double::Cue, Arrival};
@@ -564,6 +564,8 @@ impl Hub {
             return self.doubt(id, 20.0, "a deed that is too long to tell");
         }
         let now = self.began.elapsed().as_secs_f64();
+        // whatever anybody in a party learns is shared out among them all. What a kill is worth was shared when it was made
+        let party = if why.starts_with("kill ") { 1 } else { self.fellows(id).len() + 1 };
         let p = self.conns.get_mut(&id)?.peer_mut()?;
         if p.buried {
             return None;
@@ -571,7 +573,14 @@ impl Hub {
         let (h, m) = (&mut p.watch.hero, &mut p.watch.mind);
         m.now = now;
         let want: Vec<(String, f64)> = list.iter().map(|(k, v)| (k.clone(), h.get(k) + v)).collect();
-        let done = judge(h, &mut self.realm, m, &Told { why, list, words });
+        let had = h.get("exp");
+        // the game tells of its own share, and what is judged is the whole
+        let whole: Vec<(String, f64)> = list.iter().map(|(k, v)| (k.clone(), if k == "exp" { (v * party as f64 * 1000.0).round() / 1000.0 } else { *v })).collect();
+        let done = judge(h, &mut self.realm, m, &Told { why, list: &whole, words });
+        let each = (h.get("exp") - had) / party as f64;
+        if party > 1 && each > 0.0 {
+            h.set("exp", had + each);
+        }
         p.new = true;
         // what did not come out as the game thought is put right
         let numbers: Vec<(String, f64)> = want.into_iter().filter(|(k, v)| (h.get(k) - if k.starts_with("tent.") { *v } else { v.max(0.0) }).abs() > 0.02).map(|(k, _)| { let v = h.get(&k); (k, v) }).collect();
@@ -590,6 +599,9 @@ impl Hub {
             if !l.is_empty() {
                 self.tell(id, &Hear::Numbers { list: l });
             }
+        }
+        if party > 1 && each > 0.0 {
+            self.fellows(id).into_iter().for_each(|i| self.share(i, each));
         }
         self.spread();
         if matches!(why.split(' ').next(), Some("accept" | "claim" | "promote")) {
@@ -774,13 +786,32 @@ impl Hub {
             return self.doubt(id, 20.0, &format!("{:?} was beaten too fast or from too far away", q.sort));
         }
         bury(self);
+        let due: Vec<u32> = near.iter().filter(|n| n.1 && ok).map(|n| n.0).collect();
         for (i, part) in near {
+            // whoever goes with others gets their share of it, and no more for being one of several who struck
+            let xp = share(q.xp as f64, self.fellows(i).len() + 1) as _;
             if let Some(w) = self.watch(i) {
                 w.mind.now = now;
-                w.mind.witness(Fallen { key, prey: q.clone(), at: now, due: part && ok, carved: false });
+                w.mind.witness(Fallen { key, prey: Prey { xp, ..q.clone() }, at: now, due: part && ok, carved: false });
             }
         }
+        // those who are somewhere else have theirs at once
+        for p in self.parties.clone().into_iter().filter(|p| p.iter().any(|i| due.contains(i))) {
+            let xp = share(q.xp as f64, p.len());
+            p.into_iter().filter(|i| !due.contains(i)).for_each(|i| self.share(i, xp));
+        }
         None
+    }
+    /// The others in somebody's party.
+    fn fellows(&self, id: u32) -> Vec<u32> {
+        self.party(id).map_or(vec![], |n| self.parties[n].iter().copied().filter(|i| *i != id).collect())
+    }
+    /// Somebody has learnt something from what others in their party did.
+    fn share(&mut self, id: u32, xp: f64) {
+        let Some(p) = self.conns.get_mut(&id).and_then(Conn::peer_mut).filter(|p| !p.buried) else { return };
+        p.watch.hero.add("exp", xp);
+        p.new = true;
+        self.tell(id, &Hear::Share { xp });
     }
     /// Monsters without a home that came for a player: their double keeps count of them, or they do so themselves.
     fn strays(&mut self, id: u32) -> Option<&mut HashMap<u32, Seen>> {
@@ -1063,6 +1094,7 @@ impl Hub {
                 self.store.drop_hero(&account, slot);
                 self.store.bury(&account, &c.name, c.level, &c.class, &by);
                 self.vacate(&c.name);
+                self.part(id);
                 let t = if by == "a quiet retirement" { format!("{} has hung up the sword for good.", c.name) } else { format!("{} has fallen at level {}. It was {by}.", c.name, c.level) };
                 self.announce(&t);
                 return Some(t);
@@ -1528,7 +1560,11 @@ impl Hub {
         }
         for (id, c) in self.conns.iter_mut() {
             let Some(p) = c.peer() else { continue };
-            let l: Vec<(u32, Move)> = at.iter().filter(|(i, a)| i != id && (slow || p.at.as_ref().is_some_and(|q| far(a, q) < WIDE))).cloned().collect();
+            // nobody is told where those are who cannot be seen from where one stands, not even about their own party
+            let l: Vec<(u32, Move)> = at.iter().filter(|(i, _)| i != id).filter_map(|(i, a)| match p.at.as_ref() {
+                Some(q) if far(a, q) < WIDE => Some((*i, a.clone())),
+                _ => slow.then(|| (*i, a.unseen())),
+            }).collect();
             if !l.is_empty() {
                 send(c, &Arc::new(frame(&Hear::Moves { at: l })));
             }
@@ -1932,6 +1968,48 @@ mod tests {
         h.hear(1, Say::Slain { key, group, by: 1, secs: 0. });
         did(&mut h, 1, &format!("kill {key}"), &pay);
         assert_eq!(purse(&mut h, 1, "kills"), 1.0);
+        // two who go together share what it is worth, and neither gets it twice. Whoever is far away gets their part at once
+        h.hear(1, Say::Invite { to: 2, duel: false });
+        h.hear(2, Say::Answer { to: 1, duel: false, yes: true });
+        assert_eq!(h.fellows(1), [2]);
+        let half = share(q.xp as f64, 2);
+        let has = |h: &mut Hub| (purse(h, 1, "exp"), purse(h, 2, "exp"));
+        let was = has(&mut h);
+        let dies = |h: &mut Hub| {
+            h.groups.get_mut(&group).unwrap().dead.clear();
+            h.hear(1, Say::Slain { key, group, by: 1, secs: 95. });
+        };
+        dies(&mut h);
+        for id in [1, 2, 1, 2] {
+            did(&mut h, id, &format!("kill {key}"), &pay);
+        }
+        assert_eq!(has(&mut h), (was.0 + half, was.1 + half));
+        place(&mut h, 2, l.x + 1500.0, l.z);
+        dies(&mut h);
+        assert_eq!(has(&mut h), (was.0 + half, was.1 + half * 2.0));
+        did(&mut h, 2, &format!("kill {key}"), &pay);
+        did(&mut h, 1, &format!("kill {key}"), &pay);
+        assert_eq!(has(&mut h), (was.0 + half * 2.0, was.1 + half * 2.0));
+        // and so with everything else that teaches one something, however far apart they are
+        let (was, gold) = (has(&mut h), purse(&mut h, 2, "gold"));
+        let c = lore::lands::CHESTS[2];
+        place(&mut h, 1, c[0], c[1]);
+        heard(&e);
+        heard(&eb);
+        did(&mut h, 1, "chest 2", &[("chest.2", 1.0), ("gold", 45.0), ("exp", 20.0)]);
+        assert_eq!((has(&mut h), purse(&mut h, 2, "gold")), ((was.0 + 20.0, was.1 + 20.0), gold), "gold belongs to whoever found it");
+        assert!(!heard(&e).iter().any(|m| matches!(m, Hear::Truth { .. })), "the game had it right");
+        assert!(heard(&eb).contains(&Hear::Share { xp: 20.0 }));
+        // nobody is told where the others are, but how they fare
+        place(&mut h, 2, l.x + 1500.0, l.z);
+        for _ in 0..40 {
+            h.tick(0.05);
+        }
+        let seen: Vec<Move> = heard(&e).into_iter().filter_map(|m| if let Hear::Moves { at } = m { Some(at) } else { None }).flatten().map(|m| m.1).collect();
+        assert!(!seen.is_empty() && seen.iter().all(|m| m.place == wire::ELSEWHERE && m.pos == [0.0; 3] && m.life > 0.0), "{seen:?}");
+        // a dead hero goes with nobody
+        h.hear(2, Say::Bury { by: "a slime".into() });
+        assert!(h.fellows(1).is_empty());
         // a dragon does not fall to a beginner in a moment
         let wyrm = lore::prey::WYRM;
         let p = &lore::lands::PEAKS[0];

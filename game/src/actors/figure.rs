@@ -131,6 +131,8 @@ pub struct Skin {
     pub fur: bool,
     pub colour: Rgb,
     pub warm: Rgb,
+    /// Which beard grows there, and what its shadow looks like.
+    pub beard: (u8, Rgb),
 }
 /// Skin that lies in a fold is darker and warmer. `open` is one where nothing is in the way of the light.
 fn shade(c: Rgb, warm: Rgb, open: f32) -> Rgb {
@@ -182,7 +184,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
     let tip = wrist + v3(sn, -cs, 0.0) * 0.21;
     let lo = wrist.min(tip) - v3(0.05, 0.05, 0.06);
     let hi = wrist.max(tip) + v3(0.05, 0.05, 0.085);
-    let wide = 0.095 * b.big * b.girth().max(1.0) + if matches!(b.b.race, Race::Human | Race::Beast) { 0.02 } else { 0.14 * b.big };
+    let wide = 0.095 * b.big * b.girth().max(1.0) + if b.b.race.round_eared() { 0.026 } else { 0.14 * b.big };
     let (bs, hs, fs, ws) = std::thread::scope(|t| {
         let bs = t.spawn(|| carve(body, v3(-reach, -0.02, -0.26), v3(reach, cut_y + 0.03, 0.30), 0.00485 * fine));
         let hs = t.spawn(|| carve(head, v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.00255 * fine));
@@ -232,6 +234,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], fine: f32) -> Model {
         let k2 = if q.y > -0.086 * b.big { 0.65 * ease(-0.01, 0.03, q.z) } else { 0.0 };
         let n = n.lerp(calm, k2).norm();
         let c = if q.y > -0.080 * b.big && q.z > 0.0 { skin.colour } else { shade(skin.colour, skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026) };
+        let c = c.mix(skin.beard.1, super::hair::shadow(skin.beard.0, q * (1.0 / b.big)));
         vert_(p, n, c, skin_mat, 1, if front { [q.x * k + 0.5, 0.5 - q.y * k] } else { NO_FACE })
     });
     m.add(&fs, |p, n| vert_(p, n, tint(p, n), skin_mat, 1, NO_FACE));

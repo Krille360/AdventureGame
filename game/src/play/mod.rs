@@ -545,9 +545,20 @@ impl Play {
             self.gains.remove(0);
         }
     }
+    /// How many share all experience between them.
+    pub fn sharers(&self) -> usize {
+        self.net.as_ref().map_or(1, |n| n.sharers())
+    }
+    /// The hero has learnt something. In a party it is shared out among all.
     pub fn earn(&mut self, xp: impl Into<f64>) {
+        let xp = xp.into() / self.sharers() as f64;
+        self.learnt(|s| {
+            s.add("exp", xp);
+        });
+    }
+    pub(super) fn learnt(&mut self, what: impl FnOnce(&mut Save)) {
         let l = self.s.level();
-        self.s.add("exp", xp.into());
+        what(&mut self.s);
         let now = self.s.level();
         if now <= l {
             return;
@@ -599,7 +610,10 @@ impl Play {
             self.fx.spark(p, 0xf0d27a, 16, 5.0, 0.05, 0.5, None);
         }
         self.s.add("gold", gold as f64);
-        self.earn(xp);
+        let xp = lore::growth::share(xp as f64, self.sharers());
+        self.learnt(|s| {
+            s.add("exp", xp);
+        });
         if gold > 0.0 {
             self.loot(format!("gold, {xp} XP"), gold as u32, "");
         }

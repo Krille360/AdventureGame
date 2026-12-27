@@ -30,9 +30,13 @@ impl Online {
     pub fn along(&self) -> impl Iterator<Item = u32> + '_ {
         self.party.iter().copied().filter(|i| *i != self.me)
     }
-    /// How it goes for the others in the party: name, life from 0 to 1, and where they are if that is above ground.
-    pub fn fellows(&self) -> impl Iterator<Item = (&str, f32, Option<Vec3>)> + '_ {
-        self.along().filter_map(|i| self.peers.get(&i)).filter_map(|p| p.at.as_ref().map(|a| (p.card.name.as_str(), a.life / a.max.max(1.0), (a.place == 0).then(|| vec(a.pos)))))
+    /// How it goes for the others in the party: name, level, life and the most there can be. Where they are is not known.
+    pub fn fellows(&self) -> impl Iterator<Item = (&str, u16, f32, f32)> + '_ {
+        self.along().filter_map(|i| self.peers.get(&i)).filter_map(|p| p.at.as_ref().map(|a| (p.card.name.as_str(), p.card.level, if a.flags & doing::ALIVE == 0 { 0.0 } else { a.life.max(0.0) }, a.max.max(1.0))))
+    }
+    /// How many share what one learns: oneself, and those one goes with.
+    pub fn sharers(&self) -> usize {
+        self.party.len().max(1)
     }
 }
 
@@ -204,7 +208,7 @@ impl Play {
         let near = p.man.is_some_and(|m| (self.m(m).pos - me).flat() < 30.0);
         let (with, duel) = (n.party.contains(&id), n.duel == Some(id));
         let mut body = vec![Part::P(format!("{}, {}.", p.card.name, class(&p.card.class).name.to_lowercase()))];
-        body.push(Part::Soft(if with { "You go together. Kills, quests and rewards count for both when you are near each other.".into() } else { "In a party you see each other on the map, and what one of you beats counts for all who are near.".into() }));
+        body.push(Part::Soft(if with { "You go together. All experience is shared out equally, wherever you are. Kills and quests count for both when you are near each other, and you can always see how the other fares.".into() } else { "In a party you share all experience equally and see how the others fare, and what one of you beats counts for all who are near. No map shows where they are.".into() }));
         let mut l = Vec::new();
         if let Some(&(_, d, _)) = n.asks.iter().find(|a| a.0 == id) {
             l.push(button(if d { "Accept the duel" } else { "Go with them" }, move |p| {

@@ -33,6 +33,8 @@ pub struct Paint {
     pub eye_y: f32,
     pub mouth_y: f32,
     pub muzzle: bool,
+    /// Which beard there is. See `hair::BEARDS`.
+    pub beard: u8,
 }
 const INK: Rgb = hex(0x2a1a28);
 
@@ -73,14 +75,15 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
     let low = p.skin.mix(hex(0x8a3f48), 0.42);
     let soft = |x: f32, y: f32, rx: f32, ry: f32, col: Rgb, a: f32| Fill::Radial([x, y], [rx, ry], vec![(0.0, col, a), (0.45, col, a * 0.6), (1.0, col, 0.0)]);
     let lash = p.brow.mix(INK, 0.80);
-    let size = (0.84 + p.eyes * 0.31) * if f { 1.49 } else { 1.45 };
+    let hewn = if p.race != Race::Dwarf { 0.0 } else if f { 0.5 } else { 1.0 };
+    let size = (0.84 + p.eyes * 0.31) * if f { 1.49 } else { 1.45 } * (1.0 - 0.08 * hewn);
     let ex = if f { 32.0 } else { 31.6 } + p.gap;
     let ey = if f { 21.5 } else { 18.5 } - p.eye_y;
     for side in [-1.0f32, 1.0] {
         c.scale = [k * side, k];
         c.origin = [mid, mid];
         if !beast {
-            let a = if f { 0.43 } else { 0.15 } + if mood == GLAD { 0.12 } else { 0.0 };
+            let a = if f { 0.43 } else { 0.15 + 0.22 * hewn } + if mood == GLAD { 0.12 } else { 0.0 };
             c.fill(&ellipse(43.0, 43.5, 18.0, 8.5), soft(43.0, 43.5, 18.0, 8.5, warm, a));
             if f {
                 for i in 0..3 {
@@ -118,19 +121,32 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
             GLAD | TALK => (-1.0, -1.8, -0.5),
             _ => (0.0, 0.0, 0.0),
         };
-        let w = if f { 1.9 } else { 4.0 };
+        let w = if f { 1.9 + 1.6 * hewn } else { 4.0 + 2.6 * hewn };
         let col = if beast { INK } else { p.brow.mix(INK, 0.35) };
         c.stroke(&[To(ex - 20.0, by + 2.6 + a), Cubic(ex - 9.0, by - 1.4 + b, ex + 6.0, by - 3.4 + b, ex + 21.0, by + 2.0 + d)], w, 0.25, Fill::Flat(col, 0.92));
     }
     c.scale = [k, k];
     c.origin = [mid, mid];
+    if hewn > 0.0 && !p.muzzle {
+        // a nose that has seen both frost and ale
+        c.fill(&ellipse(0.0, 41.5, 13.0, 9.0), soft(0.0, 41.5, 13.0, 9.0, warm, 0.24 + 0.16 * hewn));
+        if !f {
+            for s in [-1.0, 1.0] {
+                c.stroke(&[To(s * 14.0, 45.0), Quad(s * 20.5, 50.0, s * 22.0, 58.0)], 1.1, 0.15, Fill::Flat(low, 0.55));
+            }
+        }
+    }
     if p.muzzle {
         snout(&mut c, p, mood);
         return c.px;
     }
     // under the nose
     let ny = if f { 45.4 } else { 48.0 };
-    c.fill(&ellipse(0.8, ny, 4.6, 1.7), soft(0.8, ny, 4.6, 1.7, low, 0.85));
+    if p.beard == 2 {
+        stubble(&mut c, p);
+    }
+    let nw = 4.6 + 3.2 * hewn;
+    c.fill(&ellipse(0.8, ny, nw, 1.7), soft(0.8, ny, nw, 1.7, low, 0.85));
     c.fill(&ellipse(-0.4, ny - 5.0, 1.5, 2.2), soft(-0.4, ny - 5.0, 1.5, 2.2, p.skin.mix(hex(0xffffff), 0.8), 0.75));
     if beast {
         for s in [-1.0, 1.0] {
@@ -186,6 +202,20 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
         c.stroke(&[To(22.0, -26.0), Quad(30.0, 0.0, 28.0, 34.0)], 1.9, 0.3, Fill::Flat(p.skin.mix(hex(0xb04a50), 0.65), 0.9));
     }
     c.px
+}
+/// Each hair for itself on a chin that was shaved yesterday, always in the same places. The shadow is in the skin: see
+/// `hair::shadow`.
+fn stubble(c: &mut Canvas, p: &Paint) {
+    let mut r = Rng::new(77);
+    for _ in 0..620 {
+        let (x, y) = (r.range(-64.0, 64.0), r.range(47.0, 84.0));
+        let edge = 50.0 + (x.abs() - 20.0).max(0.0) * 0.20 - (x.abs() - 44.0).max(0.0) * 1.6;
+        if y < edge || x.abs() < 14.0 && (60.0..72.0).contains(&(y + p.mouth_y)) {
+            continue;
+        }
+        let end = ((84.0 - y) / 8.0).min((y - edge) / 5.0).clamp(0.0, 1.0);
+        c.stroke(&[To(x, y), Line(x + x * 0.012, y + 1.5)], 0.52, 0.2, Fill::Flat(p.brow.mix(INK, 0.35), 0.42 * end));
+    }
 }
 /// Nose, mouth and whiskers of an animal.
 fn snout(c: &mut Canvas, p: &Paint, mood: usize) {

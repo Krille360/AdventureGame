@@ -24,13 +24,13 @@ pub fn run(args: &[String]) {
     let outfits = [Outfit::Traveller, Outfit::Knight, Outfit::Mage, Outfit::Ranger, Outfit::Gown, Outfit::Villager, Outfit::Smith, Outfit::Guard, Outfit::Raider];
     let colours = [(0x2f4f86, 0x7c4a34), (0x35507f, 0xa53038), (0x5b3f86, 0x2c2440), (0x4d7a4a, 0x35523a), (0x9a2f44, 0x2c2440), (0x6a7f4a, 0x9a5a3a), (0xc9b48a, 0x5a4a4a), (0xa53038, 0x35507f), (0x7a3f34, 0x4a3a34)];
     let hairs = [0x7a4a2c, 0xb93a34, 0x35304a, 0xe8c878, 0x9a5a34, 0x5a3b2a, 0x3a3038, 0xc9763a, 0];
-    let races = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast];
+    let races = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast, Race::Dwarf];
     let all: Vec<usize> = get("o").map_or(vec![0], |v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let sexes = get("sex").unwrap_or("f".into());
     let list = |k: &str| get(k).map(|v| v.split(',').map(|x| x.parse::<usize>().unwrap()).collect::<Vec<_>>());
     let (styles, tops, bottoms, legs, shoes, shows) = (list("hair"), list("top"), list("bottom"), list("legs"), list("shoes"), list("show"));
-    let lingerie = list("lingerie");
-    let many = [&lingerie, &styles, &tops, &bottoms, &legs, &shoes, &shows].iter().filter_map(|l| l.as_ref().map(|l| l.len())).max().unwrap_or(1).max(all.len());
+    let (lingerie, beards) = (list("lingerie"), list("beard"));
+    let many = [&beards, &lingerie, &styles, &tops, &bottoms, &legs, &shoes, &shows].iter().filter_map(|l| l.as_ref().map(|l| l.len())).max().unwrap_or(1).max(all.len());
     let of = |l: &Option<Vec<usize>>, i: usize, d: usize| l.as_ref().map_or(d, |l| l[i % l.len()]);
     for i in 0..many {
         let o = all[i % all.len()];
@@ -43,7 +43,7 @@ pub fn run(args: &[String]) {
                 Race::Goblin => hex(0x9cc05a),
                 _ => hex(0xf6d3b8),
             };
-            looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), bust_width: num("bust_width", 0.5), projection: num("projection", 0.5), spacing: num("spacing", 0.5), drape: num("drape", 0.5), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), chin: num("chin", 0.5), point: num("point", 0.5), width: num("width", 0.5), head: num("head", 0.5), gap: num("gapx", 0.5), eye_y: num("eye_y", 0.5), mouth_y: num("mouth_y", 0.5), wide: num("wide", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style % 8]), style: hair::STYLES[style], extra: Extra { kin: num("kin", 0.0) as u8, full: num("full", 0.0) > 0.0, horns: num("horns", 0.0), wings: num("wings", 0.0), glasses: num("glasses", 0.0) > 0.0, makeup: num("makeup", 0.0) > 0.0, beard: num("beard", 0.0) > 0.0, scar: num("scar", 0.0) > 0.0, mark: hex(num("mark", 0.0) as u32 * 0xff4a5a), ..Default::default() }, ..Default::default() });
+            looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), bust_width: num("bust_width", 0.5), projection: num("projection", 0.5), spacing: num("spacing", 0.5), drape: num("drape", 0.5), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), chin: num("chin", 0.5), point: num("point", 0.5), width: num("width", 0.5), head: num("head", 0.5), gap: num("gapx", 0.5), eye_y: num("eye_y", 0.5), mouth_y: num("mouth_y", 0.5), wide: num("wide", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style % 8]), style: hair::STYLES[style], extra: Extra { kin: num("kin", 0.0) as u8, full: num("full", 0.0) > 0.0, horns: num("horns", 0.0), wings: num("wings", 0.0), glasses: num("glasses", 0.0) > 0.0, makeup: num("makeup", 0.0) > 0.0, beard: of(&beards, i, 0) as u8, scar: num("scar", 0.0) > 0.0, mark: hex(num("mark", 0.0) as u32 * 0xff4a5a), ..Default::default() }, ..Default::default() });
             let look = looks.last_mut().unwrap();
             if let Some(r) = &mut face_rng {
                 crate::lobby::randomize_face(look, r);

@@ -365,7 +365,7 @@ impl Play {
             self.s.why(format!("spar {k}"));
             self.earn(1800);
             self.s.why("");
-            self.tell("You held your own against a dragon. +1800 XP");
+            self.tell(format!("You held your own against a dragon. +{} XP", 1800 / self.sharers()));
             self.snd("quest", None, 1.0);
         }
         self.shout(WYRMS[k].name, if won { "“ENOUGH! Hah. You are not as small as you look.”" } else { "“Down you go. Again tomorrow, if your bones agree.”" });

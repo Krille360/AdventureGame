@@ -101,7 +101,7 @@ pub fn model_of(cls: &'static str) -> Look {
     let (coat, cape, scarf) = dyes(cls);
     let mut l = Look { build: Build { female: f, muscle: if cls == "smith" { 0.9 } else if f { 0.25 } else { 0.5 }, bust: 0.55, ..Default::default() }, hair: hex(hair), iris: hex(iris), style, outfit: uniform(cls), main: hex(coat), second: hex(cape.unwrap_or(0x3a3547)), ..Default::default() };
     l.wear = Wear { chosen: true, cape: cape.map(hex), scarf: scarf.map(hex), hat: cls == "mage", show: if f { 2 } else { 1 }, ..l.wear };
-    l.extra.beard = cls == "smith";
+    l.extra.beard = if cls == "smith" { 1 } else { 0 };
     l
 }
 
@@ -469,6 +469,14 @@ impl Maker {
         look.wear = wardrobe::base_layer(true);
         Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, sections:[0;2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
+    /// The mirror as it is after some choices, for whoever wants to look at a page of it.
+    pub fn open_at(people: &str, female: bool, page: usize, part: u8) -> Maker {
+        let mut m = Maker::new();
+        m.of_sex(female);
+        m.of_people(PEOPLES.iter().position(|p| p.0 == people).unwrap_or(0));
+        (m.page, m.sections[page.min(1)], m.zoom) = (page, part, if page == 1 { 1.0 } else { 0.0 });
+        m
+    }
     /// How the figure looks with what is chosen now.
     fn worn(&self) -> Look {
         let mut l = fighter::attire(&self.look, CLASSES[self.cls].id, 0);
@@ -612,7 +620,7 @@ impl Maker {
         l.hair = hex(*r.pick(&HAIR));
         l.iris = hex(*r.pick(&EYES));
         l.seed = r.u32() % 900;
-        l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: !f && r.f() < 0.2, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
+        l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: if f { 0 } else if PEOPLES[p].1 == Race::Dwarf { *r.pick(&DWARF_BEARDS) } else if r.f() < 0.4 { hair::BEARDS[1 + r.below(hair::BEARDS.len() - 1)].0 } else { 0 }, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
         let mut one = |l: List| l[r.below(l.len())].0;
         let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
         l.wear = Wear { own: 2, jacket: if !matches!(top,8|9|35|36) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, bra: l.wear.bra, briefs: l.wear.briefs, lingerie: if f { [r.below(8) as u8, r.below(6) as u8] } else { [0;2] } };
@@ -833,53 +841,64 @@ impl Maker {
         }
         out
     }
+    fn of_sex(&mut self, f: bool) {
+        let l = &mut self.look;
+        l.build.female = f;
+        if !styles(f).iter().any(|s| s.0 == l.style) {
+            l.style = styles(f)[0].0;
+        }
+        l.build.muscle = if f { 0.2 } else { 0.55 };
+        let s = !f as usize;
+        for (k, t) in [(&mut l.wear.top, TOPS[s]), (&mut l.wear.bottom, BOTTOMS[s]), (&mut l.wear.shoes, SHOES[s])] {
+            if *k != BASE && !t.iter().any(|q| q.0 == *k) {
+                *k = t[0].0;
+            }
+        }
+        if !f {
+            l.wear.legs = 0;
+        }
+    }
+    fn of_people(&mut self, v: usize) {
+        self.people = v;
+        let l = &mut self.look;
+        // a dwarf without a beard is somebody's choice, and never an oversight
+        let (was, is) = (l.build.race == Race::Dwarf, PEOPLES[v].1 == Race::Dwarf);
+        if !was && is && l.extra.beard == 0 {
+            l.extra.beard = DWARF_BEARDS[0];
+        } else if was && !is && l.extra.beard == DWARF_BEARDS[0] {
+            l.extra.beard = 0;
+        }
+        l.build.race = PEOPLES[v].1;
+        if l.build.race == Race::Dwarf && l.wear.own == 0 {
+            l.wear.chosen = true;
+            l.wear.own = 2;
+            l.wear.top = 34;
+            l.wear.bottom = 11;
+            l.wear.shoes = 1;
+            l.wear.legs = 0;
+            l.wear.accent = hex(0x9b4829);
+        }
+        if !skins(v).iter().any(|c| hex(*c) == l.skin) {
+            l.skin = hex(skins(v)[if v > 2 { 0 } else { 1 }]);
+        }
+        l.extra.kin = if v == 2 { 1 } else { 0 };
+        l.extra.full = false;
+        (l.extra.horns, l.extra.wings, l.extra.mark) = if v == 4 { (1.0, 0.8, hex(EMBER[0])) } else { (0.0, 0.0, hex(0)) };
+        if v == 2 && !self.furred {
+            self.furred = true;
+            l.extra.fur = hex(*self.rng.pick(&FUR));
+        }
+    }
     fn people(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
         let f = self.look.build.female;
         if self.sections[0]==0 {
             if let Some(v) = seg(ui, x, y, w, &[(0, "Woman"), (1, "Man")], !f as u8) {
-                let f = v == 0;
-                let l = &mut self.look;
-                l.build.female = f;
-                if !styles(f).iter().any(|s| s.0 == l.style) {
-                    l.style = styles(f)[0].0;
-                }
-                l.build.muscle = if f { 0.2 } else { 0.55 };
-                let s = v as usize;
-                for (k, t) in [(&mut l.wear.top, TOPS[s]), (&mut l.wear.bottom, BOTTOMS[s]), (&mut l.wear.shoes, SHOES[s])] {
-                    if *k != BASE && !t.iter().any(|q| q.0 == *k) {
-                        *k = t[0].0;
-                    }
-                }
-                if !f {
-                    l.wear.legs = 0;
-                }
+                self.of_sex(v == 0);
             }
             title(ui, x, y, "People");
             let l: Vec<(u8, &str)> = PEOPLES.iter().enumerate().map(|(i, p)| (i as u8, p.2)).collect();
             if let Some(v) = seg(ui, x, y, w, &l, self.people as u8) {
-                let v = v as usize;
-                self.people = v;
-                let l = &mut self.look;
-                l.build.race = PEOPLES[v].1;
-                if l.build.race == Race::Dwarf && l.wear.own == 0 {
-                    l.wear.chosen = true;
-                    l.wear.own = 2;
-                    l.wear.top = 34;
-                    l.wear.bottom = 11;
-                    l.wear.shoes = 1;
-                    l.wear.legs = 0;
-                    l.wear.accent = hex(0x9b4829);
-                }
-                if !skins(v).iter().any(|c| hex(*c) == l.skin) {
-                    l.skin = hex(skins(v)[if v > 2 { 0 } else { 1 }]);
-                }
-                l.extra.kin = if v == 2 { 1 } else { 0 };
-                l.extra.full = false;
-                (l.extra.horns, l.extra.wings, l.extra.mark) = if v == 4 { (1.0, 0.8, hex(EMBER[0])) } else { (0.0, 0.0, hex(0)) };
-                if v == 2 && !self.furred {
-                    self.furred = true;
-                    l.extra.fur = hex(*self.rng.pick(&FUR));
-                }
+                self.of_people(v as usize);
             }
             note(ui, x, y, w, PEOPLES[self.people].3);
             if self.people == 2 {
@@ -960,7 +979,14 @@ impl Maker {
             if let Some(v) = seg(ui, x, y, w, &l, on as u8) {
                 self.look.style = styles(f)[v as usize].0;
             }
-            title(ui, x, y, "Hair colour");
+            // the snout of an animal has whiskers of its own
+            if !f && !(self.look.extra.full && self.look.extra.kin > 0) {
+                title(ui, x, y, "Beard");
+                if let Some(v) = seg(ui, x, y, w, &hair::BEARDS, self.look.extra.beard) {
+                    self.look.extra.beard = v;
+                }
+            }
+            title(ui, x, y, if f { "Hair colour" } else { "Colour of hair and beard" });
             if let Some(Some(c)) = self.colours(ui, "hair", x, y, w, &HAIR, Some(self.look.hair), false) {
                 self.look.hair = c;
             }
@@ -978,10 +1004,7 @@ impl Maker {
             title(ui, x, y, "Features");
             let e = &mut self.look.extra;
             let mut at = x;
-            for (t, v) in [("Beard", &mut e.beard), ("Make-up", &mut e.makeup), ("Scar", &mut e.scar), ("Glasses", &mut e.glasses)] {
-                if f && t == "Beard" {
-                    continue;
-                }
+            for (t, v) in [("Make-up", &mut e.makeup), ("Scar", &mut e.scar), ("Glasses", &mut e.glasses)] {
                 let b = ui.width(BOLD, 14.0, t) + 26.0;
                 let q = rect(at, *y, b, 36.0);
                 ui.fill(q, tint(if *v { INK } else { PAPER2 }, 1.0));
@@ -1137,6 +1160,8 @@ impl Maker {
         s
     }
 }
+/// What a dwarf wears on his chin. The first is what he gets unless he says otherwise.
+const DWARF_BEARDS: [u8; 6] = [9, 8, 10, 1, 9, 8];
 fn styles(female: bool) -> &'static [(hair::Style, &'static str)] {
     if female { hair::WOMEN } else { hair::MEN }
 }

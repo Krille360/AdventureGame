@@ -245,6 +245,10 @@ impl Fighter {
     pub fn who(&self) -> Who {
         Who::Man(self.id)
     }
+    /// Another player's hero, or a companion of theirs. No map shows them.
+    pub fn elses(&self) -> bool {
+        self.peer.is_some() && self.rival.is_none()
+    }
     pub fn buff(&self, k: &str) -> bool {
         self.buffs.contains_key(k)
     }

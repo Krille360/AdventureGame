@@ -1263,7 +1263,7 @@ impl Play {
             return self.close();
         }
         self.trail.pop();
-        self.open = Page::Wyrm(i, if ok { "Yes. YES. Nobody answers. They all just scream. +400 XP for you, whatever that is." } else { "No. Think about it on the way down." }.into());
+        self.open = Page::Wyrm(i, if ok { format!("Yes. YES. Nobody answers. They all just scream. +{} XP for you, whatever that is.", 400 / self.sharers()) } else { "No. Think about it on the way down.".into() });
     }
 
     // ---------- other adventurers ----------

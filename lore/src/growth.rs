@@ -102,3 +102,7 @@ pub fn force(b: &impl Books) -> (f32, f32) {
     let crit = 1.8 + stat(b, "sen") * 0.008;
     (best * 150.0 * crit * 1.07, best * 62.0 * (1.0 + (crit - 1.0) * 0.7))
 }
+/// What each gets of the experience for a kill, when so many go together. Nobody goes without.
+pub fn share(xp: f64, party: usize) -> f64 {
+    (xp / party.max(1) as f64).ceil()
+}

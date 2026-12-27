@@ -65,7 +65,7 @@ impl L {
     pub fn look(&self, seed: u32) -> Look {
         // Keep the same proportions for a resident across visits and portraits.
         let mut r = Rng::new(seed);
-        Look {
+        let mut l = Look {
             build: Build { bust_width: r.range(0.22, 0.78), projection: r.range(0.24, 0.76), spacing: r.range(0.28, 0.72), drape: r.range(0.18, 0.82), female: self.female, race: self.race, bust: self.bust, hips: self.hips, seat: self.seat, muscle: self.muscle, jaw: if self.female { 0.45 } else { 0.55 }, ..Default::default() },
             skin: hex(self.skin),
             hair: hex(self.hair),
@@ -77,9 +77,29 @@ impl L {
             tall: self.tall,
             lips: if self.female { 0.45 } else { 0.2 },
             seed,
-            extra: Extra { kin: self.kin, horns: if self.race == Race::Demon { 1.0 } else { 0.0 }, crown: self.crown, helm: self.helm, beard: self.beard, ..Default::default() },
+            extra: Extra { kin: self.kin, horns: if self.race == Race::Demon { 1.0 } else { 0.0 }, crown: self.crown, helm: self.helm, ..Default::default() },
             ..Default::default()
-        }
+        };
+        // no two men in a street have shaved the same way, and the old ones have let it be
+        let grey = { let h = l.hair; h.0.abs_diff(h.1) < 14 && h.1.abs_diff(h.2) < 18 && h.0 > 0x70 };
+        l.extra.beard = match self.race {
+            _ if self.female => 0,
+            _ if self.beard => *r.pick(&[1, 7, 8, 1, 5]),
+            Race::Human | Race::Beast if r.f() < if grey { 0.62 } else { 0.34 } => *r.pick(if grey { &[1, 8, 3, 6, 1, 7] } else { &[2, 7, 2, 3, 5, 4] }),
+            Race::Demon if r.f() < 0.3 => 5,
+            _ => 0,
+        };
+        l
+    }
+    /// The same person, had they been born under the mountain.
+    pub fn dwarf(&self, seed: u32) -> Look {
+        let mut l = self.look(seed);
+        let mut r = Rng::new(seed ^ 0xd3a2f);
+        l.build.race = Race::Dwarf;
+        (l.build.muscle, l.build.wide) = (r.range(0.35, 0.95), r.range(0.45, 0.85));
+        (l.build.nose, l.build.jaw, l.build.cheeks) = (r.range(0.35, 0.95), r.range(0.40, 0.85), r.range(0.35, 0.80));
+        l.extra.beard = if self.female { 0 } else { *r.pick(&[9, 8, 10, 1, 9, 8, 1, 7]) };
+        l
     }
 }
 /// The streets people walk along.
@@ -255,21 +275,25 @@ impl Play {
             return;
         }
         let id = self.fresh();
-        let l = &LOOKS[d.look];
+        let mut l = &LOOKS[d.look];
         let mut look = l.look(d.look as u32 + 200);
         let mut name = d.name.to_string();
         if soul > 0 {
             let mut r = Rng::new(hash(&k) ^ (soul * 7919));
             let q: Vec<&L> = LOOKS.iter().filter(|q| q.race == l.race && q.outfit == l.outfit).collect();
-            look = q[r.below(q.len())].look(d.look as u32 + 200);
-            look.extra.crown = l.crown;
+            let crown = l.crown;
+            l = q[r.below(q.len())];
+            look = l.look(d.look as u32 + 200);
+            look.extra.crown = crown;
             if d.keeper || d.named {
                 let n: Vec<&&str> = NAMES[(look.build.race as usize).min(4)].iter().enumerate().filter(|n| n.0 % 2 == look.build.female as usize).map(|n| n.1).collect();
                 name = n[r.below(n.len())].to_string();
             }
         }
         if d.realm == "dwarf" {
-            look.build.race = Race::Dwarf;
+            let crown = look.extra.crown;
+            look = l.dwarf(d.look as u32 + 200);
+            look.extra.crown = crown;
             look.wear.chosen = true;
             look.wear.own = 2;
             look.wear.top = 34;

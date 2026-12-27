@@ -556,6 +556,16 @@ impl Play {
             Hear::Open { id, what } => self.opened(id, &what),
             Hear::Camp { id, fire, tent } => self.camp_of(id, &fire, &tent),
             Hear::Truth { numbers, words } => self.truth(numbers, words),
+            Hear::Share { xp } => {
+                let xp = xp.clamp(0.0, 1e7);
+                self.learnt(|s| s.put("exp", s.get("exp") + xp));
+                let k = "XP from your party";
+                match self.gains.iter_mut().rev().find(|g| g.0.ends_with(k)) {
+                    // many small ones become one
+                    Some(g) => *g = (format!("+{} {k}", g.0.trim_start_matches('+').split(' ').next().and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.0) + xp.round()), 3.0),
+                    None => self.loot(k.into(), xp.round() as u32, ""),
+                }
+            }
             Hear::Back { pos } => {
                 self.place(0, pos[0], pos[2]);
                 self.arrive();

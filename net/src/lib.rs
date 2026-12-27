@@ -21,7 +21,7 @@ use std::io::{self, Read, Write};
 
 /// Goes up whenever the messages change. Both sides must have the same. `Hello` and `Refused` never change, so that
 /// even the oldest game can be told what is wrong with it.
-pub const PROTOCOL: u32 = 5;
+pub const PROTOCOL: u32 = 6;
 /// Which version of the game this is, exactly: the number it was given, and one worked out from its source.
 pub fn build() -> &'static str {
     env!("ELDORIA_BUILD")
@@ -46,6 +46,8 @@ pub const DAY: f64 = 1500.0;
 pub const FLOORS: u32 = 200_000;
 pub const ABOVE: u32 = 300_000;
 pub const PERSONAL: u32 = 500_000;
+/// The place of somebody who is too far off to be seen. Where that is has to be found out in some other way.
+pub const ELSEWHERE: u16 = u16::MAX;
 
 /// Which way something was turned, at whom or what.
 pub mod aim {
@@ -148,6 +150,12 @@ record! {
         tool: String,
         eats: String,
         sips: u32,
+    }
+}
+impl Move {
+    /// What somebody far off is told: that one lives, and how one fares, but not where.
+    pub fn unseen(&self) -> Move {
+        Move { place: ELSEWHERE, pos: [0.0; 3], vel: [0.0; 2], air: 0.0, yaw: 0.0, aim_yaw: 0.0, aim_at: [0.0; 3], life: self.life, max: self.max, flags: self.flags, horse: 255, umbrella: 255, wanted: 255, tool: String::new(), eats: String::new(), sips: 0 }
     }
 }
 record! {
@@ -390,6 +398,8 @@ message! {
         /// Whether the server moves everybody but the players themselves. If it does not, whoever is nearest does.
         43 Kept { on: bool }
         44 Deal { id: u32, key: u32, what: u8, v: f32 }
+        /// One's share of the experience somebody else in the party has earned.
+        45 Share { xp: f64 }
     }
 }
 

@@ -225,10 +225,15 @@ impl Hud {
             bar(ui, rect(22.0, y + 17.0, 170.0, 5.0), f.life / f.max, GREEN, None, 0x4a3f55);
             y += 30.0;
         }
-        for (name, life, _) in p.net.iter().flat_map(|n| n.fellows()) {
-            ui.label(22.0, y + 11.0, BODY, 13.0, Align::Left, tint(GOLD, 1.0), name);
-            bar(ui, rect(22.0, y + 17.0, 170.0, 5.0), life, GREEN, None, 0x4a3f55);
-            y += 30.0;
+        for (name, level, life, max) in p.net.iter().flat_map(|n| n.fellows()) {
+            // red when somebody ought to come and help
+            let low = life < max * 0.3;
+            ui.fill(rect(22.0, y - 6.0, 190.0, 38.0), tint(INKED, 0.82));
+            ui.fill(rect(22.0, y - 6.0, 3.0, 38.0), tint(if low { RED } else { GOLD }, 1.0));
+            ui.label(31.0, y + 10.0, BODY, 13.0, Align::Left, tint(GOLD, 1.0), &format!("{name} · {level}"));
+            ui.label(204.0, y + 10.0, BODY, 12.0, Align::Right, tint(if low { 0xff9b7d } else { PAPER }, 1.0), &if life <= 0.0 { "Fallen".into() } else { format!("{} / {}", life.ceil(), max.round()) });
+            bar(ui, rect(31.0, y + 17.0, 173.0, 8.0), life / max, if low { RED } else { GREEN }, None, 0x4a3f55);
+            y += 42.0;
         }
     }
 

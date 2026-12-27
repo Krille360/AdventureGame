@@ -239,14 +239,6 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
             h.next().bar(p + d * 0.0262, p + d * 0.0285, 0.0225, 0.0200, 16, hex(0xf0b050), mat::GLOW);
         }
     }
-    if e.beard {
-        any = true;
-        for i in 0..11 {
-            let a = (i as f32 - 5.0) * 0.20;
-            let (p, d) = on(b, a, -0.62, -0.004);
-            h.next().bar(p, p + v3(d.x * 0.01, -0.055 + 0.03 * a * a, d.z * 0.018), 0.016, 0.003, 7, l.hair, mat::CLOTH);
-        }
-    }
     if any {
         out.push((HEAD, h.upload()));
     }

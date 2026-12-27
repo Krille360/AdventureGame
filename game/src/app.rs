@@ -809,6 +809,10 @@ pub fn demo(script: &str) {
                 println!("{}", a.play.as_ref().unwrap().summary());
                 continue;
             }
+            "mirror" => {
+                // people, f or m, which page, and which part of it
+                a.lobby.maker = Some(Box::new(lobby::Maker::open_at(w[1], w[2] == "f", n(3) as usize, n(4) as u8)));
+            }
             "new" => {
                 // class, people, name
                 a.build();

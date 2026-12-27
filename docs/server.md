@@ -222,7 +222,7 @@ WantedBy=multi-user.target
 ## What is shared
 
 - **Players:** where they are, how they look, their weapons, skills, horses, umbrellas, meals, tents and fires, and the companions who go with them. Players see their own level. A pitched tent expires two real hours after placement, including time away.
-- **Monsters, wild animals and dragons:** in the wild, in camps and in dungeons, with their attacks and their deaths. Aurelion's pact and her raids are the same for all. Everybody who does more than a twentieth of the damage gets the whole experience, gold and quest credit, and can carve the body for themselves. So does everybody in the party who stands within 90 metres. Uncarved monster bodies last up to 15 minutes.
+- **Monsters, wild animals and dragons:** in the wild, in camps and in dungeons, with their attacks and their deaths. Aurelion's pact and her raids are the same for all. Everybody who does more than a twentieth of the damage gets the whole experience, gold and quest credit, and can carve the body for themselves. So does everybody in the party who stands within 90 metres, but a party [shares the experience](#what-is-shared). Uncarved monster bodies last up to 15 minutes.
 - **Townsfolk and guards:** where they walk, what they say, who is hurt and who is dead. Whoever breaks the law is hunted by the guards on everybody's screen.
 - **Shops:** the goods on the shelves, what is sold out, and when somebody has died and the shop is closed.
 - **Your own shop:** a room that somebody has rented is theirs. Others can walk in, see how it is furnished and buy what lies there, even while the owner is away. The landlord comes at every dawn and takes the rent, first from the till and then from the purse. After three days without it the locks are changed, and the goods go back in the tenant's bag. Townsfolk only come, and rent is only due, on days when the tenant is in the world. A tenant who stays away for two weeks loses the lease and gets everything in the shop back.
@@ -234,7 +234,11 @@ WantedBy=multi-user.target
 
 Each hero keeps their own guild memberships, story, contracts, standing and law record, the chests they keep their belongings in, and the training dummies in the yard.
 
-A **party** has room for six. Its members see each other on the map and in the list at the side. A **duel** is over when somebody has lost, given up or walked 90 metres away. Nobody dies of one: whoever loses is knocked out, comes to after a while and gets up again. When it is over it is over, and those two are to each other what they were before.
+A **party** has room for six. All experience anybody in it earns is shared out equally among them, wherever they are and whatever it was for: a kill worth 100 gives two who go together 50 each. Gold, goods and quests are each one's own. The list at the side shows everybody's level and life.
+
+**No map shows another player**, not even one in the same party. Whoever wants to meet has to say where they are, and walk there: a party moves nobody. The server does not tell a game where those are who are more than 600 metres away or on another floor, only how they fare.
+
+A **duel** is over when somebody has lost, given up or walked 90 metres away. Nobody dies of one: whoever loses is knocked out, comes to after a while and gets up again. When it is over it is over, and those two are to each other what they were before.
 
 ## How it works
 
