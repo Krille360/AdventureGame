@@ -1,6 +1,10 @@
 //! Engraved field equipment. Local +Y along the haft or out of the boss.
 use ink::{mesh::*, *};
 
+/// How big the head of a hammer is, next to that of the first one.
+pub fn size(tier: usize) -> f32 {
+    1. + tier.min(13) as f32 * 0.036
+}
 pub fn hammer(tier: usize) -> Builder {
     let tier = tier.min(13);
     let (steel, trim) = crate::actors::outfit::METALS[tier];
@@ -54,7 +58,7 @@ pub fn hammer(tier: usize) -> Builder {
         mat::METAL,
     );
     let head = Vec3::Y * 1.08;
-    let size = 1. + tier as f32 * 0.036;
+    let size = size(tier);
     b.push(Mat4::trs(head, Quat::axis(v3(1., 0., 0.), PI * 0.5), Vec3::ONE * size));
     b.next().lathe(
         Vec3::ZERO,

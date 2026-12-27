@@ -475,7 +475,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             let n = |i: usize| w.get(i).and_then(|t| t.parse::<u8>().ok()).unwrap_or(0);
             let c = |i: usize| w.get(i).and_then(|t| u32::from_str_radix(t, 16).ok()).map(hex);
             let d = Wear::default();
-            l.wear = Wear { jacket: 0, own: n(0).min(2), top: n(1), bottom: n(2), legs: n(3), shoes: n(4), show: n(5).min(3), hat: n(6) > 0, chosen: n(7) > 0, accent: c(8).unwrap_or(d.accent), leg: c(9).unwrap_or(d.leg), shoe: c(10).unwrap_or(d.shoe), cape: c(11), scarf: c(12), tier: 0, hold: n(13).min(6), bra: n(14)>0 || (n(0)==2 && n(1)==u8::MAX && !matches!(n(2),0..=4|10|13)),
+            l.wear = Wear { slung: 0, jacket: 0, own: n(0).min(2), top: n(1), bottom: n(2), legs: n(3), shoes: n(4), show: n(5).min(3), hat: n(6) > 0, chosen: n(7) > 0, accent: c(8).unwrap_or(d.accent), leg: c(9).unwrap_or(d.leg), shoe: c(10).unwrap_or(d.shoe), cape: c(11), scarf: c(12), tier: 0, hold: n(13).min(6), bra: n(14)>0 || (n(0)==2 && n(1)==u8::MAX && !matches!(n(2),0..=4|10|13)),
                 briefs: n(14)>0 || (n(0)==2 && n(2)==u8::MAX), lingerie: [n(15).min(7), n(16).min(5)] };
         }
         "wear" => {

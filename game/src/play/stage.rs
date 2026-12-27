@@ -134,7 +134,7 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
     let mut s = Scene::default();
     p.draw(&mut s, 1.0, v3(0., 1.5, 3.));
     if !w.kind.sample() && w.kind != Shot2::Bust && !w.cls.is_empty() {
-        arms(a, &mut s, &p, w.cls, w.tier, Arms { out: if w.kind == Shot2::Figure { matches!(w.cls, "mage" | "alchemist") } else { w.cls != "hunter" }, ready: w.kind != Shot2::Figure || w.cls != "knight", held: true });
+        arms(a, &mut s, &p, w.cls, w.tier, Arms { out: if w.kind == Shot2::Figure { matches!(w.cls, "mage" | "alchemist") } else { w.cls != "hunter" }, ready: w.kind != Shot2::Figure || w.cls != "knight", held: true, only_hands: false, aside: Vec3::ZERO });
     }
     let head = skull * k;
     let sample = |height: f32, fov| {

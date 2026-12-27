@@ -199,7 +199,25 @@ pub fn attire(l: &Look, cls: &str, tier: usize) -> Look {
     }
     l.wear.tier = tier as u8;
     l.extra.helm &= cls == "knight";
+    l.wear.slung = slung(cls);
     l
+}
+/// The straps in which a class carries what it carries on the back.
+pub fn slung(cls: &str) -> u8 {
+    match cls {
+        "knight" => 3,
+        "smith" => 1,
+        "hunter" => 2,
+        _ => 0,
+    }
+}
+/// Where a class has its weapon while nobody needs it.
+pub fn rest_of(cls: &str, tier: usize) -> Rest {
+    match cls {
+        "knight" | "smith" => Rest::Hammer { size: super::forge::size(tier), shield: cls == "knight" },
+        "hunter" => Rest::Bow,
+        _ => Rest::Hip,
+    }
 }
 /// What a class wears unless one has a taste of one's own.
 pub fn uniform(cls: &str) -> Outfit {
@@ -1211,9 +1229,14 @@ impl Play {
         let _ = time;
         self.stand(id, dt, true);
     }
+    /// How good the weapon is that somebody is seen with.
+    pub(super) fn tier_of(&self, f: &Fighter) -> usize {
+        if f.id == 0 { self.s.gear(f.cls.id, 'w') } else if f.peer.is_some() { f.tiers[0] } else { (f.level as usize / 5).min(13) }
+    }
     /// Moves the figure to where its owner is, and lets the clothes follow.
     pub(super) fn stand(&mut self, id: u32, dt: f32, up: bool) {
         let quiver_empty = id==0 && self.s.arrows()==0;
+        let tier = self.tier_of(self.m(id));
         let time = self.time;
         let wind = self.wind;
         let eye = self.fx.eye;
@@ -1243,7 +1266,6 @@ impl Play {
         let (pos, yaw, vel, big, lean) = (f.pos, f.yaw, f.vel, if f.hop.y == 0.0 { 1.0 } else { f.hop.y }, f.hop.x);
         let gait = Gait { speed: speed / f.look.stature_ratio(), air: f.air > 0.25 && f.mount.is_none() && !f.buff("skywalk"), guard: f.guard, ready: fighting && f.tool.is_empty() && f.mount.is_none() };
         let stance = stance_of(f.cls.stance);
-        let sheathed = !fighting && f.cls.id == "swordsman" || !f.tool.is_empty();
         let mut lift = 0.0;
         if let Some(h) = &mut f.mount {
             h.beast(dt, time, pos, yaw, Act { speed: vel.flat(), up: (f.air > 0.2) as u8 as f32, ..Default::default() });
@@ -1262,11 +1284,20 @@ impl Play {
             p.seen_from((pos - eye).flat());
             p.yaw = yaw;
             p.scale = p.cast.look.scale() * big;
+            // whoever has not fought for a while puts the weapon away, and strikes with it from there without a delay
+            let busy = !f.eats.is_empty() || !f.tool.is_empty() || !up;
+            let hits = !busy && (f.draw.is_some() || f.guard > 0.02 || f.action.is_some() || p.anim.clip.is_some_and(|c| c.hit > 0.0));
+            let kept = matches!(class.id, "swordsman" | "knight" | "smith" | "hunter");
+            p.anim.rest = rest_of(class.id, tier);
+            // an umbrella takes the hand that a bow or a shield is held in
+            let taken = busy || riding || brolly && matches!(class.id, "hunter" | "knight");
+            p.anim.put_away(kept && !hits && (taken || !fighting), taken || hits, dt);
+            let sheathed = p.anim.stowed() || !f.tool.is_empty();
             let knife = f.action.as_ref().is_some_and(|a| a.skill=="hunter.knife");
             p.anim.dining=f.action.as_ref().is_some_and(|a|a.skill=="do.meal");
             p.anim.knife=knife;
             p.anim.quiver_empty=quiver_empty;
-            p.anim.bow=class.id=="hunter" && !riding && !brolly && f.eats.is_empty() && f.tool.is_empty() && up;
+            p.anim.bow=class.id=="hunter" && !riding && !brolly && !p.anim.stowed() && up;
             let target=f.aim_at-pos-v3(0.,1.55*p.scale,0.);
             p.anim.pitch=damp(p.anim.pitch,target.y.atan2(target.flat()).clamp(-0.85,0.85),18.,dt);
             p.anim.stance = if knife {Stance::Sword} else if !f.eats.is_empty() || sheathed || class.id == "alchemist" || class.id == "hunter" { Stance::None } else { stance };
@@ -1280,14 +1311,14 @@ impl Play {
                 (p.anim.handle, p.anim.bite_offset, p.anim.rim) = (m.handle, m.top, m.rim);
             }
             p.walls = walls;
+            p.anim.cane = if class.id == "mage" { -p.anim.shaft[0] } else { 0.0 };
             p.anim.sheath = class.id == "swordsman" && !riding;
-            p.anim.load = match class.id { "hunter" => 1, "knight" if riding || !f.eats.is_empty() || !f.tool.is_empty() || !(f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0) => 2, _ => 0 };
+            p.anim.load = match class.id { "hunter" => 1, "knight" if p.anim.stowed() => 2, "smith" if p.anim.stowed() => 3, _ => 0 };
             if class.id=="hunter" && f.eats.is_empty() && f.tool.is_empty() {
                 p.anim.grip=knife;
                 p.anim.handle=if knife {0.015}else{0.007};
             }
-            let ready = f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0 && f.mount.is_none();
-            p.anim.left_grip = p.anim.bow || (class.id == "knight" && ready);
+            p.anim.left_grip = p.anim.bow || class.id == "knight" && !p.anim.stowed();
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);

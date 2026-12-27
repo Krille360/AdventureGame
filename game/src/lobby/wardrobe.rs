@@ -166,7 +166,9 @@ impl Item {
         }
         if self.kind == JACKET { sample.wear.top=10; }
         try_on(&mut sample, cls, self);
-        stage.want(&key, &fighter::attire(&sample, CLASSES[cls].id, 0), "", 0, crop);
+        let mut worn = fighter::attire(&sample, CLASSES[cls].id, 0);
+        worn.wear.slung = 0;
+        stage.want(&key, &worn, "", 0, crop);
     }
     fn icon(self) -> &'static str {
         match (self.kind, self.id) {

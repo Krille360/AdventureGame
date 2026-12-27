@@ -483,7 +483,11 @@ impl Drape {
                                 p = u.push(p, 0.035);
                             }
                         } else {
-                            // it does not slide about under there
+                            // it does not slide about under there, and lies on the skirt and not in it
+                            if let (Some(u), Some(k)) = (under, pack) {
+                                let out = (u.push(p, 0.014) - p).dot(k.back);
+                                p += k.back * out.max(0.0);
+                            }
                             self.old[i] = self.old[i].lerp(p, 0.4 * held);
                         }
                     }

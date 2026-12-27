@@ -12,15 +12,52 @@ pub enum Weapon {
     Dagger,
     Club,
 }
-/// A leather suspension belt in hip coordinates.
+/// A leather suspension belt in hip coordinates, for a sword.
 pub fn suspension() -> gl::Mesh {
+    let mut b = girdle();
+    for z in [-0.035, 0.035] {
+        b.next().cube(v3(0.238, 0.047, z), v3(0.044, 0.098, 0.022), hex(0x694331), mat::WOOD);
+    }
+    b.upload()
+}
+/// The same belt for somebody with a knife, whose sheath hangs from it by itself.
+pub fn knife_belt() -> gl::Mesh {
+    girdle().upload()
+}
+fn girdle() -> Builder {
     let mut b = Builder::new();
     b.push(Mat4::trs(Vec3::ZERO, Quat::ID, v3(0.23, 1.0, 0.145)));
     b.lathe(v3(0., 0.05, 0.), &[(1.0, 0.0), (1.025, 0.004), (1.025, 0.045), (1.0, 0.050)], 32, hex(0x60402e), mat::WOOD);
     b.pop();
     b.next().cube(v3(0., 0.076, 0.151), v3(0.064, 0.047, 0.015), hex(0xdba544), mat::METAL);
-    for z in [-0.035, 0.035] {
-        b.next().cube(v3(0.238, 0.047, z), v3(0.044, 0.098, 0.022), hex(0x694331), mat::WOOD);
+    b
+}
+/// What a hunter's knife rests in, seen from the knife: a flat sheath around the blade, on a flap of leather that goes up
+/// behind the handle and around the belt.
+pub fn knife_sheath() -> gl::Mesh {
+    let mut b = Builder::new();
+    let (hide, gold) = (hex(0x5d3a28), hex(0xdba544));
+    b.push(Mat4::trs(Vec3::ZERO, Quat::ID, v3(0.62, 1.0, 1.0)));
+    b.lathe(Vec3::ZERO, &[(0.0, 0.088), (0.038, 0.086), (0.037, 0.20), (0.030, 0.30), (0.014, 0.366), (0.0, 0.372)], 14, hide, mat::WOOD);
+    for (y, r, h) in [(0.084, 0.041, 0.020), (0.335, 0.026, 0.040)] {
+        b.next().lathe(v3(0., y, 0.), &[(0.0, 0.0), (r, 0.002), (r * if h > 0.03 { 0.45 } else { 0.98 }, h), (0.0, h + 0.003)], 14, gold, mat::METAL);
+    }
+    b.pop();
+    // the flap, sewn to the back of the sheath
+    b.next().cube(v3(0.026, 0.028, 0.0), v3(0.008, 0.215, 0.044), hide.lit(0.85), mat::WOOD);
+    for z in [-0.017, 0.017] {
+        b.next().cube(v3(0.0215, 0.028, z), v3(0.002, 0.20, 0.0025), hex(0xd8b98a), mat::CLOTH);
+    }
+    b.upload()
+}
+/// Two rings of leather that hold the haft of a hammer to the strap, seen from the hammer. The wearer is on the side of -x.
+pub fn hammer_loops() -> gl::Mesh {
+    let mut b = Builder::new();
+    let hide = hex(0x5d3a28);
+    for y in [0.12, 0.50] {
+        b.next().lathe(v3(0., y, 0.), &[(0.030, -0.032), (0.043, -0.030), (0.045, 0.0), (0.043, 0.030), (0.030, 0.032)], 18, hide, mat::WOOD);
+        b.next().cube(v3(-0.050, y, 0.0), v3(0.030, 0.050, 0.060), hide.lit(0.85), mat::WOOD);
+        b.next().ball(v3(0.045, y, 0.0), v3(0.006, 0.011, 0.011), hex(0xdba544), mat::METAL, 8);
     }
     b.upload()
 }

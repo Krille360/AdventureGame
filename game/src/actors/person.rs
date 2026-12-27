@@ -90,6 +90,9 @@ pub struct Wear {
     pub briefs: bool,
     /// Independently chosen foundation cuts, upper then lower.
     pub lingerie: [u8; 2],
+    /// The straps that what is carried on the back hangs in: 1 over the left shoulder, 2 over the right one, 3 both. It
+    /// comes with the class and is nothing one chooses.
+    pub slung: u8,
 }
 impl Extra {
     pub fn tail(&self) -> bool {
@@ -98,7 +101,7 @@ impl Extra {
 }
 impl Default for Wear {
     fn default() -> Self {
-        Wear { own: 0, jacket: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, bra: false, briefs: false, lingerie: [0; 2] }
+        Wear { own: 0, jacket: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, bra: false, briefs: false, slung: 0, lingerie: [0; 2] }
     }
 }
 impl Default for Extra {
@@ -193,6 +196,8 @@ pub struct Cast {
     /// The look somebody asked for, before it was made whole: the one to find this figure by.
     pub asked: Look,
     pub belt: Vec3,
+    /// How far back the clothes reach, between the shoulder blades and at the waist.
+    pub spine: [f32; 2],
     pub tail_root: Vec3,
     pub body: Body,
     pub rig: Rig,
@@ -383,7 +388,8 @@ impl Draft {
         let l = &self.look;
         let y = body.at.hip.y + 0.075;
         let belt = v3(body.ring(y, PI * 0.5, 0.012).x, 1.0, body.ring(y, 0.0, 0.014).z.max(-body.ring(y, PI, 0.014).z));
-        Cast { belt, tail_root: super::extras::tail_root(&body), worn: Rc::new(super::extras::worn(&body, l)), mesh: Rc::new(self.model.upload()), medium: self.medium.map(|m| Rc::new(m.upload())), low: Rc::new(self.low.upload()), face, hurried: self.hurry, body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
+        let spine = [body.at.chest + 0.07, body.at.hip.y + 0.16].map(|y| body.ring(y, PI, 0.022).z);
+        Cast { belt, spine, tail_root: super::extras::tail_root(&body), worn: Rc::new(super::extras::worn(&body, l)), mesh: Rc::new(self.model.upload()), medium: self.medium.map(|m| Rc::new(m.upload())), low: Rc::new(self.low.upload()), face, hurried: self.hurry, body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
     }
 }
 impl Cast {
@@ -391,7 +397,7 @@ impl Cast {
     pub fn repainted(&self, asked: Look, face: Rc<gl::Texture>) -> Cast {
         let look = asked.whole();
         let body = Body::new(look.build);
-        Cast { look, asked, belt: self.belt, tail_root: self.tail_root, rig: Rig::new(body.at), body, mesh: self.mesh.clone(), medium: self.medium.clone(), low: self.low.clone(), face, hurried: self.hurried, worn: self.worn.clone(), strands: self.strands.clone(), drapes: self.drapes.iter().map(|d| d.twin()).collect() }
+        Cast { look, asked, belt: self.belt, spine: self.spine, tail_root: self.tail_root, rig: Rig::new(body.at), body, mesh: self.mesh.clone(), medium: self.medium.clone(), low: self.low.clone(), face, hurried: self.hurried, worn: self.worn.clone(), strands: self.strands.clone(), drapes: self.drapes.iter().map(|d| d.twin()).collect() }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -469,6 +475,8 @@ pub struct Person {
     mast: Vec3,
     /// How far the bow is up, from 0 to 1.
     held: f32,
+    /// How much one has a staff the way one walks or waits with it, and how much of that is to be ready to fight.
+    leans: [f32; 2],
 }
 const ARMS: [usize; 6] = [ARM_L, FORE_L, HAND_L, ARM_R, FORE_R, HAND_R];
 /// Turns for the bones in `ARMS`.
@@ -497,6 +505,14 @@ fn reach(pose:&mut [Quat;LOOSE], arm:usize, chest:Quat, lengths:[f32;2], target:
         pose[arm+i]=pose[arm+i].slerp(q,weight);
     }
 }
+/// How a hand is turned that is closed around something: which way that points on the side of the thumb, and roughly where
+/// the knuckles do.
+fn fist(along: Vec3, knuckles: Vec3) -> Quat {
+    let y = along.norm();
+    let q = Quat::between(v3(0., 0., 1.), y);
+    let (was, to) = (q.rot(v3(0., -1., 0.)), knuckles - y * knuckles.dot(y));
+    Quat::axis(y, to.dot(y.cross(was)).atan2(to.dot(was))) * q
+}
 impl Person {
     pub fn new(cast: std::rc::Rc<Cast>, stance: Stance, seed: f32) -> Person {
         let l = &cast.look;
@@ -514,7 +530,10 @@ impl Person {
             let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
             anim.spread = ((there + 0.064 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
         }
-        Person { anim, afar: false, metres: 0.0, rest: 1.0, head: Mat4::ID, turn: 0.012 * (seed * 7.3).fract(), springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, held: 0.0, cast }
+        Person { anim, afar: false, metres: 0.0, rest: 1.0, head: Mat4::ID, turn: 0.012 * (seed * 7.3).fract(), springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, held: 0.0, leans: [0.0; 2], cast }
+    }
+    pub fn caped(&self) -> bool {
+        self.drapes.iter().any(|d| d.kind == Kind::Cape)
     }
     // hold() already applies the global race/height scale. Account only for
     // extra leg length here so small characters are not scaled twice.
@@ -525,6 +544,50 @@ impl Person {
     pub fn quiver_mount(&self) -> Mat4 {
         Mat4::trs(v3(-0.066,0.075,-0.180), Quat::axis(v3(0.,0.,1.),0.39),
             Vec3::ONE * (0.82*self.gear_ratio()))
+    }
+    /// Where a hammer lies on the back, whose head is `size` times that of the smallest: the head up behind the left shoulder
+    /// and the end of the haft at the right hip, where the hand finds it. It lies as close as it can, and is a little smaller
+    /// than in the hand.
+    pub fn hammer_rest(&self, size: f32) -> Mat4 {
+        let (at, [high, low]) = (self.cast.rig.at, self.cast.spine);
+        let k = 0.78 / size.sqrt();
+        let r = 0.24 * size * k;
+        let hip = v3(-0.13, at.hip.y + 0.10 - at.chest, low - 0.034);
+        let edge = v3(at.shoulder.x + 0.035, at.shoulder.y - at.chest + 0.045, 0.);
+        let along = v3(edge.x - hip.x, edge.y - hip.y, 0.).norm();
+        let head = edge + along * (r + 0.110) + v3(0., 0., high - 0.045 - r * 0.62);
+        let y = (head - hip).norm();
+        let out = v3(0., 0., -1.);
+        let x = (out - y * out.dot(y)).norm();
+        let (z, p) = (x.cross(y), head - y * (1.08 * k));
+        let (x, y, z) = (x * k, y * k, z * k);
+        Mat4([x.x, x.y, x.z, 0., y.x, y.y, y.z, 0., z.x, z.y, z.z, 0., p.x, p.y, p.z, 1.])
+    }
+    /// Where a shield hangs over the haft of that hammer, with its face outwards. Its rim ends below the head, and it leans
+    /// away from the back at the top, where the haft grows thicker: nothing of the one is ever inside the other.
+    pub fn shield_rest(&self, size: f32) -> Mat4 {
+        const RIM: f32 = 0.427;
+        let h = self.hammer_rest(size);
+        let (x, y) = (h.dir(v3(1., 0., 0.)), h.dir(Vec3::Y));
+        let k = y.len();
+        let (x, y) = (x * (1.0 / k), y * (1.0 / k));
+        let far = 1.08 * k - 0.24 * size * k - 0.016 - RIM;
+        // how thick the hammer is where the rim crosses it, above and below
+        let thick = |t: f32| {
+            let y = t / k;
+            k * [(0.60, 0.047), (0.75, 0.062), (0.84, 0.083), (0.91, 0.143)].windows(2).fold(0.047, |r, w| if y > w[0].0 { lerp(w[0].1, w[1].1, ((y - w[0].0) / (w[1].0 - w[0].0)).min(1.0)) } else { r })
+        };
+        let (above, below) = (thick(far + RIM) + 0.014, 0.036 * k + 0.026);
+        let lean = (above - below) / (2.0 * RIM);
+        let (z, y) = ((x - y * lean).norm(), (y + x * lean).norm());
+        let (w, p) = (y.cross(z), h.pos() + h.dir(Vec3::Y).norm() * far + x * ((above + below) * 0.5));
+        Mat4([w.x, w.y, w.z, 0., y.x, y.y, y.z, 0., z.x, z.y, z.z, 0., p.x, p.y, p.z, 1.])
+    }
+    /// Where the bow lies on the back: flat, across the quiver.
+    pub fn bow_rest(&self) -> Mat4 {
+        let q = self.quiver_mount();
+        let z = v3(0., 0., 1.);
+        Mat4::trs(v3(0.025, 0.030, q.pos().z - 0.070 * 0.82 * self.gear_ratio() - 0.010), Quat::axis(z, -0.56) * Quat::axis(Vec3::Y, -PI * 0.5), Vec3::ONE)
     }
     /// `near` people have cloth and hair that move for real, the others keep theirs still.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait, wind: Vec3, near: bool) {
@@ -670,6 +733,48 @@ impl Person {
             }
             m=rig.solve(&pose,shift,root);
         }
+        // heel and ball of each foot: whichever is lowest stands on the ground, and how far it is from it now
+        let low = if g.air || fallen || whole.w.abs() <= 0.999 { 0.0 } else {
+            let ankle = rig.at.hip.y - (rig.at.thigh + rig.at.shin) * LEG_OUT.cos();
+            let sole = |f: usize| m[f].point(v3(0., -ankle, -0.050)).y.min(m[f].point(v3(0., -ankle, 0.118)).y);
+            let low = sole(FOOT_L).min(sole(FOOT_R)) - self.pos.y / self.scale - self.anim.hop;
+            if low.abs() < 0.25 { low } else { 0.0 }
+        };
+        for (k, on) in [(0, self.anim.cane > 0.0 && self.anim.grip && !g.air && self.anim.clip.is_none()), (1, g.ready)] {
+            self.leans[k] = damp(self.leans[k], on as u8 as f32, 7.0, dt);
+        }
+        let mut slide = 0.0;
+        if !self.afar && self.leans[0] > 0.02 {
+            let [leans, fights] = self.leans.map(|k| ease(0., 1., k));
+            // upright beside the body like a walking stick, out of one's own sight
+            let world = Quat::axis(Vec3::Y, self.yaw) * whole;
+            let chest = world * pose[HIPS] * pose[CHEST];
+            let k = (rig.at.upper + rig.at.fore) / 0.56;
+            let ground = v3(m[ARM_R].pos().x, self.pos.y / self.scale + low, m[ARM_R].pos().z);
+            let (ahead, lift) = self.anim.cane_goes();
+            // held a little below the shoulder, so that the elbow is well bent. The hand takes the shaft higher up for that
+            let high = rig.at.shoulder.y - 0.275 * k;
+            let run = ease(3.2, 5.5, self.anim.pace());
+            let foot = ground + world.rot(v3(-0.13 * k, lift, 0.25 * k + ahead * (1.0 - run)));
+            let hand = ground + world.rot(v3(-0.11 * k, high + lift * 0.6 - 0.10 * run, (0.27 - 0.05 * run) * k + 0.22 * ahead));
+            // whoever runs lets it trail, with the foot ahead of the hand
+            let along = (hand - foot).norm().lerp(world.rot(v3(0., 0.86, -0.50)), run).norm();
+            let held = self.anim.cane + 0.006 - (hand - foot).len();
+            // and whoever fights has it up before them, taken hold of lower down: beside what one looks
+            // at, and with its end above the hem of a robe
+            let hand = hand.lerp(ground + world.rot(v3(-0.17 * k, high + 0.030, 0.36 * k)), fights);
+            let along = along.lerp(world.rot(v3(-0.10, 0.96, 0.22)), fights).norm();
+            let wrist = fist(along, world.rot(v3(0.22, -0.42, 1.0)));
+            let target = hand - wrist.rot(self.socket(false)) - m[ARM_R].pos();
+            reach(&mut pose, ARM_R, chest, [rig.at.upper, rig.at.fore], target, world.rot(v3(-0.50, -1.0, -0.30)), wrist, leans);
+            slide = lerp(held, 0.20 * k, fights) * leans;
+            pose[WEAPON] = pose[WEAPON].slerp(Quat::axis(v3(1., 0., 0.), PI * 0.5), leans);
+            m = rig.solve(&pose, shift, root);
+        }
+        let hands = 1.0 - (self.anim.stow * 2.0 - 1.0).abs();
+        if !self.afar && hands > 0.01 {
+            self.put_back(&mut pose, &mut m, Quat::axis(Vec3::Y, self.yaw) * whole, ease(0.0, 0.85, hands), shift, root);
+        }
         let before = pose;
         if self.anim.sheath && !self.anim.left_grip && !self.afar {
             self.clear_sheath(&mut pose, &mut m, shift, root);
@@ -683,14 +788,8 @@ impl Person {
             m = rig.solve(&pose, shift, root);
         }
         // the lower foot stands on the ground
-        if !g.air && !fallen && whole.w.abs() > 0.999 {
-            // heel and ball of each foot: whichever is lowest stands on the ground
-            let ankle = rig.at.hip.y - (rig.at.thigh + rig.at.shin) * LEG_OUT.cos();
-            let sole = |f: usize| m[f].point(v3(0., -ankle, -0.050)).y.min(m[f].point(v3(0., -ankle, 0.118)).y);
-            let low = sole(FOOT_L).min(sole(FOOT_R)) - self.pos.y / self.scale - self.anim.hop;
-            if low.abs() < 0.25 {
-                m.iter_mut().for_each(|b| b.0[13] -= low);
-            }
+        if low != 0.0 {
+            m.iter_mut().for_each(|b| b.0[13] -= low);
         }
         let body = &self.cast.body;
         if near {
@@ -712,6 +811,8 @@ impl Person {
         }
         // The socket follows the palm, while the blade keeps its animated direction.
         let offset = m[HAND_R].point(self.socket(false)) - m[WEAPON].pos();
+        // a staff that is leant on is held higher up, and so it hangs lower in the hand
+        let offset = offset + m[WEAPON].dir(Vec3::Y).norm() * slide;
         m[WEAPON] = Mat4::at(offset) * m[WEAPON];
         self.m = m;
         if self.afar && !near {
@@ -749,15 +850,26 @@ impl Person {
         let floor = self.pos.y / self.scale;
         let mut under = None;
         let back = m[CHEST].dir(v3(0., 0., -1.)).norm();
+        if let (2 | 3, Rest::Hammer { size, .. }) = (self.anim.load, self.anim.rest) {
+            // hair falls beside a hammer, not through it
+            let h = m[CHEST] * self.hammer_rest(size);
+            let k = h.dir(Vec3::Y).len();
+            body.push(Limb { a: h.point(v3(0., 0.88, 0.)), b: h.point(v3(0., 1.22, 0.)), r0: 0.23 * size * k, r1: 0.23 * size * k });
+        }
         let pack = match self.anim.load {
             1 => {
                 let q = m[CHEST] * self.quiver_mount();
                 Some(Pack { a: q.point(v3(0., -0.30, 0.)), b: q.point(v3(0., 0.30, 0.)), r: 0.060, depth: 0.048, back })
             }
             2 => {
-                let c = m[CHEST].point(v3(0., 0.05, -0.255));
+                let c = match self.anim.rest { Rest::Hammer { size, .. } => (m[CHEST] * self.shield_rest(size)).pos(), _ => m[CHEST].point(v3(0., 0.05, -0.255)) };
                 let axis = m[CHEST].dir(Vec3::Y) * 0.22;
                 Some(Pack { a: c - axis, b: c + axis, r: 0.36, depth: 0.054, back })
+            }
+            3 => {
+                let Rest::Hammer { size, .. } = self.anim.rest else { unreachable!("only a hammer is carried like that") };
+                let h = m[CHEST] * self.hammer_rest(size);
+                Some(Pack { a: h.point(v3(0., -0.38, 0.)), b: h.point(v3(0., 0.80, 0.)), r: 0.050, depth: 0.030, back })
             }
             _ => None,
         };
@@ -784,6 +896,29 @@ impl Person {
     /// Where the scabbard hangs, seen from the hips: at the left side, slanting down and back.
     pub fn sheath(&self, long: f32) -> Mat4 {
         Mat4::trs(v3(self.cast.belt.x + 0.027, 0.038, 0.028), Quat::axis(v3(1., 0., 0.), PI + 1.03) * Quat::axis(Vec3::Y, PI * 0.5), Vec3::ONE) * Mat4::at(v3(0., -0.15 * long, 0.))
+    }
+    /// The hands go to where the weapon rests, to leave it there or to take it.
+    fn put_back(&self, pose: &mut [Quat; LOOSE], m: &mut [Mat4; LOOSE], world: Quat, much: f32, shift: Vec3, root: Mat4) {
+        let rig = &self.cast.rig;
+        let chest = world * pose[HIPS] * pose[CHEST];
+        let lengths = [rig.at.upper, rig.at.fore];
+        let mut to = |arm: usize, at: Mat4, knuckles: Vec3, elbow: Vec3| {
+            let left = arm == ARM_L;
+            let wrist = fist(at.dir(Vec3::Y), world.rot(knuckles));
+            let target = at.pos() - wrist.rot(self.socket(left)) - m[arm].pos();
+            reach(pose, arm, chest, lengths, target, world.rot(elbow), wrist, much);
+        };
+        match self.anim.rest {
+            Rest::Hip => to(ARM_R, m[HIPS] * self.sheath(0.76 * self.gear_ratio() / 1.03), v3(1.0, -0.3, 0.2), v3(-0.8, -1.0, 0.2)),
+            Rest::Hammer { size, shield } => {
+                to(ARM_R, m[CHEST] * self.hammer_rest(size), v3(0.5, -1.0, -0.3), v3(-1.0, -0.4, -0.9));
+                if shield {
+                    to(ARM_L, m[CHEST] * self.shield_rest(size), v3(-1.0, -0.2, -0.1), v3(1.0, -0.8, -0.5));
+                }
+            }
+            Rest::Bow => to(ARM_L, m[CHEST] * self.bow_rest(), v3(-1.0, 0.1, -0.1), v3(1.0, -0.8, -0.4)),
+        }
+        *m = rig.solve(pose, shift, root);
     }
     /// Swings the left arm wide of the sword at the hip, hilt and scabbard both.
     fn clear_sheath(&self, pose: &mut [Quat; LOOSE], m: &mut [Mat4; LOOSE], shift: Vec3, root: Mat4) {

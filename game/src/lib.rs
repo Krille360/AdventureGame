@@ -5,7 +5,7 @@
 #![allow(clippy::approx_constant, clippy::too_many_arguments, clippy::type_complexity)]
 /// The crest in every size a desktop asks for. The program for Windows has it in its file as well: see `build.rs`.
 pub const ICON: &[u8] = include_bytes!("../assets/eldoria.ico");
-mod actors;
+pub mod actors;
 mod app;
 mod diary;
 mod input;

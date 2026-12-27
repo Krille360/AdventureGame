@@ -280,6 +280,9 @@ pub struct Assets {
     props: HashMap<Prop, gl::Mesh>,
     pub scabbard: gl::Mesh,
     pub suspension: gl::Mesh,
+    pub knife_belt: gl::Mesh,
+    pub knife_sheath: gl::Mesh,
+    pub hammer_loops: gl::Mesh,
     pub shield: gl::Mesh,
     pub quiver: gl::Mesh,
     pub empty_quiver: gl::Mesh,
@@ -427,6 +430,16 @@ fn prop(p: Prop) -> Builder {
     b
 }
 /// A round shield, seen from the front along z.
+/// A shield with what the hand holds it by: that lies at zero, and the face looks along z.
+pub fn held_shield() -> Builder {
+    let mut s = Builder::new();
+    shield(&mut s);
+    s.next().bar(v3(0.,-0.085,0.), v3(0.,0.085,0.), 0.016,0.016,12,hex(0x643a25),mat::WOOD);
+    for y in [-0.085,0.085] {
+        s.next().bar(v3(0.,y,0.), v3(0.,y,0.09), 0.013,0.017,8,hex(0xc59751),mat::METAL);
+    }
+    s
+}
 fn shield(b: &mut Builder) {
     let n = 72;
     b.push(Mat4::trs(Vec3::ZERO, Quat::axis(v3(1., 0., 0.), PI * 0.5), Vec3::ONE));
@@ -728,12 +741,7 @@ impl Assets {
     pub fn new() -> Assets {
         use Prop::*;
         let props = [Arrow, Glow, Flask, Orb, Rock, Spear, Spike, Icicle, Wave, Star, Anvil, Judge, Barrel, Trap, TrapShut, Falcon, Phoenix, Bloom, Banner, Dome, Shield, Web, Meat].into_iter().map(|p| (p, prop(p).upload())).collect();
-        let mut s = Builder::new();
-        shield(&mut s);
-        s.next().bar(v3(0.,-0.085,0.), v3(0.,0.085,0.), 0.016,0.016,12,hex(0x643a25),mat::WOOD);
-        for y in [-0.085,0.085] {
-            s.next().bar(v3(0.,y,0.), v3(0.,y,0.09), 0.013,0.017,8,hex(0xc59751),mat::METAL);
-        }
+        let s = held_shield();
         let mut q = Builder::new();
         // stitched leather, with a rim of its own and two bands around it
         let hide = hex(0x7a4c30);
@@ -789,7 +797,7 @@ impl Assets {
         door.cube(v3(29.56,1.22,24.),v3(1.51,2.44,0.11),hex(0x955337),mat::WOOD);
         for y in [0.26,2.18] { door.next().cube(v3(29.56,y,24.),v3(1.5,0.1,0.14), timber,mat::WOOD); }
         door.next().ball(v3(30.08,1.1,23.90),Vec3::ONE*0.085,hex(0xe2af55),mat::METAL,12);
-        Assets { sword_lengths: Default::default(), sword_widths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), meals: Default::default(), skins: Default::default() }
+        Assets { sword_lengths: Default::default(), sword_widths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), stairs: stairs.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), knife_belt: crate::actors::gear::knife_belt(), knife_sheath: crate::actors::gear::knife_sheath(), hammer_loops: crate::actors::gear::hammer_loops(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), meals: Default::default(), skins: Default::default() }
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)

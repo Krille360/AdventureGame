@@ -33,6 +33,14 @@ pub struct Clip {
 }
 
 pub type Pose = [[f32; 3]; LOOSE];
+/// Where a weapon is while nobody needs it: at the hip, on the back with its head up, or on the back across the quiver.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Rest {
+    Hip,
+    /// How big its head is, and whether there is a shield as well.
+    Hammer { size: f32, shield: bool },
+    Bow,
+}
 /// How someone holds themselves when nothing happens, depending on what they carry.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Stance {
@@ -168,6 +176,12 @@ pub struct Anim {
     pub bite_offset: f32,
     /// How far what is in the right hand goes on behind the hand and in front of it.
     pub shaft: [f32; 2],
+    /// How far a weapon has been put away: 0 in the hand, 1 where it rests. From the middle on it hangs there.
+    pub stow: f32,
+    /// Where that is.
+    pub rest: Rest,
+    /// How far down from the hand a staff reaches, for whoever walks with one.
+    pub cane: f32,
     /// A sword hangs at the left hip, or the empty scabbard.
     pub sheath: bool,
     /// What is carried on the back over a cape: nothing, a quiver or a shield.
@@ -189,7 +203,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, stow: 0.0, rest: Rest::Hip, cane: 0.0, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         if std::ptr::eq(c,&super::clips::LOOSE) {
@@ -219,6 +233,27 @@ impl Anim {
         } else if self.playing(&clips::LOOSE) {
             (1.-ease(0.12,0.40,self.t),self.release_pull*(1.-ease(0.,0.065,self.t)),self.release_pull*ease(0.,0.08,self.t))
         } else { (0.,0.,0.) }
+    }
+    /// Puts a weapon away or takes it out again, without the hand going there if it is needed for something else.
+    pub fn put_away(&mut self, away: bool, at_once: bool, dt: f32) {
+        self.stow = if at_once { away as u8 as f32 } else if away { (self.stow + dt / 0.68).min(1.0) } else { (self.stow - dt / 0.34).max(0.0) };
+    }
+    pub fn stowed(&self) -> bool {
+        self.stow > 0.5
+    }
+    /// How a staff goes along with the steps, for whoever leans on it: how far ahead its foot is, and how far off the ground.
+    /// It is set down with the left foot, stays there while one walks past it, and is swung ahead again.
+    pub(super) fn cane_goes(&self) -> (f32, f32) {
+        let v = self.pace;
+        let far = 0.30 * ease(0.1, 1.6, v);
+        let u = (self.phase / TAU + 0.52).rem_euclid(1.0);
+        const DOWN: f32 = 0.62;
+        if u < DOWN {
+            (far * (1.0 - 2.0 * u / DOWN), 0.0)
+        } else {
+            let k = (u - DOWN) / (1.0 - DOWN);
+            (-far * (k * PI).cos(), 0.075 * (k * PI).sin() * ease(0.1, 1.2, v))
+        }
     }
     /// How long they have been at what they do.
     pub fn since(&self) -> f32 {

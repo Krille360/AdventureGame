@@ -124,10 +124,6 @@ Exakta villkor för sammanslagning och införlivande, val av nationell ledare oc
 ## 28. Omarbetning av dvärgarnas huvudstad
 Dvärgarnas huvudstad och startområde ska ses över. De befintliga lågupplösta byggnadsmodellerna ska ersättas med nya, mer detaljerade modeller skapade i Blender, med en sammanhängande arkitektonisk identitet anpassad för dvärgar. Hela huvudstadens byggnadsbestånd ska inventeras och jämföras med övriga städer, så att saknade butiker, verksamheter och relevanta byggnadstyper kan läggas till. Staden ska även uppfylla spelplanens tidigare krav på funktionella byggnader, tillgängliga interiörer, NPC-arbete och ekonomi. Exakt arkitektur och modellista fastställs efter genomgång av den befintliga staden.
 
-## 30. Vapenanimationer, fästen och förstapersonsvy
-Bågskyttarnas onaturliga armställning när de går med en oanvänd båge ska korrigeras. Utrustade vapen som inte används i strid ska kunna bäras på ryggen eller vid höften beroende på föremålstyp, exempelvis bågar och stora hammare på ryggen och knivar vid höften. En stor hammare ska kunna bäras tillsammans med en sköld utan visuella konflikter. Sköldar, koger och bågskyttarnas höftknivar ska ha trovärdiga synliga remmar, hölster eller andra fästen så att de inte ser ut att sväva.
-Hammare och trollstavar skymmer i nuläget sikten i förstaperson. Grepp, position och animationer ska justeras så att sikten förblir fri och utrustningen bärs naturligt. En trollstav kan exempelvis hållas mer upprätt, som en gåstav.
-
 ## 31. Primary- och Secondary-utrustning
 Vänster musknapp ska vara kopplad till utrustad Primary och höger musknapp till utrustad Secondary. Alla vapen som karaktären bär ska finnas i inventoryt, där spelaren kan välja vilka som utrustas i respektive plats och tydligt se aktuell utrustning. Visuell placering och animation ska följa vald utrustning och om den används aktivt. Exakta regler för exempelvis tvåhandsvapen återstår att specificera.
 
@@ -191,6 +187,7 @@ Vissa byggnader och anläggningar, exempelvis Training Grounds i NPC-städer, pl
 | 26. Dvärgarnas karaktärsdesign | 0.11.9 | Egna ansikten, öron och kraftiga kroppar. |
 | 27. Gemensamt karaktärssystem för hår, skägg och muskulatur | 0.11.9 | Tio skägg, frisyrer per kön och betydligt större muskler för alla folk. |
 | 29. Ljudbugg vid återgång till huvudmenyn | 0.11.9 | Världens musik tystnar när man lämnar den. |
+| 30. Vapenanimationer, fästen och förstapersonsvy | nästa | Den som inte har slagits på en stund lägger undan vapnet: hammaren på ryggen med huvudet uppåt, under skölden, bågen över kogret och svärdet vid höften, och armarna är fria. Ett prov ser till att hammare och sköld aldrig går in i varandra. Sköld, hammare och koger hänger i remmar, och kniven i en slida vid bältet. Magiker går med staven som en vandringsstav, och varken stav eller hammare skymmer sikten i förstaperson. |
 | 34. Handlarspecifika butikssortiment | 0.11.9 | Alla säljer bara det som hör till deras yrke, och servern kontrollerar det. Kopplingen till verkliga lager hör till avsnitt 4–6. |
 | 37. Sparade fönster- och bildskärmsinställningar | 0.11.9 | Fönsterläge, storlek och plats sparas. Första starten är i helskärm. |
 | 38. Grafikloggning och prestandadiagnostik | nästa | Loggen säger hur lång tid bilderna tar på processorn och på grafikkortet, hur mycket som ritas och hur mycket minne som är taget, för både OpenGL och Vulkan. En ovanligt långsam bild skrivs ner genast, med vad som gjordes då. "Detailed log" under Display skriver oftare. Det kortet inte berättar gissas inte. |

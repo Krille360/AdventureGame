@@ -333,7 +333,46 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
             hang(&|| scarf_end(b, c));
         }
     }
+    if wear.slung > 0 {
+        let caped = if wear.chosen { wear.cape.is_some() } else { matches!(o, Outfit::Traveller | Outfit::Knight | Outfit::Mage | Outfit::Ranger | Outfit::Regalia) };
+        sling(b, wear.slung, caped, &mut w);
+    }
     w
+}
+/// What is carried on the back hangs in a broad strap over one shoulder and under the other arm, outside of everything else
+/// that is worn: 1 over the left shoulder, 2 over the right one, 3 both. Under a cape nobody sees it, and it would only come
+/// through the cloth there.
+fn sling(b: &Body, which: u8, caped: bool, w: &mut Vec<Garment>) {
+    type Way = std::sync::Arc<dyn Fn(&Spot) -> f32 + Send + Sync>;
+    // the strap asks the clothes under it how far out they reach, and so they have to be shared with it
+    let share = |f: &mut Box<dyn Fn(&Spot) -> f32 + Send + Sync>| -> Way {
+        let way: Way = std::mem::replace(f, Box::new(|_| 1.0)).into();
+        let same = way.clone();
+        *f = Box::new(move |s| same(s));
+        way
+    };
+    let under: Vec<(Way, Way)> = w.iter_mut().filter(|g| g.extra.is_none()).map(|g| (share(&mut g.edge), share(&mut g.out))).collect();
+    let under = std::sync::Arc::new(under);
+    let sh = b.at.shoulder.y - b.at.hip.y;
+    for side in [1.0f32, -1.0] {
+        if which & if side > 0.0 { 1 } else { 2 } == 0 {
+            continue;
+        }
+        // in the middle of the chest where the two would meet, the one over the left shoulder lies on top
+        let line = move |s: &Spot| s.p.x * s.side * side * 0.80 - (s.y - 0.30) * 0.60;
+        let edge = move |s: &Spot, wide: f32| (line(s).abs() - wide).max(s.y - sh - 0.05).max(0.02 - s.y).max(s.hole - 0.01).max(if caped { -0.035 - s.p.z } else { -1.0 });
+        let over = |more: f32| {
+            let under = under.clone();
+            let more = more + if side > 0.0 && which == 3 { 0.003 } else { 0.0 };
+            move |s: &Spot| under.iter().map(|(e, o)| {
+                let k = ease(0.010, 0.0, e(s));
+                if k > 0.0 { o(s) * k } else { 0.0 }
+            }).fold(0.0, f32::max) + more
+        };
+        w.push(garment(LEATHER.lit(0.62), 0.0, move |s| edge(s, 0.0175)).loose(over(0.0050)).snug(0.06).of(mat::WOOD).trim());
+        // sewn along both sides
+        w.push(garment(LEATHER.lit(1.15), 0.0, move |s| (line(s).abs() - 0.0128).abs().max(edge(s, 0.0175)) - 0.0016).loose(over(0.0062)).snug(0.06).of(mat::WOOD).trim());
+    }
 }
 /// Independent cuts with a shared palette for matching sets. All curves are
 /// in body space so the lace and straps move with the cloth.
@@ -586,7 +625,7 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
             w.push(legs(LEATHER.lit(0.72), 0.16, at.thigh + at.shin - 0.1, 0.005));
             w.push(garment(main, 0.0, move |s| from(s, waist - 0.06).max(neckline(s, 0.085 + deeper * if f { 1.0 } else { 2.6 }, 0.060 + deeper.max(0.0) * 0.4)).max(s.arm - l + 0.02)).loose(move |s| 0.0058 + folds(s, at.upper)));
             w.push(garment(LEATHER, 0.0112, move |s| (waist - 0.058 - s.y).max(s.y - sh + 0.060 - 0.05 * bump(s.p.x, 0.075, 0.03)).max(s.hole + 0.006)).snug(0.05).of(mat::WOOD));
-            strap(b, &mut w);
+            if wear.slung == 0 { strap(b, &mut w); }
             bracers(b, LEATHER, GOLD, mat::WOOD, &mut w);
             belt(waist - 0.05, &mut w, LEATHER.lit(0.7), b);
             hang(&|| skirt(b, waist - 0.05, if f { 0.272 } else { 0.25 }, if f { 0.022 } else { 0.045 }, 0.008, main.lit(0.92), Some(second), 24, 100));

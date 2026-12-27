@@ -488,6 +488,10 @@ impl Maker {
         if self.page == 1 {
             (l.extra.helm, l.wear.hat) = (false, false);
         }
+        // the straps come with the weapons
+        if self.page != 3 {
+            l.wear.slung = 0;
+        }
         l
     }
     /// The figure on its pedestal. Gives what has to be drawn.
@@ -587,7 +591,7 @@ impl Maker {
             m.draw(&mut s, self.time, eye);
             if self.armed {
                 let c = CLASSES[self.cls].id;
-                arms(a, &mut s, m, c, 0, Arms { out: c != "hunter", ready: true, held: true });
+                arms(a, &mut s, m, c, 0, Arms { out: c != "hunter", ready: true, held: true, only_hands: false, aside: Vec3::ZERO });
             }
         }
         // sparks that rise around the pedestal
@@ -629,7 +633,7 @@ impl Maker {
         l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: if f { 0 } else if PEOPLES[p].1 == Race::Dwarf { *r.pick(&DWARF_BEARDS) } else if r.f() < 0.4 { hair::BEARDS[1 + r.below(hair::BEARDS.len() - 1)].0 } else { 0 }, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
         let mut one = |l: List| l[r.below(l.len())].0;
         let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
-        l.wear = Wear { own: 2, jacket: if !matches!(top,8|9|35|36) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, bra: l.wear.bra, briefs: l.wear.briefs, lingerie: if f { [r.below(8) as u8, r.below(6) as u8] } else { [0;2] } };
+        l.wear = Wear { slung: 0, own: 2, jacket: if !matches!(top,8|9|35|36) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, bra: l.wear.bra, briefs: l.wear.briefs, lingerie: if f { [r.below(8) as u8, r.below(6) as u8] } else { [0;2] } };
         l.main = hex(*r.pick(&CLOTH));
         l.second = l.wear.cape.unwrap_or(hex(*r.pick(&CLOTH)));
         self.dyed = true;

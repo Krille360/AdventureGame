@@ -83,6 +83,10 @@ pub struct Arms {
     pub out: bool,
     pub ready: bool,
     pub held: bool,
+    /// For whoever looks out of their own eyes: what hangs on the body is left out, as the body is.
+    pub only_hands: bool,
+    /// And how far to the side of what they look at they see what they hold, since nobody sees the arm it is held in.
+    pub aside: Vec3,
 }
 /// The weapon of a class, in the hand or where it rests, and what belongs to it.
 pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str, tier: usize, w: Arms) {
@@ -104,11 +108,12 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         }
     }
     let mut put = |mesh: &'a gl::Mesh, m: Mat4| s.fixed.push(still(mesh, m, p.pos, 2.5));
+    let belt = p.hold(HIPS) * Mat4::trs(Vec3::ZERO, Quat::ID, v3(p.cast.belt.x / 0.23, 1., p.cast.belt.z / 0.145));
     match cls {
+        _ if w.only_hands && !(w.out || w.held || w.ready) => {}
         "swordsman" => {
-            let belt = p.cast.belt;
             let hips = p.hold(HIPS);
-            put(&a.suspension, hips * Mat4::trs(Vec3::ZERO, Quat::ID, v3(belt.x / 0.23, 1., belt.z / 0.145)));
+            if !w.only_hands { put(&a.suspension, belt); }
             let long = a.sword_length(tier);
             let length = 0.76 * p.gear_ratio();
             let scale = length / 1.03;
@@ -116,13 +121,20 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
             // the flat of it against the thigh, so that neither the edge nor the guard stands out where the arm swings
             let rest = hips * p.sheath(scale);
             let wide = (a.sword_width(tier) * 0.79 + 0.007) / 0.038;
-            put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(wide.max(0.85), scale, 1.10)));
-            put(mesh, (if w.out { p.hold(WEAPON) } else { rest }) * sword);
+            if !w.only_hands { put(&a.scabbard, rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(wide.max(0.85), scale, 1.10))); }
+            if w.out || !w.only_hands { put(mesh, (if w.out { p.hold(WEAPON) } else { rest }) * sword); }
         }
         "hunter" => {
             let quiver = p.hold(CHEST)*p.quiver_mount();
-            put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, quiver);
-            let bow = (if p.anim.bow {left} else {back(0.02,0.10,-0.245,axis(z,0.7))})
+            if !w.only_hands {
+                put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, quiver);
+                put(&a.knife_belt, belt);
+            }
+            let hip=p.hold(HIPS)*Mat4::trs(v3(-p.cast.belt.x-0.036,0.005,0.),axis(side,PI+0.28),Vec3::ONE);
+            if p.anim.knife || !w.only_hands { put(&a.knife,if p.anim.knife {p.hold(WEAPON)}else{hip}); }
+            if !w.only_hands { put(&a.knife_sheath,hip); }
+            if w.only_hands && !p.anim.bow { return; }
+            let bow = (if p.anim.bow {left} else {p.hold(CHEST)*p.bow_rest()})
                 * Mat4::trs(Vec3::ZERO,Quat::ID,Vec3::ONE*p.bow_ratio());
             let (raise,draw,_)=p.anim.archery();
             // The limbs bend towards the nock, shortening the tip-to-tip span.
@@ -146,23 +158,21 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
                 put(a.prop(super::fx::Prop::Arrow),Mat4::trs(tail+dir*(0.32*k),
                     Quat::between(z,dir),v3(0.24*k,0.24*k,0.71*k)));
             }
-            let hip=p.hold(HIPS)*Mat4::trs(v3(-p.cast.belt.x-0.04,0.005,0.),axis(side,PI+0.28),Vec3::ONE);
-            put(&a.knife,if p.anim.knife {p.hold(WEAPON)}else{hip});
         }
-        "knight" => {
-            put(&a.shield, if w.ready { shield } else { back(0.0, 0.05, -0.255, axis(Vec3::Y, PI)) });
-            put(mesh, if w.out { p.hold(WEAPON) } else { back(0.29, 0.30, -0.41, axis(z, PI - 0.32)) });
+        "knight" | "smith" => {
+            let size = super::forge::size(tier);
+            let rest = p.hold(CHEST) * p.hammer_rest(size);
+            if cls == "knight" && (w.ready || !w.only_hands) { put(&a.shield, if w.ready { shield } else { p.hold(CHEST) * p.shield_rest(size) }); }
+            // empty, they lie under a cape
+            if !w.only_hands && !(w.out && p.caped()) { put(&a.hammer_loops, rest); }
+            if w.out || !w.only_hands { put(mesh, if w.out { Mat4::at(w.aside) * p.hold(WEAPON) } else { rest }); }
         }
         "alchemist" => {
             if w.out && w.ready {
                 put(mesh, p.hold(HAND_R) * Mat4::trs(p.socket(false), axis(side,PI*0.5),Vec3::ONE));
             }
         }
-        "smith" if !w.out => put(mesh, back(0.16, 0.36, -0.22, axis(z, PI - 0.5))),
-        "mage" if w.out || w.held => {
-            put(mesh, p.hold(WEAPON));
-        }
-        _ if w.out || w.held => put(mesh, p.hold(WEAPON)),
+        _ if w.out || w.held => put(mesh, Mat4::at(w.aside) * p.hold(WEAPON)),
         _ => put(mesh, back(0.10, 0.10, -0.20, axis(z, 0.4))),
     }
 }
@@ -328,7 +338,7 @@ impl Play {
                 } else {
                     let cls = match f.d.stance { "sword" => "swordsman", "bow" => "hunter", "staff" => "mage", "hammer" if f.prop().is_empty() => "smith", _ => "" };
                     if !cls.is_empty() {
-                        arms(&self.a, &mut s, p, cls, 4, Arms { out: false, ready: false, held: cls == "mage" });
+                        arms(&self.a, &mut s, p, cls, super::folk::TIER, Arms { out: false, ready: false, held: cls == "mage", only_hands: false, aside: Vec3::ZERO });
                     }
                     match f.prop() {
                         "" => {}
@@ -411,7 +421,8 @@ impl Play {
         };
         let glass = matches!(f.helper, Some(Helper::Mirage));
         // The local body would surround the first-person camera. Keep held items.
-        if f.id != 0 || !self.first || f.buff("giant") || self.buddy.is_some() {
+        let own = f.id == 0 && self.first && !f.buff("giant") && self.buddy.is_none();
+        if !own {
             p.draw(s, self.time, eye);
         }
         if glass {
@@ -435,10 +446,12 @@ impl Play {
                 s.fixed.push(still(self.a.mesh(&name, 0), grip, p.pos, 2.5));
             }
         }
-        let tier = if f.id == 0 { self.s.gear(f.cls.id, 'w') } else if f.peer.is_some() { f.tiers[0] } else { (f.level as usize / 5).min(13) };
+        let tier = self.tier_of(f);
+        let far = match f.cls.id { _ if !own => 0.0, "mage" => 0.24, "knight" | "smith" => 0.12, _ => 0.0 };
+        let aside = v3(-self.view.yaw.cos(), 0., self.view.yaw.sin()) * (far * p.scale);
         let riding = f.mount.is_some();
         let busy = !f.tool.is_empty() || !f.eats.is_empty();
-        arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: !busy && !riding && (f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0), held: !riding && !busy });
+        arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: !busy && !riding && if f.cls.id == "knight" { !p.anim.stowed() } else { f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0 }, held: !riding && !busy, only_hands: own, aside });
     }
     /// An umbrella in the left hand: the shaft goes through the fist, and leans a little into the wind with it.
     fn parasol<'a>(&'a self, s: &mut Scene<'a>, p: &Person, id: &'static str, open: f32) {

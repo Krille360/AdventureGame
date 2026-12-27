@@ -55,6 +55,17 @@ pub fn run(args: &[String]) {
             }
         }
     }
+    // whole classes, with what they carry: gear=knight,hunter arms=rest|hand|ready
+    let gear: Vec<String> = get("gear").map_or(Vec::new(), |v| v.split(',').map(str::to_string).collect());
+    let assets = (!gear.is_empty()).then(crate::play::assets::Assets::new);
+    let how = get("arms").unwrap_or("rest".into());
+    if !gear.is_empty() {
+        looks = gear.iter().flat_map(|c| sexes.chars().map(move |s| (c, s == 'f'))).map(|(c, f)| {
+            let mut l = crate::lobby::model_of(crate::play::kinds::class(c).id);
+            (l.build.female, l.build.race) = (f, races[num("race", l.build.race as u8 as f32) as usize]);
+            crate::play::fighter::attire(&l, c, num("tier", 0.0) as usize)
+        }).collect();
+    }
     let t = std::time::Instant::now();
     let casts: Vec<Rc<Cast>> = looks.iter().map(|l| Rc::new(Draft::new(*l, num("fine", 1.0)).finish(640))).collect();
     eprintln!("{} made in {:?}, {} corners in the first", casts.len(), t.elapsed(), casts[0].mesh.count);
@@ -97,6 +108,21 @@ pub fn run(args: &[String]) {
                 }
                 crate::play::props::grip(&mut p, k);
             }
+            if let (Some(a), Some(c)) = (&assets, gear.get(i / sexes.len())) {
+                let (c, tier) = (crate::play::kinds::class(c), num("tier", 0.0) as usize);
+                p.anim.rest = crate::play::fighter::rest_of(c.id, tier);
+                p.anim.stow = if matches!(c.id, "mage" | "alchemist") { 0.0 } else { num("stow", (how == "rest") as u8 as f32) };
+                let out = !p.anim.stowed() && c.id != "alchemist";
+                p.anim.bow = c.id == "hunter" && out;
+                p.anim.stance = if out && c.id != "hunter" { crate::play::fighter::stance_of(c.stance) } else { Stance::None };
+                p.anim.grip = out && c.id != "hunter";
+                p.anim.left_grip = p.anim.bow || c.id == "knight" && out;
+                p.anim.sheath = c.id == "swordsman";
+                p.anim.load = match c.id { "hunter" => 1, "knight" if !out => 2, "smith" if !out => 3, _ => 0 };
+                if c.id == "mage" {
+                    p.anim.cane = -a.models.get(&format!("staff{tier}")).span().0.y;
+                }
+            }
             people.push(p);
         }
     }
@@ -119,6 +145,13 @@ pub fn run(args: &[String]) {
         p.draw(&mut s, time, v3(0., 1., 3.));
         if let (Some(m), Some(k)) = (&tool, &prop) {
             crate::play::props::put(&mut s, p, k, m);
+        }
+    }
+    if let Some(a) = &assets {
+        for (i, p) in people.iter().enumerate() {
+            let c = crate::play::kinds::class(&gear[i / yaws.len() / sexes.len()]).id;
+            let out = !p.anim.stowed();
+            crate::play::scene::arms(a, &mut s, p, c, num("tier", 0.0) as usize, crate::play::scene::Arms { out: out && c != "hunter", ready: if c == "knight" { out } else { how == "ready" }, held: out, only_hands: false, aside: Vec3::ZERO });
         }
     }
     let b = &casts[0].body;

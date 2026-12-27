@@ -10,8 +10,10 @@ use super::people::*;
 use super::steps::{Go, Steps};
 use super::*;
 use crate::actors::{clips::*, gestures::*};
-use crate::actors::face;
+use crate::actors::{anim::Rest, face};
 
+/// How good the weapons are that townsfolk have.
+pub const TIER: usize = 4;
 /// Someone as they are written down in `people`.
 pub struct F {
     pub name: &'static str,
@@ -616,7 +618,9 @@ impl Play {
         }
         if let Form::None = f.form { // Defer model creation until visible.
             let care = (f.d.named || f.d.keeper) as u8;
-            let Some(c) = a.cast(&f.look, care) else { return };
+            let mut look = f.look;
+            look.wear.slung = slung(match f.d.stance { "bow" => "hunter", "hammer" if f.d.job != "smith" => "smith", _ => "" });
+            let Some(c) = a.cast(&look, care) else { return };
             // whoever has their blade at the belt stands like anybody else
             let mut p = Person::new(c, stance_of(if matches!(f.d.stance, "spear" | "staff") { f.d.stance } else if f.d.job == "smith" { "hammer" } else { "" }), f.mind.warm);
             p.pos = f.c.pos;
@@ -640,6 +644,14 @@ impl Play {
                 (p.anim.grip, p.anim.shaft) = (true, k);
             }
             p.anim.sheath = f.d.stance == "sword" && prop.is_empty();
+            if f.d.stance == "staff" {
+                p.anim.cane = -a.models.get(&super::scene::weapon_of("mage", TIER)).span().0.y;
+            }
+            (p.anim.load, p.anim.rest) = match f.d.stance {
+                "bow" => (1, Rest::Bow),
+                "hammer" if prop.is_empty() => (3, rest_of("smith", TIER)),
+                _ => (0, Rest::Hip),
+            };
             p.walls = walls;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 6.0, dt);
             p.update(dt, time, Gait { speed, ready: angry, ..Default::default() }, wind, near);
