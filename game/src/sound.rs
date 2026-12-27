@@ -671,7 +671,19 @@ pub struct Bank {
     next_drop: f32,
     drones: Vec<(u32, f32, f32)>,
     gust: f32,
+    /// What the musicians play: the tune, as soon as it has been written, and how long ago somebody heard it.
+    concerts: Arc<Mutex<HashMap<usize, Option<Wave>>>>,
+    unheard: HashMap<usize, f32>,
+    bards: HashMap<u32, Bard>,
 }
+/// Somebody who plays within hearing.
+struct Bard {
+    tune: usize,
+    voice: u32,
+    gain: f32,
+}
+/// Who plays, which tune, how far they have come in it, how loud it is here and from which side it comes.
+pub type Heard = (u32, usize, f32, f32, f32);
 impl Default for Bank {
     fn default() -> Self {
         Bank::new()
@@ -679,7 +691,7 @@ impl Default for Bank {
 }
 impl Bank {
     pub fn new() -> Bank {
-        Bank { effects: HashMap::new(), cries: HashMap::new(), last: HashMap::new(), time: 0.0, rng: Rng::new(9), tunes: Default::default(), playing: None, old: Vec::new(), drops: Vec::new(), next_drop: 0.0, drones: Vec::new(), gust: 0.0 }
+        Bank { effects: HashMap::new(), cries: HashMap::new(), last: HashMap::new(), time: 0.0, rng: Rng::new(9), tunes: Default::default(), playing: None, old: Vec::new(), drops: Vec::new(), next_drop: 0.0, drones: Vec::new(), gust: 0.0, concerts: Default::default(), unheard: HashMap::new(), bards: HashMap::new() }
     }
     /// The tunes one is likely to need are written in the background, one after the other.
     pub fn rehearse(&self, names: &[&'static str]) {
@@ -731,11 +743,60 @@ impl Bank {
         let w = self.cries.entry(key).or_insert_with(|| cry(who, what, 3 + who.len() as u32 * 7 + what.len() as u32));
         a.play(w, 0.55 * k, pan, self.rng.range(0.9, 1.12) / size.clamp(0.5, 2.0));
     }
+    /// The musicians near by.
+    pub fn listen(&mut self, a: &Audio, dt: f32, l: &[Heard]) {
+        for (who, tune, at, gain, pan) in l {
+            self.unheard.insert(*tune, 0.0);
+            let known = self.concerts.lock().unwrap().get(tune).cloned();
+            let Some(w) = known else {
+                // strings take a moment to tune: it is worked out beside everything else
+                self.concerts.lock().unwrap().insert(*tune, None);
+                let (c, tune) = (self.concerts.clone(), *tune);
+                std::thread::spawn(move || {
+                    let w: Wave = Arc::new(crate::tunes::TUNES[tune].play());
+                    c.lock().unwrap().insert(tune, Some(w));
+                });
+                continue;
+            };
+            let Some(w) = w else { continue };
+            if self.bards.get(who).is_some_and(|b| b.tune != *tune) {
+                a.stop(self.bards.remove(who).unwrap().voice);
+            }
+            let b = self.bards.entry(*who).or_insert_with(|| Bard { tune: *tune, voice: a.join(&w, *at), gain: 0.0 });
+            b.gain = damp(b.gain, *gain, 5.0, dt);
+            a.place(b.voice, b.gain, *pan);
+        }
+        self.bards.retain(|who, b| {
+            if l.iter().any(|q| q.0 == *who) {
+                return true;
+            }
+            b.gain -= dt * 0.5;
+            a.gain(b.voice, b.gain.max(0.0));
+            if b.gain <= 0.0 {
+                a.stop(b.voice);
+            }
+            b.gain > 0.0
+        });
+        // a minute of music is ten megabytes, and nobody carries it along through the woods
+        let c = self.concerts.clone();
+        self.unheard.retain(|tune, t| {
+            *t += dt;
+            if *t > 45.0 {
+                c.lock().unwrap().remove(tune);
+            }
+            *t <= 45.0
+        });
+    }
     /// Music for the mood, and wind, water, voices and rain for the place.
     pub fn update(&mut self, a: &Audio, dt: f32, mood: &'static str, music: f32, around: Option<&Around>) {
         self.time += dt;
-        self.rehearse(&[mood]);
-        if self.playing.is_none_or(|p| p.0 != mood) {
+        if mood.is_empty() {
+            // out in the world there is only the world, and those who play in it
+            self.old.extend(self.playing.take().map(|p| (p.1, p.2)));
+        } else {
+            self.rehearse(&[mood]);
+        }
+        if !mood.is_empty() && self.playing.is_none_or(|p| p.0 != mood) {
             let w = self.tunes.lock().unwrap().get(mood).cloned().flatten();
             if let Some(w) = w {
                 if let Some(p) = self.playing.take() {

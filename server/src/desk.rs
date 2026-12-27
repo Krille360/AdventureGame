@@ -18,6 +18,7 @@ pub fn log(t: &str) {
     let s = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let t = format!("{:02}:{:02}:{:02}  {t}", s / 3600 % 24, s / 60 % 60, s % 60);
     println!("{t}");
+    wire::log::put("server", &t[10..]);
     let mut l = LINES.lock().unwrap_or_else(|e| e.into_inner());
     l.0 += 1;
     let n = l.0;
@@ -25,6 +26,10 @@ pub fn log(t: &str) {
     if l.1.len() > 600 {
         l.1.pop_front();
     }
+}
+/// What only somebody who looks for a fault wants to know. It is written in the files in `logs/`, and not on the screen.
+pub fn note(about: &str, t: &str) {
+    wire::log::put(about, t);
 }
 pub fn lines(after: u64) -> Vec<(u64, String)> {
     LINES.lock().unwrap_or_else(|e| e.into_inner()).1.iter().filter(|l| l.0 > after).cloned().collect()

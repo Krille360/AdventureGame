@@ -7,6 +7,7 @@ use super::minds::*;
 use super::people::*;
 use super::steps::Go;
 use super::*;
+use crate::tunes::{now, Kind as Tone};
 use crate::actors::{anim::Clip, clips::*, face, gestures::*};
 
 const FIRESIDE: [&str; 6] = ["Move over. Toes first.", "Who put a wet log on?", "I could stay here until spring.", "It is not cold. I am just being polite to the fire.", "Do not poke it. It knows what it is doing.", "One more minute. I said that an hour ago."];
@@ -160,6 +161,15 @@ fn trade(d: &F, bench: bool) -> Trade {
         _ => Trade::None,
     }
 }
+/// What somebody who makes music plays on.
+fn instrument(d: &F) -> Tone {
+    match d.name {
+        "Harpist" => Tone::Harp,
+        "Drummer" => Tone::Drum,
+        "Star Reader" => Tone::Flute,
+        _ => Tone::Lute,
+    }
+}
 /// The places people in Khazrun and in the outlaws' camp go between.
 fn haunts(f: &Folk) -> &'static [(f32, f32)] {
     if f.hollow {
@@ -229,7 +239,13 @@ impl Folk {
     /// What their hands do over and over, which nobody has to be told of.
     pub fn craft(&self) -> Option<&'static Clip> {
         match self.life.trade {
-            Trade::Hands | Trade::Music => job(self.d.job),
+            Trade::Hands => job(self.d.job),
+            Trade::Music => Some(match instrument(self.d) {
+                Tone::Harp => &HARPING,
+                Tone::Flute => &PIPING,
+                Tone::Drum => &DRUMMING,
+                Tone::Lute => &STRUM,
+            }),
             Trade::Seat | Trade::Merry => Some(&SITCHAIR),
             _ => None,
         }
@@ -242,7 +258,12 @@ impl Folk {
             (Trade::Hands, "write") => "hand.pen",
             (Trade::Hands, "stir") => "hand.ladle",
             (Trade::Hands, "smith") => "hand.hammer",
-            (Trade::Music, _) => "hand.lute",
+            (Trade::Music, _) => match instrument(self.d) {
+                Tone::Harp => "hand.harp",
+                Tone::Flute => "hand.flute",
+                Tone::Drum => "hand.drum",
+                Tone::Lute => "hand.lute",
+            },
             (Trade::Merry, _) if self.anim().is_some_and(|a| a.playing(&SUP) && a.t > 0.25 && a.t < 3.1) => "mug",
             _ => "",
         }
@@ -1188,15 +1209,13 @@ impl Play {
         let r = [self.rng.f(), self.rng.f()];
         let time = self.time;
         let f = &mut self.folk[i];
-        let c = job(f.d.job);
+        let c = f.craft();
         f.life.shift -= dt;
         match (k, c) {
             (Trade::Music, Some(c)) => {
-                if f.life.shift < 0.0 {
-                    f.life.working = !f.life.working;
-                    f.life.shift = if f.life.working { lerp(26.0, 50.0, r[0]) } else { lerp(4.0, 9.0, r[0]) };
-                }
-                let rate = f.life.working as u32 as f32;
+                let rate = self.plays(i).is_some() as u32 as f32;
+                let f = &mut self.folk[i];
+                f.life.working = rate > 0.0;
                 if let Some(p) = f.person() {
                     p.anim.keep_at(c);
                     // between two songs the lute stays where it is, and the hands lie still on it
@@ -1306,6 +1325,22 @@ impl Play {
         f.pause = 4.0 + r[1] * 7.0;
         f.life.facing = f.life.front + (r[2] - 0.5) * 2.2;
         Go::stand(f.life.facing)
+    }
+
+    // ---------- music ----------
+    /// What a musician plays just now and how far they have come in it, if they do. It goes by the hour of the world.
+    pub(super) fn plays(&self, i: usize) -> Option<(usize, f32)> {
+        let f = &self.folk[i];
+        if f.life.trade != Trade::Music || !f.c.active || f.c.dead || f.hidden() || f.state != Calm::Calm {
+            return None;
+        }
+        now(instrument(f.d), f.i, (self.s.get("day") + self.s.get("clock")) * needs::DAY as f64)
+    }
+    /// All the music within hearing: who, which tune, how far they have come, where, and whether it is in the same room.
+    pub fn concert(&self) -> Vec<(u32, usize, f32, Vec3, bool)> {
+        let me = self.men[0].pos;
+        let room = |p: Vec3| indoors(p.x, p.z).is_some();
+        (0..self.folk.len()).filter(|i| (self.folk[*i].c.pos - me).flat() < 60.0).filter_map(|i| self.plays(i).map(|(t, at)| (self.folk[i].c.id, t, at, self.folk[i].c.pos, room(self.folk[i].c.pos) == room(me)))).collect()
     }
 
     // ---------- eyes ----------

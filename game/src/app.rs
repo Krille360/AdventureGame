@@ -1,5 +1,6 @@
 //! The program around the game: window, title, pages, pictures and sound.
 
+use wire::log::put;
 use crate::input::Input;
 use crate::lobby::{self, Lobby, Wish};
 use crate::play::assets::Assets;
@@ -13,7 +14,7 @@ use crate::play::*;
 use crate::save::*;
 use crate::sound::{Around, Bank};
 use crate::ui::*;
-use crate::world::{built::*, data::*, map::*};
+use crate::world::{built::*, map::*};
 use ink::audio::Audio;
 use ink::platform::*;
 use ink::render::*;
@@ -125,6 +126,7 @@ impl App {
         cover::hang(&mut ui);
         cover::first(&mut ui, &mut win);
         let size = win.size();
+        put("screen", &format!("{} by {}, {}", size.0, size.1, gl::driver()));
         let r = Renderer::new(size.0, size.1);
         for (name, d) in [("mira", &include_bytes!("../assets/mira.jpg")[..]), ("leon", include_bytes!("../assets/leon.jpg")), ("vesper", include_bytes!("../assets/vesper.jpg"))] {
             if let Some((w, h, px)) = jpeg::read(d) {
@@ -139,11 +141,12 @@ impl App {
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
         let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
-        a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
+        a.bank.rehearse(&["town"]);
         if a.set.full {
             a.win.fullscreen();
         }
         a.sync_available = a.win.set_vsync(a.set.vsync);
+        put("setting", &a.set.text().replace('\n', "; "));
         Ok(a)
     }
     fn build(&mut self) {
@@ -593,8 +596,14 @@ impl App {
             let crowd = p.folk.iter().filter(|f| f.c.active && !f.c.dead && (f.c.pos - me).flat() < 24.0).count() as f32;
             self.ear = Around { inside, city, high: ((me.y - 10.0) / 45.0).clamp(0.0, 1.0), water: water.max(0.0), crowd, wind: p.wind.flat(), rain: p.sky.rain, roof: inside || p.men[0].umbrella.is_some(), deep };
         }
-        let mood = self.mood(p);
-        self.bank.update(&self.audio, dt, mood, self.set.music, Some(&self.ear));
+        self.bank.update(&self.audio, dt, "", self.set.music, Some(&self.ear));
+        let l: Vec<crate::sound::Heard> = p.concert().into_iter().filter_map(|(who, tune, at, q, room)| {
+            let (g, pan) = place(Some(q), 9.0)?;
+            // walls take most of it
+            let k = if room { 1.0 } else { 0.16 };
+            (g > 0.055).then(|| (who, tune, at, (g - 0.05) * k * 1.5 * self.set.music, pan))
+        }).collect();
+        self.bank.listen(&self.audio, dt, &l);
         // single voices from the world itself
         let r = |a: f32, b: f32| lerp(a, b, ((self.time * 77.7).sin() * 43758.5).fract().abs());
         self.fire_t -= dt;
@@ -614,33 +623,6 @@ impl App {
             let sea = self.ear.water < 20.0 && !self.ear.city && r(0.0, 1.0) < 0.6;
             let pan = r(-0.7, 0.7);
             self.bank.play(&self.audio, if sea { "gull" } else if night { "owl" } else { "bird" }, (if night { 0.12 } else { r(0.2, 0.7) }) * self.set.effects, pan, r(0.94, 1.06));
-        }
-    }
-    fn mood(&self, p: &Play) -> &'static str {
-        let me = p.men[0].pos;
-        if let Who::Foe(id) = p.boss {
-            return if p.foes.iter().any(|f| f.c.id == id && matches!(f.sort, foes::Sort::Dragon(_))) { "dragon" } else { "battle" };
-        }
-        if p.boss != Who::None || p.hunted() {
-            return "battle";
-        }
-        if p.deep.is_some() {
-            return "peak";
-        }
-        if hall_at(me.x, me.z).is_some_and(|h| matches!(h.id, "guild" | "inn")) {
-            return "guild";
-        }
-        if PEAKS.iter().any(|q| (me - v3(q.x as f32, 0., q.z as f32)).flat() < q.flat as f32 + 45.0) {
-            return "peak";
-        }
-        let day = p.s.f("clock");
-        match p.land {
-            "elf" => "elf",
-            "beast" => "beast",
-            "human" => "coast",
-            _ if p.safe(me) => "town",
-            _ if day > 0.66 && day < 0.92 => "night",
-            _ => "wild",
         }
     }
 }
@@ -678,19 +660,28 @@ pub fn run() {
     let mut input = Input::default();
     let mut ev = Vec::new();
     let mut last = std::time::Instant::now();
+    let mut pulse = crate::diary::Pulse::default();
     while !a.quit && !input.close {
         ev.clear();
         ev.append(&mut a.late);
         a.win.poll(&mut ev);
         input.take(&ev);
         let now = std::time::Instant::now();
-        let dt = (now - last).as_secs_f32().clamp(0.0005, 0.05);
+        let dt = (now - last).as_secs_f32();
         last = now;
-        a.frame(dt, &input);
+        if let Some(l) = pulse.beat(dt) {
+            put("pace", &format!("{l}. {}", a.play.as_ref().map_or("On the front page".to_string(), |p| p.bearings())));
+        }
+        a.frame(dt.clamp(0.0005, 0.05), &input);
+        let t = now.elapsed().as_millis();
         a.win.swap();
+        if t > 250 {
+            put("slow", &format!("one picture took {t} ms to work out and {} to show", now.elapsed().as_millis() - t));
+        }
         a.pace.hold(a.set.limit);
     }
     a.end();
+    put("game", "closed");
 }
 /// Plays by itself from a list of instructions and takes pictures along the way, for testing.
 pub fn demo(script: &str) {

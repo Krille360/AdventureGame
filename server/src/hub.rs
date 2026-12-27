@@ -5,7 +5,7 @@
 //! everyone else is shown what happens.
 
 use crate::config::Config;
-use crate::desk::log;
+use crate::desk::{log, note};
 use crate::guild::Guest;
 use crate::realm::Realm;
 use crate::store::{called, Store};
@@ -98,6 +98,8 @@ pub struct Hub {
     invites: HashSet<(u32, u32, bool)>,
     wrong: HashMap<IpAddr, Vec<Instant>>,
     beat: u64,
+    /// How much has been said to the server since that was written down last.
+    heard: u64,
     /// Seconds since the shops were last filled.
     trade: f64,
     began: Instant,
@@ -147,7 +149,7 @@ impl Hub {
         realm.words.remove("ring.by");
         realm.open_shops();
         realm.news = Default::default();
-        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, trade: 0.0, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new() })
+        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, heard: 0, trade: 0.0, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new() })
     }
 
     // ---------- telling ----------
@@ -396,9 +398,8 @@ impl Hub {
         let (numbers, words) = p.watch.save(h);
         p.new = true;
         if !numbers.is_empty() || !words.is_empty() {
-            if self.conf.loud {
-                log(&format!("{}{}: other books than ours: {}", self.mark(id), self.name(id), numbers.iter().take(12).map(|n| n.0.as_str()).collect::<Vec<_>>().join(", ")));
-            }
+            let t = format!("{}{}: other books than ours: {}", self.mark(id), self.name(id), numbers.iter().take(12).map(|n| n.0.as_str()).collect::<Vec<_>>().join(", "));
+            if self.conf.loud { log(&t) } else { note("books", &t) }
             self.tell(id, &Hear::Truth { numbers, words });
         }
         true
@@ -500,7 +501,10 @@ impl Hub {
         }
         match done {
             Ok(()) => None,
-            Err(No::Late(t)) => self.conf.loud.then(|| format!("{}: {why}: {t}", self.name(id))),
+            Err(No::Late(t)) => {
+                note("deed", &format!("{}{}: {why}: too late: {t}", self.mark(id), self.name(id)));
+                self.conf.loud.then(|| format!("{}: {why}: {t}", self.name(id)))
+            }
             Err(No::Lie(t)) => self.doubt(id, 8.0, &if why.is_empty() { t } else { format!("{why}: {t}") }),
         }
     }
@@ -822,6 +826,18 @@ impl Hub {
     /// Somebody says something. Gives a line for the log if it is worth one.
     pub fn hear(&mut self, id: u32, m: Say) -> Option<String> {
         let mark = self.mark(id);
+        self.heard += 1;
+        match &m {
+            Say::Deed { why, list, .. } => note("deed", &format!("{mark}{why}: {}", list.iter().take(8).map(|(k, v)| format!("{k} {v:+}")).collect::<Vec<_>>().join(", "))),
+            Say::Bury { by } => note("death", &format!("{mark}{} fell to {by}", self.name(id))),
+            Say::Slain { key, group, by, .. } => note("slain", &format!("{key} of group {group}, by player {by}, as {mark}says")),
+            Say::Open { what } => note("open", &format!("{mark}{what}")),
+            Say::Invite { to, duel } => note("ask", &format!("{mark}asks {to}{}", if *duel { " for a duel" } else { " along" })),
+            Say::Answer { to, duel, yes } => note("ask", &format!("{mark}answers {to}: {yes}{}", if *duel { ", about a duel" } else { "" })),
+            Say::Yield {} => note("duel", &format!("{mark}gives in")),
+            Say::Quit { .. } => note("in", &format!("{mark}leaves the world")),
+            _ => {}
+        }
         self.listen(id, m).map(|l| mark + &l)
     }
     fn listen(&mut self, id: u32, m: Say) -> Option<String> {
@@ -1156,6 +1172,7 @@ impl Hub {
         if self.duels.iter().any(|d| d.two.contains(&a) || d.two.contains(&b)) {
             return self.sorry(b, "One duel at a time.");
         }
+        note("duel", &format!("{} and {} begin", self.name(a), self.name(b)));
         self.duels.push(Duel { two: [a, b], since: Instant::now() });
         self.tell(a, &Hear::Duel { with: b, on: true, won: false });
         self.tell(b, &Hear::Duel { with: a, on: true, won: false });
@@ -1299,6 +1316,13 @@ impl Hub {
                 (far(a, b) > 90.0 || d.since.elapsed().as_secs() > 900).then_some(d.two[0])
             }).collect();
             far.into_iter().for_each(|i| self.end_duel(i));
+        }
+        if self.beat.is_multiple_of(1200) {
+            let l: Vec<String> = self.peers().map(|(i, p)| {
+                let at = p.at.as_ref().map_or("nowhere".into(), |m| format!("{:.0} {:.0}{}", m.pos[0], m.pos[2], if m.place > 0 { format!(" below, {}", m.place) } else { String::new() }));
+                format!("{} {} ms at {at}, near {}", self.name(i), p.ms, self.groups.values().filter(|g| g.near.contains(&i)).count())
+            }).collect();
+            note("state", &format!("{} here, {} groups, {} messages heard, day {} {:.2}, sky {}: {}", l.len(), self.groups.len(), std::mem::take(&mut self.heard), self.realm.day, self.realm.clock, self.realm.sky, l.join("; ")));
         }
         if self.beat.is_multiple_of(60) {
             let ms = self.peers().map(|(i, p)| (i, p.ms)).collect();

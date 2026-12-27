@@ -45,6 +45,7 @@ pub mod wilds;
 pub mod words;
 pub mod yard;
 
+use wire::log::put;
 use crate::actors::{anim::*, body::*, clips, hair::Style, models::*, outfit::Outfit, person::*, rig::{CHEST, HAND_L, HAND_R, HEAD, HIPS, WEAPON}};
 use crate::save::*;
 use crate::world::{built::*, data::*, flora::{Flora, Kind as Plant}, ground::*, map::*};
@@ -499,7 +500,18 @@ impl Play {
 
     // ---------- things that are told ----------
     pub fn tell(&mut self, t: impl Into<String>) {
-        self.toast = Some((t.into(), 3.2));
+        let t = t.into();
+        if self.toast.as_ref().is_none_or(|q| q.0 != t) {
+            put("told", &t);
+        }
+        self.toast = Some((t, 3.2));
+    }
+    /// Where the hero is and what is around, in a line, for the log.
+    pub fn bearings(&self) -> String {
+        let h = &self.men[0];
+        let ghosts = (self.foes.iter().filter(|f| f.ghost.is_some()).count(), self.folk.iter().filter(|f| f.ghost.is_some()).count());
+        let net = self.net.as_ref().map_or("alone".into(), |n| n.standing());
+        format!("{} ({}, level {}) at {:.1} {:.1} {:.1}{}, life {:.0} of {:.0}{}, {} foes and {} folk ({} and {} moved elsewhere), {} fighters, {} shots, {net}", h.name, h.cls.id, self.s.level(), h.pos.x, h.pos.y, h.pos.z, if self.zone_name.is_empty() { String::new() } else { format!(" in {}", self.zone_name) }, h.life, h.max, if h.alive { "" } else { ", down" }, self.foes.len(), self.folk.len(), ghosts.0, ghosts.1, self.men.len(), self.shots.len())
     }
     /// Advice, given at most twice.
     pub fn hint(&mut self, key: &str, t: &str) {
@@ -510,7 +522,9 @@ impl Play {
         }
     }
     pub fn shout(&mut self, who: impl Into<String>, t: impl Into<String>) {
-        self.said = Some((who.into(), t.into(), 3.6));
+        let (who, t) = (who.into(), t.into());
+        put("said", &format!("{who}: {t}"));
+        self.said = Some((who, t, 3.6));
     }
     pub fn notice(&mut self, title: &str, lines: &[String]) {
         self.notices.push(Notice { title: title.into(), lines: lines.to_vec(), t: 0.0 });
@@ -869,6 +883,9 @@ impl Play {
             self.snd("horn", None, 0.35);
         } else if z != self.zone_name {
             self.zone_name = z;
+            if !z.is_empty() {
+                put("place", &self.bearings());
+            }
             let den = CAMPS.iter().find(|c| c.name == z);
             let sub = match den {
                 Some(c) if self.s.get(&format!("fallen.{}", c.id)) <= self.s.get("age") => format!("Enemy camp · Rank {}", kind(boss_kind(c.kind)).rank),

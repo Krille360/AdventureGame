@@ -144,6 +144,10 @@ impl Arrival {
     }
 }
 impl Online {
+    /// How it stands with the server, in a line, for the log.
+    pub fn standing(&self) -> String {
+        format!("on {} as {}, {} ms away, {} others, near {} groups and moving {}, party {:?}, duel {:?}{}", self.server, self.name, self.ms, self.peers.len(), self.near.len(), self.own.len(), self.party, self.duel, self.link.over.as_ref().map_or(String::new(), |w| format!(", and the line is broken: {w}")))
+    }
     pub fn new(link: Link, w: &Welcome, a: &Arrival) -> Online {
         let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, wild: w.wild, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None };
         n.note("", format!("You are on {}. Enter to write, Tab to see who is here.", w.server));

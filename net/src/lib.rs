@@ -10,6 +10,7 @@ pub mod curve;
 pub mod glic;
 pub mod json;
 pub mod link;
+pub mod log;
 pub mod purse;
 pub mod secret;
 pub mod web;

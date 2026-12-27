@@ -12,6 +12,10 @@ pub const SPRINT: f32 = 5.4;
 /// Shift struck twice while walking: a run that goes on by itself.
 pub const RUN: f32 = 7.0;
 
+/// What it costs to run and to jog, of a hundred, for each second, and what a roll costs.
+const RUNNING: f32 = 7.5;
+const JOGGING: f32 = 4.2;
+const DODGE: f32 = 22.;
 /// How long somebody is out cold before they come to.
 pub const OUT_COLD: f32 = 2.3;
 
@@ -262,7 +266,7 @@ impl Fighter {
     }
     pub fn exertion(&self, key: &str, ult: bool) -> f32 {
         if self.is("mage") { return 0.; }
-        if key == "dodge" { return 24.; }
+        if key == "dodge" { return DODGE; }
         let base = match key {
             "lmb" if self.is("swordsman") => 13.,
             "lmb" if self.is("smith") || self.is("knight") => 15.,
@@ -272,12 +276,12 @@ impl Fighter {
             _ if self.is("swordsman") => 17.,
             _ => 9.,
         };
-        base * (1. - 0.38*self.handling)
+        base * 0.93 * (1. - 0.38*self.handling)
     }
     fn recover_energy(&mut self, dt: f32) {
         self.recovery_delay = (self.recovery_delay - dt).max(0.);
         if self.sprint && self.mount.is_none() && self.wish.is_some() {
-            self.energy = (self.energy - dt * if self.rush { 15. } else { 10. }).max(0.);
+            self.energy = (self.energy - dt * if self.rush { RUNNING } else { JOGGING }).max(0.);
             self.recovery_delay = 0.6;
             if self.energy < 1. { (self.sprint, self.rush) = (false, false); }
         } else if self.recovery_delay <= 0. && !self.busy() && self.dash.is_none() && self.draw.is_none() && self.guard <= 0.01 {
@@ -828,6 +832,7 @@ impl Play {
         // nobody dies in the ring or in a duel. What one was in once does not count: it is over when it is over
         let ring = self.bout.as_ref().is_some_and(|b| b.two.contains(&id)) || id == 0 && self.in_duel();
         self.dismount(id);
+        put("fall", &format!("{} falls to {} at {:.1} {:.1}{}{}", self.m(id).name, match self.m(id).last_foe { Who::None => self.m(id).bane.to_string(), w => self.name_at(w) }, self.m(id).pos.x, self.m(id).pos.z, if ring { ", in a fight nobody dies of" } else { "" }, if guard { ", and is arrested" } else { "" }));
         let f = self.mm(id);
         f.life = 0.0;
         f.alive = false;
@@ -1070,6 +1075,18 @@ impl Play {
         }
         let y0 = f.pos.y - f.air;
         let r = f.r * 0.9;
+        // people are in the way like everything else, however fast one goes
+        if f.air < 1.9 {
+            let went = steps::shoulder(Who::Man(id), f.pos, v * dt, &self.crowd, me);
+            if (went - v * dt).flat() > 1e-5 {
+                let k = 1.0 / dt.max(1e-4);
+                v = v3(went.x * k, v.y, went.z * k);
+                if f.dash.is_none() {
+                    // what is left of the speed goes the way there is
+                    f.vel = v3(v.x - f.push.x, 0., v.z - f.push.z);
+                }
+            }
+        }
         let start = f.pos;
         let feet = f.pos.y;
         if self.w.solids.pass(&mut f.pos, v.x * dt, v.z * dt, r, feet) {
@@ -1418,19 +1435,34 @@ mod mana_tests {
             let fresh = f.exertion("lmb",false);
             f.handling = 1.;
             assert!(f.exertion("lmb",false) < fresh);
-            assert_eq!(f.exertion("dodge",false),24.);
+            assert_eq!(f.exertion("dodge",false),DODGE);
         }
+    }
+    #[test]
+    fn one_runs_out_of_breath_sooner_than_one_jogs() {
+        let far = |rush: bool| {
+            let mut f = Fighter::new(0, "Test", "swordsman", Look::default(), false, 1);
+            (f.sprint, f.rush, f.wish) = (true, rush, Some(v3(0., 0., 1.)));
+            let mut t = 0.0;
+            while f.sprint && t < 120.0 {
+                f.recover_energy(0.05);
+                t += 0.05;
+            }
+            t
+        };
+        let (jog, run) = (far(false), far(true));
+        assert!((20.0..28.0).contains(&jog) && (12.0..15.0).contains(&run), "{jog} {run}");
     }
     #[test]
     fn sustained_swings_exhaust_and_rest_restores() {
         let mut f = Fighter::new(0, "Test", "swordsman", Look::default(), false, 1);
-        for _ in 0..7 { f.energy -= f.exertion("lmb", false); }
+        while f.energy >= f.exertion("lmb", false) { f.energy -= f.exertion("lmb", false); }
         assert!(f.energy < f.exertion("lmb", false));
         f.recovery_delay = 1.15;
         f.recover_energy(0.5);
-        assert_eq!(f.energy, 9.);
+        let left = f.energy;
         f.recover_energy(1.);
-        assert!(f.energy > 9.);
+        assert!(f.energy > left);
         f.recover_energy(30.);
         assert_eq!(f.energy, 100.);
     }

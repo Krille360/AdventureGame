@@ -30,20 +30,35 @@ pub fn take_over() {
     HANDED.get_or_init(|| (WHERE.iter().find_map(|k| took(k)).map(|u| tidy(&u)).filter(|u| trusted(u)), took(WHO)));
     std::env::remove_var(WHO);
 }
+/// A launcher has started the game, or lies beside it, and has not said who plays.
+pub fn silent() -> bool {
+    let (at, who) = handed();
+    who.is_none() && at.or_else(written).is_some()
+}
+/// What the launcher has handed over, in words, for whoever wonders why one has to log in.
+pub fn handover() -> String {
+    let (at, who) = handed();
+    let at = match at.or_else(written) { Some(a) => format!("the launcher's GLic is {a}"), None => "no launcher has said where its GLic is".into() };
+    format!("{at}, and {}", if who.is_some() { "it has said who plays".into() } else { format!("it has not said who plays: there was no {WHO}") })
+}
+/// The launcher's own GLic, as it stands in its settings beside the game.
+fn written() -> Option<String> {
+    launcher("authApiUrl").map(|u| tidy(&u)).filter(|u| trusted(u))
+}
 fn handed() -> (Option<String>, Option<String>) {
     HANDED.get().cloned().unwrap_or_default()
 }
 /// Where to log in: what the launcher that started the game says, or what was decided when it was built.
 pub fn home() -> String {
     let said = std::env::var("ELDORIA_GLIC").ok().or_else(|| handed().0);
-    let written = || launcher("authApiUrl").map(|u| tidy(&u)).filter(|u| trusted(u));
     tidy(&said.or_else(written).unwrap_or_else(|| HOME.into()))
 }
 /// Whoever is logged in in the launcher, if it has said so. What one GLic has given is for no other, so it has to say
 /// which one that was.
 pub fn from_launcher(home: &str) -> Option<Session> {
     let (at, token) = handed();
-    at.filter(|a| a == home).and(token).and_then(|t| Session::handed(&t))
+    // said when it started the game, or written in its settings
+    at.or_else(written).filter(|a| a == home).and(token).and_then(|t| Session::handed(&t))
 }
 /// What the launcher has written about something in its own settings.
 fn settled(d: &Path, what: &str) -> Option<String> {

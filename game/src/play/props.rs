@@ -6,7 +6,7 @@ use ink::{gl, mesh::*, render::*, *};
 
 /// Closes the right hand around it, or leaves it open.
 pub fn grip(p: &mut Person, name: &str) {
-    p.anim.grip = !matches!(name, "" | "hand.lute" | "hand.cloth");
+    p.anim.grip = !matches!(name, "" | "hand.lute" | "hand.cloth" | "hand.harp" | "hand.drum" | "hand.flute");
     p.anim.left_grip = name == "hand.lute";
     p.anim.shaft = match name { "hand.hammer" => [-0.12, 0.27], "hand.ladle" => [-0.36, 0.17], _ => [0.0; 2] };
     p.anim.handle = match name { "hand.pen" => 0.007, "hand.ladle" | "hand.rag" => 0.010, "hand.hammer" => 0.015, "mug" => 0.0395, _ => 0.016 };
@@ -28,12 +28,31 @@ pub fn put<'a>(s: &mut Scene<'a>, p: &Person, name: &str, mesh: &'a gl::Mesh) {
             let twist = z.dot(y.cross(was)).atan2(z.dot(was));
             Mat4::trs(at, Quat::axis(y, twist) * q, Vec3::ONE * p.scale)
         }
+        "hand.harp" => {
+            // upright between the hands, leaning against the shoulder
+            let at = p.at(CHEST, v3(0.0, -0.05, 0.255));
+            Mat4::trs(at, Quat::axis(Vec3::Y, p.yaw + 0.18) * Quat::axis(x, -0.16), Vec3::ONE * p.scale)
+        }
+        "hand.flute" => {
+            // from the lips to between the hands
+            let lips = p.at(HEAD, v3(0., 0.045, 0.118));
+            let mid = p.hold(HAND_L).point(p.socket(true)).lerp(p.hold(HAND_R).point(p.socket(false)), 0.5);
+            Mat4::trs(lips, Quat::between(Vec3::Y, (lips - mid).norm()), Vec3::ONE * p.scale)
+        }
+        "hand.drum" => {
+            // the left hand holds the frame from behind, and the skin is turned to the right one
+            let hand = p.hold(HAND_L).point(p.socket(true));
+            let to = (p.hold(HAND_R).point(p.socket(false)) - hand).norm();
+            let ahead = Quat::axis(Vec3::Y, p.yaw).rot(v3(-0.55, 0.10, 0.45)).norm();
+            let y = (to * 0.35 + ahead).norm();
+            Mat4::trs(hand + Vec3::Y * (0.055 * p.scale) + y * (0.050 * p.scale), Quat::between(Vec3::Y, y), Vec3::ONE * p.scale)
+        }
         "hand.hammer" => p.hold(WEAPON),
         // whatever the hand does, a cloth hangs straight down
         "hand.rag" => Mat4::trs(fist.pos(), Quat::axis(Vec3::Y, p.yaw), Vec3::ONE * p.scale),
         _ => fist,
     };
-    if !matches!(name, "hand.lute" | "hand.cloth" | "hand.rag") {
+    if !matches!(name, "hand.lute" | "hand.cloth" | "hand.rag" | "hand.harp" | "hand.drum" | "hand.flute") {
         contact(s, at, false, p.anim.handle);
     }
     s.fixed.push(Fixed { mesh, model: at, centre: p.pos, radius: 2.5, shadow: true, two_sided: true, flash: [0.; 4] });
@@ -85,6 +104,48 @@ pub fn make(name: &str) -> Builder {
                         b.quad([q[3], q[2], q[1], q[0]], c[i % 2], mat::CLOTH);
                     }
                 }
+            }
+        }
+        "harp" => {
+            // a curved neck, a pillar and a box, with eleven strings between them. They stand in the plane of y and z
+            let gold = hex(0xc99a4a);
+            let neck: Vec<(Vec3, f32, Rgb)> = (0..=12).map(|i| i as f32 / 12.0).map(|k| (v3(0., 0.185 + 0.070 * (k * 3.4 - 0.5).sin() - 0.03 * k, -0.115 + 0.255 * k), 0.017 - 0.004 * k, wood)).collect();
+            b.tube(&neck, 9, mat::WOOD);
+            let pillar: Vec<(Vec3, f32, Rgb)> = (0..=8).map(|i| i as f32 / 8.0).map(|k| (v3(0., 0.150 - 0.385 * k, 0.140 + 0.030 * (k * PI).sin() - 0.055 * k), 0.013, wood)).collect();
+            b.next().tube(&pillar, 9, mat::WOOD);
+            let box_: Vec<(Vec3, f32, Rgb)> = (0..=8).map(|i| i as f32 / 8.0).map(|k| (v3(0., 0.195 - 0.430 * k, -0.115 + 0.200 * k), 0.022 + 0.026 * k, hex(0x9a6a40))).collect();
+            b.next().tube(&box_, 10, mat::WOOD);
+            for (p, r) in [(v3(0., 0.150, 0.140), 0.022), (v3(0., -0.235, 0.085), 0.030), (v3(0., 0.200, -0.115), 0.026)] {
+                b.next().ball(p, Vec3::ONE * r, gold, mat::METAL, 10);
+            }
+            for i in 0..11 {
+                let k = (i as f32 + 1.0) / 12.0;
+                let top = v3(0., 0.185 + 0.070 * (k * 3.4 - 0.5).sin() - 0.03 * k, -0.115 + 0.255 * k);
+                let j = k * 0.86;
+                let foot = v3(0., 0.195 - 0.430 * j, -0.115 + 0.200 * j);
+                b.next().tube(&[(top, 0.0011, hex(0xf4eee0)), (foot, 0.0011, hex(0xf4eee0))], 4, mat::GILL);
+            }
+        }
+        "flute" => {
+            // the mouthpiece is where the lips are, and the rest hangs down from it
+            let pale = hex(0xc79a62);
+            b.lathe(Vec3::ZERO, &[(0., 0.012), (0.006, 0.010), (0.0095, -0.030), (0.0110, -0.050), (0.0092, -0.056), (0.0088, -0.300), (0.0125, -0.330), (0.0130, -0.345), (0.0080, -0.345)], 14, pale, mat::WOOD);
+            for i in 0..7 {
+                b.next().ball(v3(0., -0.100 - i as f32 * 0.028, -0.0086), v3(0.0034, 0.0034, 0.0016), hex(0x3a2620), mat::WOOD, 7);
+            }
+            for y in [-0.053, -0.312] {
+                b.next().lathe(v3(0., y, 0.), &[(0.0090, -0.005), (0.0118, -0.003), (0.0118, 0.003), (0.0090, 0.005)], 14, hex(0xd9b45a), mat::METAL);
+            }
+        }
+        "drum" => {
+            // a hoop with a skin over it
+            let (skin, rim) = (hex(0xe8dcc0), hex(0x7a4a30));
+            b.lathe(Vec3::ZERO, &[(0.150, -0.030), (0.158, -0.030), (0.158, 0.026), (0.150, 0.026), (0.150, -0.030)], 30, rim, mat::WOOD);
+            b.next().lathe(Vec3::ZERO, &[(0.156, 0.026), (0.150, 0.029), (0., 0.030)], 30, skin, mat::GILL);
+            b.next().lathe(Vec3::ZERO, &[(0., 0.022), (0.150, 0.022)], 30, hex(0xc9b896), mat::GILL);
+            for i in 0..12 {
+                let a = i as f32 / 12.0 * TAU;
+                b.next().ball(v3(a.sin() * 0.159, 0.004, a.cos() * 0.159), Vec3::ONE * 0.007, hex(0xd9b45a), mat::METAL, 6);
             }
         }
         "cloth" => {

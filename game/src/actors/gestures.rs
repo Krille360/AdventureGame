@@ -134,3 +134,31 @@ pub static RISE: Clip = Clip { dur: 4.5, hit: -1., trail: [0., 0.], hold: false,
     Key { t: 4.5, ease: Smooth, drop: 0., set: false, pose: &[] },
 ] };
 const FLAT: Set = &[(CHEST, [-0.12, 0., 0.]), (HEAD, [-0.2, 0.3, 0.]), (ARM_R, [-0.4, 0., -1.3]), (ARM_L, [-0.2, 0., 1.2]), (LEG_L, [-0.25, 0., 0.15]), (SHIN_L, [0.35, 0., 0.]), (LEG_R, [0.05, 0., -0.2]), (WEAPON, [2.2, 0., 0.8])];
+/// A small harp against the chest: one hand and then the other among the strings.
+pub static HARPING: Clip = Clip { dur: 1.6, hit: 0.4, trail: [0., 0.], hold: false, repeat: true, flip: 0., fall: 0., spin: [0., 0., 0.], keys: &[
+    Key { t: 0., ease: Smooth, drop: 0., set: false, pose: PLUCK_R },
+    Key { t: 0.4, ease: Smooth, drop: 0., set: false, pose: PLUCK_N },
+    Key { t: 0.8, ease: Smooth, drop: 0., set: false, pose: PLUCK_L },
+    Key { t: 1.2, ease: Smooth, drop: 0., set: false, pose: PLUCK_N },
+    Key { t: 1.6, ease: Smooth, drop: 0., set: false, pose: PLUCK_R },
+] };
+const PLUCK_N: Set = &[(CHEST, [0.02, 0., 0.]), (HEAD, [0.14, 0.10, 0.04]), (ARM_R, [-0.62, 0.42, -0.06]), (FORE_R, [-1.32, 0., 0.]), (HAND_R, [0.10, 0., 0.]), (ARM_L, [-0.72, -0.42, 0.06]), (FORE_L, [-1.22, 0., 0.]), (HAND_L, [0.10, 0., 0.])];
+const PLUCK_R: Set = &[(CHEST, [0.02, 0.03, 0.]), (HEAD, [0.16, 0.13, 0.06]), (ARM_R, [-0.70, 0.46, -0.06]), (FORE_R, [-1.44, 0., 0.]), (HAND_R, [-0.18, 0., 0.]), (ARM_L, [-0.70, -0.40, 0.06]), (FORE_L, [-1.18, 0., 0.]), (HAND_L, [0.16, 0., 0.])];
+const PLUCK_L: Set = &[(CHEST, [0.02, -0.03, 0.]), (HEAD, [0.12, 0.07, 0.02]), (ARM_R, [-0.60, 0.40, -0.06]), (FORE_R, [-1.26, 0., 0.]), (HAND_R, [0.16, 0., 0.]), (ARM_L, [-0.80, -0.46, 0.06]), (FORE_L, [-1.34, 0., 0.]), (HAND_L, [-0.18, 0., 0.])];
+/// A flute straight out from the lips, with both hands on it.
+pub static PIPING: Clip = Clip { dur: 2.8, hit: 0.7, trail: [0., 0.], hold: false, repeat: true, flip: 0., fall: 0., spin: [0., 0., 0.], keys: &[
+    Key { t: 0., ease: Smooth, drop: 0., set: false, pose: PIPE_A },
+    Key { t: 1.4, ease: Smooth, drop: 0., set: false, pose: PIPE_B },
+    Key { t: 2.8, ease: Smooth, drop: 0., set: false, pose: PIPE_A },
+] };
+const PIPE_A: Set = &[(CHEST, [-0.02, 0.05, 0.02]), (HEAD, [0.10, 0., 0.03]), (ARM_R, [-0.52, 0.56, -0.04]), (FORE_R, [-1.72, 0., 0.]), (HAND_R, [0.12, 0., 0.]), (ARM_L, [-0.66, -0.58, 0.04]), (FORE_L, [-1.92, 0., 0.]), (HAND_L, [0.12, 0., 0.])];
+const PIPE_B: Set = &[(CHEST, [0.03, -0.05, -0.02]), (HEAD, [0.15, 0., -0.03]), (ARM_R, [-0.56, 0.56, -0.04]), (FORE_R, [-1.70, 0., 0.]), (HAND_R, [0.05, 0., 0.]), (ARM_L, [-0.70, -0.58, 0.04]), (FORE_L, [-1.90, 0., 0.]), (HAND_L, [0.05, 0., 0.])];
+/// A drum in the left hand and the right one on the skin.
+pub static DRUMMING: Clip = Clip { dur: 0.57, hit: 0.12, trail: [0., 0.], hold: false, repeat: true, flip: 0., fall: 0., spin: [0., 0., 0.], keys: &[
+    Key { t: 0., ease: Smooth, drop: 0., set: false, pose: BEAT_OUT },
+    Key { t: 0.14, ease: Snap, drop: -0.012, set: false, pose: BEAT_ON },
+    Key { t: 0.34, ease: Smooth, drop: 0.008, set: false, pose: BEAT_OUT },
+    Key { t: 0.57, ease: Smooth, drop: 0., set: false, pose: BEAT_OUT },
+] };
+const BEAT_OUT: Set = &[(CHEST, [0.04, 0.10, 0.02]), (HEAD, [0.05, 0., 0.05]), (ARM_R, [-0.66, 0.22, -0.16]), (FORE_R, [-1.28, 0., 0.]), (HAND_R, [-0.20, 0., 0.]), (ARM_L, [-0.72, -0.10, 0.10]), (FORE_L, [-1.42, 0., 0.]), (HAND_L, [0., 0., 0.])];
+const BEAT_ON: Set = &[(CHEST, [0.06, 0.14, 0.02]), (HEAD, [0.11, 0., 0.05]), (ARM_R, [-0.72, 0.52, -0.10]), (FORE_R, [-1.30, 0., 0.]), (HAND_R, [0.25, 0., 0.]), (ARM_L, [-0.74, -0.12, 0.10]), (FORE_L, [-1.44, 0., 0.]), (HAND_L, [0., 0., 0.])];

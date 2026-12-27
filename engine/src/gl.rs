@@ -21,6 +21,7 @@ macro_rules! functions {
 }
 functions! {
     enable: "glEnable" fn(c: u32);
+    get_string: "glGetString" fn(n: u32) -> *const c_char;
     disable: "glDisable" fn(c: u32);
     scissor: "glScissor" fn(x: c_int, y: c_int, w: c_int, h: c_int);
     clear: "glClear" fn(m: u32);
@@ -82,6 +83,14 @@ functions! {
     check_framebuffer: "glCheckFramebufferStatus" fn(t: u32) -> u32;
     draw_buffers: "glDrawBuffers" fn(n: c_int, b: *const u32);
     read_pixels: "glReadPixels" fn(x: c_int, y: c_int, w: c_int, h: c_int, f: u32, t: u32, p: *mut c_void);
+}
+/// What draws: who made it, what it is and which version it speaks.
+pub fn driver() -> String {
+    [0x1F00, 0x1F01, 0x1F02].map(|n| {
+        let p = get_string(n);
+        // the driver keeps these for as long as the program runs
+        if p.is_null() { "?".into() } else { unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy().into_owned() }
+    }).join(", ")
 }
 
 pub const TRIANGLES: u32 = 4;

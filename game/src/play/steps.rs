@@ -101,6 +101,42 @@ pub(super) fn give_way(p: Vec3, v: f32, y: f32, was: f32, l: &[Body], room: f32,
     }
     (best.1, best.2)
 }
+/// How far somebody gets who wants to go so far in one moment, when there are people in the way. They are as solid as
+/// anything else: one is stopped where they stand and slides along their side, and no speed takes one through them.
+pub(super) fn shoulder(me: Who, p: Vec3, step: Vec3, l: &[Body], all: bool) -> Vec3 {
+    const R: f32 = 0.78;
+    let mut s = v3(step.x, 0., step.z);
+    for _ in 0..2 {
+        for b in l {
+            let d = v3(b.pos.x - p.x, 0., b.pos.z - p.z);
+            if b.who == me || !(matches!(b.who, Who::Folk(_)) || all && matches!(b.who, Who::Man(_))) || d.x.abs() > 4.0 || d.z.abs() > 4.0 || (b.pos.y - p.y).abs() > 1.7 {
+                continue;
+            }
+            let far = d.len();
+            if far < 1e-3 {
+                continue;
+            }
+            if far <= R + 1e-3 {
+                // shoulder to shoulder already: anything but closer
+                let n = d * (1.0 / far);
+                s -= n * s.dot(n).max(0.0);
+                continue;
+            }
+            let (a, k) = (s.dot(s), s.dot(d));
+            let c = far * far - R * R;
+            if a < 1e-10 || k <= 0.0 || k * k - a * c < 0.0 {
+                continue;
+            }
+            let t = (k - (k * k - a * c).sqrt()) / a;
+            if t < 1.0 {
+                let n = (d - s * t) * (1.0 / R);
+                let rest = s * (1.0 - t);
+                s = s * t + rest - n * rest.dot(n).max(0.0);
+            }
+        }
+    }
+    v3(s.x, step.y, s.z)
+}
 impl Steps {
     fn sway(&mut self, a: f32, dt: f32) -> f32 {
         self.aside = a;
@@ -328,6 +364,24 @@ mod tests {
             (last, was) = (s.v, yaw);
         }
         assert!(s.v < 0.05);
+    }
+    #[test]
+    fn nobody_goes_through_anybody_at_any_speed() {
+        let l = [Body { who: Who::Folk(7), pos: v3(0., 0., 3.0), vel: Vec3::ZERO, r: 0.36 }, Body { who: Who::Folk(8), pos: v3(0.9, 0., 3.2), vel: Vec3::ZERO, r: 0.36 }];
+        for pace in [0.04, 0.2, 0.7, 2.5, 6.0] {
+            for side in [0.0, 0.1, 0.3, 0.6, 0.85] {
+                let mut p = v3(side, 0., 0.);
+                for _ in 0..200 {
+                    p += shoulder(Who::Man(0), p, v3(0., 0., pace), &l, true);
+                    for b in &l {
+                        assert!((b.pos - p).flat() > 0.77, "{pace} {side}: {p:?}");
+                    }
+                }
+            }
+        }
+        // out of the way one is left alone, and so is somebody who walks off
+        assert_eq!(shoulder(Who::Man(0), v3(2.0, 0., 0.), v3(0., 0., 1.0), &l, true), v3(0., 0., 1.0));
+        assert_eq!(shoulder(Who::Man(0), v3(0., 0., 2.3), v3(0., 0., -1.0), &l, true), v3(0., 0., -1.0));
     }
     #[test]
     fn whoever_pushes_against_a_wall_notices() {

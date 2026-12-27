@@ -1,5 +1,6 @@
 //! From the title page to a server and back: the pages where one logs in and chooses a server, and the heroes one keeps
 //! there.
+use wire::log::put;
 use super::*;
 use crate::play::online::{card as calling, Arrival, Online};
 use lobby::{press, BAD, GOLD, LEFT, PAPER, TOP};
@@ -91,6 +92,9 @@ pub(super) fn purse() -> Arc<Purse> {
     let p = Purse::open(data_dir().join("login.txt"), glic::home());
     if let Some(s) = glic::from_launcher(p.home()) {
         p.hand(s);
+        put("login", &format!("the launcher says that {} plays", p.tag().unwrap_or("somebody without a name".into())));
+    } else {
+        put("login", &match p.tag() { Some(t) => format!("this computer remembers {t}"), None => "nobody is logged in".into() });
     }
     Arc::new(p)
 }
@@ -134,6 +138,8 @@ impl Join {
             // what shows who one is gets old, and a new one is ready when one has chosen where to go
             let p = purse.clone();
             std::thread::spawn(move || p.access(false));
+        } else if glic::silent() {
+            j.note = "The launcher did not say who you are. Log in here once: this computer remembers you.".into();
         }
         j
     }
@@ -437,6 +443,7 @@ impl App {
     pub(super) fn arrive_at(&mut self, link: Link, w: Welcome) {
         self.stage.forget(&mut self.ui, "card.");
         self.lobby = Lobby::of(w.heroes.iter().map(|(i, t)| kept(*i, t)).collect(), w.server.clone());
+        put("server", &format!("let in to {} as {} with {} heroes. Fighting in towns: {}, in the wild: {}. GLic's word for it: {}", w.server, w.tag, w.heroes.len(), w.pvp, w.wild, w.vouched));
         if !w.vouched {
             self.lobby.note = "This server has not shown that GLic knows it. Only play here if you trust whoever runs it.".into();
         }
@@ -449,6 +456,9 @@ impl App {
         self.online = None;
         self.stage.forget(&mut self.ui, "card.");
         self.lobby = Lobby::default();
+        if !why.is_empty() {
+            put("server", &format!("back on the front page: {why}"));
+        }
         self.lobby.note = why;
     }
     fn tell_host(&mut self, m: Say) {

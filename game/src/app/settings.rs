@@ -127,7 +127,7 @@ impl Settings {
         }
         s
     }
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         let (g, p) = (self.graphics, self.picture);
         let mut out = format!(concat!(
             "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nvsync {}\nink {}\nfull {}\ninvert {}\n",

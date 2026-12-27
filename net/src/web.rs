@@ -52,7 +52,13 @@ pub fn ask(way: &str, url: &str, key: Option<&str>, body: Option<&str>) -> Resul
     if let Some(k) = key.filter(|k| !k.contains(['\r', '\n'])) {
         head.push(("Authorization", format!("Bearer {k}")));
     }
-    if u.safe { os::ask(way, &u, url, &head, body) } else { plain(way, &u, &head, body) }
+    let t = std::time::Instant::now();
+    let r = if u.safe { os::ask(way, &u, url, &head, body) } else { plain(way, &u, &head, body) };
+    // only where it went and how it went: what was said is nobody's business
+    let path = u.path.split('?').next().unwrap_or("");
+    let how = match &r { Ok(a) => a.code.to_string(), Err(e) => format!("no answer: {e}") };
+    crate::log::put("https", &format!("{way} {}{path} {how} in {} ms", u.host, t.elapsed().as_millis()));
+    r
 }
 fn plain(way: &str, u: &Url, head: &[(&str, String)], body: Option<&str>) -> Result<Reply, String> {
     let nobody = |_| format!("Nobody answers at {}:{}.", u.host, u.port);

@@ -111,6 +111,21 @@ impl Play {
                 f.play(&DIE, 1.0);
                 "out cold".into()
             }
+            "bodies" => {
+                // whoever stands nearest, and on which side of the hero
+                let (p, d) = (self.men[0].pos, Vec3::heading(self.view.yaw));
+                let f = self.folk.iter().filter(|f| f.c.active && !f.hidden()).min_by(|a, b| (a.c.pos - p).flat().total_cmp(&(b.c.pos - p).flat()));
+                f.map_or("nobody".into(), |f| format!("{} is {:.2} m away, {:.2} ahead, hero at {:.2} {:.2} speed {:.1}", f.d.name, (f.c.pos - p).flat(), (f.c.pos - p).dot(d), p.x, p.z, self.men[0].vel.flat()))
+            }
+            "charge" => {
+                // three metres in front of somebody who stands there, so far to one side
+                let p = self.men[0].pos;
+                let f = self.folk.iter().filter(|f| f.c.active && !f.hidden() && f.vel.flat() < 0.1 && (w[1] == "any" || f.d.role == w[1])).min_by(|a, b| (a.c.pos - p).flat().total_cmp(&(b.c.pos - p).flat()));
+                let Some((q, y)) = f.map(|f| (f.c.pos, f.c.yaw)) else { return "nobody".into() };
+                self.men[0].pos = q + Vec3::heading(y) * 3.0 + v3(y.cos(), 0., -y.sin()) * n(2);
+                self.view.yaw = y + PI;
+                "ready".into()
+            }
             "state" => format!("alive {} life {:.0} knocked {:?} fallen {:.1} duel {:?} open {:?} doing {:?}", self.men[0].alive, self.men[0].life, self.knocked, self.fallen, self.net.as_ref().and_then(|n| n.duel), self.open != Page::None, self.men[0].action.as_ref().map(|a| a.skill)),
             "accept" => {
                 let l = self.board();

@@ -216,6 +216,7 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
         match events.recv_timeout(next.saturating_duration_since(Instant::now())) {
             Ok(Event::Open(id, s, ip, out, trusted)) => {
                 sockets.insert(id, s);
+                desk::note("net", &format!("connection {id} from {ip}"));
                 h.open(id, ip, out, trusted);
             }
             Ok(Event::Say(id, m)) => {
@@ -229,6 +230,7 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
             }
             Ok(Event::Gone(id)) => {
                 sockets.remove(&id);
+                desk::note("net", &format!("connection {id} is over"));
                 if let Some(l) = h.close(id) {
                     log(&l);
                 }
@@ -298,7 +300,14 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
         if now < next {
             continue;
         }
-        h.tick((now - last).as_secs_f64());
+        let since = (now - last).as_secs_f64();
+        if since > 0.35 {
+            desk::note("slow", &format!("{:.0} ms between two moments", since * 1000.0));
+        }
+        h.tick(since);
+        if now.elapsed().as_millis() > 100 {
+            desk::note("slow", &format!("one moment took {} ms", now.elapsed().as_millis()));
+        }
         last = now;
         next = (next + step).max(now);
         let then = desk.tick(&mut h);
@@ -394,6 +403,8 @@ fn hand_down(mut c: std::process::Command) -> String {
     }
 }
 const AGAIN: &str = "ELDORIA_SERVER_AGAIN";
+/// So many days of logs are kept.
+const DAYS: u64 = 14;
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| matches!(a.as_str(), "-h" | "--help")) {
@@ -408,6 +419,19 @@ fn main() {
     };
     let me = std::env::current_exe().unwrap_or_default();
     let (mut c, store) = Config::read(&args).unwrap_or_else(|e| fail(e));
+    let logs = c.dir.join("logs");
+    match wire::log::begin(&logs, Some(DAYS)) {
+        Ok(()) => desk::note("server", &format!("Eldoria server {} (protocol {PROTOCOL}) on {} {}, {} at a time. All times are UTC", build(), std::env::consts::OS, std::env::consts::ARCH, std::thread::available_parallelism().map_or(1, |n| n.get()))),
+        Err(e) => eprintln!("Nothing can be written in {}: {e}", logs.display()),
+    }
+    // whatever breaks has to be found again, and nobody may be looking at the screen
+    std::panic::set_hook(Box::new(|i| {
+        eprintln!("{i}");
+        desk::note("broken", &format!("{i}\n{}", std::backtrace::Backtrace::force_capture()));
+    }));
+    for (k, v) in c.all() {
+        desk::note("setting", &format!("{k} = {}", if k == "password" { if v.is_empty() { "none" } else { "(set)" } } else { &v }));
+    }
     let mut tries = if std::env::var_os(AGAIN).is_some() { 40 } else { 1 };
     let l = loop {
         match TcpListener::bind((c.address.trim_matches(['[', ']']), c.port)) {

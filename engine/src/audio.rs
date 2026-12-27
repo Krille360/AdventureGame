@@ -69,6 +69,22 @@ impl Audio {
         }
         id
     }
+    /// Joins in where a long sound has come after so many seconds.
+    pub fn join(&self, wave: &Arc<Vec<f32>>, secs: f32) -> u32 {
+        let id = self.add(wave, 0.0, 0.0, 1.0, false);
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = m.voices.iter_mut().find(|v| v.id == id) {
+            v.at = secs * RATE as f32;
+        }
+        id
+    }
+    /// How loud something is, and from which side it comes.
+    pub fn place(&self, id: u32, g: f32, pan: f32) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(v) = m.voices.iter_mut().find(|v| v.id == id) {
+            v.gain = [g * (1.0 - pan.max(0.0) * 0.7), g * (1.0 + pan.min(0.0) * 0.7)];
+        }
+    }
     pub fn gain(&self, id: u32, g: f32) {
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(v) = m.voices.iter_mut().find(|v| v.id == id) {
