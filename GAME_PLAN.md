@@ -102,7 +102,7 @@ Världen ska på så sätt bära synliga spår av tidigare händelser och spelar
 Samtliga system ska vara sammankopplade. En monsterattack kan påverka resurstillgången, vilket kan påverka produktionen, handeln, ekonomin och städernas utveckling. Samtidigt kan spelarnas handlingar skapa nya städer, handelsvägar och ekonomiska möjligheter.
 
 ## 18. Stadsledning, nationell ekonomi och beskattning
-Varje stad, även nybildade städer, ska ha en utsedd NPC-ledare. Handel mellan städer inom samma land ska kunna etableras organiskt utan internationella handelsavtal. Varje stad ska ha en lokalt beslutad skattesats och landet en övergripande nationell skattesats. Skatt ska tas ut vid varje köp. Exakta skattesatser, beräkningsregler och hur ledare utses bestäms senare.
+Varje stad, även nybildade städer, ska ha en utsedd NPC-ledare. Handel mellan städer inom samma land ska kunna etableras organiskt utan internationella handelsavtal. Varje stad ska ha en lokalt beslutad skattesats. För städer som tillhör ett land ska även en övergripande nationell skattesats finnas. Skatt ska tas ut vid varje köp. Exakta skattesatser, beräkningsregler och hur ledare utses bestäms senare.
 
 ## 19. Internationell handel och diplomati
 Handel mellan olika länder eller kungadömen kräver ett handelsavtal. När ett nytt land uppstår ska dess NPC-ledare kunna resa fysiskt till andra länder för att förhandla med deras ledare. Avtalen ska reglera handel, överenskomna skattevillkor och en varierande giltighetstid. När avtalet löper ut ska ledarna kunna resa och förhandla på nytt. Förhandlingar kan lyckas eller misslyckas beroende på olika villkor; ett nytt avtal kan få andra skattesatser och annan giltighetstid. Om inget nytt avtal nås upphör handeln mellan länderna. Exakta förhandlingsvillkor återstår att utforma.
@@ -119,9 +119,16 @@ Spelaren ska kunna anlita Carpenter-NPC:er mot betalning för att bygga ett hus 
 ## 23. Sammankoppling av byggande, politik och ekonomi
 Spelarbyggda hus kan ge upphov till nya bosättningar, vilka växer genom NPC-arbete, handel och lokal ekonomi. Stadsledning och nationell beskattning kopplar samman bosättningarna med ländernas ekonomi. Internationella avtal styr handeln över landsgränser, medan diplomatiska konflikter och krig kan förändra vilka länder städer tillhör. Byggande, produktion, handel och politik ska därmed vara delar av samma levande världssystem.
 
+## 24. Självständiga städer och direkt handel
+En ny stad som växer fram i vildmarken helt utanför befintliga länders gränser ska börja som en självständig stad med egen NPC-ledare, lokal ekonomi och utan tillhörighet till något kungadöme. Om ytterligare självständiga städer etableras i närheten ska deras ledare kunna kommunicera direkt, upprätta och underhålla handelsförbindelser utan att något annat land behöver vara involverat. Handelsmän ska transportera faktiska varor mellan städerna enligt samma fysiska handelssystem som i resten av världen.
+
+## 25. Organisk bildning och expansion av nya länder
+Med tiden ska självständiga städer kunna gå samman eller en stad kunna införliva en annan. Därigenom kan ett nytt, mindre land bildas med flera städer. Landet ska kunna fortsätta växa när fler självständiga städer införlivas och därefter omfattas av de befintliga systemen för nationell beskattning, inrikeshandel, internationella handelsavtal, diplomati och territoriella förändringar.
+Exakta villkor för sammanslagning och införlivande, val av nationell ledare och hur nya landsgränser fastställs återstår att utforma. Spelarbyggda bosättningar ska på så sätt kunna bli ursprunget till helt nya länder utan att dessa behöver vara förutbestämda.
+
 ---
 
 ## Slutlig vision
 **Spelvärlden ska inte bara se levande ut – den ska faktiskt leva.**
-Varje NPC ska ha ett syfte, varje resurs ska ha ett ursprung, varje handelsvara ska ha en produktionskedja och varje stad ska kunna utvecklas organiskt.
+Varje NPC ska ha ett syfte, varje resurs ska ha ett ursprung, varje handelsvara ska ha en produktionskedja och varje stad ska kunna utvecklas organiskt och helt nya länder ska kunna växa fram ur självständiga bosättningar.
 Spelarna ska vara en del av världen och kunna påverka dess historia, utan att världen är beroende av dem för att fungera. Målet är ett självständigt, dynamiskt och föränderligt samhälle där händelser uppstår naturligt genom samspelet mellan världens olika system.
