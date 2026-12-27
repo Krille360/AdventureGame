@@ -206,6 +206,10 @@ Ljusa hudtoner ska kunna förbli naturligt ljusa utan att högdagrar klipper ell
 De manliga karaktärsmodellernas magmuskler ska få tydligare tredimensionell form och naturligt djup, i stället för att huvudsakligen framstå som ritade streck. Muskeldefinitionen ska följa vald muskulatur enligt avsnitt 27 och reagera trovärdigt på belysning.
 Både manliga och kvinnliga karaktärsmodeller ska ha en anatomiskt trovärdig navel med synlig fördjupning, form och naturlig skuggning, inte enbart en prick på hudytan. Kontrollera resultatet i Character Designer och i spelvärlden vid olika hudtoner, kroppstyper och ljusförhållanden. Utvärdera geometri och normalmaps eller motsvarande materialteknik; exakt metod väljs med hänsyn till visuell kvalitet och prestanda.
 
+## 42. Tydligare näsform och ansiktsdjup
+Näsan på både manliga och kvinnliga karaktärsmodeller ska ha tydligare tredimensionell form, särskilt när ansiktet betraktas rakt framifrån. Näsrygg, nästipp och näsvingar ska framträda genom naturliga konturer, volym och skuggning utan att näsan behöver göras överdrivet stor eller markeras med ritade streck. Bevara individuella ansiktsdrag och respektive folks visuella identitet.
+Undersök modellgeometri, normaler, hudmaterial och ljussättning i samband med avsnitt 40 och 41. Kontrollera resultatet framifrån, i profil och från sneda vinklar, med olika hudtoner och ljusförhållanden i Character Designer och spelvärlden. Exakt teknisk lösning beslutas efter felsökning.
+
 ---
 
 ## Slutlig vision
