@@ -65,8 +65,15 @@ Grundmodeller och topologi, därefter riggning och deformation, ansikts- och kro
 
 ## 12. Passform, vapen och musknappar
 
-- Kontrollera alla sju spelbara folk på båda kroppstyperna och vid olika kroppslängder. Granska hudens konturer och färg i närbild. Kontrollera att täckande plagg följer en slät kroppsyta och att övergången till synlig hud saknar hål.
+- Kontrollera alla sex spelbara folk och gobliner i testläget på båda kroppstyperna och vid olika kroppslängder. Granska hudens konturer och färg i närbild. Kontrollera att täckande plagg följer en slät kroppsyta och att övergången till synlig hud saknar hål.
 - Visa kvinnospecifika, mansspecifika och gemensamma snitt för överdelar, underdelar och skor. Gruppera frisyrerna på samma sätt. Skägg hör till män. Bevara sparade nummer när nya alternativ läggs till.
 - Testa lång mantel med vida ärmar, långt hår, halsduk, kjol och vapen vid gång, löpning, vändningar och vindbyar. Kontrollera även att byxor sitter innanför stövelskaften.
 - Fäst baljor i bältet och låt ryggremmar följa bröstkorgen. Händer, kollisionsvolymer och ritade vapen ska använda samma fästpunkter. Heavy Knight bär sköld och ett svärd som är ungefär 26 procent längre än en lika lång Swordsman har. Smeden behåller hammaren.
 - Vänster och höger musknapp är som standard primär och sekundär utrustningshandling för varje klass. Gåvor och inlärda färdigheter använder andra platser. Jägaren har båge och kniv från början. Triple Shot kan fortfarande vara en startgåva eller läras in senare. Den får aldrig ersätta kniven.
+
+## 13. Öron, sömnad och karaktärsmeny
+
+- Välj folk och hudton först, därefter ansikte och hår, klass och sist klädsel. Behåll tidigare hudtoner när en figur läses in. Låt spelaren ta av och på varje underplagg separat.
+- Kontrollera både öronstorlek och öronlängd för människor, alver, orcher, dvärgar, demoner och alla varianter av beastfolk. Granska även gobliner. Öronen ska sitta kvar vid tinningen eller uppe på huvudet när huvudets bredd och höjd ändras.
+- [Blenderbiblioteken](art/README.md) innehåller öron och plagg. Spelet använder öronens geometri direkt. För kläder används Blenderformernas relief, fållar och färgvikter tillsammans med spelets befintliga grundsnitt och tygsimulering. Fullständig ersättning av grundsnitten återstår.
+- Prova även uniformerna på stadsbor, vakter, rövare och humanoida demoner i grottor. Granska hur plaggen möter hår, svans, vingar, vapenremmar och mantel i rörelse.

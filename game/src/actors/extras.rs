@@ -21,7 +21,7 @@ pub(super) fn on(b: &Body, yaw: f32, up: f32, out: f32) -> (Vec3, Vec3) {
     (c + d * r - v3(0., b.at.head, 0.), d)
 }
 // Shared by the ear mesh and the opening in the hair. In head-bone space.
-pub(super) fn ear_base(b: &Body, kin: u8, sign: f32) -> (Vec3, Vec3, f32, f32, f32) {
+pub(crate) fn ear_base(b: &Body, kin: u8, sign: f32) -> (Vec3, Vec3, f32, f32, f32) {
     let (side, tall, wide, round) = [
         (0.62, 0.105, 0.052, 0.0), (0.60, 0.120, 0.055, 0.0),
         (0.66, 0.135, 0.060, 0.0), (0.34, 0.240, 0.038, 0.6),
@@ -29,7 +29,7 @@ pub(super) fn ear_base(b: &Body, kin: u8, sign: f32) -> (Vec3, Vec3, f32, f32, f
     ][kin.clamp(1, 6) as usize - 1];
     let (root, d) = on(b, sign * 1.25, 1.35 - side * 0.8, 0.);
     (root - d * (0.003 * b.big), v3(d.x * 0.8, 1.2, -0.05).norm(),
-     tall * b.big, wide * b.big, round)
+     tall * b.ear_scale(true).y, wide * b.ear_scale(true).x, round)
 }
 fn ring(b: &mut Builder, c: Vec3, r: [f32; 2], h: f32, thick: f32, col: Rgb, m: u8) {
     let n = 28;
@@ -44,52 +44,6 @@ fn ring(b: &mut Builder, c: Vec3, r: [f32; 2], h: f32, thick: f32, col: Rgb, m: 
         }
     }
 }
-/// A continuous shell. The rolled edge and the hollow inside share a surface,
-/// so no seam shows between the lining and the fur when seen from the side.
-fn animal_ear(h: &mut Builder, b: &Body, kin: u8, side: f32, fur: Rgb) {
-    let (root, up, tall, wide, round) = ear_base(b, kin, side);
-    let across = v3(up.y, -up.x, 0.).norm();
-    let forward = across.cross(up).norm();
-    const N: u32 = 32;
-    const ROWS: u32 = 22;
-    let surface = |t: f32, angle: f32| {
-        let (sin, cos) = angle.sin_cos();
-        let width = if round > 0.5 {
-            (1.0 - t.powi(3)).max(0.0).sqrt()
-        } else {
-            (1.0 - t).powf(0.72) * (1.0 + 0.44 * t)
-        };
-        let centre = root + up * (tall * t - 0.009)
-            + across * (side * wide * t * t * 0.14)
-            - forward * (tall * 0.14 * t * t);
-        let hollow = ease(0.09, 0.43, t) * ease(0.96, 0.68, t) * sin.max(0.).powi(5);
-        let depth = 0.43 * sin - 0.38 * hollow;
-        centre + (across * cos + forward * depth) * (width * wide)
-    };
-    h.next();
-    let start = h.verts.len() as u32;
-    for row in 0..ROWS {
-        let t = row as f32 / ROWS as f32;
-        for j in 0..N {
-            let a = TAU * j as f32 / N as f32;
-            let p = surface(t, a);
-            let normal = (surface(t+0.001,a)-surface(t-0.001,a)).cross(surface(t,a+0.001)-surface(t,a-0.001)).norm();
-            let inner = ease(0.50, 0.84, a.sin()) * ease(0.13,0.31,t) * ease(0.91,0.69,t);
-            let col = fur.lit(1.0 - 0.43*ease(0.66,1.,t))
-                .mix(hex(0xf1ad99), inner * (0.47 + 0.36*t));
-            h.verts.push(vert(p, normal, col, mat::CLOTH, h.part));
-            let i = start + row*N + j;
-            let next = start + row*N + (j+1)%N;
-            if row+1 < ROWS {
-                h.idx.extend([i, i+N, next+N, i, next+N, next]);
-            } else {
-                h.idx.extend([i,start+N*ROWS,next]);
-            }
-        }
-    }
-    h.verts.push(vert(surface(1.,0.),up,fur.lit(0.55),mat::CLOTH,h.part));
-}
-
 pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
     let e = l.extra;
     let mut out = Vec::new();
@@ -116,12 +70,6 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
                 a += dir * (len * 0.5);
             }
             h.next().tube(&line, 14, mat::PLAIN);
-        }
-    }
-    if (1..=6).contains(&e.kin) {
-        any = true;
-        for s in [-1.0f32, 1.0] {
-            animal_ear(&mut h, b, e.kin, s, fur);
         }
     }
     if e.crown {
@@ -213,12 +161,16 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
             // the brim waves, the crown has dents
             let wave = if (1..4).contains(&j) { 0.013 * (a * 2.0 + 0.8).sin() + 0.006 * (a * 3.0).cos() } else { 0.0 };
             let q = q * if j > 5 { 1.0 + 0.05 * (a * 3.0 + j as f32).sin() } else { 1.0 };
-            tilt(v3(a.sin() * q, y + wave, a.cos() * q + z))
+            let stitch = super::tailor::HAT.sample(a.sin().atan2(a.cos()).abs()/PI,j as f32/(prof.len()-1) as f32);
+            let q = q + stitch.relief;
+            tilt(v3(a.sin() * q, y + wave + stitch.hem, a.cos() * q + z))
         };
         h.next();
         for j in 0..prof.len() - 1 {
             for i in 0..n {
-                h.quad([pt(j, i), pt(j, i + 1), pt(j + 1, i + 1), pt(j + 1, i)], cloth, mat::CLOTH);
+                let u = (2.*(i as f32+0.5)/n as f32-1.).abs();
+                let fabric = super::tailor::HAT.sample(u,j as f32/(prof.len()-1) as f32).dye(cloth,0.8);
+                h.quad([pt(j, i), pt(j, i + 1), pt(j + 1, i + 1), pt(j + 1, i)], fabric, mat::CLOTH);
             }
         }
         for i in 0..n {

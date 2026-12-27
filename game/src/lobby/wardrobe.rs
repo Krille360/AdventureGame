@@ -20,7 +20,7 @@ const BASE_STYLES: [&[&str]; 3] = [
     &["Classic briefs", "Lace thong", "Satin bikini", "G-string", "Boyshorts", "High-waist lace", "Jade lace", "Midnight lace", "Onyx sheer briefs", "Rose sheer briefs", "Lagoon sheer briefs"],
 ];
 const PAGE: usize = 6;
-const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (JACKET, "Jackets"), (BOTTOM, "Bottoms"), (LEG, "Legwear"), (SHOE, "Shoes"), (UNDER, "Underwear"), (CAPE, "Capes"), (SCARF, "Scarves"), (DYE, "Fit")];
+const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (JACKET, "Jackets"), (BOTTOM, "Bottoms"), (LEG, "Legwear"), (SHOE, "Shoes"), (UNDER, "Underwear"), (CAPE, "Capes"), (SCARF, "Scarves"), (DYE, "Fit & wind")];
 const EMPTY: [u8; 4] = [BASE, BASE, 0, 5];
 
 pub(super) fn base_layer(underwear: bool) -> Wear {
@@ -32,6 +32,7 @@ pub(super) struct Browser {
     kind: u8,
     class: u8,
     fit: u8,
+    filters: bool,
     page: usize,
     motion: u8,
     breeze: u8,
@@ -288,33 +289,47 @@ fn try_on(look: &mut Look, cls: usize, item: Item) {
 }
 
 impl Maker {
-    pub(super) fn clothes(&mut self, ui: &mut Ui, stage: &mut Stage, x: f32, y: &mut f32, w: f32) {
-        let female = self.look.build.female;
-        let b = &mut self.closet;
-        if !female && b.kind == LEG {
-            b.kind = ALL;
-            b.page = 0;
+    pub(super) fn rack(&mut self, ui:&mut Ui, x:f32, y:&mut f32,w:f32) {
+        let female=self.look.build.female;
+        let b=&mut self.closet;
+        if !female && b.kind==LEG { b.kind=ALL; b.page=0; }
+        let labels=TYPES.iter().filter(|(k,_)| female || *k!=LEG);
+        let pitch=(w+4.)/4.;
+        for (i,&(kind,label)) in labels.enumerate() {
+            let q=rect(x+(i%4) as f32*pitch,*y+10.+(i/4) as f32*34.,pitch-4.,30.);
+            let active=b.kind==kind;
+            let over=ui.over(q);
+            ui.panel(q,3.,tint(if active {0x302f53} else if over {0xfff4d8} else {PAPER2},1.));
+            ui.text(q.x+q.w*0.5,q.y+20.,BOLD,13.,Align::Mid,tint(if active {GOLD}else{INK},1.),label);
+            if ui.pressed(q) {
+                b.kind=kind; b.page=0; b.variants=None; b.fit=0;
+                self.roll=0.; self.mix=None;
+            }
         }
-        let types: Vec<_> = TYPES.iter().copied().filter(|(k, _)| female || *k != LEG).collect();
-        if let Some(v) = seg(ui, x, y, w, &types, b.kind) {
-            b.kind = v;
-            b.variants = None;
-            b.page = 0;
-            self.roll = 0.;
-            self.mix = None;
+        *y+=116.;
+        ui.fill(rect(x,*y,w,1.),tint(INK,0.18));
+    }
+    pub(super) fn clothes(&mut self, ui:&mut Ui,stage:&mut Stage,x:f32,y:&mut f32,w:f32) {
+        let female=self.look.build.female;
+        let b=&mut self.closet;
+        if b.kind==DYE {
+            title(ui,x,y,"Movement");
+            if let Some(v)=seg(ui,x,y,w,&[(0,"Stand"),(1,"Walk"),(2,"Run")],b.motion) {b.motion=v;}
+            title(ui,x,y,"Wind");
+            if let Some(v)=seg(ui,x,y,w,&[(1,"Still"),(0,"Breeze"),(2,"Wind"),(3,"Storm")],b.breeze) {b.breeze=v;}
         }
-        *y += 8.;
-        if let Some(v) = seg(ui, x, y, w, &[(0, "Stand"), (1, "Walk"), (2, "Run")], b.motion) {
-            b.motion = v;
-        }
-        if text_button(ui,rect(x+w-146.,*y-40.,146.,34.),"Remove outfit",false,1.) {
-            let old = self.look.wear;
-            self.look.wear = Wear { lingerie:old.lingerie, briefs:old.briefs, ..base_layer(old.bra) };
+        if b.kind!=UNDER && text_button(ui,rect(x+w-129.,*y,129.,32.),"Remove outfit",false,1.) {
+            let old=self.look.wear;
+            self.look.wear=Wear {lingerie:old.lingerie,briefs:old.briefs,..base_layer(old.bra)};
             self.look.extra.helm=false;
+            b.variants=None;
         }
-        *y += 6.;
-        if let Some(v) = seg(ui, x, y, w, &[(1, "Still"), (0, "Breeze"), (2, "Wind"), (3, "Storm")], b.breeze) {
-            b.breeze = v;
+        if b.kind!=UNDER {
+            if matches!(b.kind,ALL|SET|TOP|BOTTOM|LEG|SHOE) && text_button(ui,rect(x,*y,149.,32.),
+                if b.filters {"Hide class styles"} else if b.class>0 {"Class filter on"} else {"Filter by class"},false,1.) {
+                b.filters=!b.filters;
+            }
+            *y+=36.;
         }
         if b.kind == DYE {
             self.tailoring(ui, x, y, w);
@@ -338,7 +353,7 @@ impl Maker {
             }
             catalogue(female, UNDER + b.layer, 0, CLASSES[self.cls].id)
         } else {
-            if !matches!(b.kind, CAPE | SCARF | JACKET) {
+            if b.filters && !matches!(b.kind, CAPE | SCARF | JACKET) {
                 title(ui, x, y, "Class style");
                 let mut filters = vec![(0, "Any")];
                 filters.extend(SETS.iter().enumerate().map(|(i, s)| (i as u8 + 1, class(s.id).name)));
@@ -387,6 +402,12 @@ impl Maker {
             *y += fabrics.len().div_ceil(5) as f32 * (size + 4.) + 6.;
         } else {
             b.variants = None;
+        }
+        if items.is_empty() {
+            note(ui,x,y,w,"No matches. Choose All cuts or clear the class filter.");
+            if text_button(ui,rect(x,*y,w,36.),"Clear filters",true,1.) { b.fit=0; b.class=0; b.page=0; }
+            *y+=44.;
+            return;
         }
         let pages = items.len().div_ceil(PAGE).max(1);
         b.page = b.page.min(pages - 1);

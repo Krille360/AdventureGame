@@ -1,6 +1,7 @@
 //! The wardrobe. Every garment is cut from the body's own shape; skirts and capes hang freely.
 
 use super::body::*;
+use super::tailor;
 use super::person::{Look, Wear, BASE};
 use super::cloth::*;
 use super::figure::*;
@@ -227,6 +228,7 @@ pub fn dress_only(b: &Body, l: &Look) -> Vec<Garment> {
 pub fn dress(b: &Body, l: &Look) -> Dressed {
     let mut d: Vec<Drape> = Vec::new();
     let wear = make(b, l, &mut |f| d.push(f()));
+    for piece in &mut d { piece.design(tailor::Pattern::hanging(l,piece.kind)); }
     if let Some(r) = tail_gap(l) {
         for piece in &mut d { if piece.kind == Kind::Skirt { piece.tail_opening(r); } }
     }
@@ -295,7 +297,7 @@ fn tail_gap(l: &Look) -> Option<f32> {
         _ if l.build.race == Race::Demon => Some(0.022), _ => None,
     }
 }
-fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
+pub(super) fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
     let (main, second, wear) = (look.main, look.second, look.wear);
     let o = match (wear.chosen, wear.own) {
         (true, 1) => Outfit::Regalia,
@@ -305,8 +307,11 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
     let mut w = Vec::new();
     let (top, bottom) = wear.base_layers();
     foundation(b, top, bottom, wear.lingerie, &mut w);
-    w.extend(whole(b, o, main, second, &wear, hang));
+    let mut set = whole(b, o, main, second, &wear, hang);
+    if o != Outfit::Own { tailor::Pattern::suit(o).set(&mut set); }
+    w.extend(set);
     if wear.jacket > 0 && wear.own == 2 {
+        let start = w.len();
         let jacket = wear.jacket_colour.unwrap_or(wear.accent);
         let hem = match wear.jacket {1 => b.low().min(0.28), 2 => 0.112, _ => 0.064};
         let neck = b.at.neck;
@@ -315,7 +320,8 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
         let edge = move |s:&Spot| from(s,hem).max(s.p.y-neck-0.007).max(s.arm-sleeve).max(open(s));
         w.push(garment(jacket,0.020,edge).snug(0.032));
         w.push(garment(main.lit(1.18),0.0225,move |s| edge(s).max(-edge(s)-0.011)).snug(0.032).trim());
-        if wear.jacket == 3 { hang(&|| open_skirt(b,hem+0.006,0.57,0.095,0.012,jacket,Some(main),22,104,0.62)); }
+        tailor::JACKET.item(wear.jacket).set(&mut w[start..]);
+        if wear.jacket == 3 { hang(&|| open_skirt(b,hem+0.006,0.57,0.095,0.012,jacket,Some(main),22,104,0.62).cut_from(tailor::JACKET.item(wear.jacket))); }
     }
     if let Some(radius) = tail_gap(look) {
         for piece in &mut w {
@@ -332,7 +338,9 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
             pauldrons(b, hex(metal), hex(edge), &mut w);
         }
         if let Some(c) = wear.scarf {
+            let start = w.len();
             scarf(b, c, &mut w);
+            tailor::SCARF.item(wear.scarf_cut).set(&mut w[start..]);
             hang(&|| scarf_end(b, c, wear.scarf_cut));
         }
     }
@@ -436,6 +444,8 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
         let x = if bra == 3 { m.x } else if bra == 2 { 0.107 } else { 0.086 };
         w.push(garment(c, 0.0030, move |s| band(s.p.x, x, width).max(-neckline(s) - 0.008).max(s.hole)).snug(0.008).trim());
     }
+    tailor::BRA.item(bra).set(w);
+    let start = w.len();
     if bottom {
         let (c, piping) = palette(brief);
         let rise = match brief { 2 | 3 => 0.016, 5 => 0.115, _ if !b.b.female => 0.060, _ => 0.038 };
@@ -469,6 +479,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
             band(waist(s), -0.006, 0.0035).min(trim).max(waist(s)).max(leg(s))
         }).snug(0.009).trim());
     }
+    tailor::BRIEF.item(brief).set(&mut w[start..]);
 }
 
 /// Transfer only the fine surface details that stretch fabric would follow.
@@ -806,7 +817,8 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
         Outfit::Own => {
             let transfer = if wear.bra { 0.18 } else { 1.0 };
             if wear.top != BASE {
-                own_top(b, main, wear, show, hang, &mut w);
+                own_top(b, main, wear, show, &mut |make| hang(&|| make().cut_from(tailor::TOP.item(wear.top))), &mut w);
+                tailor::TOP.item(wear.top).set(&mut w);
                 if matches!(wear.top, 4 | 11 | 18 | 20 | 21 | 24 | 27..=29) {
                     fitted(&mut w, 0.80 * transfer);
                 }
@@ -1531,6 +1543,8 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
             } else { belt(y + 0.010, w, LEATHER.lit(0.7), b); }
         }
     }
+    tailor::BOTTOM.item(wear.bottom).set(&mut w[first..]);
+    let first = w.len();
     let leg = wear.leg;
     if f && wear.bottom != 11 {
         match wear.legs {
@@ -1568,6 +1582,8 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
             _ => {}
         }
     }
+    tailor::LEGS.item(wear.legs).set(&mut w[first..]);
+    let first = w.len();
     let c = wear.shoe;
     match wear.shoes {
         8..=13 => {
@@ -1623,6 +1639,7 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
         }
         _ => {}
     }
+    tailor::SHOE.item(wear.shoes).set(&mut w[first..]);
 }
 fn heel(b: &Body, c: Rgb, w: &mut Vec<Garment>) {
     let x = b.foot_x();

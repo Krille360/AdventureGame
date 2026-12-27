@@ -171,6 +171,7 @@ impl Cover {
 }
 /// A skirt, a cape or a scarf: columns of points hanging from a line on the body.
 pub struct Drape {
+    pattern: Option<super::tailor::Pattern>,
     cols: usize,
     rows: usize,
     closed: bool,
@@ -233,14 +234,32 @@ impl Drape {
         let across = if c.closed { c.cols } else { c.cols - 1 };
         let rest: Vec<Vec3> = (0..c.rows).flat_map(|r| (0..c.cols).map(move |q| (q, r))).map(|(q, r)| f(q as f32 / across as f32, r as f32 / (c.rows - 1) as f32)).collect();
         // front, back and hem, with a finer weave than the threads
-        let mut d = Drape { cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: None, idx: Vec::new(), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: c.part };
+        let mut d = Drape { pattern: None, cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: None, idx: Vec::new(), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: c.part };
         d.idx = d.indices();
         d.weave();
         d
     }
+    #[cfg(test)]
+    pub(super) fn template(&self) -> (&[Vec3],usize,bool) { (&self.rest,self.cols,self.closed) }
+    pub(super) fn cut_from(mut self, pattern: super::tailor::Pattern) -> Self {
+        self.pattern = Some(pattern);
+        self
+    }
+    pub(super) fn design(&mut self, default: super::tailor::Pattern) {
+        let pattern = *self.pattern.get_or_insert(default);
+        let across = if self.closed {self.cols} else {self.cols-1};
+        for (i,p) in self.rest.iter_mut().enumerate().skip(self.cols) {
+            let u = (2.*(i%self.cols) as f32/across as f32-1.).abs();
+            let v = 1.-(i/self.cols) as f32/(self.rows-1) as f32;
+            p.y += pattern.sample(u,v).hem;
+        }
+        self.p.copy_from_slice(&self.rest);
+        self.old.copy_from_slice(&self.rest);
+        self.weave();
+    }
     /// Another one of the same cut, for somebody else.
     pub fn twin(&self) -> Drape {
-        Drape { cols: self.cols, rows: self.rows, closed: self.closed, pins: self.pins.clone(), rest: self.rest.clone(), bone: self.bone, p: self.rest.clone(), old: self.rest.clone(), stiff: self.stiff, kind: self.kind, mesh: None, idx: self.idx.clone(), verts: self.verts.clone(), colour: self.colour, trim: self.trim, pleats: self.pleats, check: self.check, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: self.part }
+        Drape { pattern: self.pattern, cols: self.cols, rows: self.rows, closed: self.closed, pins: self.pins.clone(), rest: self.rest.clone(), bone: self.bone, p: self.rest.clone(), old: self.rest.clone(), stiff: self.stiff, kind: self.kind, mesh: None, idx: self.idx.clone(), verts: self.verts.clone(), colour: self.colour, trim: self.trim, pleats: self.pleats, check: self.check, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: self.part }
     }
     /// Far away nobody sees cloth move, so it is not woven anew for every picture.
     pub fn hang(&mut self) {
@@ -653,7 +672,14 @@ impl Drape {
                         None => col,
                     }
                     .lit(deep);
-                    let mut outer = vert(g[r * w + c], n, col, mat::CLOTH, part);
+                    let mut point = g[r*w+c];
+                    let col = if let Some(pattern) = self.pattern {
+                        let across = if self.closed {w} else {w-1};
+                        let stitch = pattern.sample((2.*c as f32/across as f32-1.).abs(),1.-r as f32/(h-1) as f32);
+                        point += n*stitch.relief;
+                        stitch.dye(col, if trim {0.26}else{0.95})
+                    } else {col};
+                    let mut outer = vert(point, n, col, mat::CLOTH, part);
                     if !trim && self.trim.is_some() && self.kind != Kind::Scarf {
                         // Distance to the hem and centre fold in panel space. Mirroring
                         // about the centre avoids a UV discontinuity on closed skirts.
@@ -663,7 +689,7 @@ impl Drape {
                         outer.at = on(u*16., drop*16., if self.closed { 32. } else { 64. });
                     }
                     front.push(outer);
-                    back.push(vert(g[r * w + c] - n * 0.005, -n, col.lit(0.80), mat::CLOTH, part));
+                    back.push(vert(point - n * 0.005, -n, col.lit(0.80), mat::CLOTH, part));
                 }
             }
         }

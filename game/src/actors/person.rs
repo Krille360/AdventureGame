@@ -283,6 +283,7 @@ impl Look {
     /// With the face everybody has.
     fn faceless(mut self) -> Look {
         let (b, d) = (&mut self.build, Build::default());
+        b.ear_length = d.ear_length;
         (b.jaw, b.cheeks, b.nose, b.nose_y, b.ears) = (d.jaw, d.cheeks, d.nose, d.nose_y, d.ears);
         (b.chin, b.point, b.width, b.gap, b.eye_y, b.mouth_y) = (d.chin, d.point, d.width, d.gap, d.eye_y, d.mouth_y);
         self
@@ -335,6 +336,7 @@ impl Draft {
             return None;
         }
         let mut model = sculpt(&body, &skin, &d, &pieces, how.hands);
+        super::ears::add(&mut model, &body, &look, skin.warm);
         super::finery::sew(&mut model, &body, &look, fine);
         // under a skirt the legs are a finger slimmer than they look, so that no step brings skin through the cloth
         let hip = body.at.hip.y;
@@ -383,12 +385,13 @@ impl Draft {
         // Nose paint rides on the original UVs as the vertices move.
         let race = sample.build.race;
         let extra = Extra { kin: sample.extra.kin, wings: sample.extra.wings, horns: sample.extra.horns, ..Default::default() };
-        let asked = Look { build: Build { female: sample.build.female, race,
+        let asked = Look { build: Build { female: sample.build.female, race, ears: sample.build.ears, ear_length: sample.build.ear_length,
             ribcage: sample.build.ribcage, waist: shape[1], hips: sample.build.hips,
             thigh_width: sample.build.thigh_width, calf_width: sample.build.calf_width, ..Default::default() }, extra, tall: sample.tall, style: sample.style, eyes: 0.09, brows: 0.35, mouth: 0.64, lips: 0.35 + 0.45 * shape[4], ..Default::default() };
         let look = asked.whole();
         let body = Body::new(look.build);
         let mut model = super::scout::load(data, &body, shape, tunic, belt)?;
+        if extra.kin > 0 { super::ears::add(&mut model, &body, &look, look.skin); }
         let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, 1.0, extra.horns, extra.kin, look.fringe);
         let low = model.thin(0.027);
         Ok(Self { asked, look, model, medium: None, low, hurry: false, strands: chains.points, drapes: Vec::new() })

@@ -107,6 +107,7 @@ fn from_navel(q: Vec3) -> [f32; 2] {
 
 /// One layer of clothing: how far out from the body, and where it ends.
 pub struct Garment {
+    pub(super) pattern: Option<super::tailor::Pattern>,
     pub colour: Rgb,
     pub mat: u8,
     /// Thickness of the cloth beyond the body.
@@ -123,7 +124,7 @@ pub struct Garment {
     pub detail: f32,
 }
 pub fn garment(colour: Rgb, out: f32, edge: impl Fn(&Spot) -> f32 + Send + Sync + 'static) -> Garment {
-    Garment { colour, mat: mat::CLOTH, out: Box::new(move |_| out), edge: Box::new(edge), snug: 0.022, relief: 0.0, extra: None, trim: false, detail: 1.0 }
+    Garment { pattern: None, colour, mat: mat::CLOTH, out: Box::new(move |_| out), edge: Box::new(edge), snug: 0.022, relief: 0.0, extra: None, trim: false, detail: 1.0 }
 }
 impl Garment {
     pub fn loose(mut self, f: impl Fn(&Spot) -> f32 + Send + Sync + 'static) -> Self {
@@ -218,7 +219,7 @@ fn skin_piece(b: &Body, piece: usize, p: Vec3, covered: bool) -> f32 {
         _ => b.skin(p, 0.0).max(l - 0.008 + b.to_arm(p).y),
     }
 }
-fn cloth_piece(b: &Body, g: &Garment, p: Vec3) -> f32 {
+pub(super) fn cloth_piece(b: &Body, g: &Garment, p: Vec3) -> f32 {
     let s = b.spot(p);
     let e = (g.edge)(&s);
     if e > 0.12 && g.extra.is_none() {
@@ -393,6 +394,18 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
     other.idx.chunks_mut(3).for_each(|t| t.swap(1, 2));
     m.add(&other, hands, |p, n| vert_(p, n, tint(p, n), skin_mat, 1, NO_FACE));
     for (i, (g, s)) in wear.iter().zip(ws).enumerate() {
+        let (lo,hi) = s.pos.iter().fold((f32::MAX,f32::MIN),|(lo,hi),p|(lo.min(p.y),hi.max(p.y)));
+        let fit = |p:Vec3,n:Vec3,c:Rgb| {
+            let Some(pattern) = g.pattern else { return (p,c) };
+            let stitch = pattern.fitted(b,p,lo,hi);
+            let weight = if g.trim {0.24} else if matches!(g.mat,mat::NET|mat::SHEER) {0.32} else {0.79};
+            let mut point = p + n * (stitch.relief * if g.trim {0.96}else{0.62});
+            // Only the hanging panels can extend the whole scallop.
+            if !g.trim && p.y>b.at.hip.y+0.04 && hi-lo>0.14 {
+                point.y += stitch.hem*0.15;
+            }
+            (point,stitch.dye(c,weight))
+        };
         if matches!(g.mat, mat::NET | mat::SHEER) {
             // the skin itself, with threads drawn on it
             let k = |v: u8| ((v as f32 / 255.0).sqrt() * 15.0).round();
@@ -401,7 +414,8 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
             m.add(s, hands, |p, n| {
                 let q = b.to_leg(v3(p.x.abs(), p.y, p.z));
                 // counted from the front to the back on both sides
-                vert_(p, n, tint(p, n), g.mat, 1, [x0 + q.x.atan2(q.z) / PI * 26.0, y0 - q.y.min(0.5) * 91.0])
+                let (p,c) = fit(p,n,tint(p,n));
+                vert_(p, n, c, g.mat, 1, [x0 + q.x.atan2(q.z) / PI * 26.0, y0 - q.y.min(0.5) * 91.0])
             });
             // where the two counts meet at the back, one corner of each such face goes on counting past the end
             let mut past: std::collections::HashMap<u32, u32> = Default::default();
@@ -423,7 +437,14 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
             }
             continue;
         }
-        m.add(s, hands, |p, n| vert_(p, n, if g.trim || g.mat == mat::GLOW { g.colour } else { let o = b.skin(p + n * 0.034, 0.012) / 0.034; g.colour.lit(1.0 - 0.38 * (0.92 - o).clamp(0.0, 0.8)) }, g.mat, 10 + ((i * 23) % 110) as u8, if g.mat == mat::WOUND { let s = b.spot(p); [if s.hole > 0.0 { s.arm / 0.022 + p.z * 5.0 } else { (s.y + 0.17 * p.x + 0.010 * (p.x * 26.0).sin()) / 0.030 }, 0.0] } else if g.mat == mat::KNIT { let s = b.spot(p); [if s.hole > 0.0 { p.z * 90.0 } else { s.round * 13.0 }, 0.0] } else { NO_FACE }));
+        m.add(s, hands, |p, n| {
+            let colour = if g.trim || g.mat == mat::GLOW { g.colour } else {
+                let o = b.skin(p + n * 0.034, 0.012) / 0.034;
+                g.colour.lit(1.0 - 0.38 * (0.92 - o).clamp(0.0, 0.8))
+            };
+            let (p,c) = fit(p,n,colour);
+            vert_(p, n, c, g.mat, 10 + ((i * 23) % 110) as u8, if g.mat == mat::WOUND { let s = b.spot(p); [if s.hole > 0.0 { s.arm / 0.022 + p.z * 5.0 } else { (s.y + 0.17 * p.x + 0.010 * (p.x * 26.0).sin()) / 0.030 }, 0.0] } else if g.mat == mat::KNIT { let s = b.spot(p); [if s.hole > 0.0 { p.z * 90.0 } else { s.round * 13.0 }, 0.0] } else { NO_FACE })
+        });
     }
     m
 }

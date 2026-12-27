@@ -426,7 +426,7 @@ pub fn look_text(l: &Look) -> String {
     o += &format!("bust {} {} {} {}\n", b.bust_width, b.projection, b.spacing, b.drape);
     o += &format!("shape {} {} {} {} {} {} {} {}\n", b.chin, b.point, b.width, b.head, b.gap, b.eye_y, b.mouth_y, b.wide);
     o += &format!("face {} {} {} {} {} {}\n", l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall);
-    o += &format!("features {} {}\n", b.nose_y, l.fringe);
+    o += &format!("features {} {} {}\n", b.nose_y, l.fringe, b.ear_length);
     let e = &l.extra;
     o += &format!("extra {} {} {} {} {}\n", e.kin, e.horns, e.crown as u8, e.helm as u8, e.beard);
     o += &format!("marks {} {} {} {} {} {} {} {} {}\n", e.glasses as u8, e.scar as u8, e.makeup as u8, e.full as u8, e.wings, c(e.fur), c(e.horn), c(e.mark), e.shaved as u8);
@@ -448,7 +448,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
         }
         "face" => (l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (part(0), part(1), part(2), part(3), part(4), part(5)),
         // younger than the others: whoever was made before them looks as they did
-        "features" => (l.build.nose_y, l.fringe) = (part(0), part(1)),
+        "features" => (l.build.nose_y, l.fringe, l.build.ear_length) = (part(0), part(1), part(2)),
         "extra" => l.extra = Extra { kin: at(0, 0.0).clamp(0.0, 6.0) as u8, horns: at(1, 0.0).clamp(0.0, 2.0), crown: at(2, 0.0) > 0.0, helm: at(3, 0.0) > 0.0, beard: at(4, 0.0).clamp(0.0, (hair::BEARDS.len() - 1) as f32) as u8, ..l.extra },
         "bust" => {
             let b = &mut l.build;
@@ -668,4 +668,19 @@ mod tests {
         s.set("exp", Save::xp_for(12));
         assert_eq!((s.level(), s.free_points()), (12, 33));
     }
+}
+
+#[test]
+fn both_ear_controls_survive_a_round_trip() {
+    let mut look = Look::default();
+    look.build.ears = 0.21;
+    look.build.ear_length = 0.94;
+    let mut restored = Look::default();
+    for line in look_text(&look).lines() {
+        let (key,value) = line.split_once(' ').unwrap();
+        look_line(&mut restored,key,value);
+    }
+    assert_eq!((restored.build.ears,restored.build.ear_length),(0.21,0.94));
+    look_line(&mut restored,"features","0.1 0.5");
+    assert_eq!(restored.build.ear_length,0.5);
 }

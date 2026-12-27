@@ -36,7 +36,7 @@ pub const LEFT: f32 = 0.045;
 pub const TOP: f32 = 188.0;
 
 /// Skin as people have it: four fair tones, four golden ones and four dark ones, each group from the lightest down.
-const SKIN: [u32; 12] = [0xf6dccb, 0xefcab2, 0xe2b496, 0xcf9c7c, 0xf3d6b3, 0xe6be95, 0xd0a077, 0xae7d57, 0x936347, 0x774d38, 0x5d3d2f, 0x483029];
+const SKIN: [u32; 13] = [0xf6dccb, 0xecc1a7, 0xefcab2, 0xe2b496, 0xcf9c7c, 0xf3d6b3, 0xe6be95, 0xd0a077, 0xae7d57, 0x936347, 0x774d38, 0x5d3d2f, 0x483029];
 /// Elves are mostly fair, the way people are, and one in a while is as pale as the moon.
 const FAIR: [u32; 8] = [0xf8e1d3, 0xf3d2be, 0xe9c2a8, 0xd9ab8e, 0xf3d6b3, 0xcf9c74, 0x774d38, 0xdcd4e2];
 const GREEN: [u32; 8] = [0x7f9a5c, 0x6b8a4f, 0x8fa86a, 0x9aa05c, 0x6f8f7a, 0xa08a62, 0x5f7a6a, 0xb0a070];
@@ -408,7 +408,8 @@ fn seg(ui: &mut Ui, x: f32, y: &mut f32, w: f32, l: &[(u8, &str)], on: u8) -> Op
         }
         let r = rect(x + at, *y + row * 41.0, b, 36.0);
         let over = ui.over(r);
-        ui.fill(r, tint(if *v == on { INK } else if over { 0xf6e6bd } else { PAPER2 }, 1.0));
+        ui.panel(r,4.,tint(if *v==on {0x302f53} else if over {0xfff4d8}else{PAPER2},1.));
+        if *v==on {ui.fill(rect(r.x+7.,r.y+r.h-3.,r.w-14.,2.),tint(GOLD,1.));}
         ui.text(r.x + 13.0, r.y + 23.0, BOLD, 14.0, Align::Left, tint(if *v == on { PAPER } else { INK }, 1.0), t);
         if ui.pressed(r) {
             hit = Some(*v);
@@ -423,7 +424,8 @@ fn title(ui: &mut Ui, x: f32, y: &mut f32, t: &str) {
     *y += 40.0;
 }
 fn slide(ui: &mut Ui, id: u64, x: f32, y: &mut f32, w: f32, v: &mut f32) {
-    ui.slider(id, rect(x, *y, w, 18.0), v, tint(RED, 1.0), tint(0xcbbd9f, 1.0));
+    ui.slider(id, rect(x, *y, w-35., 18.), v, tint(RED,1.), tint(0xcbbd9f,1.));
+    ui.text(x+w,*y+14.,BOLD,12.,Align::Right,tint(FINE,1.),&format!("{:.0}",*v*100.));
     *y += 24.0;
 }
 fn note(ui: &mut Ui, x: f32, y: &mut f32, w: f32, t: &str) {
@@ -471,14 +473,16 @@ impl Maker {
         let (coat, cape, _) = dyes("swordsman");
         let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
         look.wear = wardrobe::base_layer(true);
-        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, sections:[0;2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
+        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, sections:[0,2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
     /// The mirror as it is after some choices, for whoever wants to look at a page of it.
     pub fn open_at(people: &str, female: bool, page: usize, part: u8) -> Maker {
         let mut m = Maker::new();
         m.of_sex(female);
         m.of_people(PEOPLES.iter().position(|p| p.0 == people).unwrap_or(0));
-        (m.page, m.sections[page.min(1)], m.zoom) = (page, part, if page == 1 { 1.0 } else { 0.0 });
+        m.page = page;
+        if page < 2 { m.sections[page] = part; }
+        m.zoom = if page == 1 { 1.0 } else { 0.0 };
         m
     }
     /// How the figure looks with what is chosen now.
@@ -544,6 +548,7 @@ impl Maker {
             let c = &CLASSES[self.cls];
             m.pos = Vec3::ZERO;
             m.yaw = self.yaw;
+            m.anim.rest = fighter::rest_of(c.id, 0);
             m.anim.stance = if armed && !matches!(c.id, "hunter" | "alchemist") { stance_of(c.stance) } else { Stance::None };
             m.anim.grip = armed && c.id != "hunter";
             m.anim.bow = armed && c.id=="hunter";
@@ -563,12 +568,26 @@ impl Maker {
     pub fn camera(&self, aspect: f32) -> Camera {
         let (skull, k) = self.model.as_ref().map_or((1.63, 1.0), |(m, l)| (m.cast.body.skull.y, l.scale()));
         let head = skull * k;
-        // from head to toe, or close to the face
-        let d = lerp(5.3, 1.45, self.z);
-        let y = lerp(1.09, head - 0.02, self.z);
+        // Centre on the remaining canvas. Leave room above long ears.
+        let width = aspect * 900.;
+        let panel = Self::bounds(width);
+        let edge = panel.x + panel.w;
+        let mut extra = 0.;
+        let mut span = 0.46;
+        if let Some((m,l)) = &self.model {
+            let b = &m.cast.body;
+            if l.extra.kin > 0 {
+                extra = crate::actors::extras::ear_base(b,l.extra.kin,1.).2 * k;
+            } else if !b.b.race.round_eared() {
+                span += 0.24 * b.b.ear_length * b.b.ears;
+            }
+        }
+        let visible = ((width-edge)/900.).max(0.28);
         let fov = 30.0f32.to_radians();
-        // the figure stands in the free part to the right
-        let off = -0.13 * aspect * 2.0 * d * (fov * 0.5).tan();
+        let portrait = (0.62+extra).max(span/visible);
+        let d = lerp(2.74f32.max((head+extra+0.13)*1.21),portrait,self.z)/(2.*(fov*0.5).tan());
+        let y = lerp(0.47*head + 0.13 + extra*0.4,head-0.02+extra*0.42,self.z);
+        let off = -edge/900.*d*(fov*0.5).tan();
         let dir = v3(0., self.tilt.sin(), self.tilt.cos());
         let at = v3(off, y, 0.);
         Camera { eye: at + dir * d, to: at, fov }
@@ -608,8 +627,21 @@ impl Maker {
         }
         s
     }
-    pub fn covers(p: [f32; 2]) -> bool {
-        p[0] < 500.0
+    fn bounds(width:f32) -> Rect {
+        let margin = if width < 1240. { 16. } else { 34. };
+        rect(margin,24.,(width*0.32).clamp(436.,512.),852.)
+    }
+    pub fn covers(p: [f32; 2], width:f32) -> bool {
+        let r = Self::bounds(width);
+        p[0] <= r.x+r.w+4. || p[1] >= 807.
+    }
+    fn switch_to(&mut self, page:usize) {
+        self.page=page;
+        self.roll=0.;
+        self.high=0.;
+        self.mix=None;
+        self.zoom=if page==1 {1.} else {0.};
+        self.typing=false;
     }
     fn surprise(&mut self) {
         let r = &mut self.rng;
@@ -720,11 +752,18 @@ impl Maker {
 
     /// Draws the panel. Gives true for a finished hero, false for one who gives up.
     pub fn panel(&mut self, ui: &mut Ui, stage: &mut Stage, input: &Input) -> Option<bool> {
-        let r = rect(48.0, 27.0, 440.0, ui.h - 54.0);
+        let r = Self::bounds(ui.w);
+        let was_typing = self.typing;
         let mut out = None;
-        card(ui, r);
-        // the name, and a die for those who cannot decide
-        let field = rect(r.x + 19.0, r.y + 17.0, 344.0, 50.0);
+        glass(ui,r);
+        let right = r.x+r.w;
+        let steps = [(0,"Body"),(1,"Face & hair"),(3,"Class"),(2,"Wardrobe")];
+        let step = steps.iter().position(|q|q.0==self.page).unwrap_or(0);
+        ui.text(r.x+22.,r.y+36.,HEAD_F,25.,Align::Left,tint(PAPER,1.),"Create your hero");
+        ui.text(right-21.,r.y+34.,BOLD,13.,Align::Right,tint(GOLD,1.),&format!("STEP {} / 4",step+1));
+        ui.sideways(rect(r.x+22.,r.y+49.,r.w-44.,1.5),tint(GOLD,0.96),tint(GOLD,0.15));
+        gem(ui,r.x+22.,r.y+49.,6.,1.);
+        let field = rect(r.x + 19.,r.y+62.,r.w-88.,42.);
         if ui.mouse.clicked {
             self.typing = ui.over(field);
         }
@@ -746,47 +785,42 @@ impl Maker {
         ui.fill(field.inset(2.0), tint(0xfffaf0, 1.0));
         let blink = self.typing && (self.time * 2.0).fract() < 0.5;
         let empty = self.name.is_empty() && !self.typing;
-        ui.text(field.x + 14.0, field.y + 33.0, HEAD_F, 21.0, Align::Left, tint(if empty { 0x9a8f86 } else { INK }, 1.0), &if empty { "Name your hero".into() } else { format!("{}{}", self.name, if blink { "|" } else { "" }) });
-        let dice = rect(r.x + 371.0, r.y + 17.0, 50.0, 50.0);
-        ui.fill(dice, tint(INK, 1.0));
+        ui.text(field.x + 14.0, field.y + 28.0, HEAD_F, 19.0, Align::Left, tint(if empty { 0x9a8f86 } else { INK }, 1.0), &if empty { "Name your hero".into() } else { format!("{}{}", self.name, if blink { "|" } else { "" }) });
+        let dice = rect(right-61.,r.y+62.,42.,42.);
+        ui.plate_frame(dice,0.14,1.4,tint(GOLD,0.68));
         ui.icon(dice.inset(8.0), icons::line("dice"), 2.0, tint(PAPER, 1.0));
         if ui.pressed(dice) {
             self.surprise();
             self.roll=0.;
             self.mix=None;
             self.closet=Default::default();
-            self.sections=[0;2];
+            self.sections=[0,2];
         }
-        let nav = r.y + 77.0;
-        ui.fill(rect(r.x + 3.0, nav, r.w - 6.0, 47.0), tint(INK, 1.0));
-        for (i, t) in ["Body", "Face & hair", "Wardrobe", "Class"].into_iter().enumerate() {
-            let q = rect(r.x + 3.0 + i as f32 * 108.5, nav + 2.0, 108.5, 43.0);
-            let on = self.page == i;
+        let nav = r.y+113.;
+        let pitch = (r.w-16.)/4.;
+        for (i,&(page,label)) in steps.iter().enumerate() {
+            let q=rect(r.x+8.+i as f32*pitch,nav,pitch,41.);
+            let active = self.page == page;
             let over = ui.over(q);
-            ui.fill(q, tint(if on { INK } else if over { 0xf6e6bd } else { PAPER2 }, 1.0));
-            ui.text(q.x + 54.0, q.y + 27.0, HEAD_F, 15.0, Align::Mid, tint(if on { PAPER } else { INK }, 1.0), t);
-            if ui.pressed(q) && !on {
-                (self.page, self.roll, self.mix) = (i, 0.0, None);
-                self.zoom = if i == 1 { 1.0 } else { 0.0 };
+            if active || over {
+                ui.fill(q,tint(if active {PAPER} else {0x39385a},1.));
+                ui.fill(rect(q.x,q.y,q.w,2.5),tint(GOLD,1.));
             }
+            ui.text(q.x+pitch*0.5,q.y+26.,HEAD_F,16.,Align::Mid,tint(if active {INK}else{GOLD},1.),label);
+            if !active && ui.pressed(q) { self.switch_to(page); }
         }
-        let foot = r.y + r.h - 72.0;
+        let foot = r.y+r.h-68.;
+        ui.fill(rect(r.x+8.,nav+41.,r.w-16.,foot-nav-41.),tint(PAPER,1.));
         if ui.over(dice) {
-            ui.label(r.x+r.w+14.,dice.y+30.,BOLD,15.,Align::Left,tint(PAPER,1.),"Randomize hero");
-        }
-        if text_button(ui,rect(r.x+87.,foot+18.,102.,36.),"Reset view",false,1.) {
-            self.yaw=0.; self.pitch=0.; self.zoom=if self.page==1 {1.} else {0.};
-        }
-        if self.page<3 && text_button(ui,rect(r.x+199.,foot+18.,102.,36.),["Face ›","Wardrobe ›","Class ›"][self.page],false,1.) {
-            self.page+=1; self.roll=0.; self.mix=None; self.zoom=if self.page==1 {1.} else {0.};
+            ui.label(right+14.,dice.y+28.,BOLD,15.,Align::Left,tint(PAPER,1.),"Randomize hero");
         }
         // Keep section navigation accessible while measurements scroll.
-        let mut start = nav + 47.;
+        let mut start = nav + 41.;
         if self.page < 2 {
             let headings: &[(u8,&str)] = match self.page {
                 0 if self.look.build.female => &[(0,"People"),(1,"Proportions"),(2,"Bust shape")],
                 0 => &[(0,"People"),(1,"Proportions")],
-                _ => &[(0,"Hair"),(1,"Colours & details"),(2,"Face shape")],
+                _ => &[(2,"Face & ears"),(1,"Skin & eyes"),(0,if self.look.build.female {"Hair"} else {"Hair & beard"})],
             };
             start+=10.;
             if let Some(i)=seg(ui,r.x+21.,&mut start,r.w-48.,headings,self.sections[self.page]) {
@@ -797,13 +831,14 @@ impl Maker {
             start+=6.;
             ui.fill(rect(r.x+18.,start,r.w-36.,1.),tint(INK,0.2));
         }
-        if self.page == 1 {
-            if text_button(ui, rect(r.x + 21., start + 7., r.w - 48., 34.), "Randomize face", true, 1.) {
+        if self.page == 1 && self.sections[1]==2 {
+            if text_button(ui, rect(r.x + 21., start + 5., r.w - 48., 30.), "Randomize face", false, 1.) {
                 randomize_face(&mut self.look, &mut self.rng);
             }
             start += 44.;
         }
-        let view = rect(r.x + 3.0, start, r.w - 6.0, foot - start - if self.err.is_empty() { 0.0 } else { 46.0 });
+        if self.page==2 { self.rack(ui,r.x+21.,&mut start,r.w-48.); }
+        let view = rect(r.x + 8.0, start, r.w - 16.0, foot - start - if self.err.is_empty() { 0.0 } else { 46.0 });
         let most = (self.high - view.h + 20.0).max(0.0);
         if view.has(ui.mouse.pos) && ui.mouse.wheel != 0.0 {
             self.roll -= ui.mouse.wheel * 60.0;
@@ -814,7 +849,7 @@ impl Maker {
         let y0 = view.y + 10.0 - self.roll;
         let mut y = y0;
         match self.page {
-            0 => self.people(ui, x, &mut y, w),
+            0 => self.people(ui, stage, x, &mut y, w),
             1 => self.face(ui, x, &mut y, w),
             2 => self.clothes(ui, stage, x, &mut y, w),
             _ => self.classes(ui, stage, x, &mut y, w),
@@ -835,11 +870,19 @@ impl Maker {
             ui.fill(q, tint(RED, 1.0));
             ui.text(q.x + 12.0, q.y + 23.0, BOLD, 13.5, Align::Left, tint(PAPER, 1.0), &self.err);
         }
-        ui.fill(rect(r.x + 3.0, foot, r.w - 6.0, 2.0), tint(INK, 1.0));
-        if text_button(ui, rect(r.x + 19.0, foot + 18.0, 56.0, 36.0), "Back", false, 1.0) {
-            out = Some(false);
+        let action_y = foot+13.;
+        if press(ui,rect(r.x+16.,action_y,80.,42.),if step==0 {"Cancel"}else{"Back"},false) {
+            if step==0 {out=Some(false);} else {self.switch_to(steps[step-1].0);}
         }
-        if text_button(ui, rect(r.x + r.w - 125.0, foot + 13.0, 106.0, 46.0), "Begin", true, 1.0) {
+        if step+1<steps.len() {
+            let next=steps[step+1];
+            if press(ui,rect(r.x+104.,action_y,r.w-250.,42.),&format!("Next · {}",next.1),false) {
+                self.switch_to(next.0);
+            }
+        } else {
+            ui.text(r.x+112.,action_y+26.,BOLD,14.,Align::Left,tint(GOLD,1.),CLASSES[self.cls].name);
+        }
+        if press(ui, rect(right-138.,action_y,122.,42.), "Begin",true) {
             if self.name.trim().chars().count() < 2 {
                 self.err = "Your hero needs a name of at least two letters.".into();
                 self.typing = true;
@@ -847,8 +890,25 @@ impl Maker {
                 out = Some(true);
             }
         }
-        ui.label(ui.w * 0.96, ui.h * 0.97 - 6.0, BODY, 14.0, Align::Right, tint(PAPER, 1.0), "Drag to turn, or up and down to look from above and below. Scroll to zoom.");
-        if input.hit.contains(&key::ESC) && !self.typing && out.is_none() {
+        // Preview actions never scroll away with the garment list.
+        let centre = (right+ui.w)*0.5;
+        let free = ui.w-right-32.;
+        let width = (free/4.).clamp(72.,119.);
+        for (i,label) in ["Full body","Portrait","Turn","Reset view"].iter().enumerate() {
+            let q = rect(centre+(i as f32-2.)*width+3.,819.,width-6.,40.);
+            if press(ui,q,label,false) {
+                match i {
+                    0=>self.zoom=0.,
+                    1=>self.zoom=1.,
+                    2=>self.yaw+=PI*0.5,
+                    _=>{self.yaw=0.; self.pitch=0.; self.zoom=if self.page==1 {1.}else{0.};}
+                }
+            }
+        }
+        if free>385. {
+            ui.label(centre,884.,BOLD,13.,Align::Mid,tint(PAPER,1.),"Drag to turn or tilt   ·   Scroll to zoom");
+        }
+        if input.hit.contains(&key::ESC) && !was_typing && out.is_none() {
             out = Some(false);
         }
         out
@@ -856,7 +916,7 @@ impl Maker {
     fn of_sex(&mut self, f: bool) {
         let l = &mut self.look;
         l.build.female = f;
-        if f { l.extra.beard = 0; }
+        if f { l.extra.beard = 0; } else if self.sections[0]==2 { self.sections[0]=1; }
         if !styles(f).iter().any(|s| s.0 == l.style) {
             l.style = styles(f)[0].0;
         }
@@ -902,18 +962,45 @@ impl Maker {
             l.extra.fur = hex(*self.rng.pick(&FUR));
         }
     }
-    fn people(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
+    fn people(&mut self, ui: &mut Ui, stage: &mut Stage, x: f32, y: &mut f32, w: f32) {
         let f = self.look.build.female;
         if self.sections[0]==0 {
             if let Some(v) = seg(ui, x, y, w, &[(0, "Woman"), (1, "Man")], !f as u8) {
                 self.of_sex(v == 0);
             }
             title(ui, x, y, "People");
-            let l: Vec<(u8, &str)> = PEOPLES.iter().enumerate().map(|(i, p)| (i as u8, p.2)).collect();
-            if let Some(v) = seg(ui, x, y, w, &l, self.people as u8) {
-                self.of_people(v as usize);
+            let pitch = (w + 8.) / 3.;
+            for (i, &(id, race, name, _)) in PEOPLES.iter().enumerate() {
+                let card = rect(x + (i%3) as f32 * pitch, *y + (i/3) as f32 * 112., pitch-8., 104.);
+                let on = i == self.people;
+                let key = format!("origin.{id}.{f}");
+                if !ui.has_picture(&key) {
+                    let mut sample = Look::default();
+                    sample.build.female = f;
+                    sample.build.race = race;
+                    sample.skin = hex(skins(i)[if i==3 || i==4 {0} else {1}]);
+                    sample.hair = hex(HAIR[[1,4,0,2,6,7][i]]);
+                    sample.style = styles(f)[0].0;
+                    sample.extra.kin = (i==2) as u8;
+                    if i==4 { sample.extra.horns=1.; }
+                    if i==5 && !f { sample.extra.beard=DWARF_BEARDS[0]; }
+                    stage.want(&key,&sample,"",0,Shot2::Bust);
+                }
+                let over = ui.over(card);
+                ui.panel(card,5.,tint(if on {0x302f53} else if over {0xfff4d8} else {PAPER2},1.));
+                if ui.has_picture(&key) {
+                    ui.picture(rect(card.x+card.w*0.5-37.,card.y+3.,74.,74.),&key,[0.,1.,1.,0.],[1.;4]);
+                }
+                ui.text(card.x+card.w*0.5,card.y+94.,BOLD,14.,Align::Mid,tint(if on {PAPER}else{INK},1.),name);
+                if on { ui.fill(rect(card.x+9.,card.y+101.,card.w-18.,2.),tint(GOLD,1.)); }
+                if ui.pressed(card) && !on { self.of_people(i); self.mix=None; }
             }
+            *y += 224.;
             note(ui, x, y, w, PEOPLES[self.people].3);
+            title(ui, x, y, "Skin tone");
+            if let Some(Some(c)) = self.colours(ui, "skin", x, y, w, skins(self.people), Some(self.look.skin), false) {
+                self.look.skin = c;
+            }
             if self.people == 2 {
                 title(ui, x, y, "Kin");
                 if let Some(v) = seg(ui, x, y, w, KIN, self.look.extra.kin) {
@@ -1052,7 +1139,7 @@ impl Maker {
         let half = (w - 14.0) * 0.5;
         let mut n = 0u64;
         for (t, rows) in [
-            ("Head", vec![("Head size", &mut b.head), ("Face width", &mut b.width), ("Ears", &mut b.ears)]),
+            ("Head", vec![("Head size", &mut b.head), ("Face width", &mut b.width), ("Ear size", &mut b.ears), ("Ear length", &mut b.ear_length)]),
             ("Jaw and chin", vec![("Jaw", &mut b.jaw), ("Cheeks", &mut b.cheeks), ("Chin length", &mut b.chin), ("Pointed chin", &mut b.point)]),
             ("Eyes", vec![("Eye size", &mut l.eyes), ("Distance between eyes", &mut b.gap), ("Eye height", &mut b.eye_y), ("Eye tilt", &mut l.tilt), ("Eyebrows", &mut l.brows)]),
             ("Nose and mouth", vec![("Nose size", &mut b.nose), ("Nose height", &mut b.nose_y), ("Mouth size", &mut l.mouth), ("Mouth height", &mut b.mouth_y), ("Lip colour", &mut l.lips)]),
@@ -1071,6 +1158,7 @@ impl Maker {
         if text_button(ui, rect(x, *y + 2.0, 120.0, 32.0), "Reset face", false, 1.0) {
             let (l, d) = (&mut self.look, Look::default());
             let b = &mut l.build;
+            b.ear_length = d.build.ear_length;
             (b.jaw, b.cheeks, b.nose, b.ears) = (d.build.jaw, d.build.cheeks, d.build.nose, d.build.ears);
             (b.chin, b.point, b.width, b.head) = (d.build.chin, d.build.point, d.build.width, d.build.head);
             (b.gap, b.eye_y, b.mouth_y, b.nose_y) = (d.build.gap, d.build.eye_y, d.build.mouth_y, d.build.nose_y);

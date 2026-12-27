@@ -355,7 +355,7 @@ impl App {
     fn mirror(&mut self, dt: f32, input: &Input) {
         self.bank.update(&self.audio, dt, "town", self.set.music, None);
         let Some(mut m) = self.lobby.maker.take() else { return };
-        m.stand(&self.assets, input, lobby::Maker::covers(self.ui.mouse.pos), dt);
+        m.stand(&self.assets, input, lobby::Maker::covers(self.ui.mouse.pos,self.ui.w), dt);
         let cam = m.camera(self.ui.w / self.ui.h);
         let mut e = m.env();
         e.ink = self.set.ink * 2.0;

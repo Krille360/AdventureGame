@@ -251,7 +251,7 @@ pub fn shadow(kind: u8, q: Vec3) -> f32 {
 pub fn beard(m: &mut Model, b: &Body, kind: u8, colour: Rgb, seed: u32, fine: f32) {
     let Some(s) = shape(kind) else { return };
     let mass = Mass::new(b, s);
-    let mut h = Hair { horn: 0.0, kin: 0, roots: [Vec3::ZERO; 2], socket: Vec3::ZERO, ear_up: Vec3::Y, ear_width: 0.0, curve: Vec::new(), b, m, colour, part: 90, chains: Chains::default(), front: None, beard: true, low: 0.5, seed: Rng::new(seed ^ 0x5bea), fine };
+    let mut h = Hair { horn: 0.0, kin: 0, roots: [Vec3::ZERO; 2], socket: Vec3::ZERO, ear_up: Vec3::Y, ear_width: 0.0, ear_height: 0.1, curve: Vec::new(), b, m, colour, part: 90, chains: Chains::default(), front: None, beard: true, low: 0.5, seed: Rng::new(seed ^ 0x5bea), fine };
     if s.thick > 0.0 {
         let f = |q: Vec3| {
             let a = q.x.abs().atan2(q.z + 0.014);

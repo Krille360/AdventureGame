@@ -155,3 +155,38 @@ cargo run --release -p eldoria -- --lab wind.ppm sex=fm hair=23 beard=11 top=39 
 cargo run --release -p eldoria -- --lab styles.ppm sex=fm hair=23,24 top=39,40 bottom=11 yaw=.4 gap=.79 fov=.36 wind=12 fine=1.35
 cargo run --release -p eldoria -- --lab beard.ppm sex=m hair=24,23 beard=11,12 view=face yaw=.4 gap=.44 fov=.2 wind=15
 ```
+
+## Öron och kläder i spelet
+
+Ears.blend innehåller tolv öronmodeller. Redigera den ena sidan och behåll
+objektnamnen. Spelet speglar örat, placerar det på huvudet och anpassar
+storlek och längd. I fotoläget styrs dessa med `ears` och `ear_length`
+från 0 till 1 med 0,5 som mittvärde.
+
+Wardrobe.blend innehåller 123 modeller sorterade efter plaggtyp och sparat
+nummer. Välj ett objekt och redigera formnyckeln Design i förhållande till
+Fit. Förskjutningar ut från kroppen ger relief och lodräta förskjutningar
+styr fållen. Måla Braid för broderi och Inset för skuggning. Egenskapen
+accent anger trådens färg. Attributen Around och Height placerar detaljerna
+på spelets kroppsanpassade snitt. Båda sidorna delar mönster. Flera lager
+i en uniform delar samma mönster. Spelet läser inte in hela referensnätet.
+Grundsnitt, plaggens inbördes avstånd och tygfysik hanteras fortfarande i Rust.
+
+Spara i Blender och exportera från projektets rot med Blender 5.3.
+
+```sh
+blender -b -noaudio art/Ears.blend --python-exit-code 1 -P tools/ears.py
+blender -b -noaudio art/Wardrobe.blend --python-exit-code 1 -P tools/wardrobe.py
+cargo test -p eldoria --lib wardrobe_coverage
+```
+
+Versionshantera både källfilen och motsvarande .mesh. Exporten ovan behåller
+redigeringar. Följande kommandon bygger däremot om Blenderfilerna från grunden
+och skriver över manuella ändringar. Använd dem bara vid en avsiktlig ombyggnad.
+
+```sh
+export ELDORIA_LININGS="$(mktemp -d)"
+cargo test -p eldoria --lib export_linings -- --ignored
+blender -b -noaudio --factory-startup --python-exit-code 1 -P tools/wardrobe.py -- --build "$ELDORIA_LININGS"
+blender -b -noaudio --factory-startup --python-exit-code 1 -P tools/ears.py -- --build
+```

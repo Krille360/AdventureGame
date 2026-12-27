@@ -105,6 +105,7 @@ pub struct Build {
     /// How high it sits, whatever its size.
     pub nose_y: f32,
     pub ears: f32,
+    pub ear_length: f32,
     /// How long and how pointed the chin is, and how wide and big the head.
     pub chin: f32,
     pub point: f32,
@@ -131,7 +132,7 @@ pub struct Build {
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, nose_y: 0.5, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, waist: 0.5, ribcage: 0.5, thigh_width: 0.5, calf_width: 0.5, genital_size: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
+        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, nose_y: 0.5, ears: 0.5, ear_length: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, waist: 0.5, ribcage: 0.5, thigh_width: 0.5, calf_width: 0.5, genital_size: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
     }
 }
 
@@ -192,6 +193,7 @@ impl<const N: usize> Curve<N> {
 
 pub struct Body {
     pub b: Build,
+    pub(super) ear_root: Vec3,
     pub at: Frame,
     /// Height above the hips: half width, depth forwards, depth backwards.
     trunk: Curve<3>,
@@ -363,7 +365,12 @@ impl Body {
             (0.0080, [0.0742, 0.0858, -0.0060, 0.050]),
             (0.0400, [0.0705, 0.0825, -0.0090, 0.050]),
         ]);
-        Body { b, at, trunk, arm, leg, oval, bust, grip, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), bulk: m, skull: v3(0., at.head + if f { 0.0840 } else { 0.0950 } * big, 0.006), big }
+        let mut body = Body { ear_root: Vec3::ZERO, b, at, trunk, arm, leg, oval, bust, grip, seat, arm_dir: ARM_OUT.sin_cos(), leg_dir: LEG_OUT.sin_cos(), bulk: m, skull: v3(0., at.head + if f { 0.0840 } else { 0.0950 } * big, 0.006), big };
+        // Follow the temple, including cheek, jaw and width changes.
+        let mut root = body.skull + v3(0.076*body.girth(), -0.020, -0.013)*big;
+        for _ in 0..6 { root.x -= body.face(root); }
+        body.ear_root = root;
+        body
     }
     /// The arm seen from its shoulder: x outwards, y along it upwards.
     pub fn to_arm(&self, p: Vec3) -> Vec3 {
@@ -726,49 +733,13 @@ impl Body {
     pub fn girth(&self) -> f32 {
         1.0 + (self.b.width - 0.5) * 0.27
     }
-    pub(super) fn ear(&self, p: Vec3) -> f32 {
-        let q = (p - self.skull) * (1.0 / self.big) - v3(0.0755 * self.girth(), -0.0200, -0.0130);
-        let k = 0.85 + self.b.ears * 0.30 + if self.b.race == Race::Dwarf { 0.14 } else { 0.0 };
-        let q = q * (1.0 / k);
-        // lean the ear out from the head
-        let (s, c) = 0.42f32.sin_cos();
-        let q = v3(q.x * c + q.z * s, q.y, -q.x * s + q.z * c);
-        let o = if self.b.race.round_eared() {
-            let shell = melt(egg(q, v3(0.004, 0.004, -0.006), v3(0.0060, 0.0265, 0.0165)), egg(q, v3(0.004, -0.021, -0.001), v3(0.0052, 0.0095, 0.0085)), 0.008);
-            let rim = (v3((q.y - 0.006) / 1.55, (q.z + 0.007) / 1.0, 0.0).flat_xy() - 0.0145).hypot((q.x - 0.0085) * 1.1) - 0.0026;
-            let bowl = egg(q, v3(0.0125, 0.000, -0.002), v3(0.0075, 0.0125, 0.0085));
-            melt(cut(shell, -bowl, 0.004), rim, 0.0035)
-        } else {
-            let l = match self.b.race {
-                Race::Elf => 0.092,
-                Race::Demon => 0.080,
-                Race::Goblin => 0.130,
-                _ => 0.062,
-            };
-            // a long leaf that sweeps back and out
-            let d = v3(0.52, 0.42, -0.74).norm();
-            let t = q.dot(d);
-            let side = q - d * t;
-            let wide = 0.0165 * (1.0 - (t / l).clamp(0.0, 1.0).powf(1.7)) + 0.0015;
-            let up = v3(0.10, 0.86, 0.50).norm();
-            let up = (up - d * up.dot(d)).norm();
-            let thin = d.cross(up);
-            let (a, b) = (side.dot(up), side.dot(thin));
-            let leaf = ((a / wide).hypot(b / 0.0044) - 1.0) * 0.0044;
-            let leaf = cut(leaf, (t - l).max(-t - 0.016), 0.006);
-            let dip = ((a / (wide * 0.62)).hypot((b.abs() - 0.0052) / 0.0036) - 1.0) * 0.0036;
-            cut(leaf, -cut(dip, (t - l * 0.74).max(0.002 - t), 0.004), 0.003)
-        };
-        o * k * self.big
-    }
     pub fn head(&self, p: Vec3) -> f32 {
         let q = v3(p.x.abs(), p.y, p.z);
         let d = self.face(q);
         if d > 0.12 {
             return d - 0.02;
         }
-        let d = melt(d, self.neck(q), 0.024);
-        if self.b.muzzle { d } else { melt(d, self.ear(q), 0.006) }
+        melt(d, self.neck(q), 0.024)
     }
     /// The whole body. `snug` over zero is how cloth spans hollows instead of following them.
     pub fn skin(&self, p: Vec3, snug: f32) -> f32 {
@@ -979,15 +950,6 @@ pub fn pack_weights(w: &[f32]) -> ([u8; 4], [u8; 4]) {
     o[0] += 255 - o.iter().sum::<i32>();
     (best.map(|b| b.1 as u8), o.map(|v| v as u8))
 }
-trait FlatXy {
-    fn flat_xy(self) -> f32;
-}
-impl FlatXy for Vec3 {
-    fn flat_xy(self) -> f32 {
-        self.x.hypot(self.y)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

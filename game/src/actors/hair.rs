@@ -99,6 +99,7 @@ pub struct Hair<'a> {
     socket: Vec3,
     ear_up: Vec3,
     ear_width: f32,
+    ear_height: f32,
     curve: Vec<(Vec3, f32)>,
     b: &'a Body,
     m: &'a mut Model,
@@ -197,13 +198,13 @@ impl Hair<'_> {
             if gap > 0. { p += gradient(&ear, p, 0.0015)*gap.min(0.009); }
         } else if self.kin > 0 {
             let d = p-self.socket;
-            let t = d.dot(self.ear_up).clamp(0.,0.105);
+            let t = d.dot(self.ear_up).clamp(0.,self.ear_height);
             let away = d-self.ear_up*t;
             // The fold is wider across the crown than front-to-back.
             let across = v3(self.ear_up.y, -self.ear_up.x, 0.).norm();
             let axis = away.dot(across);
             let depth = away - across * axis;
-            let radius = self.ear_width * (0.91 - 0.58 * ease(0.025,0.11,t));
+            let radius = self.ear_width * (0.91 - 0.58 * ease(0.24,1.,t/self.ear_height));
             let dist = axis.hypot(depth.len() * 1.75);
             if dist < radius {
                 let fade = ease(-0.027,0.,d.dot(self.ear_up));
@@ -302,7 +303,7 @@ impl Hair<'_> {
                 let x = p.x.abs() / self.b.girth();
                 let z = p.z + 0.014;
                 let yaw = x.atan2(z);
-                let size = 0.85 + self.b.b.ears * 0.30;
+                let size = self.b.ear_scale(false).x/self.b.big;
                 let long = !self.b.b.race.round_eared();
                 let centre = if long { 1.67 } else { 1.61 };
                 let dy = (p.y + 0.019) / (0.036 * size);
@@ -568,7 +569,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         return chains;
     }
     let roots = if horn > 0.0 { [horn_root(b, -1.0), horn_root(b, 1.0)] } else { [Vec3::ZERO; 2] };
-    let (root, ear_up, _, wide, _) = super::extras::ear_base(b, kin, 1.);
+    let (root, ear_up, height, wide, _) = super::extras::ear_base(b, kin, 1.);
     let socket = (root + v3(0., b.at.head, 0.) - b.skull) / b.big;
     let ear_width = wide / b.big;
     let mut curve = Vec::new();
@@ -581,7 +582,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             p += v3(dx*(1.9-t*2.6),0.42+t*0.95,-0.55*(1.-t*1.35)).norm()*(0.0205*horn.powf(0.8)/b.big);
         }
     }
-    let mut h = Hair { horn, kin, roots, socket, ear_up, ear_width, curve, b, m, colour, part: 60, chains, front: None, beard: false, low: fringe, seed: Rng::new(seed), fine };
+    let mut h = Hair { horn, kin, roots, socket, ear_up, ear_width, ear_height: height/b.big, curve, b, m, colour, part: 60, chains, front: None, beard: false, low: fringe, seed: Rng::new(seed), fine };
     let table = |p: &'static [(f32, f32)]| {
         move |a: f32| {
             let i = p.iter().position(|q| q.0 >= a).unwrap_or(p.len() - 1).max(1);

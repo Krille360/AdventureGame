@@ -62,6 +62,8 @@ pub fn run(args: &[String]) {
             };
             looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), bust_width: num("bust_width", 0.5), projection: num("projection", 0.5), spacing: num("spacing", 0.5), drape: num("drape", 0.5), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), nose: num("nose", 0.4), nose_y: num("nose_y", 0.5), chin: num("chin", 0.5), point: num("point", 0.5), width: num("width", 0.5), head: num("head", 0.5), gap: num("gapx", 0.5), eye_y: num("eye_y", 0.5), mouth_y: num("mouth_y", 0.5), wide: num("wide", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style % 8]), style: hair::STYLES[style], fringe: num("fringe", 0.5), extra: Extra { kin: num("kin", 0.0) as u8, full: num("full", 0.0) > 0.0, horns: num("horns", 0.0), wings: num("wings", 0.0), glasses: num("glasses", 0.0) > 0.0, makeup: num("makeup", 0.0) > 0.0, beard: of(&beards, i, 0) as u8, scar: num("scar", 0.0) > 0.0, mark: hex(num("mark", 0.0) as u32 * 0xff4a5a), ..Default::default() }, ..Default::default() });
             let look = looks.last_mut().unwrap();
+            look.build.ears = num("ears", 0.5).clamp(0.,1.);
+            look.build.ear_length = num("ear_length",0.5).clamp(0.,1.);
             look.build.ribcage = num("ribcage", 0.5);
             look.build.waist = num("waist", 0.5);
             look.build.thigh_width = num("thigh", 0.5);
