@@ -212,9 +212,12 @@ pub(crate) fn leafy(m: Builder, care: usize, leaves: usize, size: f32) -> Builde
                 } else {
                     &[(0.0, 1.0, 0.0), (0.62, 0.0, 0.0), (0.0, -1.15, 0.0), (-0.62, 0.0, 0.0)]
                 };
-                for &(x, y, z) in ring {
-                    let fold = tilt * (s * (0.20 * x.abs() - z));
-                    o.verts.push(vert(q + side * (x * s) + down * (y * s) - fold, (vein + side * (x * 0.4)).norm(), tone.lit(1.0 - y * 0.08), mat::LEAVES, o.part));
+                let tip = |&(x, y, z): &(f32, f32, f32)| q + side * (x * s) + down * (y * s) - tilt * (s * (0.20 * x.abs() - z));
+                // the tree is as tall from afar, where the leaves are large, as it is close by
+                let over = (ring.iter().map(|l| tip(l).y).fold(f32::MIN, f32::max) - c.y - half.y).max(0.0);
+                for l in ring {
+                    let &(x, y, _) = l;
+                    o.verts.push(vert(tip(l) - Vec3::Y * over, (vein + side * (x * 0.4)).norm(), tone.lit(1.0 - y * 0.08), mat::LEAVES, o.part));
                 }
                 if care > 1 {
                     (0..6).for_each(|k| o.idx.extend([i + 6, i + k, i + (k + 1) % 6]));
@@ -1101,7 +1104,7 @@ fn forest_detail_levels_keep_their_height_and_fit_the_draw_bounds() {
             previous = b.idx.len();
             assert!(b.verts.iter().all(|v| (v.pos - Vec3::Y * centre).len() < radius));
             let height = b.verts.iter().map(|v| v.pos.y).fold(0.0, f32::max);
-            assert!(care == 0 || (height - top).abs() < 0.1);
+            assert!(care == 0 || (height - top).abs() < 0.1, "{height} and {top}");
             top = height;
         }
     }

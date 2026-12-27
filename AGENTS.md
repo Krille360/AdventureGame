@@ -14,8 +14,8 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 | `engine/` | window, drawing, sound. Knows nothing about the game |
 | `lore/` | tables and rules. Both the game and the server go by them, and the server uses them to check the game |
 | `net/` | the messages between game and server, GLic, HTTPS, signatures, who is logged in |
-| `server/` | the server, its database, its manager and its console |
-| `game/` | the game |
+| `server/` | the server, its database, its manager and its console. `hub.rs` decides, and the thread `world` moves everybody who lives there |
+| `game/` | the game. Nearly all of it is a library, which the server has inside it to move the world by. `main.rs` only starts it |
 | `pelican/` | the egg that runs the server in Pelican |
 
 `src/`, `index.html` and everything about Node are the old JavaScript version. `PORT.md` tells how the two differ.
@@ -59,9 +59,13 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 
 ## What has to stay true
 
-- **Same source, same version.** A game and a server only work together when `wire::build()` is the same in both, and it changes with every change in `engine`, `game`, `lore` or `net`. A change in `server/` alone does not lock anybody out.
+- **Same source, same version.** A game and a server only work together when `wire::build()` is the same in both, and it changes with every change in `engine`, `game`, `lore` or `net`. A change in `server/` alone does not lock anybody out. The server has the game's code in it as well, so both are always built together.
 - When the messages in `net/src/lib.rs` change, raise `PROTOCOL`. `Hello` and `Refused` never change.
 - **The server does not believe the game.** Everything that gives gold, experience, goods or progress goes through a deed that the server works out again (`lore/src/deeds.rs`). A new way to get something needs a rule there, and a test that a made-up one is refused.
+- **The server moves everybody who is not a player.** Monsters, animals, dragons, townsfolk and adventurers are thought for on the server, by the same code as in the game (`game/src/play/online/double.rs`), and the game draws what it is told. Only what [docs/server.md](docs/server.md#how-it-works) names is left to the player's own program. Something new that lives in the world goes the same way, and never gets a mind of its own on a player's computer.
+- **The server has no window.** Everything in `game/` that the server runs has to manage without a graphics card, without sound and without `libGL`: `ink::gl::is_blind()` says when. Nothing there may hold up the thread or grow with time. `cargo run --release -- --blind 0 0 60` runs it for a minute and says what it cost.
+- **People are solid.** Nobody walks through anybody, however fast (`game/src/play/steps.rs`).
+- **Logs.** The game and the server write in `logs/` through `wire::log`. A line there says enough to find a fault by, and never a secret.
 - **Two kinds of database.** Every line of SQL has to work in SQLite and in MySQL and MariaDB. Tables that exist are not changed by `CREATE TABLE IF NOT EXISTS`: a new column needs a step that adds it to old databases.
 - **The console.** Every line about a player or one of their heroes begins with their gamertag: `[Krille] Mira has arrived (1 of 16)`. The manager and the server's owner go by it.
 - **The game has no outside dependencies**, and gets HTTPS from the operating system. The server has a few well-known ones. Ask before you add another.

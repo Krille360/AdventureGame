@@ -31,11 +31,11 @@ Other distributions need the same libraries under their own names. They are look
 
 The finished program is a single file, `target/release/eldoria` or `eldoria.exe`. It carries its fonts, shaders, pictures and sounds inside and can be moved anywhere. On Windows the crest is in the program itself. A program for Linux has no room for a picture, so the game tells the desktop which one is its own the first time it starts, with an `eldoria.desktop` and an icon under `~/.local/share`.
 
-Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. If the game stops with an error, the reason is in `crash.txt` in the same folder.
+Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. What happens while one plays is written in `logs/latest.log` where the game is installed, and the time before that in `previous.log`. If the game stops with an error, the reason stands last in it, and in `crash.txt` among the settings. There are no passwords in them.
 
 ## Play
 
-Press **Play** on the title page, log in with your GLic account and choose a server. The computer remembers you after that. Started from a launcher that says who you are, you are logged in already. Heroes and the world they share are saved on the server, so you can log in on any computer. Eldoria is always played on a server.
+Press **Play** on the title page, log in with your GLic account and choose a server. The computer remembers you after that. Started from a launcher that says who you are, you are logged in already. Heroes and the world they share are saved on the server, so you can log in on any computer. Everybody who lives there, townsfolk and monsters alike, is moved by the server, and is the same for all. Eldoria is always played on a server.
 
 To run a server, on Windows or Linux, make one in GLic and put its `server-identity.json` and `server-private.pem` in the server's folder:
 
@@ -65,7 +65,9 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | `F11` / `Esc` | full screen / menu |
 | `Enter` / `Tab` | chat / who is here |
 
-New heroes start independent. Speak with Elsie in Lightholm or Rook in Cinderhollow to join either guild or both. The Adventure Guild offers contracts and ranks. The Merchant Guild pays better prices. Both buy a wider range of goods than street vendors.
+New heroes start independent. Speak with Elsie in Lightholm or Rook in Cinderhollow to join either guild or both. The Adventure Guild offers contracts and ranks. The Merchant Guild pays better prices. Both buy a wider range of goods than street vendors. Every city and town has a training yard with a master who teaches there.
+
+Walking fast and running cost breath, and running most of all. In the wild, outside the towns, players can strike each other down for good. A duel only knocks the loser out.
 
 If the game runs slowly, press `Esc` and choose **Settings**. The preset **Fastest** or **Low** under **Graphics** changes the most at once, and a lower **Render scale** under **Display** draws the world in fewer points while the words stay sharp. Without shadows, with less grass and with a shorter view distance it gains more. Nothing is lowered by itself unless **Dynamic resolution** is on.
 

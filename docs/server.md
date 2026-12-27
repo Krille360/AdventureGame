@@ -52,7 +52,7 @@ It listens on **TCP port 4747**. For players outside your own network, forward t
 
 1. In the panel's admin area, choose **Eggs → Import → URL** and give it `https://raw.githubusercontent.com/Krille360/AdventureGame/server/pelican/egg-eldoria.yaml`, or import the file itself. The node has to be x86_64.
 2. In GLic, make the server under `/admin` → **Servrar**, and then an **Install-token** for it. The product needs `Eldoria-Server-{runtime}.zip` as its server package, see [releases](release.md#the-product-in-glic).
-3. Make a server with the egg, and paste the token. The installation will not go through without one. A token is good once and for an hour, so make it just before. 512 MB of memory is plenty.
+3. Make a server with the egg, and paste the token. The installation will not go through without one. A token is good once and for an hour, so make it just before. 512 MB of memory is plenty: the world takes about 130 MB, and sixteen players some 40 more.
 4. Start it.
 
 | Variable | |
@@ -141,10 +141,24 @@ Signs such as `@`, `:` or a space in the password are written as in a web addres
 | `server.txt` | where the database is |
 | `server-identity.json`, `server-private.pem` | who the server is at GLic |
 | `manager.txt` | the key to the manager |
+| `logs/` | what has happened, see [below](#logs) |
 
 **To make a backup**, stop the server and copy the folder, or take a dump of the MySQL database. **To move the server**, take the folder along. **To begin a new world with the same heroes**, stop the server and empty the table `eldoria_world`, for instance with `sqlite3 eldoria.db "DELETE FROM eldoria_world"`.
 
 **From a server before GLic:** the first start takes in `accounts/`, `world.txt`, `fallen.txt`, the settings in `server.txt` and the addresses in `banned.txt`, and puts the files themselves in `before-database/`. The old accounts were only that server's, so it does not know whose they are at GLic. When somebody has logged in once, write `move HERO GAMERTAG`, or press **Give away** in the manager, and the hero is theirs.
+
+## Logs
+
+`logs/` in the server's folder has everything the server has said, with the time in UTC and more than is shown in the console:
+
+| | |
+| --- | --- |
+| `latest.log` | since the server was started |
+| `2026-07-31.log` | one for each day. After 14 days they are thrown away |
+
+There stand who came and went, what was refused and why, what the database and GLic answered, every fallen hero, how long the world needs for each moment, and, if something breaks, where in the program it did. No passwords, e-mail addresses, tickets or keys are written there, and what looks like one is struck out. Gamertags, chat and players' network addresses are, so read a log through before you show it to somebody.
+
+The game keeps logs as well, in `logs/` where it is installed, or among its other files if nothing can be written there: `latest.log` for this time and `previous.log` for the time before. If something went wrong for a player, the two together tell the most.
 
 ## The manager
 
@@ -220,13 +234,23 @@ WantedBy=multi-user.target
 
 Each hero keeps their own guild memberships, story, contracts, standing and law record, the chests they keep their belongings in, and the training dummies in the yard.
 
-A **party** has room for six. Its members see each other on the map and in the list at the side. A **duel** is over when somebody has lost, given up or walked 90 metres away. Nobody dies of one.
+A **party** has room for six. Its members see each other on the map and in the list at the side. A **duel** is over when somebody has lost, given up or walked 90 metres away. Nobody dies of one: whoever loses is knocked out, comes to after a while and gets up again. When it is over it is over, and those two are to each other what they were before.
 
 ## How it works
 
 `net/` holds the messages, `server/` the server, `game/src/play/online/` the player's side.
 
-The server does not simulate every blow. It keeps the heroes, the world's memory and the hour, and knows who moves what. Everything that moves belongs to a group: a camp, a dungeon floor, a village, a herd, a dragon. A group belongs to the first player who comes near, and is handed over when they leave or somebody else is much closer. The other players' programs see ghosts of what is in it and send their blows to the owner. Whether a blow hits a hero is decided on that hero's own computer, so what one sees is what one gets.
+The server does not simulate every blow. It keeps the heroes, the world's memory and the hour, and it moves everybody who lives in the world.
+
+Everything that moves belongs to a group: a camp, a dungeon floor, a village, a herd, a dragon. **The server owns them all.** It has the whole world in it, the same as the game has but without pictures, and thinks for the monsters, animals, dragons, townsfolk, guards and adventurers there. For that it keeps a *double* of each player, who stands where the player stands, so that somebody near them can see them, talk to them, chase them and strike them. A game is only told of the groups near its own hero and draws them where the server says they are. When a hero strikes one of them, the game says so, and the server decides what came of it.
+
+Some things are still worked out where the player sits, so that they answer at once:
+
+- whether a blow hits the hero, so what one sees is what one gets,
+- the hero's own companions, their horse and their pets,
+- the opponent in the ring while a bout lasts. An adventurer is lent to the game for that, and given back.
+
+The world has a thread of its own and moves thirty times a second. It takes less than a thousandth of a second for each player there. If it ever breaks, the log says where, and it is made anew after three seconds. Until then the players' own programs move what is near them, and nobody has to leave.
 
 What a hero has is the server's to say. The game shows at once what came of something, and tells the server what was done: bought this, carved that, handed in a quest. `lore/src/deeds.rs` works it out again from the server's own books, and if the sums differ the game is put right. The shops, the board, the rent and the gifts one is born with are worked out on the server alone. `lore/` holds the tables and the rules that both sides use.
 

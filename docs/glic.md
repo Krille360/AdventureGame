@@ -160,6 +160,7 @@ Process.Start(start);
 - The gamertag, the account and the time stand in the token itself. Whether it is genuine is for GLic to say, when the game asks for a ticket.
 - Whoever the launcher says comes before whoever `login.txt` remembers, and that file is not touched.
 - Without a `refreshToken` the game cannot get a new one. Whoever is in the world plays on, since the token is only needed on the way to a server. When GLic does not take it any more, the game goes on with `login.txt` if that is the same account, and otherwise asks one to log in or to start from the launcher again.
+- The first line about `login` in the game's `logs/latest.log` says whether the launcher handed something over, and what was wrong with it if it could not be used. The token itself never stands there. **If it says that the launcher handed over nothing, the launcher is not doing its part yet**, and one logs in in the game once.
 - Such a token opens the whole account at GLic and not only this game, so a launcher should only give it to programs its owner trusts.
 
 ## Where GLic is
