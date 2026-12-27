@@ -27,7 +27,7 @@ Resurser ska kunna hämtas från skogar, berg, gruvor, dungeons och andra områd
 Produktionen ska bilda ett sammanhängande system där olika yrkesgrupper är beroende av varandra.
 
 ## 5. Ekonomi och gemensam marknad
-Varje stad ska ha en egen lokal ekonomi, samtidigt som samtliga städer ingår i en större gemensam marknad.
+Varje stad ska ha en egen lokal ekonomi, samtidigt som städerna ingår i en större sammanhängande marknad där internationell handel regleras av handelsavtal.
 Butiker, handelsmän och Merchant Guilds ska bedriva faktisk handel med varandra. Varor ska produceras, köpas, säljas och transporteras fysiskt i världen.
 Tillgång, efterfrågan och resursbrist ska kunna påverka marknaden. Händelser i en stad ska därmed kunna få ekonomiska konsekvenser för andra städer.
 
@@ -100,6 +100,24 @@ Världen ska på så sätt bära synliga spår av tidigare händelser och spelar
 
 ## 17. Ett sammanhängande världsekosystem
 Samtliga system ska vara sammankopplade. En monsterattack kan påverka resurstillgången, vilket kan påverka produktionen, handeln, ekonomin och städernas utveckling. Samtidigt kan spelarnas handlingar skapa nya städer, handelsvägar och ekonomiska möjligheter.
+
+## 18. Stadsledning, nationell ekonomi och beskattning
+Varje stad, även nybildade städer, ska ha en utsedd NPC-ledare. Handel mellan städer inom samma land ska kunna etableras organiskt utan internationella handelsavtal. Varje stad ska ha en lokalt beslutad skattesats och landet en övergripande nationell skattesats. Skatt ska tas ut vid varje köp. Exakta skattesatser, beräkningsregler och hur ledare utses bestäms senare.
+
+## 19. Internationell handel och diplomati
+Handel mellan olika länder eller kungadömen kräver ett handelsavtal. När ett nytt land uppstår ska dess NPC-ledare kunna resa fysiskt till andra länder för att förhandla med deras ledare. Avtalen ska reglera handel, överenskomna skattevillkor och en varierande giltighetstid. När avtalet löper ut ska ledarna kunna resa och förhandla på nytt. Förhandlingar kan lyckas eller misslyckas beroende på olika villkor; ett nytt avtal kan få andra skattesatser och annan giltighetstid. Om inget nytt avtal nås upphör handeln mellan länderna. Exakta förhandlingsvillkor återstår att utforma.
+
+## 20. Internationella relationer, krig och territoriella förändringar
+När handeln mellan två länder upphör ska deras relationer försämras kraftigt. Tillsammans med ytterligare villkor kan detta leda till krig, men ett misslyckat handelsavtal ska inte automatiskt innebära krig. Varje land ska ha en armé bestående av NPC-soldater som är tränade, utrustade med vapen och kan strida mot andra länders arméer. Under kriget ska landsgränser och städers nationella tillhörighet kunna förändras gradvis till den vinnande sidans fördel. Exakta krigsutlösande villkor och regler för territoriell kontroll beslutas senare.
+
+## 21. Spelarbyggande och materialförädling
+Ett fungerande spelarbyggsystem finns enligt den nuvarande planeringen ännu inte och behöver utvecklas från grunden. Spelaren ska kunna välja byggplats och uppföra byggnader med faktiska resurser, verktyg och byggkomponenter. Råvaror som trä och sten ska samlas in och vid behov förädlas. Trä kan exempelvis bearbetas till plankor med lämpliga verktyg, och plankorna användas till väggar och tak. Byggnader av cementbaserade material ska kräva relevanta ingredienser och tillverkningssteg. Fönster, glasrutor och andra byggdelar ska också ingå i produktionskedjorna. Exakta recept, verktygskrav och valet mellan blueprints och andra byggmetoder är öppna designfrågor.
+
+## 22. Anlitade snickare och byggtjänster
+Spelaren ska kunna anlita Carpenter-NPC:er mot betalning för att bygga ett hus på den valda byggplatsen. Snickarna ska kunna köpa in nödvändiga resurser från andra NPC:er och anlita andra yrkesgrupper för att förädla råvaror och tillverka byggkomponenter som väggar, tak och glasrutor. Materialen ska ingå i den verkliga ekonomin och byggarbetet ska utföras synligt på plats. Spelaren ska alltså kunna välja mellan att själv samla, bearbeta och bygga eller att betala NPC:er för byggtjänster. Exakta priser, kontraktsvillkor och ansvarsfördelning beslutas senare.
+
+## 23. Sammankoppling av byggande, politik och ekonomi
+Spelarbyggda hus kan ge upphov till nya bosättningar, vilka växer genom NPC-arbete, handel och lokal ekonomi. Stadsledning och nationell beskattning kopplar samman bosättningarna med ländernas ekonomi. Internationella avtal styr handeln över landsgränser, medan diplomatiska konflikter och krig kan förändra vilka länder städer tillhör. Byggande, produktion, handel och politik ska därmed vara delar av samma levande världssystem.
 
 ---
 
