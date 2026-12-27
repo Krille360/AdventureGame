@@ -105,6 +105,21 @@ impl Hall {
         self.turn as f32 * std::f32::consts::FRAC_PI_2
     }
 }
+/// The food stalls of the towns that have no market, in the order of `SEATS`: their name, where the middle of the table is
+/// and which way it faces. Khazrun has the Copper Kettle.
+pub const LARDERS: [(&str, f32, f32, f32); 8] = {
+    use std::f32::consts::{FRAC_PI_2, PI};
+    [
+        ("The Dew Table", 1041., -547.5, FRAC_PI_2),
+        ("The Big Pan", 1049., 792.5, -FRAC_PI_2),
+        ("The Last Loaf", 1566.5, 40., PI),
+        ("The Warm Ladle", -619., -1205.5, FRAC_PI_2),
+        ("The Full Goose", -1139., 263.5, -FRAC_PI_2),
+        ("The Barley Sack", -567., 983.5, FRAC_PI_2),
+        ("The Midnight Snack", 401., 751.5, -FRAC_PI_2),
+        ("The Salt Basket", 1039., -1270.5, FRAC_PI_2),
+    ]
+};
 /// The names under which the shops of each large town keep their books, in the order of `SEATS`.
 pub const SHOPS_OF: [&str; 9] = ["elf", "beast", "human", "wintermere", "goosegate", "barley-cross", "whitby-hollow", "lunareth", "dwarf"];
 pub fn in_city(x: f32, z: f32, m: f32) -> bool {

@@ -1899,6 +1899,12 @@ mod tests {
         h.watch(1).unwrap().hero.set("gold", 0.0);
         did(&mut h, 1, "buy kitchen empire bread", &[("gold", -c), ("bag.bread", 1.0)]);
         assert_eq!((purse(&mut h, 1, "gold"), purse(&mut h, 1, "bag.bread")), (0.0, 2.0));
+        // bread that an older server left with the apothecary stays on the shelf
+        h.realm.set("stock.empire.apothecary.bread", 5.0);
+        h.watch(1).unwrap().hero.set("gold", 100.0);
+        let c = lore::trade::buy_price(&h.realm, "empire.apothecary", "bread") as f64;
+        did(&mut h, 1, "buy apothecary empire bread", &[("gold", -c), ("bag.bread", 1.0)]);
+        assert_eq!((purse(&mut h, 1, "gold"), purse(&mut h, 1, "bag.bread")), (100.0, 2.0));
         // a dead hero's shop is let again, and the ring is free
         for (k, v) in [("lot.lot1", 1.0), ("goods.lot1.bread", 3.0)] {
             h.realm.set(k, v);

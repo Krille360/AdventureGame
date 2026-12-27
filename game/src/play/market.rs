@@ -82,7 +82,7 @@ impl Play {
             "draper" => Page::Draper,
             "lessons" => Page::Fireside,
             _ => {
-                let t = self.host_folk().map_or("Market stall".into(), |f| if f.d.title.is_empty() { f.c.name.clone() } else { f.d.title.to_string() });
+                let t = self.host_folk().map_or("Market stall".into(), |f| if shop == "cook" { f.d.sign.to_string() } else if f.d.title.is_empty() { f.c.name.clone() } else { f.d.title.to_string() });
                 let (kind, line) = match shop {
                     "fruit" => ("fruit", "“Squeeze them all you like. Then buy the one you squeezed.”"),
                     "greens" => ("greens", "“Straight out of the ground. I left some of the ground on, so you can tell.”"),
@@ -91,7 +91,9 @@ impl Play {
                     "pots" => ("pots", "“You pay for what is in the jug. Bring the jug back, or do not. I make jugs.”"),
                     "flowers" => ("flowers", "“For somebody you like? Or somebody you have to apologise to? Same flowers.”"),
                     "stewpot" => ("stewpot", "“Is good. Is hot. Is mostly not goblin.”"),
-                    _ => ("kitchen", "“Fresh this morning. Some of it was fresh yesterday morning, too.”"),
+                    "cook" => ("kitchen", "“Fresh this morning. Some of it was fresh yesterday morning, too. Hunters bring what they catch, and I pay for it.”"),
+                    // nobody sells what they were never meant to have
+                    _ => return Page::None,
                 };
                 Page::Trade(kind, t, line.into(), false)
             }
@@ -127,8 +129,7 @@ impl Play {
                 if self.abroad("potions").is_none() {
                     return Some(self.trade_page("apothecary", title, format!("{line} “I brew what I can, but I am slow, and mine come out thin. Bring me better ones and I will pay.”"), self.selling));
                 }
-                let (t, u, l) = (title.clone(), title.clone(), line.clone());
-                Sheet::new(title, vec![Block::P(line)], vec![button("Potions and herbs", move |p| p.go(Page::Trade("apothecary", t, l, false))), button("Food and drink", move |p| p.go(Page::Trade("kitchen", u, "“The pantry is through there. Hunters bring what they catch.”".into(), false)))])
+                self.trade_page("apothecary", title, line, self.selling)
             }
             Page::Tomes => {
                 let mine = Save::scholar(self.men[0].cls.id);

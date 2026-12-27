@@ -369,6 +369,7 @@ impl Play {
             let fine = self.owed(self.land) > 0.0;
             let hunted = self.wanted.contains_key(&Who::Man(0));
             let mut chat = (2.6, None);
+            let mut served = false;
             for f in self.folk.iter().filter(|f| f.c.active && !f.c.dead && f.state == folk::Calm::Calm) {
                 let (d, q) = (f.d, f.c.pos);
                 let gap = (q - p).flat();
@@ -386,12 +387,14 @@ impl Play {
                 if d.named || !d.ruler.is_empty() || !d.court.is_empty() || !d.elder.is_empty() {
                     offer(q, if d.royal { 5.0 } else { 3.6 }, &format!("Talk to {name}"), Deed::Talk(f.c.id), false);
                 } else if d.keeper && !d.shop.is_empty() {
+                    served |= gap < 3.9 && turn(self.view.yaw, (q - p).yaw()).abs() < 0.8;
                     offer(q, 3.9, &if d.title.is_empty() { name } else { format!("{name}, {}", d.title) }, Deed::Talk(f.c.id), false);
                 } else if gap < chat.0 && f.foe == Who::None && turn(self.view.yaw, (q - p).yaw()).abs() < 1.2 {
                     chat = (gap, Some((q, name, f.c.id)));
                 }
             }
-            if let (_, Some((q, name, id))) = chat {
+            // whoever waits in line is not in the way when one looks at the seller
+            if let Some((q, name, id)) = chat.1.filter(|_| !served) {
                 offer(q, 2.6, &format!("Talk to {name}"), Deed::Talk(id), false);
             }
             for m in self.men.iter().filter(|m| m.id > 0 && m.alive && m.rogue == Who::None && !m.in_bout && m.helper.is_none()) {

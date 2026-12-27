@@ -22,6 +22,8 @@ pub enum Trade {
     Leather,
     Flowers,
     Stew,
+    /// Some of everything a kitchen needs.
+    Larder,
 }
 
 fn pick(care: Care, l: [usize; 3]) -> usize {
@@ -765,6 +767,35 @@ pub fn stall(trade: Trade, seed: u32, care: Care) -> Builder {
                 b.pop();
             }
         }
+        Trade::Larder => {
+            // greens and roots in boxes, and bread, cheese, eggs and something warm beside them
+            for (k, x) in [(0, -1.24), (1, -0.64)] {
+                b.push(Mat4::trs(v3(x, 0.10, 0.02), Quat::axis(v3(1., 0., 0.), 0.17), Vec3::ONE));
+                crate_(&mut b, 0.56, 0.78, 0.13);
+                for i in 0..9 {
+                    let p = v3((i % 3) as f32 * 0.155 - 0.155, 0.035 + 0.02 * (i % 2) as f32, (i / 3) as f32 * 0.21 - 0.21);
+                    b.push(Mat4::trs(p, Quat::axis(Vec3::Y, if k == 0 { r.range(-0.15, 0.15) } else { r.f() * TAU }), Vec3::ONE));
+                    vegetable(&mut b, k, if k == 0 { 0.066 } else { 0.074 }, r.f() * 10.0, care);
+                    b.pop();
+                }
+                b.pop();
+            }
+            for i in 0..4 {
+                b.push(Mat4::trs(v3(-0.18 + i as f32 * 0.215, 0.014, -0.18), Quat::axis(Vec3::Y, r.range(-0.08, 0.08)), Vec3::ONE));
+                bread(&mut b, 0, 0.135, r.f() * 9.0, care);
+                b.pop();
+            }
+            for i in 0..3 {
+                b.push(Mat4::trs(v3(-0.16 + i as f32 * 0.27, 0.014, 0.36), Quat::axis(Vec3::Y, r.f() * TAU), Vec3::ONE));
+                stew(&mut b, 0.105, r.f() * 9.0, care);
+                b.pop();
+            }
+            for (x, y, z, sort, k) in [(0.93, 0.0, -0.28, 0, 0.21), (0.93, 0.13, -0.28, 0, 0.18), (1.32, 0.0, -0.30, 4, 0.175), (0.76, 0.0, 0.34, 1, 0.22), (1.12, 0.0, 0.30, 2, 0.11), (1.30, 0.0, 0.34, 3, 0.11), (1.40, 0.0, 0.12, 3, 0.11)] {
+                b.push(Mat4::trs(v3(x, 0.014 + y, z), Quat::axis(Vec3::Y, 0.4 + x), Vec3::ONE));
+                dairy(&mut b, sort, k, x * 0.31, care);
+                b.pop();
+            }
+        }
         Trade::Arms => {}
     }
     b
@@ -943,7 +974,7 @@ mod tests {
     /// A stall is one of many things in sight. Nobody should have to pay for grapes with their frame rate.
     #[test]
     fn stalls_and_flowers_stay_affordable() {
-        for trade in [Trade::Fruit, Trade::Greens, Trade::Fish, Trade::Bread, Trade::Cheese, Trade::Cloth, Trade::Pots, Trade::Flasks, Trade::Leather, Trade::Flowers, Trade::Stew] {
+        for trade in [Trade::Fruit, Trade::Greens, Trade::Fish, Trade::Bread, Trade::Cheese, Trade::Cloth, Trade::Pots, Trade::Flasks, Trade::Leather, Trade::Flowers, Trade::Stew, Trade::Larder] {
             let n = [0, 1, 2].map(|care| stall(trade, 7, care).idx.len() / 3);
             println!("{trade:?} {n:?}");
             assert!(n[0] < 13_000 && n[1] < 48_000 && n[2] < 260_000, "{trade:?} has {n:?} triangles");

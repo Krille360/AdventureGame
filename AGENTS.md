@@ -66,6 +66,7 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 - **The server has no window.** Everything in `game/` that the server runs has to manage without a graphics card, without sound and without `libGL`: `ink::gl::is_blind()` says when. Nothing there may hold up the thread or grow with time. `cargo run --release -- --blind 0 0 60` runs it for a minute and says what it cost.
 - **Nobody is told where the others are.** No map shows another player or their companions, and the server says nothing of where somebody is who cannot be seen (`Move::unseen`).
 - **A party shares all experience.** It is divided on the server (`Hub::deed`, `Hub::fallen`), and the game counts the same way (`Play::earn`), so that nothing has to be put right.
+- **Everybody sells what belongs to their trade, and nothing else.** `sells` and `goods` in `lore/src/trade.rs` say what that is, and the server goes by them too. A town without a market has a food stall of its own (`LARDERS` in `lore/src/places.rs`).
 - **People are solid.** Nobody walks through anybody, however fast (`game/src/play/steps.rs`).
 - **Logs.** The game and the server write in `logs/` through `wire::log`. A line there says enough to find a fault by, and never a secret.
 - **Two kinds of database.** Every line of SQL has to work in SQLite and in MySQL and MariaDB. Tables that exist are not changed by `CREATE TABLE IF NOT EXISTS`: a new column needs a step that adds it to old databases.

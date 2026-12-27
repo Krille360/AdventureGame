@@ -34,6 +34,10 @@ const KEPT: [&str; 48] = [
 const ALSO: [&str; 9] = ["adventurer", "merchant", "skins", "vigor", "boots", "spell.skywalk", "quiver.spent", "duels.w", "born"];
 /// Whether a number is one of those the server keeps itself.
 pub fn kept(k: &str) -> bool {
+    // whom of the ordinary people one has talked to is remembered by whoever talked, and only audiences count for anything
+    if k.starts_with("met.") && k.contains('|') {
+        return false;
+    }
     KEPT.iter().any(|p| if p.ends_with(['.', ':']) { k.starts_with(p) } else { k == *p }) || ALSO.contains(&k) || k.starts_with("wyrm.") && (k.ends_with(".riddle") || k.ends_with(".scale"))
 }
 pub fn kept_word(k: &str) -> bool {
@@ -650,6 +654,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             need(gear_of(id).is_some_and(|g| g.2 < COST.len()) || item(id).is_some(), "there is no such thing")?;
             let k = open_books(w, kind, city);
             if p[0] == "buy" {
+                need(sells(kind, id), "that is not sold there")?;
                 if stock(w, &k, id) < 1.0 {
                     return late("it is sold out");
                 }
@@ -1116,6 +1121,10 @@ mod frontier_tests {
         assert_eq!((h.u(key),h.u("bag.a.knight.1"),h.u("bag.a.knight.0")),(1,0,1));
     }
 
+    #[test]
+    fn a_chat_is_nobodys_business_but_an_audience_is_kept() {
+        assert!(!kept("met.empire|Smith|-1183|272") && kept("met.elf") && kept("met.human") && kept("bag.apple"));
+    }
     #[test]
     fn the_knight_keeps_both_a_gift_and_the_shield() {
         let gifts = fate("knight", &mut || 0.5);

@@ -37,7 +37,7 @@ impl Play {
     /// What a buyer in this town has on the shelf.
     pub fn stock_of(&mut self, kind: &str) -> Vec<(String, u32)> {
         let k = self.books(kind, self.town());
-        let mut l: Vec<(String, u32)> = self.s.all(&format!("stock.{k}.")).filter(|(_, n)| *n > 0.0).map(|(id, n)| (id.to_string(), n as u32)).filter(|(id, _)| gear_of(id).is_some() || item(id).is_some()).collect();
+        let mut l: Vec<(String, u32)> = self.s.all(&format!("stock.{k}.")).filter(|(_, n)| *n > 0.0).map(|(id, n)| (id.to_string(), n as u32)).filter(|(id, _)| sells(kind, id) && (gear_of(id).is_some() || item(id).is_some())).collect();
         l.sort_by_key(|(id, _)| (id.split('~').next().unwrap_or("").to_string(), grade_of(id)));
         l
     }

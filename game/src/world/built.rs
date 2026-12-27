@@ -5,6 +5,8 @@
 pub(crate) mod frontier;
 #[path = "sylvanor.rs"]
 mod sylvanor;
+#[path = "stalls.rs"]
+mod stalls;
 #[path = "yards.rs"]
 pub mod yards;
 use super::map::*;
@@ -837,6 +839,7 @@ impl Built {
         let mut laid = lay_out(&mut heap);
         laid.extend(frontier::build(&mut solids,&mut signs,&mut lamps,&mut spots));
         laid.extend(yards::build(&mut solids, &mut signs, &mut lamps));
+        laid.extend(stalls::build(&mut solids, &mut signs, &mut lamps));
         tell(0.14);
         for (k, x, y, z) in [("guild.board", -19.2, 0.0, 51.38), ("throne.leon", 5.4, 0.0, -143.0)] {
             spots.insert(k.to_string(), Spot { pos: v3(x, y, z), yaw: 0.0, r: 0.0 });
@@ -1377,7 +1380,8 @@ type Hang = (String, [f32; 4], Rgb);
 #[allow(clippy::type_complexity)]
 fn painted(title: &Font, plain: &Font, signs: Vec<(String, String, [f32; 6])>, hangs: Vec<Hang>, tell: &mut dyn FnMut(f32)) -> (gl::Texture, Vec<(gl::Mesh, Vec3, f32)>, Vec<(Vec3, f32, gl::Mesh)>) {
     const W: usize = 2048;
-    let width = 448usize;
+    // five beside each other
+    let width = 408usize;
     let mut done: Vec<(String, u32, [f32; 4])> = Vec::new();
     let (mut col, mut y) = (0, 0);
     // where each one goes on the sheet
@@ -1390,6 +1394,7 @@ fn painted(title: &Font, plain: &Font, signs: Vec<(String, String, [f32; 6])>, h
         if y + h > 1792 {
             (col, y) = (col + 1, 0);
         }
+        assert!((col + 1) * width <= W, "there is no room on the sheet for {t}");
         done.push((t.clone(), key, [(col * width) as f32, y as f32, width as f32, h as f32]));
         y += h;
     }

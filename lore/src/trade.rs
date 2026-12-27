@@ -52,6 +52,14 @@ pub fn takes(kind: &str, id: &str) -> bool {
         k => goods(k).is_none_or(|l| l.iter().any(|g| g.0 == id)),
     }
 }
+/// Nobody sells what does not belong to their trade, even if some of it is left on a shelf from before. The Guild sells on
+/// whatever it is brought.
+pub fn sells(kind: &str, id: &str) -> bool {
+    match goods(kind) {
+        Some(l) => l.iter().any(|g| g.0 == id) || takes(kind, id),
+        None => kind == "guild" || takes(kind, id),
+    }
+}
 /// A stall on the market sells what lies on its table, and nothing else: what it has, and how many when it is full.
 pub fn goods(kind: &str) -> Option<&'static [(&'static str, u32)]> {
     Some(match kind {
@@ -59,10 +67,10 @@ pub fn goods(kind: &str) -> Option<&'static [(&'static str, u32)]> {
         "greens" => &[("carrot", 12), ("potato", 14), ("cabbage", 8), ("onion", 10), ("button", 8), ("spice", 3)],
         "fishery" => &[("roach", 7), ("perch", 5), ("trout", 4), ("pike", 2), ("salmon", 1), ("fish_h", 2)],
         "bakery" => &[("bread", 12), ("tart", 3), ("pie", 2), ("pancakes", 2), ("toast", 3), ("flour", 8)],
-        "dairy" => &[("cheese", 9), ("milk", 8), ("egg", 14), ("honey", 6)],
+        "dairy" => &[("cheese", 9), ("milk", 8), ("egg", 14)],
         "pots" => &[("water", 10), ("cider", 6), ("honey", 3), ("milk", 3)],
-        "flowers" => &[("posy", 8), ("herb", 6), ("tea", 4), ("honey", 3)],
-        "stewpot" => &[("stew", 8), ("broth", 4), ("bread", 6), ("ale", 9), ("onion", 5), ("potato", 6)],
+        "flowers" => &[("posy", 8), ("herb", 6), ("tea", 4)],
+        "stewpot" => &[("stew", 8), ("broth", 4), ("bread", 6), ("ale", 9)],
         _ => return None,
     })
 }
@@ -350,4 +358,34 @@ pub fn vacate(b: &mut impl Books, l: usize) -> (Vec<(String, u32)>, f64) {
     b.forget(&format!("{k}."));
     b.forget(&format!("goods.{}.", LOTS[l].id));
     left
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::books::Hero;
+    #[test]
+    fn everybody_sells_what_belongs_to_their_trade_and_nothing_else() {
+        let mut b = Hero::default();
+        let mut n = 7u32;
+        for city in ["empire", "beast", "human", "goosegate"] {
+            for kind in ["kitchen", "apothecary", "smithy", "fruit", "greens", "fishery", "bakery", "dairy", "pots", "flowers", "stewpot"] {
+                open_books(&mut b, kind, city);
+            }
+        }
+        // some weeks go by
+        for _ in 0..400 {
+            trade_hour(&mut b, 30, &mut || {
+                n = n.wrapping_mul(1664525).wrapping_add(1013904223);
+                (n >> 8) as f32 / (1u32 << 24) as f32
+            });
+        }
+        for (k, _) in b.list("stock.") {
+            let l: Vec<&str> = k.splitn(3, '.').collect();
+            assert!(sells(l[1], l[2]), "{} is sold by the {} in {}", l[2], l[1], l[0]);
+        }
+        for (kind, id) in [("fruit", "bread"), ("fruit", "carrot"), ("apothecary", "bread"), ("apothecary", "stew"), ("kitchen", "potion"), ("stewpot", "onion"), ("dairy", "honey"), ("smithy", "apple"), ("bakery", "apple")] {
+            assert!(!sells(kind, id), "the {kind} has no business with {id}");
+        }
+    }
 }
