@@ -12,7 +12,7 @@ It is the whole game: the same continent, towns, people, monsters, dungeons, dra
 
 ## Run it
 
-You need Rust 1.87 or later and a graphics card with OpenGL 3.3.
+You need Rust 1.87 or later and a graphics card with OpenGL 3.3. With a driver for Vulkan 1.3 the game can draw with that instead.
 
 **Windows:** install Rust from [rustup.rs](https://rustup.rs), then
 
@@ -32,6 +32,8 @@ Other distributions need the same libraries under their own names. They are look
 The finished program is a single file, `target/release/eldoria` or `eldoria.exe`. It carries its fonts, shaders, pictures and sounds inside and can be moved anywhere. On Windows the crest is in the program itself. A program for Linux has no room for a picture, so the game tells the desktop which one is its own the first time it starts, with an `eldoria.desktop` and an icon under `~/.local/share`.
 
 The game starts in fullscreen the first time. Under *Settings*, *Display*, one chooses between a window, borderless and fullscreen, and `F11` changes to the whole screen and back. The next time it starts the way it was: the same choice, the same size and, on Windows, the same place, and filling the desktop if it did. If the screen it was on is gone, it opens where there is one.
+
+Under *Settings*, *Display*, one also chooses between OpenGL and Vulkan, from the next time the game starts. OpenGL is the one it begins with. If Vulkan cannot be had, or the game broke right after it had been started with it, OpenGL is taken instead, and the log says why. `ELDORIA_GRAPHICS=vulkan` or `opengl` says more than the setting, and with `ELDORIA_VALIDATE=1` Khronos' own layer tells on standard error what is wrong with how Vulkan is used.
 
 Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. What happens while one plays is written in `logs/latest.log` where the game is installed, and the time before that in `previous.log`. If the game stops with an error, the reason stands last in it, and in `crash.txt` among the settings. There are no passwords in them.
 
@@ -85,6 +87,7 @@ If the game runs slowly, press `Esc` and choose **Settings**. The preset **Faste
 
 - `engine/` (`ink`) knows nothing about Eldoria.
   - `platform/` talks to Win32 or X11 directly: window, OpenGL, raw mouse, sound.
+  - `gl/` is what draws: OpenGL in `open.rs`, and Vulkan in `vulkan/`. Everything else speaks to both in the same words.
   - `sculpt.rs` turns distance formulas into triangles. A body is one formula. A garment is the same formula a little farther out, cut where the cloth ends, so there are no seams between body parts and clothes follow the body exactly.
   - `render.rs` and `shaders/` draw shadows, light in two tones, sky and water, and lay the ink lines from depth, direction and part.
   - `paint.rs`, `font.rs`, `ui.rs` and `audio.rs` draw faces and letters, read TrueType, build menus and mix sound.
@@ -96,7 +99,7 @@ If the game runs slowly, press `Esc` and choose **Settings**. The preset **Faste
   - `play/` holds the rules: fighters and their skills, monsters, dragons, townsfolk, law, party, trade, crafts, dungeons, and the pages and HUD on top.
   - `lobby.rs` is the list of heroes and the creator, `app/cover.rs` the title page and what one sees while something loads, and `app.rs` holds it all together.
 
-The crest and the painting on the title page are made ready by `python3 tools/logo.py LOGO.png PAINTING.png`, which writes `eldoria.ico`, `logo.jpg` and `title.jpg` in `game/assets/`. `engine/dress.rs` puts the icon and the names in the Windows programs while they are built.
+The crest and the painting on the title page are made ready by `python3 tools/logo.py LOGO.png PAINTING.png`, which writes `eldoria.ico`, `logo.jpg` and `title.jpg` in `game/assets/`. `engine/dress.rs` puts the icon and the names in the Windows programs while they are built. What is known of Vulkan is written by `python3 tools/vulkan.py` from Khronos' own header.
 
 ```sh
 cargo test --workspace                               # maths, shapes, saves, and that the ground is where it was

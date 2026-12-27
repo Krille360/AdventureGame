@@ -90,6 +90,10 @@ jobs:
           say Release
           END
           timeout 240 xvfb-run -a -s '-screen 0 1024x768x24' target/release/eldoria --demo smoke.txt
+          # and once more with Vulkan, drawn by the processor as well
+          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+          ELDORIA_GRAPHICS=vulkan timeout 240 xvfb-run -a -s '-screen 0 1024x768x24' target/release/eldoria --demo smoke.txt
+          grep -rh 'screen .*Vulkan' target/release/logs "$XDG_DATA_HOME" | head -1 | grep .
       - name: The server starts, answers and stops
         shell: bash
         run: |

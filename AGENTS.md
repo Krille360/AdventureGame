@@ -71,6 +71,7 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 - **Logs.** The game and the server write in `logs/` through `wire::log`. A line there says enough to find a fault by, and never a secret.
 - **Two kinds of database.** Every line of SQL has to work in SQLite and in MySQL and MariaDB. Tables that exist are not changed by `CREATE TABLE IF NOT EXISTS`: a new column needs a step that adds it to old databases.
 - **The console.** Every line about a player or one of their heroes begins with their gamertag: `[Krille] Mira has arrived (1 of 16)`. The manager and the server's owner go by it.
+- **Two ways to draw.** Everything goes through `engine/src/gl.rs`, and both OpenGL and Vulkan have to be able to do it. A shader is written once, in `engine/src/shaders/`. After a change there, run `cargo test --release -p ink -- --ignored translate` with `glslangValidator` (glslang-tools) at hand, and commit `vulkan.bin` as well: a test says so if it has been forgotten. Try it with `ELDORIA_GRAPHICS=vulkan ELDORIA_VALIDATE=1`, which should not complain.
 - **The game has no outside dependencies**, and gets HTTPS from the operating system. The server has a few well-known ones. Ask before you add another.
 - What an older server has left behind is taken in, not thrown away.
 
