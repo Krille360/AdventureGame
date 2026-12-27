@@ -210,6 +210,9 @@ Både manliga och kvinnliga karaktärsmodeller ska ha en anatomiskt trovärdig n
 Näsan på både manliga och kvinnliga karaktärsmodeller ska ha tydligare tredimensionell form, särskilt när ansiktet betraktas rakt framifrån. Näsrygg, nästipp och näsvingar ska framträda genom naturliga konturer, volym och skuggning utan att näsan behöver göras överdrivet stor eller markeras med ritade streck. Bevara individuella ansiktsdrag och respektive folks visuella identitet. I Character Designer ska spelaren även kunna justera näsans vertikala placering i ansiktet, alltså flytta näsan uppåt eller nedåt på både manliga och kvinnliga karaktärer. Detta ska vara en separat anpassning från näsans storlek och form, med naturliga övergångar till omgivande ansiktsgeometri.
 Undersök modellgeometri, normaler, hudmaterial och ljussättning i samband med avsnitt 40 och 41. Kontrollera resultatet framifrån, i profil och från sneda vinklar, med olika hudtoner och ljusförhållanden i Character Designer och spelvärlden. Exakt teknisk lösning beslutas efter felsökning.
 
+## 43. Justerbar lugghöjd i Character Designer
+Spelaren ska kunna justera hur högt eller långt ned över pannan luggen når, på både manliga och kvinnliga karaktärer med frisyrer som har lugg. Anpassningen ska vara oberoende av övrig hårlängd där frisyren tillåter det. Luggen ska behålla sin naturliga form och undvika oavsiktlig genomträngning av ansiktet. Exakt justeringsintervall och modelleringsteknik fastställs vid implementation.
+
 ---
 
 ## Slutlig vision
