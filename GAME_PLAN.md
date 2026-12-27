@@ -198,6 +198,10 @@ Karaktärsskaparen upplevs som mycket seg, med märkbar fördröjning mellan anv
 - Använd prestandadiagnostiken i avsnitt 38 för att mäta initial laddning och svarstid vid exempelvis ändring av hår, skägg, kropp och övriga utseendeval. Jämför före och efter optimering utan att försämra karaktärens visuella kvalitet.
 Exakt orsak och lämpliga svarstidsmål fastställs efter profilering; ovanstående tekniker är förslag, inte konstaterade felorsaker.
 
+## 40. Överexponerade ljusa hudtoner
+De ljusaste hudtonerna i Character Designer upplevs som bländande, nästan kritvita, så att hudens och ansiktets detaljer försvinner. Undersök om problemet beror på hudfärgernas grundvärden, material och shaders, belysning, exponering, tonemapping eller färgrymd/gammakorrigering. Orsaken är ännu inte fastställd.
+Ljusa hudtoner ska kunna förbli naturligt ljusa utan att högdagrar klipper eller ansiktsdrag, skuggor, hudstruktur och modellens former försvinner. Åtgärden ska inte enbart bestå i att göra alla ljusa hudtoner mörkare. Kontrollera hela hudtonsskalan i karaktärsskaparen och under olika ljusförhållanden i spelvärlden, så att korrigeringen inte försämrar andra hudtoner. Exakt material- eller renderingsändring beslutas efter felsökning.
+
 ---
 
 ## Slutlig vision
