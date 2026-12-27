@@ -202,6 +202,10 @@ Exakt orsak och lämpliga svarstidsmål fastställs efter profilering; ovanståe
 De ljusaste hudtonerna i Character Designer upplevs som bländande, nästan kritvita, så att hudens och ansiktets detaljer försvinner. Undersök om problemet beror på hudfärgernas grundvärden, material och shaders, belysning, exponering, tonemapping eller färgrymd/gammakorrigering. Orsaken är ännu inte fastställd.
 Ljusa hudtoner ska kunna förbli naturligt ljusa utan att högdagrar klipper eller ansiktsdrag, skuggor, hudstruktur och modellens former försvinner. Åtgärden ska inte enbart bestå i att göra alla ljusa hudtoner mörkare. Kontrollera hela hudtonsskalan i karaktärsskaparen och under olika ljusförhållanden i spelvärlden, så att korrigeringen inte försämrar andra hudtoner. Exakt material- eller renderingsändring beslutas efter felsökning.
 
+## 41. Anatomiskt djup i magmuskler och navel
+De manliga karaktärsmodellernas magmuskler ska få tydligare tredimensionell form och naturligt djup, i stället för att huvudsakligen framstå som ritade streck. Muskeldefinitionen ska följa vald muskulatur enligt avsnitt 27 och reagera trovärdigt på belysning.
+Både manliga och kvinnliga karaktärsmodeller ska ha en anatomiskt trovärdig navel med synlig fördjupning, form och naturlig skuggning, inte enbart en prick på hudytan. Kontrollera resultatet i Character Designer och i spelvärlden vid olika hudtoner, kroppstyper och ljusförhållanden. Utvärdera geometri och normalmaps eller motsvarande materialteknik; exakt metod väljs med hänsyn till visuell kvalitet och prestanda.
+
 ---
 
 ## Slutlig vision
