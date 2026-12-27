@@ -4,7 +4,10 @@
 use super::*;
 use lore::{lands::SEATS, places::YARDS};
 
-/// A yard with its gate towards the road or the middle of town.
+/// Which way one goes out of each of them, in the order of `SEATS`: to the nearest street or road that one can walk
+/// straight up to. `tests/doors.rs` looks for them again, among all the houses there are.
+const GATES: [[f32; 2]; 9] = [[-1., 0.], [1., 0.], [-1., 0.], [0., 1.], [0., -1.], [1., 0.], [0., -1.], [0., 1.], [0., 1.]];
+/// A yard with its gate towards the road.
 #[derive(Clone, Copy)]
 pub struct Yard {
     pub at: Vec3,
@@ -16,17 +19,9 @@ pub struct Yard {
 }
 impl Yard {
     pub fn all() -> impl Iterator<Item = Yard> {
-        YARDS.iter().skip(1).zip(&SEATS).map(|(y, s)| {
+        YARDS.iter().skip(1).zip(GATES).map(|(y, [u, v])| {
             let [x, z, a, b] = *y;
-            let (u, v) = (s.x as f32 - x, s.z as f32 - z);
-            let way = if u.hypot(v) < s.r as f32 {
-                v3(u, 0., v)
-            } else {
-                // the road is closest where the ground is nearest to one
-                let far = |d: Vec3| road((x + d.x * 14.0) as f64, (z + d.z * 14.0) as f64);
-                [v3(1., 0., 0.), v3(-1., 0., 0.), v3(0., 0., 1.), v3(0., 0., -1.)].into_iter().min_by(|p, q| far(*p).total_cmp(&far(*q))).unwrap()
-            };
-            let front = if way.x.abs() > way.z.abs() { v3(way.x.signum(), 0., 0.) } else { v3(0., 0., way.z.signum()) };
+            let front = v3(u, 0., v);
             let (w, d) = if front.x == 0.0 { (a, b) } else { (b, a) };
             Yard { at: v3(x, soil(x, z), z), front, w, d }
         })
