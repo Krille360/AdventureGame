@@ -123,3 +123,14 @@ pub static SUP: Clip = calm(3.4, &[
     Key { t: 3.4, ease: Smooth, drop: -0.38, set: true, pose: SEATED },
 ]);
 const SEATED: Set = &[(CHEST, [0.05, 0., 0.]), (ARM_R, [-0.9, 0., -0.05]), (FORE_R, [-0.7, 0., 0.]), (ARM_L, [-0.7, 0., 0.1]), (FORE_L, [-0.8, 0., 0.]), (LEG_L, [-1.5, 0., 0.1]), (SHIN_L, [1.5, 0., 0.]), (LEG_R, [-1.5, 0., -0.1]), (SHIN_R, [1.5, 0., 0.])];
+/// Lies there, comes to, props up on the elbows, gets a knee under and stands. It begins on the ground, where a fall ends.
+pub static RISE: Clip = Clip { dur: 4.5, hit: -1., trail: [0., 0.], hold: false, repeat: false, flip: 0., fall: 2., spin: [0., 0., 0.], keys: &[
+    Key { t: 0., ease: Smooth, drop: 0., set: true, pose: FLAT },
+    Key { t: 1.6, ease: Smooth, drop: 0., set: true, pose: FLAT },
+    Key { t: 1.95, ease: Smooth, drop: 0., set: true, pose: &[(CHEST, [0.10, 0., 0.]), (HEAD, [0.42, -0.1, 0.]), (ARM_R, [0.25, 0., -0.70]), (FORE_R, [-1.10, 0., 0.]), (ARM_L, [0.10, 0., 0.65]), (FORE_L, [-0.90, 0., 0.]), (LEG_L, [-0.55, 0., 0.12]), (SHIN_L, [0.95, 0., 0.]), (LEG_R, [-0.15, 0., -0.12]), (SHIN_R, [0.30, 0., 0.]), (WEAPON, [1.6, 0., 0.4])] },
+    Key { t: 2.6, ease: Smooth, drop: -0.60, set: true, pose: &[(CHEST, [0.70, 0.10, 0.]), (HEAD, [0.30, 0., 0.]), (ARM_R, [0.55, 0., -0.45]), (FORE_R, [-0.45, 0., 0.]), (ARM_L, [-0.55, 0., 0.25]), (FORE_L, [-0.75, 0., 0.]), (LEG_L, [-1.55, 0., 0.10]), (SHIN_L, [1.85, 0., 0.]), (LEG_R, [-0.95, 0., -0.08]), (SHIN_R, [1.75, 0., 0.]), (WEAPON, [1.2, 0., 0.2])] },
+    Key { t: 3.15, ease: Smooth, drop: -0.42, set: true, pose: &[(CHEST, [0.62, 0.12, 0.]), (HEAD, [0.10, 0., 0.]), (ARM_R, [-0.35, 0., -0.12]), (FORE_R, [-0.35, 0., 0.]), (ARM_L, [-0.85, 0., 0.05]), (FORE_L, [-0.75, 0., 0.]), (LEG_L, [-1.4, 0., 0.]), (SHIN_L, [1.7, 0., 0.]), (LEG_R, [0.1, 0., 0.]), (SHIN_R, [1.6, 0., 0.]), (WEAPON, [1.0, 0., 0.])] },
+    Key { t: 3.5, ease: Smooth, drop: -0.40, set: true, pose: &[(CHEST, [0.55, 0.06, 0.]), (HEAD, [-0.12, 0., 0.]), (ARM_R, [-0.30, 0., -0.12]), (FORE_R, [-0.35, 0., 0.]), (ARM_L, [-0.95, 0., 0.02]), (FORE_L, [-0.62, 0., 0.]), (LEG_L, [-1.4, 0., 0.]), (SHIN_L, [1.7, 0., 0.]), (LEG_R, [0.1, 0., 0.]), (SHIN_R, [1.6, 0., 0.]), (WEAPON, [0.8, 0., 0.])] },
+    Key { t: 4.5, ease: Smooth, drop: 0., set: false, pose: &[] },
+] };
+const FLAT: Set = &[(CHEST, [-0.12, 0., 0.]), (HEAD, [-0.2, 0.3, 0.]), (ARM_R, [-0.4, 0., -1.3]), (ARM_L, [-0.2, 0., 1.2]), (LEG_L, [-0.25, 0., 0.15]), (SHIN_L, [0.35, 0., 0.]), (LEG_R, [0.05, 0., -0.2]), (WEAPON, [2.2, 0., 0.8])];

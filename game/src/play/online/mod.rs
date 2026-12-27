@@ -38,7 +38,7 @@ const SIGHT: f32 = 300.0;
 const CLOSE: f32 = 120.0;
 
 /// Movements by number. New ones go last, so that both sides mean the same.
-static CLIPS: [&Clip; 77] = [&SLASH1, &SLASH2, &SLASH3, &LUNGE, &SPIN, &PARRY, &SKYFALL, &HEAVY1, &HEAVY2, &BASH, &CHARGE, &ROAR, &DRAW, &LOOSE, &BOLT1, &BOLT2, &RAISE, &SLAM, &CHANNEL, &THROW, &DROP, &CLAP, &EAT, &DRINK, &CHOPWOOD, &SAWING, &MINE, &PICK, &GATHER, &CAST, &ANGLE, &REEL, &BUTCHER, &ROLL, &HURT, &STUN, &DIE, &CHOP, &SWEEP, &STAB, &HURL, &LEAPSLAM, &RISING, &SHOOTBOW, &FLIP, &LAND, &RIDE, &WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &TWIRL, &INSPECT, &COWER, &SMITH, &STIR, &WRITE, &WIPE, &CHEER, &CLAPPING, &LAUGH, &SITCHAIR, &TOAST, &LUTE, &DIE2, &SIT, &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP];
+static CLIPS: [&Clip; 78] = [&SLASH1, &SLASH2, &SLASH3, &LUNGE, &SPIN, &PARRY, &SKYFALL, &HEAVY1, &HEAVY2, &BASH, &CHARGE, &ROAR, &DRAW, &LOOSE, &BOLT1, &BOLT2, &RAISE, &SLAM, &CHANNEL, &THROW, &DROP, &CLAP, &EAT, &DRINK, &CHOPWOOD, &SAWING, &MINE, &PICK, &GATHER, &CAST, &ANGLE, &REEL, &BUTCHER, &ROLL, &HURT, &STUN, &DIE, &CHOP, &SWEEP, &STAB, &HURL, &LEAPSLAM, &RISING, &SHOOTBOW, &FLIP, &LAND, &RIDE, &WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &TWIRL, &INSPECT, &COWER, &SMITH, &STIR, &WRITE, &WIPE, &CHEER, &CLAPPING, &LAUGH, &SITCHAIR, &TOAST, &LUTE, &DIE2, &SIT, &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP, &RISE];
 const STOP: u8 = 255;
 fn clip_no(c: &'static Clip) -> Option<u8> {
     CLIPS.iter().position(|k| std::ptr::eq(*k, c)).map(|i| i as u8)
@@ -67,6 +67,7 @@ pub struct Online {
     pub me: u32,
     pub server: String,
     pvp: bool,
+    wild: bool,
     pub name: String,
     peers: BTreeMap<u32, Peer>,
     /// The groups one has said to be near, and those one moves.
@@ -144,7 +145,7 @@ impl Arrival {
 }
 impl Online {
     pub fn new(link: Link, w: &Welcome, a: &Arrival) -> Online {
-        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None };
+        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, wild: w.wild, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None };
         n.note("", format!("You are on {}. Enter to write, Tab to see who is here.", w.server));
         if !w.motd.is_empty() {
             n.note(&w.server, w.motd.clone());
@@ -222,7 +223,13 @@ impl Play {
         let Who::Man(i) = w else { return false };
         let Some(m) = self.men.iter().find(|m| m.id == i) else { return false };
         // companions and adventurers stay out of it
-        m.peer.is_some_and(|p| m.key == 0 && (n.duel == Some(p) || n.pvp && !n.party.contains(&p)))
+        // out in the wild there is no law. In towns there is, unless whoever runs the server says otherwise
+        let wild = || n.wild && !self.safe(self.men[0].pos) && !self.safe(m.pos);
+        m.peer.is_some_and(|p| m.key == 0 && (n.duel == Some(p) || n.duel.is_none() && !n.party.contains(&p) && (n.pvp || wild())))
+    }
+    /// In the middle of a duel with another player.
+    pub fn in_duel(&self) -> bool {
+        self.net.as_ref().is_some_and(|n| n.duel.is_some())
     }
     /// Whether somebody else's hero is in the same party.
     fn ally(&self, w: Who) -> bool {

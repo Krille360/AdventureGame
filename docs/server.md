@@ -98,7 +98,8 @@ All settings lie in the database. Change them in the [manager](#the-manager), or
 | `port 4747` | `--port` | |
 | `password` | `--password` | a password for the server itself, besides everybody's account. Empty lets everybody in |
 | `players 16` | `--players` | 1 to 64 |
-| `pvp off` | `--pvp` | whether players can hurt each other everywhere. Duels are always possible, and losing to a player is never the end of a hero |
+| `wild on` | `--wild off` | whether players can hurt each other outside the towns. There is no duel about it: a hero who falls to another player in the wild is dead for good. Those in the same party cannot hurt each other |
+| `pvp off` | `--pvp` | the same in towns. Duels are always possible, and nobody dies of them |
 | `newcomers on` | `--newcomers off` | whether those who have never been here are let in. Turn it off once your friends are in |
 | `strict on` | `--strict` | whether a game that says what cannot be so is sent away, or only written about in the log |
 | `loud off` | `--loud` | whether the log tells of everything that did not add up, down to a loaf two people bought at once |

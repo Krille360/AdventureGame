@@ -479,7 +479,7 @@ impl App {
             Push::Lock => self.free = false,
             Push::Nothing => {}
         }
-        if let Some(n) = p.net.as_ref().filter(|_| p.open == Page::None) {
+        if let Some(n) = p.net.as_ref().filter(|_| p.open == Page::None && p.eyelids() >= 1.0 && p.fallen == 0.0 && p.black <= 0.0) {
             n.draw(&mut self.ui, input.held.contains(&key::TAB), self.time);
         }
         if p.open == Page::None {
@@ -795,6 +795,18 @@ pub fn demo(script: &str) {
                 a.blind = true;
                 let t = std::time::Instant::now();
                 while t.elapsed().as_secs_f32() < n(1) {
+                    input.take(&std::mem::take(&mut fire));
+                    a.frame(1.0 / 30.0, &input);
+                    std::thread::sleep(std::time::Duration::from_millis(33));
+                }
+                a.blind = false;
+                continue;
+            }
+            "until" => {
+                // plays on until something is so, or for so many seconds at most
+                a.blind = true;
+                let t = std::time::Instant::now();
+                while t.elapsed().as_secs_f32() < n(2) && !a.play.as_ref().unwrap().is_so(w[1]) {
                     input.take(&std::mem::take(&mut fire));
                     a.frame(1.0 / 30.0, &input);
                     std::thread::sleep(std::time::Duration::from_millis(33));

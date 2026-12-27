@@ -93,6 +93,25 @@ impl Play {
                 self.outbox.push(Say::Answer { to: other, duel: w[1] == "duel", yes: true });
                 "answered".into()
             }
+            "wound" => {
+                // a blow from the other player, if there is a quarrel, or else from nobody
+                let who = self.man_of(other).map_or(Who::None, Who::Man);
+                let foe = w.get(2) == Some(&"them");
+                if foe && !self.quarrel(who) {
+                    return "they cannot hurt each other".into();
+                }
+                self.men[0].immune = 0.0;
+                let r = self.hurt(0, n(1), Hit { src: if foe { who } else { Who::None }, ..Default::default() });
+                format!("{r:?} life {:.0}", self.men[0].life)
+            }
+            "knock" => {
+                self.knocked = Some(0.0);
+                let f = &mut self.men[0];
+                (f.alive, f.down_t) = (false, OUT_COLD);
+                f.play(&DIE, 1.0);
+                "out cold".into()
+            }
+            "state" => format!("alive {} life {:.0} knocked {:?} fallen {:.1} duel {:?} open {:?} doing {:?}", self.men[0].alive, self.men[0].life, self.knocked, self.fallen, self.net.as_ref().and_then(|n| n.duel), self.open != Page::None, self.men[0].action.as_ref().map(|a| a.skill)),
             "accept" => {
                 let l = self.board();
                 let q = l.into_iter().find(|q| q.bounty == (w[1] == "bounty") && self.allowed(q.rank)).unwrap();
@@ -210,6 +229,18 @@ impl Play {
             }
             "floor" => self.deep.as_ref().map_or("above".into(), |d| format!("ore {} coffers {:?} open {} gold {}", d.nodes.len(), d.chests.iter().map(|c| c.2).collect::<Vec<_>>(), d.clear, self.s.u("gold"))),
             k => format!("what is {k}?"),
+        }
+    }
+    /// Whether something has happened yet, for testing.
+    pub fn is_so(&self, what: &str) -> bool {
+        let Some(n) = &self.net else { return true };
+        match what {
+            "company" => self.men.iter().any(|m| m.peer.is_some() && m.key == 0),
+            "asked" => !n.asks.is_empty(),
+            "duel" => n.duel.is_some(),
+            "peace" => n.duel.is_none(),
+            "awake" => self.knocked.is_none(),
+            _ => true,
         }
     }
     /// Who and what is here, for testing.

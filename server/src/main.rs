@@ -422,7 +422,7 @@ fn main() {
     };
     let guild = Guild::load(&c);
     c.called = guild.as_ref().map_or(String::new(), |g| g.called.clone());
-    log(&format!("{} is open on port {} for {} players{}{}", c.title(), c.port, c.players, if c.password.is_empty() { "" } else { ", with a password" }, if c.pvp { ", who can hurt each other" } else { "" }));
+    log(&format!("{} is open on port {} for {} players{}{}", c.title(), c.port, c.players, if c.password.is_empty() { "" } else { ", with a password" }, if c.pvp { ", who can kill each other everywhere" } else if c.wild { ", who can kill each other in the wild" } else { "" }));
     log(&format!("This is version {}. Everything is kept in {}", build(), base::shown(&c.database)));
     let guild = match guild {
         Ok(g) => {

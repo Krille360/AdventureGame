@@ -284,7 +284,7 @@ impl Hub {
         let c = self.conns.get_mut(&id)?;
         (c.account, c.tag, c.stage) = (account, tag.clone(), Stage::Home);
         c.trusted.store(true, Ordering::Relaxed);
-        let m = Hear::Welcome { tag, server: self.conf.title().into(), motd: self.conf.motd.clone(), pvp: self.conf.pvp, receipt: g.receipt };
+        let m = Hear::Welcome { tag, server: self.conf.title().into(), motd: self.conf.motd.clone(), pvp: self.conf.pvp, wild: self.conf.wild, receipt: g.receipt };
         self.tell(id, &m);
         for (slot, text) in heroes {
             self.tell(id, &Hear::Hero { slot, text });

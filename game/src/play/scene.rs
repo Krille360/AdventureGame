@@ -267,6 +267,11 @@ impl Play {
         e.hurt = self.pain.max(low).min(1.0).max(if self.fallen > 0.0 { 1.0 } else { 0.0 });
         e.speed = if self.comfort.rush { self.fx.speed } else { 0.0 };
         e.dim = (self.dim * 2.0).min(1.0);
+        // colour comes back last, when one opens one's eyes
+        let open = self.eyelids();
+        if open < 1.0 {
+            e.dim = e.dim.max(1.0 - open * open);
+        }
         if let Some(q) = &self.showing {
             e.cut = q.cut;
             (e.shade, e.push, e.wet) = (e.shade.lerp(v3(1.0, 0.94, 0.88), 0.5), [0.0; 4], 0.0);

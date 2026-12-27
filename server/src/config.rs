@@ -16,6 +16,7 @@ pub struct Config {
     pub password: String,
     pub players: usize,
     pub pvp: bool,
+    pub wild: bool,
     /// Whether somebody who has never been here before is let in.
     pub newcomers: bool,
     /// Whether somebody whose game says what cannot be so is sent away, or only written about.
@@ -40,7 +41,7 @@ pub struct Config {
 }
 impl Default for Config {
     fn default() -> Config {
-        Config { name: String::new(), called: String::new(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, newcomers: true, strict: true, loud: false, lease: 14, download: String::new(), host: String::new(), manager: "127.0.0.1:4748".into(), glic: String::new(), product: String::new(), database: "sqlite:eldoria.db".into(), dir: ".".into() }
+        Config { name: String::new(), called: String::new(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, wild: true, newcomers: true, strict: true, loud: false, lease: 14, download: String::new(), host: String::new(), manager: "127.0.0.1:4748".into(), glic: String::new(), product: String::new(), database: "sqlite:eldoria.db".into(), dir: ".".into() }
     }
 }
 pub const HELP: &str = "\
@@ -57,7 +58,8 @@ eldoria-server [options]
   --motd TEXT       a greeting to everybody who arrives
   --password TEXT   what one has to know to be let in, besides having an account (nothing)
   --players N       how many there is room for, 1 to 64 (16)
-  --pvp             players can hurt each other everywhere (off)
+  --pvp             players can hurt each other everywhere, in towns as well (off)
+  --wild on|off     players can kill each other outside the towns (on)
   --newcomers on|off  whether those who have never been here are let in (on)
   --strict on|off   whether games that cheat are sent away, or only written about (on)
   --loud on|off     whether the log tells of everything that did not add up (off)
@@ -94,7 +96,7 @@ impl Config {
             "glic" => self.glic = wire::glic::tidy(v),
             "product" => self.product = wire::clean(v, 100),
             "database" => self.database = v.into(),
-            "pvp" | "newcomers" | "strict" | "loud" => {
+            "pvp" | "wild" | "newcomers" | "strict" | "loud" => {
                 let on = match v {
                     "" | "on" | "yes" | "true" | "1" => true,
                     "off" | "no" | "false" | "0" => false,
@@ -102,6 +104,7 @@ impl Config {
                 };
                 match k {
                     "pvp" => self.pvp = on,
+                    "wild" => self.wild = on,
                     "newcomers" => self.newcomers = on,
                     "strict" => self.strict = on,
                     _ => self.loud = on,
@@ -125,7 +128,7 @@ impl Config {
     pub fn all(&self) -> Vec<(&'static str, String)> {
         vec![
             ("name", self.name.clone()), ("motd", self.motd.clone()), ("address", self.address.clone()), ("port", self.port.to_string()), ("password", self.password.clone()),
-            ("players", self.players.to_string()), ("pvp", on(self.pvp)), ("newcomers", on(self.newcomers)), ("strict", on(self.strict)), ("loud", on(self.loud)), ("lease", self.lease.to_string()),
+            ("players", self.players.to_string()), ("pvp", on(self.pvp)), ("wild", on(self.wild)), ("newcomers", on(self.newcomers)), ("strict", on(self.strict)), ("loud", on(self.loud)), ("lease", self.lease.to_string()),
             ("download", self.download.clone()), ("host", self.host.clone()), ("manager", if self.manager.is_empty() { "off".into() } else { self.manager.clone() }), ("glic", self.glic.clone()), ("product", self.product.clone()),
         ]
     }

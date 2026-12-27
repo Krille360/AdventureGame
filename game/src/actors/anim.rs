@@ -117,7 +117,7 @@ fn spring(x: &mut f32, v: &mut f32, to: f32, w: f32, dt: f32) {
 impl Clip {
     /// A blow, a leap or a fall, where being late would be seen. Everything else is somebody who moves at their ease.
     fn sharp(&self) -> bool {
-        self.trail[1] > 0.0 || self.flip != 0.0 || self.fall != 0.0 || self.spin[2] != 0.0 || self.hit > 0.0 && !self.repeat
+        self.trail[1] > 0.0 || self.flip != 0.0 || self.fall != 0.0 && self.fall < 2.0 || self.spin[2] != 0.0 || self.hit > 0.0 && !self.repeat
     }
 }
 pub struct Anim {
@@ -134,6 +134,8 @@ pub struct Anim {
     calm: bool,
     /// Begins again when it is over, for as long as somebody keeps at it.
     pub again: bool,
+    /// How far they have fallen over just now.
+    pub felled: f32,
     phase: f32,
     /// The speed the legs keep up with, which follows the true one closely.
     pace: f32,
@@ -187,7 +189,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         if std::ptr::eq(c,&super::clips::LOOSE) {
@@ -233,7 +235,7 @@ impl Anim {
     /// The expression to show.
     pub fn face(&self, time: f32) -> usize {
         use super::face::*;
-        if self.clip.is_some_and(|c| c.fall > 0.0) {
+        if self.clip.is_some_and(|c| c.fall > 0.0 && (c.fall < 2.0 || self.t < 1.5)) {
             return SHUT;
         }
         if self.mood_for > 0.0 {
@@ -449,7 +451,8 @@ impl Anim {
                     t[ARM_R][0] -= 0.35 * tuck;
                 }
                 if k.fall != 0.0 {
-                    fall = ease(0.15, 0.75, self.t).powi(2) * k.fall;
+                    // two is somebody who lies there already, and gets up
+                    fall = if k.fall == 2.0 { 1.0 - ease(2.25, 3.05, self.t) } else { ease(0.15, 0.75, self.t).powi(2) * k.fall };
                 }
             }
         }
@@ -520,6 +523,7 @@ impl Anim {
             spring(&mut self.drop, &mut self.vdrop, y, ease_w.min(16.0), dt);
         }
         self.sway = damp(self.sway, sway, 9.0, dt);
+        self.felled = fall.abs();
         let whole = Quat::axis(Vec3::Y, spin) * Quat::axis(v3(1., 0., 0.), flip - fall * 1.48);
         (q, v3(self.sway + bob[0] * k, self.drop + bob[1] * k, 0.0), whole)
     }

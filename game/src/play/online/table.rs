@@ -89,6 +89,9 @@ impl Play {
             let me = &mut self.men[0];
             me.life = me.life.max((me.max * 0.5).round());
             (me.burn, me.sick, me.slow) = (0.0, 0.0, 0.0);
+            // what still flies through the air belongs to a quarrel that is over
+            me.immune = me.immune.max(3.0);
+            me.last_foe = Who::None;
             self.store();
         }
     }

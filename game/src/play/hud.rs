@@ -87,6 +87,17 @@ impl Hud {
     }
     pub fn draw(&mut self, ui: &mut Ui, p: &Play, dt: f32, free: bool) -> Push {
         let mut push = Push::Nothing;
+        let open = p.eyelids();
+        if open < 1.0 {
+            // out cold: no names, no bars and no map, only the dark and what light comes in
+            self.lids(ui, open);
+            if let Some((t, at)) = p.lost {
+                ui.fade = ((at - 1.1) / 0.6).clamp(0.0, 1.0).min(((3.1 - at) / 0.5).clamp(0.0, 1.0));
+                ui.shine(ui.w * 0.5, ui.h * 0.5 + 18.0, HEAD_F, 46.0, Align::Mid, tint(0xf3dfa8, 1.0), tint(0x1a0f18, 1.0), t);
+                ui.fade = 1.0;
+            }
+            return push;
+        }
         let cam = &p.view.cam;
         let wide = if p.split { ui.w * 0.5 } else { ui.w };
         let lens = Lens { m: Mat4::perspective(cam.fov, wide / ui.h, 0.1, 1200.0) * Mat4::look(cam.eye, cam.to), w: wide, h: ui.h };
@@ -533,7 +544,7 @@ impl Hud {
             ui.fill(rect(0.0, 0.0, ui.w, ui.h), tint(0x1a0f18, 0.66 * k));
             ui.fade = k;
             ui.label(mid, ui.h * 0.5 + 19.0, HEAD_F, 54.0, Align::Mid, paper, "You have fallen");
-        } else if let Some((t, at)) = p.lost {
+        } else if let Some((t, at)) = p.lost.filter(|_| p.knocked.is_none()) {
             ui.fade = (at / 0.5).min(1.0).min(((3.1 - at) / 0.5).clamp(0.0, 1.0));
             ui.shine(mid, ui.h * 0.36 + 56.0, HEAD_F, 54.0, Align::Mid, tint(0xf3dfa8, 1.0), tint(0x1a0f18, 1.0), t);
         }
@@ -541,6 +552,37 @@ impl Hud {
         if p.black > 0.0 {
             ui.fill(rect(0.0, 0.0, ui.w, ui.h), tint(0x120d18, (p.black * 2.0).min(1.0)));
         }
+    }
+    /// Eyelids that meet in the middle, open so far. The light comes in as a slit, and the edges are soft.
+    fn lids(&mut self, ui: &mut Ui, open: f32) {
+        let n = 96;
+        // columns of whole pixels, or one sees where they meet
+        let edge = |i: usize| (i as f32 * ui.w * ui.k / n as f32).round() / ui.k;
+        let edges: Vec<f32> = (0..=n).map(edge).collect();
+        let dark = |a: f32| tint(0x07050a, a);
+        // wide open the slit has gone past the edges of the window
+        let high = ui.h * (0.5 * open + 0.62 * open * open * open);
+        let soft = ui.h * (0.02 + 0.16 * open);
+        for i in 0..n {
+            let x = (i as f32 + 0.5) / n as f32 * 2.0 - 1.0;
+            let h = high * (1.0 - 0.62 * x * x * (1.0 - open * open)).max(0.0).sqrt();
+            let (px, w) = (edges[i], edges[i + 1] - edges[i]);
+            for (side, mid) in [(-1.0f32, ui.h * 0.5 - h), (1.0, ui.h * 0.5 + h)] {
+                // the lid itself, then its shadow in steps
+                let (top, long) = if side < 0.0 { (0.0, mid.max(0.0)) } else { (mid, (ui.h - mid).max(0.0)) };
+                if long > 0.0 {
+                    ui.fill(rect(px, top, w, long), dark(1.0));
+                }
+                let steps = 10;
+                for k in 0..steps {
+                    let d = soft / steps as f32;
+                    let y = mid - side * (k as f32 + if side > 0.0 { 1.0 } else { 0.0 }) * d;
+                    ui.fill(rect(px, y, w, d), dark((1.0 - (k as f32 + 0.5) / steps as f32).powi(2)));
+                }
+            }
+        }
+        // still a little dizzy
+        ui.fill(rect(0.0, 0.0, ui.w, ui.h), dark(0.45 * (1.0 - open).powi(2)));
     }
     fn reticle(&mut self, ui: &mut Ui, p: &Play) {
         let h = &p.men[0];

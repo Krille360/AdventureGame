@@ -2,6 +2,7 @@
 
 use super::fx::*;
 use super::kinds::*;
+use crate::actors::gestures::RISE;
 use super::*;
 use crate::actors::clips;
 
@@ -10,6 +11,9 @@ pub const WALK: f32 = 2.75;
 pub const SPRINT: f32 = 5.4;
 /// Shift struck twice while walking: a run that goes on by itself.
 pub const RUN: f32 = 7.0;
+
+/// How long somebody is out cold before they come to.
+pub const OUT_COLD: f32 = 2.3;
 
 /// A movement under way, with things that happen at certain moments of it.
 #[derive(Clone)]
@@ -808,9 +812,21 @@ impl Play {
         }
         Got::Hit
     }
+    /// From the ground to one's feet. Whoever comes to lies there for a moment first.
+    pub fn get_up(&mut self, id: u32, dazed: bool) {
+        let from = if dazed { 0.0 } else { 1.6 };
+        let left = RISE.dur - from;
+        self.act(id, "do.rise", &RISE, Do { walk: 0.0, still: true, immune: left + 0.6, armor: true, lock: left - 0.25, ..Default::default() });
+        let f = self.mm(id);
+        f.immune = f.immune.max(left + 0.6);
+        if let Form::Person(p) = &mut f.form {
+            p.anim.t = from;
+        }
+    }
     pub fn fall(&mut self, id: u32) {
         let guard = matches!(self.m(id).last_foe, Who::Folk(i) if self.folk.iter().any(|f| f.c.id == i && f.role == folk::Role::Guard));
-        let ring = self.bout.as_ref().is_some_and(|b| b.two.contains(&id)) || self.m(id).ring || self.is_peer(self.m(id).last_foe);
+        // nobody dies in the ring or in a duel. What one was in once does not count: it is over when it is over
+        let ring = self.bout.as_ref().is_some_and(|b| b.two.contains(&id)) || id == 0 && self.in_duel();
         self.dismount(id);
         let f = self.mm(id);
         f.life = 0.0;
@@ -822,9 +838,12 @@ impl Play {
         f.sick = 0.0;
         f.arrested = guard;
         f.ring = ring;
-        f.down_t = if id != 0 { 9.0 } else if ring || guard { 1.9 } else { 3.4 };
+        f.down_t = if id != 0 { 9.0 } else if ring || guard { OUT_COLD } else { 3.4 };
         f.play(&clips::DIE, 1.0);
         let (name, rogue) = (f.name.clone(), f.rogue != Who::None);
+        if id == 0 && (ring || guard) {
+            self.knocked = Some(0.0);
+        }
         if id == 0 {
             // in the ring one loses, guards put one in gaol; only out in the world one dies
             if ring {
@@ -906,11 +925,17 @@ impl Play {
                 f.alive = true;
                 f.stop();
                 f.immune = 2.0;
+                f.ring = false;
+                f.last_foe = Who::None;
                 if me {
                     self.respawn();
+                    if self.men[0].alive {
+                        self.get_up(0, true);
+                    }
                 } else {
                     f.life = f.max * 0.5;
                     f.gone = f.rogue != Who::None;
+                    self.get_up(id, false);
                 }
             }
             return self.stand(id, dt, false);

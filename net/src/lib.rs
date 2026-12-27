@@ -20,7 +20,7 @@ use std::io::{self, Read, Write};
 
 /// Goes up whenever the messages change. Both sides must have the same. `Hello` and `Refused` never change, so that
 /// even the oldest game can be told what is wrong with it.
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 /// Which version of the game this is, exactly: the number it was given, and one worked out from its source.
 pub fn build() -> &'static str {
     env!("ELDORIA_BUILD")
@@ -308,7 +308,8 @@ message! {
         1 Door { nonce: Vec<u8>, locked: bool, server: String, id: String, product: String, build: String }
         2 Refused { why: String }
         /// `tag` is the player's name at GLic, and `receipt` is GLic's word that it let them in.
-        3 Welcome { tag: String, server: String, motd: String, pvp: bool, receipt: String }
+        /// `pvp` is whether players can hurt each other everywhere, and `wild` whether they can outside the towns.
+        3 Welcome { tag: String, server: String, motd: String, pvp: bool, wild: bool, receipt: String }
         4 Hero { slot: u8, text: String }
         5 Gone { slot: u8 }
         /// All one's heroes have been told.

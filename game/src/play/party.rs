@@ -744,13 +744,19 @@ impl Play {
             (f.in_bout, f.rogue, f.guard, f.draw) = (false, Who::None, 0.0, None);
             f.held.clear();
             f.mind = Default::default();
-            if id != 0 || f.alive || floor > 0.0 {
+            (f.last_foe, f.ring) = (Who::None, false);
+            let down = !f.alive;
+            // the hero comes to in their own time
+            if id != 0 || !down {
                 f.alive = true;
                 f.stop();
                 f.life = f.life.max((f.max * 0.5).round());
             }
             f.immune = 2.0;
             (f.burn, f.sick) = (0.0, 0.0);
+            if id != 0 && down {
+                self.get_up(id, false);
+            }
         }
         self.shots.clear();
         self.zones.clear();

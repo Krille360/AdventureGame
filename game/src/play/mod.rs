@@ -262,6 +262,8 @@ pub struct Play {
     pub lost: Option<(&'static str, f32)>,
     /// How long the hero has been gone for good, or zero.
     pub fallen: f32,
+    /// How long ago the hero was knocked out, until they are on their feet again.
+    pub knocked: Option<f32>,
     pub bout: Option<party::Bout>,
     pub lesson_t: f32,
     pub ids: u32,
@@ -372,7 +374,7 @@ impl Play {
             studied: false, graphics: Default::default(), comfort: Default::default(), aspect: 16./9., views: [None; 2],
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), talks: Vec::new(), crowd: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
-            first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,
+            first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, knocked: None, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
             lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
@@ -610,6 +612,14 @@ impl Play {
         }
         self.store();
     }
+    /// How far the hero's eyes are open, from 0 to 1. They fall shut, blink at the light, shut once more and open.
+    pub fn eyelids(&self) -> f32 {
+        let Some(t) = self.knocked else { return 1.0 };
+        let l = [(0.0, 1.0), (0.75, 1.0), (1.2, 0.0), (2.5, 0.0), (2.95, 0.26), (3.2, 0.20), (3.45, 0.0), (3.7, 0.0), (4.15, 0.55), (4.4, 0.40), (4.55, 0.12), (4.7, 0.30), (5.4, 1.0)];
+        let Some(i) = l.iter().position(|k| k.0 > t).filter(|i| *i > 0) else { return 1.0 };
+        let (a, b) = (l[i - 1], l[i]);
+        lerp(a.1, b.1, ease(a.0, b.0, t))
+    }
     /// The hero gets up again: out of the ring, out of a cell, or not at all.
     pub fn respawn(&mut self) {
         if self.men[0].arrested {
@@ -753,6 +763,12 @@ impl Play {
         self.black = (self.black - raw).max(0.0);
         if self.fallen > 0.0 {
             self.fallen += raw;
+        }
+        if let Some(k) = &mut self.knocked {
+            *k += raw;
+            if *k > OUT_COLD + 4.5 {
+                self.knocked = None;
+            }
         }
         if let Some(l) = &mut self.lost {
             l.1 += raw;

@@ -404,7 +404,7 @@ impl Person {
         }
         let hip = self.cast.rig.at.hip.y;
         // a roll turns around the hips, a fall around the feet
-        let fallen = self.anim.clip.is_some_and(|c| c.fall > 0.0);
+        let fallen = self.anim.clip.is_some_and(|c| c.fall > 0.0) && self.anim.felled > 0.02;
         let turn = if fallen {
             Mat4::trs(v3(0., 0.10 * (1.0 - whole.w.abs()) * 2.0, 0.), whole, Vec3::ONE)
         } else {

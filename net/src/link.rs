@@ -43,6 +43,7 @@ pub struct Welcome {
     pub server: String,
     pub motd: String,
     pub pvp: bool,
+    pub wild: bool,
     /// Whether the server could show that it was GLic who let one in.
     pub vouched: bool,
     /// The heroes that are kept there.
@@ -121,9 +122,9 @@ impl Link {
         tell(Way::Door);
         write(&mut s, &Say::Login { ticket, nonce: nonce.clone(), door, build: build().into() }).map_err(fail)?;
         let mut w = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
-            Hear::Welcome { tag, server, motd, pvp, receipt } => {
+            Hear::Welcome { tag, server, motd, pvp, wild, receipt } => {
                 let vouched = glic::key(&pass.home).is_ok_and(|k| glic::receipt(&receipt, &k, &id, &nonce, &product).is_ok());
-                Welcome { tag, server, motd, pvp, vouched, heroes: Vec::new() }
+                Welcome { tag, server, motd, pvp, wild, vouched, heroes: Vec::new() }
             }
             Hear::Refused { why } => return Err(why.into()),
             _ => return Err(riddles()),
