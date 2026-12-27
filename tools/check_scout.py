@@ -40,7 +40,7 @@ base = coordinates(mesh.vertices)
 keys = mesh.shape_keys.key_blocks
 if not np.allclose(base, coordinates(keys["Basis"].data), atol=1e-6, rtol=0):
     raise ValueError("Basis no longer matches mesh")
-names = ("Ribcage", "Waist", "Hips", "Thigh", "Calf", "Muscle")
+names = ("Ribcage", "Waist", "Hips", "Thigh", "Calf", "Muscle", "Chest", "Seat")
 offsets = [coordinates(keys[name].data) - base for name in names]
 for name, offset in zip(names, offsets):
     if not np.isfinite(offset).all() or np.max(abs(offset)) < 0.001:

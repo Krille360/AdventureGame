@@ -418,7 +418,9 @@ impl Body {
             let (c, r) = self.bust;
             let c = v3(c.x, c.y + self.at.hip.y, c.z);
             // rises gently from the collarbone, rounder below
-            let q = p - c;
+            // Round the join across the sternum, especially under fabric.
+            let bridge = 0.008 + snug * 0.55;
+            let q = v3((p.x * p.x + bridge * bridge).sqrt(), p.y, p.z) - c;
             // Blend into the upper chest and carry more volume below the centre.
             let drop = (q.y / r).clamp(-1.0, 1.0);
             let weight = self.b.hold.give() * (0.4 + self.b.drape * 0.6);
@@ -426,7 +428,14 @@ impl Body {
                 q.z * (1.0 + (0.065 + 0.085 * weight) * drop));
             let g = &self.grip;
             let up = if q.y > 0.0 { 1.0 + g.tall * ease(0.0, r, q.y) } else { 1.0 };
-            let e = egg(v3(q.x, q.y / up, q.z + if q.y > 0.0 { q.y * g.slope } else { 0.0 }), Vec3::ZERO, v3(r * (1.02 - (r - 0.07).max(0.0) * 3.0), r, r * (0.92 + self.b.bust * 0.12)).scale(g.size));
+            // Ease into the slope above the apex. The upper pole fans out
+            // towards the shoulder, while the lower pole settles inwards.
+            let rise = q.y.max(0.0);
+            let slope = rise * g.slope * ease(0.0, r * 0.65, rise);
+            let outward = r * 0.12 * drop * ease(0.0, 0.050, p.x);
+            let radii = v3(r * (1.02 - (r - 0.07).max(0.0) * 3.0), r,
+                r * (0.97 + self.b.bust * 0.12)).scale(g.size);
+            let e = egg(v3(q.x - outward, q.y / up, q.z + slope), Vec3::ZERO, radii);
             // soft flesh gives way under an edge and swells over it
             let e = if self.b.edge && g.swell > 0.0 {
                 let v = y - self.brim(p.x);
@@ -506,12 +515,19 @@ impl Body {
         self.at.neck - 0.028
     }
     /// The bottom, which moves with the thighs and therefore lies between trunk and leg.
-    fn rear(&self, p: Vec3) -> f32 {
+    fn rear(&self, p: Vec3, snug: f32) -> f32 {
         let (c, r) = self.seat;
         let c = v3(c.x, c.y + self.at.hip.y, c.z);
-        let q = p - c;
-        let q = v3(q.x, if q.y > 0.0 { q.y / 1.35 } else { q.y }, q.z);
-        egg(q, Vec3::ZERO, v3(r * 0.98, r * 1.04, r * 0.98))
+        // The gluteal mass broadens towards the hip and tapers into
+        // the thigh. Fabric bridges the centre line more than skin.
+        let bridge = 0.009 + snug * 0.65;
+        let q = v3((p.x * p.x + bridge * bridge).sqrt(), p.y, p.z) - c;
+        let h = (q.y / r).clamp(-1.0, 1.0);
+        let side = ease(0.0, 0.060, p.x);
+        let x = q.x - side * r * 0.10 * h;
+        let y = if q.y > 0.0 { q.y / 1.37 } else { q.y };
+        let z = q.z - r * 0.14 * h.max(0.0).powi(2);
+        egg(v3(x, y, z), Vec3::ZERO, v3(r * (0.98 + 0.06 * h), r * 1.04, r * 1.05))
     }
     /// Thickness of the arm at a distance from the shoulder.
     pub fn arm_at(&self, t: f32) -> f32 {
@@ -554,6 +570,11 @@ impl Body {
         let (a, b, c) = (v3(-0.006, -0.026, 0.026), v3(-0.012, -0.054, 0.047), v3(-0.013, -0.082, 0.056));
         let th = melt(rod(a, b, 0.0125, 0.0092).dist(p), rod(b, c, 0.0090, 0.0066).dist(p), 0.004);
         melt(o, th, 0.010) * k
+    }
+    /// Radius for cloth collision at the fullest part of the upper thigh.
+    pub(super) fn thigh_radius(&self) -> f32 {
+        let [radius, forward] = self.leg.at(0.135);
+        radius + forward.abs()
     }
     pub fn leg(&self, q: Vec3) -> f32 {
         let t = -q.y;
@@ -818,7 +839,7 @@ impl Body {
             let l = self.to_leg(q);
             let g = self.leg(l);
             // the crease between leg and belly is soft, the one under the bottom rounder
-            let leg = melt(cut(g, l.y - 0.05, 0.06), self.rear(q), 0.040 + snug);
+            let leg = melt(cut(g, l.y - 0.05, 0.06), self.rear(q, snug), 0.040 + snug);
             o = melt(o, leg, 0.035 + snug * 0.8);
             if q.y < 0.20 {
                 o = melt(o, self.foot(q), 0.025);

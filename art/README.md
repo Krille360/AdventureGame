@@ -5,12 +5,13 @@ De används i klientens fotoläge `--lab`. Spelet lägger på hår och målar an
 Byxor och stövlar ingår i Body, liksom linnet på ScoutFemale. Tunic och Belt
 är separata objekt. Dölj båda för att se basplaggen.
 
-[Grundformer](../docs/scout-duo.jpg) · [Löpning](../docs/scout-runner.jpg) · [Bågskytte](../docs/scout-aim.jpg) · [Bredare höfter och smalare midja](../docs/scout-curves.jpg) · [Smalare ben och bröstkorg](../docs/scout-slim.jpg)
+[Kvinnlig grundform från tre vinklar](../docs/scout-profile.jpg) · [Grundformer](../docs/scout-duo.jpg) · [Löpning](../docs/scout-runner.jpg) · [Bågskytte](../docs/scout-aim.jpg) · [Bredare höfter och smalare midja](../docs/scout-curves.jpg) · [Smalare ben och bröstkorg](../docs/scout-slim.jpg)
 
 I den vanliga karaktärsskaparen finns samma fem breddmått under **Body → Proportions**.
 [Den kvinnliga](../docs/scout-fpanel.jpg) och [den manliga](../docs/scout-mpanel.jpg)
-förhandsvisningen använder spelets procedurgenererade kroppar. Kontrollera
-anatomiska detaljer och passform där separat. De äldre detaljbilderna nedan visar
+förhandsvisningen använder spelets procedurgenererade kroppar.
+[Spelmodellen i basplagg](../docs/character-profile.jpg) visas med samma
+kameravinklar som Scout. Kontrollera passformen på båda modellerna. De äldre detaljbilderna nedan visar
 den första manliga prototypen.
 
 [Ansikte vid 0](../docs/scout-face-min.jpg) · [Ansikte vid 1](../docs/scout-face-max.jpg) · [Hand](../docs/scout-hand.jpg) · [Överkropp](../docs/scout-torso.jpg)
@@ -48,8 +49,10 @@ Objektet har samma skelett som Body, egna breddreglage och hudfärg i Dye.
 Välj Solid och Color → Attribute för att granska färgerna.
 
 På Anatomy styr Muscle hur tydligt magmusklerna och ryggmusklerna framträder.
-Det går från 0 till 1 och kan kombineras med alla fem breddreglage.
-Kontrollera rigg, hudvikter, topologi och de 64 kombinationerna av ytterlägen
+Muscle går från 0 till 1. Chest och Seat går från −1 till 1 med grundformen
+vid 0. De ändrar bröstets respektive sätets profil oberoende av bröstkorgens
+och höfternas bredd. Dessa reglage på Anatomy påverkar enbart Blender.
+Kontrollera rigg, hudvikter, topologi och de 256 kombinationerna av ytterlägen
 med följande kommandon från repots rot.
 
 ```sh
@@ -100,6 +103,8 @@ Spara i Blender först. Varje export ersätter motsvarande .eld-fil.
 ```sh
 blender -b art/Scout.blend --python-exit-code 1 -P tools/export_scout.py
 blender -b art/ScoutFemale.blend --python-exit-code 1 -P tools/export_scout.py
+cargo run -p eldoria -- --lab character.ppm wear=2 underwear=1 top=255 bottom=255 legs=0 shoes=0 yaw=0,1.57,2.7 gap=.65 fov=.27 centre=1.1
+cargo run -p eldoria -- --lab profile.ppm scout=art/ScoutFemale.eld tunic=0 yaw=0,1.57,2.7 gap=.65 fov=.27 centre=1.1
 cargo run -p eldoria -- --lab pair.ppm scout=pair yaw=0 gap=.93 fov=.337 ribcage=.85 waist=.16 hips=.86 thigh=.74 calf=.61
 cargo run -p eldoria -- --lab draw.ppm scout=pair clip=draw yaw=-.86 gap=1.38 fov=.36 chest=1 waist=.15 ribcage=1 arms=1
 cargo run -p eldoria -- --lab female.ppm scout=art/ScoutFemale.eld belt=0

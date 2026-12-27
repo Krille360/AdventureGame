@@ -35,14 +35,20 @@ impl Limb {
 pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
     let at = &b.at;
     let f = b.b.female;
-    let k = if f { 1.0 } else { 1.02 };
+    let k: f32 = if f { 1.0 } else { 1.02 };
+    // The tapered collision rod must still clear the thigh at 13.5 cm
+    // below the hip, including the space taken up by the pleats.
+    let knee = 0.064 * k;
+    let t = 0.135 / at.thigh;
+    let thigh = b.thigh_radius();
+    let hip = (0.098 * k).max((thigh + 0.004 - t * knee) / (1.0 - t));
     let mut o = Vec::with_capacity(11);
     for (leg, s) in [(LEG_L, 1.0), (LEG_R, -1.0)] {
         let (h, n, a) = (m[leg].pos(), m[leg + 1].pos(), m[leg + 2].pos());
-        o.push(Limb { a: h, b: n, r0: 0.098 * k, r1: 0.064 * k });
+        o.push(Limb { a: h, b: n, r0: hip, r1: knee });
         o.push(Limb { a: n, b: a, r0: 0.066 * k, r1: 0.050 * k });
         // the bottom, which lies a little behind
-        o.push(Limb { a: m[if leg == LEG_L { SEAT_L } else { SEAT_R }].point(v3(s * b.rump().0.x, b.rump().0.y, b.rump().0.z)), b: m[leg].point(v3(0., -0.10, -0.030)), r0: b.rump().1 + 0.004, r1: 0.084 });
+        o.push(Limb { a: m[if leg == LEG_L { SEAT_L } else { SEAT_R }].point(v3(s * b.rump().0.x, b.rump().0.y, b.rump().0.z)), b: m[leg].point(v3(0., -0.10, -0.030)), r0: b.rump().1 * 1.05 + 0.004, r1: thigh.max(0.084) });
     }
     o.push(Limb { a: m[HIPS].point(v3(0.050, 0.02, 0.0)), b: m[HIPS].point(v3(-0.050, 0.02, 0.0)), r0: 0.110, r1: 0.110 });
     o.push(Limb { a: m[HIPS].point(v3(0., 0.12, 0.0)), b: m[CHEST].point(v3(0., at.shoulder.y - at.chest - 0.10, -0.01)), r0: 0.100, r1: if f { 0.132 } else { 0.150 + b.b.muscle * 0.02 } });
@@ -448,7 +454,11 @@ impl Drape {
                         // The fitted yoke already follows the sculpted waist. A round
                         // pelvis proxy here used to force it away from the stomach.
                         let free = ease(0.075, -0.035, self.rest[i].y);
-                        let gap = 0.008 + 0.006 * (i / w) as f32 / (h - 1) as f32 + self.pleats * ease(0.0, 0.55, (i / w) as f32 / (h - 1) as f32);
+                        // Keep the valleys between pleats outside the moving seat.
+                        let row = (i / w) as f32 / (h - 1) as f32;
+                        let back = ease(0.0, 0.6, -self.rest[i].z / self.rest[i].flat().max(0.001));
+                        let gap = 0.008 + 0.006 * row
+                            + self.pleats * (1.0 + back) * ease(0.0, 0.55, row);
                         for s in &solid[..6] {
                             reach = reach.max(exit(axis + side * 0.6, to, s, gap));
                         }
@@ -757,6 +767,20 @@ impl Strands {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloth_clears_the_upper_thigh_at_both_width_limits() {
+        for female in [false, true] {
+            for thigh_width in [0., 1.] {
+                let b = Body::new(super::super::body::Build { female, thigh_width, ..Default::default() });
+                let rods = limbs(&b, &[Mat4::ID; LOOSE]);
+                for leg in [rods[0], rods[3]] {
+                    let radius = lerp(leg.r0, leg.r1, 0.135 / b.at.thigh);
+                    assert!(radius >= b.thigh_radius() + 0.0039);
+                }
+            }
+        }
+    }
 
     #[test]
     fn front_guides_stay_over_the_chest_in_wind_and_turns() {
