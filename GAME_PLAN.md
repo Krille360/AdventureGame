@@ -180,6 +180,16 @@ Spelet ska komma ihåg det senast använda visningsläget mellan spelsessioner: 
 - Spara inställningarna lokalt och återställ dem även efter omstart av datorn. Om tidigare upplösning eller bildskärm inte längre är tillgänglig ska spelet välja ett fungerande läge.
 - Verifiera återställningen genom att avsluta och starta om spelet i samtliga visningslägen, inklusive maximerat och icke-maximerat fönster.
 
+## 38. Grafikloggning och prestandadiagnostik
+Gå igenom befintlig grafik- och motorloggning och komplettera den för att underlätta felsökning och optimering enligt avsnitt 33 och 36. Diagnostiken ska göra det möjligt att i efterhand undersöka varför spelet blir segt, hackar eller får plötsliga bildfrekvensfall.
+
+- Logga grafikmiljö vid uppstart: GPU, drivrutin, upplösning, visningsläge och relevanta grafikinställningar.
+- Samla FPS, bildtider, CPU- och GPU-tider, draw calls och VRAM-användning där tillförlitliga mätvärden finns. Markera otillgängliga mätvärden i stället för att uppskatta dem som fakta.
+- Registrera ovanligt långa bildrutor, återkommande hack, resursinläsning, shaderkompilering, grafikfel och kostsamma renderingsmoment där de kan mätas. Inkludera tidsstämplar och relevant scenkontext för att kunna korrelera händelser.
+- Använd befintlig lokal loggning via wire::log. Inför vid behov ett valbart detaljerat grafik- och prestandadiagnostikläge, med periodiska sammanfattningar, begränsad loggvolym och låg overhead. Undvik kontinuerlig diskloggning per bildruta.
+- Loggar får inte innehålla hemligheter eller skickas till GLic utan spelarens uttryckliga godkännande av den aktuella loggen.
+- Verifiera att diagnostiken själv inte orsakar märkbara prestandaproblem. Exakta tröskelvärden, mätintervall och tillgängliga GPU-mätmetoder fastställs vid implementation.
+
 ---
 
 ## Slutlig vision
