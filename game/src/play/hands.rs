@@ -126,6 +126,10 @@ impl Play {
         // Do not alternate one frame of sprint with a short recovery at exhaustion.
         let minimum = if h.sprint || h.mount.is_some() { 1. } else { 18. };
         h.sprint = (run || h.rush) && h.energy >= minimum && h.wish.is_some() && h.guard <= 0.0 && h.draw.is_none();
+        // out of breath one walks, until one strikes Shift again: nobody sets off by themselves because they got some back
+        if run && h.mount.is_none() && h.energy < 1.5 {
+            self.taps.1 = true;
+        }
         self.reeling = input.buttons[0] || input.held.contains(&key::E) || input.held.contains(&key::SPACE);
         if input.lost {
             self.release_all();

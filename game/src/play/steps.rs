@@ -137,6 +137,12 @@ pub(super) fn shoulder(me: Who, p: Vec3, step: Vec3, l: &[Body], all: bool) -> V
     }
     v3(s.x, step.y, s.z)
 }
+/// What is left of a speed when something has pushed one back so far. Only what went against it is lost and the rest goes on
+/// along its side: whatever took one there, a leap or a blow, nobody comes out of it faster than they went by themselves.
+pub(super) fn stopped(v: Vec3, by: Vec3) -> Vec3 {
+    let l = by.dot(by);
+    if l > 1e-10 { v - by * (v.dot(by).min(0.0) / l) } else { v }
+}
 impl Steps {
     fn sway(&mut self, a: f32, dt: f32) -> f32 {
         self.aside = a;
@@ -382,6 +388,26 @@ mod tests {
         // out of the way one is left alone, and so is somebody who walks off
         assert_eq!(shoulder(Who::Man(0), v3(2.0, 0., 0.), v3(0., 0., 1.0), &l, true), v3(0., 0., 1.0));
         assert_eq!(shoulder(Who::Man(0), v3(0., 0., 2.3), v3(0., 0., -1.0), &l, true), v3(0., 0., -1.0));
+    }
+    #[test]
+    fn a_leap_that_ends_against_somebody_leaves_no_speed_behind() {
+        let l = [Body { who: Who::Folk(1), pos: v3(0.3, 0., 1.0), vel: Vec3::ZERO, r: 0.4 }];
+        for dt in [0.0005f32, 0.004, 0.016, 0.06] {
+            for walk in [v3(0., 0., 2.75), v3(5.4, 0., 0.), v3(-3., 0., 6.)] {
+                // on the way there at a leap's speed, and all at once in somebody's way
+                let step = v3(0., 0., 35.0) * dt;
+                let mut p = Vec3::ZERO;
+                for _ in 0..200 {
+                    let went = shoulder(Who::Man(0), p, step, &l, true);
+                    let left = stopped(walk, went - step);
+                    assert!(left.flat() <= walk.flat() + 1e-3, "{} m/s from {} at {dt} s", left.flat(), walk.flat());
+                    p += went;
+                }
+            }
+        }
+        // along a wall one goes on, and straight at it one stands
+        assert!((stopped(v3(3., 0., 4.), v3(0., 0., -0.1)) - v3(3., 0., 0.)).len() < 1e-4);
+        assert_eq!(stopped(v3(3., 0., 4.), v3(0., 0., 0.1)), v3(3., 0., 4.));
     }
     #[test]
     fn whoever_pushes_against_a_wall_notices() {

@@ -1070,7 +1070,8 @@ impl Play {
         }
         f.push *= (-7.0 * dt).exp();
         if let Some((d, t)) = &mut f.dash {
-            v = *d;
+            // a leap is as long as it is, however long the last picture took
+            v = *d * (t.max(0.0) / dt.max(1e-6)).min(1.0);
             *t -= dt;
             if *t <= 0.0 {
                 f.dash = None;
@@ -1083,24 +1084,17 @@ impl Play {
         if f.air < 1.9 {
             let went = steps::shoulder(Who::Man(id), f.pos, v * dt, &self.crowd, me);
             if (went - v * dt).flat() > 1e-5 {
-                let k = 1.0 / dt.max(1e-4);
+                let by = went - v * dt;
+                (f.vel, f.push) = (steps::stopped(f.vel, by), steps::stopped(f.push, by));
+                let k = 1.0 / dt.max(1e-6);
                 v = v3(went.x * k, v.y, went.z * k);
-                if f.dash.is_none() {
-                    // what is left of the speed goes the way there is
-                    f.vel = v3(v.x - f.push.x, 0., v.z - f.push.z);
-                }
             }
         }
         let start = f.pos;
         let feet = f.pos.y;
         if self.w.solids.pass(&mut f.pos, v.x * dt, v.z * dt, r, feet) {
-            // Remove only the component pushing into the contact, keeping tangent motion.
-            let correction = f.pos - start - v * dt;
-            let len2 = correction.dot(correction);
-            if len2 > 1e-10 {
-                f.vel -= correction * (f.vel.dot(correction).min(0.) / len2);
-                f.push -= correction * (f.push.dot(correction).min(0.) / len2);
-            }
+            let by = f.pos - start - v * dt;
+            (f.vel, f.push) = (steps::stopped(f.vel, by), steps::stopped(f.push, by));
         }
         let mut ground = self.w.solids.height(f.pos.x, f.pos.z);
         if let Some(d) = &self.deep {
