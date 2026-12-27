@@ -17,6 +17,14 @@ Omarbeta karaktärssystemets visuella tillgångar från grunden i Blender. Prior
 ## 4. Kläder
 Designa om samtliga kläder från grunden i Blender. Säkerställ naturlig passform över olika kroppstyper, anatomiska konturer, trovärdig deformation och minimalt clipping under animationer.
 
+
+### Individuella klädesplagg och kategorier
+- Varje klädesplagg ska vara en separat, individuellt valbar tillgång, inte ett färdigt paket med flera plagg.
+- Tops ska endast innehålla överdelar. Byxor, västar, rockar/robes och andra plagg ska separeras och placeras i relevanta kategorier eller lager.
+- En robe som idag innehåller väst och byxor ska delas upp så att dessa kan väljas och bytas oberoende av varandra.
+- Stöd naturlig kombination och lagerhantering mellan kompatibla plagg. Kontrollera passform, clipping och animationer. Eventuella konflikter mellan lager ska hanteras tydligt.
+- Exakt kategoriindelning och lagerregler fastställs vid implementationen.
+
 ## 5. Hår och skägg
 Designa om samtliga frisyrer och skägg från grunden. Hår som faller från bakhuvudet över axlarna och ned på framsidan ska ha naturliga böjningar och sammanhängande hårflöde. Skägg ska ansluta naturligt till ansiktet. Stöd justerbar lugghöjd där frisyren tillåter det.
 
