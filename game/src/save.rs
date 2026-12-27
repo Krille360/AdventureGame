@@ -433,7 +433,7 @@ pub fn look_text(l: &Look) -> String {
     let w = &l.wear;
     let some = |c_: Option<Rgb>| c_.map_or("none".into(), c);
     o += &format!("dress {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", w.own, w.top, w.bottom, w.legs, w.shoes, w.show, w.hat as u8, w.chosen as u8, c(w.accent), c(w.leg), c(w.shoe), some(w.cape), some(w.scarf), w.hold, w.bra as u8, w.lingerie[0], w.lingerie[1]);
-    o += &format!("tailoring {} {} {} {}\n", b.waist, w.jacket, w.bra as u8, w.briefs as u8);
+    o += &format!("tailoring {} {} {} {} {} {} {} {}\n", b.waist, w.jacket, w.bra as u8, w.briefs as u8, b.ribcage, b.thigh_width, b.calf_width, b.genital_size);
     o += &format!("wear {style} {outfit}\ncolours {} {} {} {} {}\n", c(l.skin), c(l.hair), c(l.iris), c(l.main), c(l.second));
     o
 }
@@ -455,6 +455,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             (b.bust_width, b.projection, b.spacing, b.drape) = (part(0), part(1), part(2), part(3));
         }
         "tailoring" => { l.build.waist = part(0); l.wear.jacket = at(1,0.).clamp(0.,3.) as u8;
+            (l.build.ribcage, l.build.thigh_width, l.build.calf_width, l.build.genital_size) = (part(4), part(5), part(6), part(7));
             if n.len() >= 4 { l.wear.bra = n[2]>0.; l.wear.briefs = n[3]>0.; } }
         "shape" => {
             let b = &mut l.build;
@@ -552,6 +553,10 @@ mod tests {
     fn the_server_keeps_everything_there_is_to_a_look() {
         let mut s = Save::fresh("Mira", "mage", "elf");
         (s.look.build.nose_y, s.look.fringe, s.look.lips) = (0.2, 0.9, 0.7);
+        let b = &mut s.look.build;
+        (b.ribcage, b.waist, b.hips, b.thigh_width, b.calf_width, b.genital_size) = (0.1, 0.3, 0.6, 0.7, 0.9, 0.8);
+        let old = Save::parse("eldoria 11\ntailoring 0.3 1 1 1").look.build;
+        assert_eq!((old.waist, old.ribcage, old.thigh_width, old.calf_width, old.genital_size), (0.3, 0.5, 0.5, 0.5, 0.5));
         // the server reads it by itself, and drops every line it does not know the name of
         let back = Save::parse(&lore::Hero::read(&s.text()).unwrap().text());
         assert_eq!(look_text(&back.look), look_text(&s.look));
@@ -613,6 +618,10 @@ mod tests {
         let mut s = Save::fresh("Åsa of Öland", "mage", "elf");
         s.add("bag.herb", 4.0);
         s.look.build.waist = 0.27;
+        s.look.build.ribcage = 0.82;
+        s.look.build.thigh_width = 0.67;
+        s.look.build.calf_width = 0.21;
+        s.look.build.genital_size = 0.4;
         s.look.build.race = Race::Dwarf;
         s.look.wear.jacket = 2;
         s.look.build.bust = 0.7;

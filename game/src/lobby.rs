@@ -619,7 +619,7 @@ impl Maker {
         let mut three = |k: f32| ((r.f() + r.f() + r.f() - 1.5) * 0.35 * k + 0.5).clamp(0.0, 1.0);
         let l = &mut self.look;
         l.build = Build { female: f, race: PEOPLES[p].1, ears: three(1.0), wide: three(1.4), waist: three(1.35), bust_width: three(1.4), projection: three(1.4), spacing: three(1.2), drape: three(1.4), ..Default::default() };
-        l.tall = three(1.6);
+        l.tall = three(0.9);
         randomize_face(l, r);
         let b = &mut l.build;
         (b.bust, b.seat, b.hips, b.muscle) = (r.f() * 0.9, 0.1 + r.f() * 0.8, 0.2 + r.f() * 0.7, if f { r.f() * 0.6 } else { 0.2 + r.f() * 0.8 });
@@ -955,19 +955,28 @@ impl Maker {
         let height = format!("Height · {} cm", l.height_cm());
         let b = &mut l.build;
         if self.sections[0]==1 {
-            for (i, (t, v)) in [(height.as_str(), &mut l.tall), ("Build", &mut b.wide), ("Muscles", &mut b.muscle), ("Bust", &mut b.bust), ("Hips", &mut b.hips), ("Bottom", &mut b.seat)].into_iter().enumerate() {
-                if !f && (i == 3 || i == 4) {
-                    continue;
-                }
-                title(ui, x, y, t);
-                slide(ui, 920 + i as u64, x, y, w, v);
+            let controls = [
+                (920, height.as_str(), &mut l.tall), (921, "Build", &mut b.wide),
+                (922, "Muscles", &mut b.muscle), (935, "Ribcage width", &mut b.ribcage),
+                (934, "Waist width", &mut b.waist), (924, "Hip width", &mut b.hips),
+                (936, "Thigh width", &mut b.thigh_width), (937, "Calf width", &mut b.calf_width),
+                (925, "Bottom", &mut b.seat),
+                (923, if f { "Bust volume" } else { "Genital size" }, if f { &mut b.bust } else { &mut b.genital_size }),
+            ];
+            let columns = if w >= 320. { 2 } else { 1 };
+            let pitch = (w + 20.) / columns as f32;
+            for (i, (id, name, value)) in controls.into_iter().enumerate() {
+                let left = x + (i % columns) as f32 * pitch;
+                let mut row = *y;
+                title(ui, left, &mut row, name);
+                slide(ui, id, left, &mut row, pitch - 20., value);
+                if (i + 1) % columns == 0 { *y = row; }
             }
-            title(ui, x, y, "Waist width");
-            slide(ui, 934, x, y, w, &mut b.waist);
             if text_button(ui,rect(x,*y+6.,180.,34.),"Reset proportions",false,1.) {
                 let d=Look::default();
                 l.tall=d.tall;
                 b.wide=d.build.wide; b.muscle=if f {0.2}else{0.55};
+                b.ribcage=d.build.ribcage; b.thigh_width=d.build.thigh_width; b.calf_width=d.build.calf_width; b.genital_size=d.build.genital_size;
                 b.hips=d.build.hips; b.seat=d.build.seat; b.waist=d.build.waist; b.bust=d.build.bust;
             }
             *y+=46.;

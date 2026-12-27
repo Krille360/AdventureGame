@@ -17,3 +17,4 @@ pub mod monsters;
 pub mod outfit;
 pub mod person;
 pub mod rig;
+pub mod scout;

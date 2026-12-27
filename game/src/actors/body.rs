@@ -117,6 +117,11 @@ pub struct Build {
     /// Slender or broad, on the whole.
     pub wide: f32,
     pub waist: f32,
+    /// Local widths, independent of overall build and bust volume.
+    pub ribcage: f32,
+    pub thigh_width: f32,
+    pub calf_width: f32,
+    pub genital_size: f32,
     pub stature: f32,
     /// The face of an animal.
     pub muzzle: bool,
@@ -126,11 +131,20 @@ pub struct Build {
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, nose_y: 0.5, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, waist: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
+        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, nose_y: 0.5, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, waist: 0.5, ribcage: 0.5, thigh_width: 0.5, calf_width: 0.5, genital_size: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
     }
 }
 
 impl Build {
+    pub fn head_scale(&self) -> f32 {
+        let big = match self.race {
+            Race::Goblin => 1.35,
+            Race::Orc => 1.06,
+            _ if self.female => 1.21,
+            _ => 1.17,
+        };
+        big * (0.95 + self.head * 0.20 + self.head * self.head * 0.09)
+    }
     /// How much further down everything sits in a longer face.
     fn down(&self) -> f32 {
         (if self.female { 0.0 } else { 0.0065 }) + if matches!(self.race, Race::Orc | Race::Goblin) { 0.006 } else { 0.0 }
@@ -228,7 +242,7 @@ impl Body {
         let mut at = if f {
             Frame { hip: v3(0.086 + h * 0.012, 0.955, 0.), chest: 1.225, neck: 1.500, head: 1.560, shoulder: v3(0.142 + m * 0.014, 1.436, -0.012), upper: 0.285, fore: 0.255, thigh: 0.445, shin: 0.430 }
         } else {
-            Frame { hip: v3(0.088, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.176 + m * 0.027, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
+            Frame { hip: v3(0.088 + h * 0.012, 0.985, 0.), chest: 1.275, neck: 1.585, head: 1.648, shoulder: v3(0.176 + m * 0.027, 1.492, -0.012), upper: 0.310, fore: 0.272, thigh: 0.460, shin: 0.445 }
         };
         let dwarf = b.race == Race::Dwarf;
         if dwarf { at.hip.x *= 1.14; at.shoulder.x *= 1.19; at.upper *= 0.94; at.fore *= 0.95; }
@@ -285,11 +299,14 @@ impl Body {
         let k = at.thigh;
         let l = at.thigh + at.shin;
         let leg = if f {
-            Curve::new(&[(-0.02, [0.082 + h * 0.014, -0.004]), (0.05, [0.0910 + h * 0.021 + s * 0.006, -0.006]), (0.12, [0.0870 + h * 0.018 + s * 0.006, -0.002]), (0.24, [0.0750 + h * 0.012 + m * 0.006, 0.004]), (k - 0.07, [0.0550 + h * 0.004 + m * 0.004, 0.005]), (k, [0.0485 + m * 0.003, 0.004]), (k + 0.05, [0.0465 + m * 0.003, -0.003]), (k + 0.13, [0.0525 + m * 0.008, -0.012]), (k + 0.27, [0.0375 + m * 0.003, -0.007]), (l - 0.03, [0.0275, -0.002]), (l + 0.02, [0.0285, 0.])])
+            Curve::new(&[(-0.02, [0.082 + h * 0.014, -0.004]), (0.05, [0.0910 + h * 0.010 + s * 0.006, -0.006]), (0.12, [0.0870 + s * 0.006, -0.002]), (0.24, [0.0750 + m * 0.006, 0.004]), (k - 0.07, [0.0550 + m * 0.004, 0.005]), (k, [0.0485 + m * 0.003, 0.004]), (k + 0.05, [0.0465 + m * 0.003, -0.003]), (k + 0.13, [0.0525 + m * 0.008, -0.012]), (k + 0.27, [0.0375 + m * 0.003, -0.007]), (l - 0.03, [0.0275, -0.002]), (l + 0.02, [0.0285, 0.])])
         } else {
             Curve::new(&[(-0.02, [0.078 + m * 0.010, 0.]), (0.06, [0.0830 + m * 0.014, 0.]), (0.13, [0.0820 + m * 0.019, 0.004]), (0.25, [0.0750 + m * 0.018, 0.007]), (k - 0.06, [0.0610 + m * 0.008, 0.005]), (k, [0.0560 + m * 0.005, 0.003]), (k + 0.05, [0.0535 + m * 0.005, -0.004]), (k + 0.14, [0.0595 + m * 0.017, -0.012]), (k + 0.28, [0.0450 + m * 0.006, -0.007]), (l - 0.03, [0.0330, -0.002]), (l + 0.02, [0.0340, 0.])])
         };
         let bust = if f { (v3(0.0590 + full * 0.0090, 0.402 - full * 0.013, 0.050 + full * 0.020), 0.0510 + full * 0.0325) } else { (v3(0.074 + m * 0.010, 0.420, 0.044 + m * 0.012), 0.070 + m * 0.010) };
+        let (mut centre, radius) = bust;
+        centre.x += (b.ribcage - 0.5) * 0.016;
+        let bust = (centre, radius);
         let mut grip = b.hold.grip();
         let bust = if f {
             let (mut c, r) = bust;
@@ -308,27 +325,32 @@ impl Body {
             (c, r)
         } else { bust };
         let seat = (v3(0.0625 + s * 0.0085 + h * 0.008, -0.022 - s * 0.009, -0.040 - s * 0.016), if f { 0.0780 } else { 0.064 } + s * 0.0225);
-        let big = match b.race {
-            Race::Goblin => 1.35,
-            Race::Orc => 1.06,
-            _ if f => 1.21,
-            _ => 1.17,
-        };
+        let big = b.head_scale();
         // slender or broad: everything but the bones
         let stout = (if dwarf { 1.15 } else { 1.0 }) + (b.wide - 0.5) * if f { 0.20 } else { 0.24 };
-        let big = big * (0.95 + b.head * 0.20 + b.head * b.head * 0.09);
         let mut trunk = trunk;
         trunk.v.iter_mut().for_each(|v| *v = [v[0] * (1.0 + (stout - 1.0) * 0.8), v[1] * stout, v[2] * stout]);
         let (lo, step) = (trunk.lo, 1. / trunk.k);
         for (i,v) in trunk.v.iter_mut().enumerate() {
-            let taper = (b.waist - 0.5) * bump(lo + i as f32 * step, 0.206, 0.104);
+            let y = lo + i as f32 * step;
+            let ribs = (b.ribcage - 0.5) * ease(0.245, 0.385, y) * ease(0.555, 0.445, y);
+            v[0] *= 1. + 0.31*ribs;
+            if !f { v[0] *= 1. + 0.34*h*bump(y, 0.028, 0.093); }
+            let taper = (b.waist - 0.5) * bump(y, 0.206, 0.104);
             v[0] *= 1. + 0.42*taper;
             v[1] *= 1. + 0.22*taper;
             v[2] *= 1. + 0.18*taper;
         }
         let (mut arm, mut leg) = (arm, leg);
         arm.v.iter_mut().for_each(|v| v[0] *= stout);
-        leg.v.iter_mut().for_each(|v| v[0] *= 1.0 + (stout - 1.0) * 0.7);
+        // Blend to the original radius at the knee and the ankle.
+        for (i, section) in leg.v.iter_mut().enumerate() {
+            let t = leg.lo + i as f32 / leg.k;
+            let thigh = ease(-0.02, 0.12, t) * ease(k, k - 0.17, t);
+            let calf = ease(k, k + 0.12, t) * ease(l - 0.035, k + 0.17, t);
+            section[0] *= (1.0 + (stout - 1.0) * 0.7)
+                * (1.0 + 0.36 * (b.thigh_width - 0.5) * thigh + 0.44 * (b.calf_width - 0.5) * calf);
+        }
         let oval = Curve::new(&[
             (-0.0885, [0.0050, 0.0665, 0.0560, 0.012]),
             (-0.0845, [0.0155, 0.0725, 0.0520, 0.018]),
@@ -432,6 +454,16 @@ impl Body {
         o = melt(o, rod(v3(0.020 + much * 0.006, n + 0.010 + much * 0.012, -0.018), v3(a.x - 0.010, a.y + 0.008, a.z), 0.030 + much * 0.006, 0.034 + self.bulk.min(1.4) * 0.010).dist(p), 0.045);
         if snug < 0.01 {
             o += 0.0050 * bump(p.x, 0.0, 0.012) * ease(-0.03, -0.06, p.z) * ease(0.05, 0.12, y) * ease(0.50, 0.42, y);
+            // The shoulder blades widen towards the shoulders. The back muscles
+            // taper towards the waist and leave the centre of the spine clear.
+            if p.z < -0.02 && (0.10..0.51).contains(&y) {
+                let x = p.x / w;
+                let back = ease(-0.02, -0.062, p.z) * ease(0.01, 0., snug);
+                let blade = bump(x, 0.46 + 0.86 * (y - 0.35), 0.24) * bump(y, 0.401, 0.064);
+                let lat = bump(x, 0.37 + 1.15 * (y - 0.18), 0.27) * bump(y, 0.285, 0.090);
+                let relief = (0.0035 + 0.0015 * self.bulk) * blade + 0.003 * self.bulk * lat;
+                o -= back * relief * ease(0.10, 0.18, y) * ease(0.51, 0.45, y);
+            }
             let v = self.collar();
             o = melt(o, rod(v3(0.014, v - 0.010, 0.050), v3(a.x - 0.030, a.y + 0.034, 0.022), 0.0055, 0.006).dist(p), 0.016);
             o += 0.0045 * bump(p.x, 0.0, 0.009) * bump(p.y, v - 0.004, 0.010) * ease(0.02, 0.04, p.z);
@@ -491,7 +523,15 @@ impl Body {
         let [r, z] = self.arm.at(t);
         let flat = 1.0 - 0.22 * ease(self.at.upper + 0.08, l, t);
         let d = (q.x / flat).hypot(q.z - z) - r;
-        let d = d * flat.max(0.86);
+        let mut d = d * flat.max(0.86);
+        if t > 0. && t < l {
+            let u = t / self.at.upper;
+            let front = ease(-0.01, 0.035, q.z - z);
+            let biceps = bump(u, 0.57, 0.24) * bump(q.x, -0.006, 0.035);
+            let triceps = bump(u, 0.47, 0.32) * bump(q.x, 0.011, 0.042);
+            d -= self.bulk * ease(0., 0.06, t) * (0.006 * front * biceps
+                + 0.004 * (1. - front) * triceps) * ease(1., 0.82, u);
+        }
         let top = if t < 0.0 { v3(q.x, t * 1.05, q.z - self.arm.at(0.0)[1]).len() - self.arm_at(0.0) } else { d };
         cut(if t < 0.0 { top } else { d }, t - l - 0.012, 0.012)
     }
@@ -523,6 +563,17 @@ impl Body {
         let room = (self.at.hip.x - 0.008) / r.max(0.01);
         let x = if q.x < 0.0 { q.x / room.min(1.0) } else { q.x };
         let mut d = (x.hypot(q.z - z) - r) * 0.96;
+        if t > 0. && t < k + self.at.shin {
+            let front = ease(-0.018, 0.04, q.z - z);
+            let quad = bump(t / k, 0.50, 0.26) * bump(q.x, 0.012, 0.042)
+                + 0.72 * bump(t / k, 0.79, 0.12) * bump(q.x, -0.027, 0.026);
+            // The inner head of the calf extends further down the shin.
+            let v = (t - k) / self.at.shin;
+            let calf = bump(v, 0.36, 0.22) * bump(q.x, -0.021, 0.024)
+                + 0.83 * bump(v, 0.29, 0.20) * bump(q.x, 0.022, 0.025);
+            d -= self.bulk * (0.005 * front * quad * ease(0., 0.10, t) * ease(k, k - 0.055, t)
+                + 0.004 * (1. - front) * calf * ease(0., 0.13, v) * ease(1., 0.72, v));
+        }
         d = melt(d, egg(v3(q.x, t, q.z), v3(0.0, k - 0.004, z + r * 0.52), v3(0.024, 0.032, r * 0.62)), 0.014);
         d += 0.0030 * bump(t, k + 0.040, 0.012) * bump(q.x, 0.0, 0.03) * ease(0.0, 0.03, q.z);
         cut(d, t - k - self.at.shin - 0.03, 0.02)
@@ -704,7 +755,24 @@ impl Body {
     }
     /// The whole body. `snug` over zero is how cloth spans hollows instead of following them.
     pub fn skin(&self, p: Vec3, snug: f32) -> f32 {
-        let surface = self.surface(p, snug);
+        self.skin_layer(p, snug, false)
+    }
+    pub(super) fn skin_layer(&self, p: Vec3, snug: f32, covered: bool) -> f32 {
+        let mut surface = self.surface(p, snug);
+        // Fitted clothes span the pelvis. The skin uses its own rounded forms.
+        if !self.b.female && snug == 0.0 && !covered {
+            let size = 0.78 + 0.44 * self.b.genital_size;
+            let q = v3(p.x.abs(), p.y - self.at.hip.y, p.z);
+            if q.x < 0.11 && (-0.25..0.10).contains(&q.y) && q.z > -0.035 {
+                let base = v3(0., -0.048, 0.055);
+                let end = base + v3(0., -0.076, 0.036)*size;
+                let shaft = rod(base, end, 0.017*size, 0.014*size).dist(q);
+                let tip = egg(q, end, v3(0.015,0.019,0.016)*size);
+                let sac = egg(q, v3(0.009,-0.096,0.061), v3(0.018,0.030,0.022));
+                let anatomy = melt(melt(shaft, tip, 0.003), sac, 0.009);
+                surface = melt(surface, anatomy, 0.012);
+            }
+        }
         if snug == 0.0 { surface - self.relief(p) } else { surface }
     }
     // The paint and the relief must follow the same landmarks as support changes.
@@ -712,7 +780,7 @@ impl Body {
         let (c, r) = self.bust;
         let dx = x - c.x - r * (0.07 + 0.06 * self.b.spacing);
         let dy = y - c.y + r * (0.04 + 0.15 * self.b.drape * self.b.hold.give());
-        let radius = 0.010 + 0.082 * r;
+        let radius = if self.b.female { 0.010 + 0.082 * r } else { 0.007 + 0.05*r };
         (dx.hypot(dy * 0.94), radius)
     }
     /// Fine anatomical relief in metres. Only fitted fabrics pick up a fraction
@@ -790,7 +858,10 @@ impl Body {
         w[NECK] = c * n * (1.0 - h);
         w[HEAD] = c * n * h;
         // arm: the plane through the armpit, softly, so that chest and shoulder blade follow a little
-        let g = ease(-0.050, 0.055, self.armpit(q)) * (1.0 - n);
+        // Keep the front of the ribcage with the torso when drawing a bow.
+        let chest = ease(0.026,0.065,q.z) * ease(at.shoulder.y+0.022,at.shoulder.y-0.022,q.y)
+            * ease(at.shoulder.x+0.02,at.shoulder.x-0.031,q.x);
+        let g = ease(-0.050, 0.055, self.armpit(q)) * (1.0 - n) * (1.0 - chest);
         if g > 0.0 {
             w.iter_mut().for_each(|v| *v *= 1.0 - g);
             let t = -a.y;
@@ -814,6 +885,10 @@ impl Body {
         // leg: from the crease in front up over the hip at the side
         let t = -l.y;
         let g = ease(-0.075, 0.085, t + 0.35 * (q.x - at.hip.x) - if p.z > 0.0 { 0.0 } else { p.z * 0.30 }) * ease(0.0, 0.03, q.x + (t - 0.09).max(0.0));
+        // Keep the central pelvic surface on the pelvis through a long stride.
+        let centre = ease(0.046, 0.022, q.x) * ease(0.017, 0.048, q.z)
+            * ease(0.0, 0.045, t) * ease(0.23, 0.17, t);
+        let g = g * (1. - centre);
         if g > 0.0 && p.y < at.hip.y + 0.2 && a.x < -0.075 - ease(0.1, 0.5, -a.y) * 0.05 {
             w.iter_mut().for_each(|v| *v *= 1.0 - g);
             let e = ease(at.thigh - 0.060, at.thigh + 0.055, t);
@@ -869,6 +944,54 @@ impl FlatXy for Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pelvic_centre_does_not_split_between_the_legs() {
+        for female in [false, true] {
+            let b = Body::new(Build { female, ..Default::default() });
+            for x in [-0.015, 0., 0.015] {
+                let (bones, weights) = b.weights(v3(x, b.at.hip.y - 0.11, 0.068));
+                assert_eq!((bones[0] as usize, weights[0]), (HIPS, 255));
+            }
+        }
+    }
+
+    #[test]
+    fn navel_is_recessed_and_chest_relief_tracks_the_body() {
+        for female in [false, true] {
+            for waist in [0., 0.5, 1.] {
+                let b = Body::new(Build { female, waist, ribcage: 1. - waist, ..Default::default() });
+                let y = b.navel();
+                let z = b.trunk.at(y)[1];
+                let p = v3(0., b.at.hip.y + y, z);
+                assert!(b.skin(p, 0.) > b.skin(p + v3(0.012, 0., 0.), 0.) + 0.003);
+                let (c, r) = b.chest();
+                let p = v3(c.x + r * 0.1, b.at.hip.y + c.y - r * (0.04 + 0.075 * b.b.hold.give()), 0.11);
+                assert!(b.relief(p) > 0.003);
+                assert_eq!(b.relief(v3(p.x, p.y, -p.z)), 0.);
+            }
+        }
+    }
+
+    #[test]
+    fn five_widths_work_for_both_bodies() {
+        for female in [false, true] {
+            let build = Build { female, ..Default::default() };
+            let base = Body::new(build);
+            for i in 0..5 {
+                let mut b = build;
+                *[&mut b.ribcage, &mut b.waist, &mut b.hips, &mut b.thigh_width, &mut b.calf_width][i] = 1.;
+                let wide = Body::new(b);
+                let widths = |body: &Body| [
+                    body.trunk.at(0.40)[0], body.trunk.at(0.206)[0], body.trunk.at(0.03)[0],
+                    body.leg.at(0.18)[0], body.leg.at(body.at.thigh + 0.135)[0],
+                ];
+                assert!(widths(&wide)[i] > widths(&base)[i] + 0.005);
+                assert_eq!(base.chest().1, wide.chest().1);
+                assert!((base.leg.at(base.at.thigh)[0] - wide.leg.at(wide.at.thigh)[0]).abs() < 0.00001);
+            }
+        }
+    }
+
     #[test]
     fn four_fingers_follow_the_tip_joints() {
         for female in [true,false] {

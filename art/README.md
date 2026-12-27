@@ -1,0 +1,122 @@
+# Scout i Blender och Eldoria
+
+Scout.blend och ScoutFemale.blend är två vuxna grundfigurer för fem folk.
+De används i klientens fotoläge `--lab`. Spelet lägger på hår och målar ansiktet.
+Byxor och stövlar ingår i Body, liksom linnet på ScoutFemale. Tunic och Belt
+är separata objekt. Dölj båda för att se basplaggen.
+
+[Grundformer](../docs/scout-duo.jpg) · [Löpning](../docs/scout-runner.jpg) · [Bågskytte](../docs/scout-aim.jpg) · [Bredare höfter och smalare midja](../docs/scout-curves.jpg) · [Smalare ben och bröstkorg](../docs/scout-slim.jpg)
+
+I den vanliga karaktärsskaparen finns samma fem breddmått under **Body → Proportions**.
+[Den kvinnliga](../docs/scout-fpanel.jpg) och [den manliga](../docs/scout-mpanel.jpg)
+förhandsvisningen använder spelets procedurgenererade kroppar. Kontrollera
+anatomiska detaljer och passform där separat. De äldre detaljbilderna nedan visar
+den första manliga prototypen.
+
+[Ansikte vid 0](../docs/scout-face-min.jpg) · [Ansikte vid 1](../docs/scout-face-max.jpg) · [Hand](../docs/scout-hand.jpg) · [Överkropp](../docs/scout-torso.jpg)
+
+## Folk och kroppslängd
+
+| Folk | Val i testläget | Öron i Blender |
+| --- | --- | --- |
+| [Människa](../docs/scout-human.jpg) | `race=0` | Basis |
+| [Alv](../docs/scout-elf.jpg) | `race=1` | Elf |
+| [Demon](../docs/scout-demon.jpg) | `race=4 horns=.65 wings=.85` | Demon |
+| [Beastfolk](../docs/scout-beast.jpg) | `race=5 kin=3` | Beast |
+| [Dvärg](../docs/scout-dwarf.jpg) | `race=6` | Dwarf |
+
+Visa en öronform åt gången med värdet 1 och övriga 0. Beast slätar ut
+tinningarna. Spelet lägger till djuröron och svans efter valet av `kin`.
+1 är katt, 2 varg, 3 räv, 4 hare, 5 björn och 6 lejon. Horn och vingar
+byggs också i spelet. Dvärgens kortare ben och bredare axlar följer
+spelets skelett vid inläsning.
+
+[Hammargrepp](../docs/scout-grip.jpg) · [Rävsvans i rörelse](../docs/scout-tail.jpg) · [Vingar](../docs/scout-wings.jpg)
+
+Längdreglaget `tall` går från 0 till 1. För människor, alver, demoner
+och beastfolk motsvarar 0,25–0,75 längder på 168–188 cm för män och
+158–175 cm för kvinnor. Dvärgar har en egen kortare skala. Längden
+mäts till hjässan. Karaktärsskaparen och vanliga spelfigurer använder
+samma beräkning. Sparade reglagevärden får därmed nya centimeterangivelser.
+
+## Redigera grundkroppen
+
+Båda filerna innehåller också **Anatomy**, en separat vuxen grundkropp i
+spelets stil. Den är dold från början så att den inte överlappar Body.
+Dölj Body, Tunic och Belt i Outliner. Visa sedan Anatomy med ögonikonen.
+Objektet har samma skelett som Body, egna breddreglage och hudfärg i Dye.
+Välj Solid och Color → Attribute för att granska färgerna.
+
+På Anatomy styr Muscle hur tydligt magmusklerna och ryggmusklerna framträder.
+Det går från 0 till 1 och kan kombineras med alla fem breddreglage.
+Kontrollera rigg, hudvikter, topologi och de 64 kombinationerna av ytterlägen
+med följande kommandon från repots rot.
+
+```sh
+blender -b art/Scout.blend --python-exit-code 1 -P tools/check_scout.py
+blender -b art/ScoutFemale.blend --python-exit-code 1 -P tools/check_scout.py
+```
+
+Anatomy har ett sammanhängande triangulerat nät. Ansiktet saknar spelets
+målade detaljer. Denna kropp är ett underlag för vidare modellering och
+passning av plagg. Exportören läser fortfarande Body, Tunic och Belt.
+Ändringar på Anatomy överförs inte automatiskt till Body eller till
+karaktärsskaparen.
+
+## Ändra modellen
+
+Öppna valfri grundfigur i Blender 5.3. Välj Body och öppna Object Data Properties
+(grön triangel). Under Shape Keys går Chest och Arms från 0 till 1.
+Tunic och Belt följer Body genom drivers. Eldoria är skelettet i Outliner.
+
+| Mått | Shape Key | Testläge |
+| --- | --- | --- |
+| Bröstkorg | Ribcage | `ribcage` |
+| Midja | Waist | `waist` |
+| Höfter | Hips | `hips` |
+| Lår | Thigh | `thigh` |
+| Underben | Calf | `calf` |
+
+De fem bredderna går från −1 till 1 i Blender och 0 till 1 i spelet.
+Grundformen motsvarar 0 i Blender och 0,5 i spelet. Chest styr volym separat.
+Behåll förskjutningarna för Ribcage, Hips, Thigh och Calf längs X-axeln.
+
+På Body styr Jaw käkbredden, Lips läpparnas volym och NoseHeight näsans
+höjd. Alla går från 0 till 1. Näshöjd börjar på 0,5 och övriga på 0.
+Lips påverkar även färgen på läpparna i spelmotorn.
+
+Exporten läser basformen och tio formreglage samt fyra öronvarianter oberoende av
+reglagens förhandsvärden. Behåll objektnamn, benens slot och vilopositioner.
+Arbeta på grundgeometrin. Exportören tillämpar inga modifierare.
+Dye anger färg per hörn, Surface och Part styr material och konturer,
+Face anger koordinater för spelets ansiktsmålning. Covered på Body markerar
+ytor under tunikan. Spelet utelämnar en triangel när alla tre hörnen är
+markerade och tunikan används. Uppdatera markeringen om plaggets snitt ändras.
+
+## Exportera och testa från repots rot
+
+Spara i Blender först. Varje export ersätter motsvarande .eld-fil.
+
+```sh
+blender -b art/Scout.blend --python-exit-code 1 -P tools/export_scout.py
+blender -b art/ScoutFemale.blend --python-exit-code 1 -P tools/export_scout.py
+cargo run -p eldoria -- --lab pair.ppm scout=pair yaw=0 gap=.93 fov=.337 ribcage=.85 waist=.16 hips=.86 thigh=.74 calf=.61
+cargo run -p eldoria -- --lab draw.ppm scout=pair clip=draw yaw=-.86 gap=1.38 fov=.36 chest=1 waist=.15 ribcage=1 arms=1
+cargo run -p eldoria -- --lab female.ppm scout=art/ScoutFemale.eld belt=0
+cargo test -p eldoria --lib actors::scout
+cargo run -p eldoria -- --lab idle.ppm scout=art/Scout.eld fov=0.363 gap=.84
+cargo run -p eldoria -- --lab run.ppm scout=art/Scout.eld fov=0.363 gap=.84 chest=1 waist=1 arms=1 speed=4
+cargo run -p eldoria -- --lab base.ppm scout=art/Scout.eld fov=0.363 gap=.84 tunic=0
+cargo run -p eldoria -- --lab face.ppm scout=art/Scout.eld view=face yaw=0,.8,1.57 gap=.24 fov=.135 lips=1 jaw=1 nose_y=1
+cargo run -p eldoria -- --lab hand.ppm scout=art/Scout.eld view=hand yaw=0 fov=.22
+cargo run -p eldoria -- --lab torso.ppm scout=art/Scout.eld view=torso yaw=0,.85 gap=.51 fov=.172 tunic=0
+cargo run -p eldoria -- --lab grip.ppm scout=art/Scout.eld view=grip prop=hand.hammer angle=1 fov=.21
+cargo run -p eldoria -- --lab fox.ppm scout=art/Scout.eld race=5 kin=3 yaw=.3,1.57,2.65 speed=2 gap=.87 fov=.39 centre=.97
+cargo run -p eldoria -- --lab demon.ppm scout=art/Scout.eld race=4 yaw=.35,1.57,2.85 gap=1.21 fov=.41 centre=1.01
+```
+
+ELD5 är ett försöksformat för tre meshobjekt och spelets 27 fasta ben.
+Koordinaterna lagras i meter med Y uppåt. Varje hörn har högst fyra vikter.
+Klienten blandar formskillnaderna en gång vid inläsning och räknar om
+normalerna före animation. Endast testläget använder filen. Karaktärsskaparen sparar
+de nya värdena sist på raden `tailoring`. Äldre rader får 0,5 för saknade mått.

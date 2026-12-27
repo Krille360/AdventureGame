@@ -25,7 +25,22 @@ pub fn run(args: &[String]) {
     let hairs = [0x7a4a2c, 0xb93a34, 0x35304a, 0xe8c878, 0x9a5a34, 0x5a3b2a, 0x3a3038, 0xc9763a, 0];
     let races = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast, Race::Dwarf];
     let all: Vec<usize> = get("o").map_or(vec![0], |v| v.split(',').map(|x| x.parse().unwrap()).collect());
-    let sexes = get("sex").unwrap_or("f".into());
+    let scout = get("scout");
+    let sexes = get("sex").unwrap_or_else(|| match scout.as_deref() {
+        Some("pair") => "fm",
+        Some(path) if !path.ends_with("ScoutFemale.eld") => "m",
+        _ => "f",
+    }.into());
+    let read = |file| std::fs::read(file).expect("Cannot read Scout export");
+    let exports = scout.as_deref().map(|path| {
+        if path == "pair" {
+            [read("art/Scout.eld"), read("art/ScoutFemale.eld")]
+        } else {
+            let mut files = [Vec::new(),Vec::new()];
+            files[usize::from(sexes == "f")] = read(path);
+            files
+        }
+    });
     let list = |k: &str| get(k).map(|v| v.split(',').map(|x| x.parse::<usize>().unwrap()).collect::<Vec<_>>());
     let (styles, tops, bottoms, legs, shoes, shows) = (list("hair"), list("top"), list("bottom"), list("legs"), list("shoes"), list("show"));
     let (lingerie, beards) = (list("lingerie"), list("beard"));
@@ -46,6 +61,25 @@ pub fn run(args: &[String]) {
             };
             looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), bust_width: num("bust_width", 0.5), projection: num("projection", 0.5), spacing: num("spacing", 0.5), drape: num("drape", 0.5), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), nose: num("nose", 0.4), nose_y: num("nose_y", 0.5), chin: num("chin", 0.5), point: num("point", 0.5), width: num("width", 0.5), head: num("head", 0.5), gap: num("gapx", 0.5), eye_y: num("eye_y", 0.5), mouth_y: num("mouth_y", 0.5), wide: num("wide", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style % 8]), style: hair::STYLES[style], fringe: num("fringe", 0.5), extra: Extra { kin: num("kin", 0.0) as u8, full: num("full", 0.0) > 0.0, horns: num("horns", 0.0), wings: num("wings", 0.0), glasses: num("glasses", 0.0) > 0.0, makeup: num("makeup", 0.0) > 0.0, beard: of(&beards, i, 0) as u8, scar: num("scar", 0.0) > 0.0, mark: hex(num("mark", 0.0) as u32 * 0xff4a5a), ..Default::default() }, ..Default::default() });
             let look = looks.last_mut().unwrap();
+            look.build.ribcage = num("ribcage", 0.5);
+            look.build.waist = num("waist", 0.5);
+            look.build.thigh_width = num("thigh", 0.5);
+            look.build.calf_width = num("calf", 0.5);
+            look.tall = num("tall", 0.5).clamp(0., 1.);
+            if scout.is_some() {
+                look.extra.kin = 0;
+                look.extra.horns = 0.;
+                look.extra.wings = 0.;
+                match race {
+                    Race::Beast => look.extra.kin = num("kin", 3.).clamp(1., 6.) as u8,
+                    Race::Demon => {
+                        look.extra.horns = num("horns", 0.65).clamp(0., 1.);
+                        look.extra.wings = num("wings", 0.85).clamp(0., 1.);
+                    }
+                    Race::Human | Race::Dwarf | Race::Elf => (),
+                    _ => panic!("Scout supports race=0,1,4,5,6"),
+                }
+            }
             if let Some(r) = &mut face_rng {
                 crate::lobby::randomize_face(look, r);
             }
@@ -67,15 +101,25 @@ pub fn run(args: &[String]) {
         }).collect();
     }
     let t = std::time::Instant::now();
-    let casts: Vec<Rc<Cast>> = looks.iter().map(|l| Rc::new(Draft::new(*l, num("fine", 1.0)).finish(640))).collect();
+    let casts: Vec<Rc<Cast>> = looks.iter().map(|l| {
+        let draft = if let Some(files) = &exports {
+            let data = &files[usize::from(l.build.female)];
+            let shape = ["chest", "waist", "arms", "jaw", "lips", "nose_y"].map(|k| num(k, if matches!(k, "nose_y" | "waist") { 0.5 } else { 0.0 }));
+            Draft::scout(data, l, shape, num("tunic", 1.0) > 0.0, num("belt", num("tunic", 1.0)) > 0.0).expect("Invalid Scout export or slider outside 0..1")
+        } else {
+            Draft::new(*l, num("fine", 1.0))
+        };
+        Rc::new(draft.finish(640))
+    }).collect();
     eprintln!("{} made in {:?}, {} corners in the first", casts.len(), t.elapsed(), casts[0].mesh.count);
     let mut g = Builder::new();
     g.cube(v3(0., -0.5, 0.), v3(60., 1., 60.), hex(0x9fae9a), mat::PLAIN);
     let ground = g.upload();
     let e = Env { moon: false, sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: 0., wind: [1., 0.], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2], show: [0.; 4] };
-    let yaws: Vec<f32> = get("yaw").map_or(if casts.len() > 1 { vec![0.35] } else { vec![0.0, 0.7, 1.57, PI] }, |v| v.split(',').map(|x| x.parse().unwrap()).collect());
+    let yaws: Vec<f32> = get("yaw").map_or(if matches!(view.as_str(), "hand" | "grip") { vec![0.] } else if casts.len() > 1 { vec![0.35] } else { vec![0.0, 0.7, 1.57, PI] }, |v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let prop = get("prop");
     let tool = prop.as_ref().map(|k| k.strip_prefix("hand.").map_or_else(|| crate::world::wares::held(k, 2).unwrap().mesh, crate::play::props::make).upload());
+    let archery = (gear.is_empty() && get("clip").as_deref() == Some("draw")).then(crate::play::assets::Assets::new);
     let mut people = Vec::new();
     let gap = num("gap", if view == "face" { 0.42 } else { 0.95 });
     let n = casts.len() * yaws.len();
@@ -95,6 +139,12 @@ pub fn run(args: &[String]) {
                     "point" => &g::POINT, "bow" => &g::BOW, "clapped" => &g::CLAPPED, "tend" => &g::TEND, "sup" => &g::SUP, "rise" => &g::RISE, "harp" => &g::HARPING, "flute" => &g::PIPING, "drum" => &g::DRUMMING, "sit" => &clips::SITCHAIR,
                     "heavy1" => &clips::HEAVY1,
                     "heavy2" => &clips::HEAVY2,
+                    "draw" => {
+                        p.anim.bow = true;
+                        p.anim.left_grip = true;
+                        p.anim.grip = false;
+                        &clips::DRAW
+                    }
                     "slash1" => &clips::SLASH1,
                     "slash2" => &clips::SLASH2,
                     "slash3" => &clips::SLASH3,
@@ -145,6 +195,10 @@ pub fn run(args: &[String]) {
     let mut s = Scene { fixed: vec![Fixed { mesh: &ground, model: Mat4::ID, centre: Vec3::ZERO, radius: 60., shadow: true, two_sided: false, flash: [0.; 4] }], ..Default::default() };
     for p in &people {
         p.draw(&mut s, time, v3(0., 1., 3.));
+        if let Some(assets) = &archery {
+            use crate::play::scene::{arms, Arms};
+            arms(assets, &mut s, p, "hunter", 1, Arms { out: true, ready: true, held: true, only_hands: false, aside: Vec3::ZERO });
+        }
         if let (Some(m), Some(k)) = (&tool, &prop) {
             crate::play::props::put(&mut s, p, k, m);
         }
@@ -160,10 +214,20 @@ pub fn run(args: &[String]) {
     let k = casts[0].look.scale();
     let (eye, to, fov) = match view.as_str() {
         "face" => (v3(num("x", 0.), b.skull.y * k, 3.2), v3(num("x", 0.), (b.skull.y - num("at", 0.02)) * k, 0.), num("fov", 0.18)),
+        "hand" | "grip" => {
+            use crate::actors::rig::{HAND_L, HAND_R};
+            let right = view == "grip";
+            let bone = if right { HAND_R } else { HAND_L };
+            // Person::at already includes the character's world translation.
+            let at = people[0].at(bone, v3(0., -0.093, 0.));
+            let side = if right { -1.0 } else { 1.0 };
+            (at + v3(side, 0.0, num("angle", 0.25)), at, num("fov", 0.26))
+        }
+        "torso" => (v3(0., 1.33 * k, 3.2), v3(0., 1.33 * k, 0.), num("fov", 0.205)),
         "bust" => (v3(0., (b.skull.y - 0.02) * k, 3.2), v3(0., (b.skull.y - 0.12) * k, 0.), 0.30),
         "belly" => (v3(0., (b.at.hip.y + 0.26) * k, 3.2), v3(0., (b.at.hip.y + 0.22) * k, 0.), num("fov", 0.18)),
         "legs" => (v3(0., 0.8 * k, 3.6), v3(0., 0.62 * k, 0.), 0.36),
-        _ => (v3(0., 1.15, 6.), v3(0., 0.92, 0.), num("fov", 0.36)),
+        _ => (v3(0., 1.15, 6.), v3(0., num("centre", 0.92), 0.), num("fov", 0.36)),
     };
     r.frame(&Camera { eye, to, fov }, &e, &s);
     shot(&args[1], sw, sh);

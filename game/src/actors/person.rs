@@ -169,25 +169,33 @@ impl Look {
     fn effective_height(&self) -> f32 {
         if self.build.race == Race::Dwarf { 0.08 + 0.52 * self.tall.clamp(0., 1.) } else { self.tall }
     }
-    pub fn height_cm(&self) -> u32 {
-        let crown = if self.build.female { 1.81 } else { 1.90 };
-        (100. * (crown + (self.effective_height() - 0.5) * 0.15
-            - if self.build.race == Race::Dwarf { 0.095 } else { 0. }) * self.scale()).round() as u32
-    }
-    /// Relative to the standard stature, including the leg adjustment in Body::new.
-    pub fn stature_ratio(&self) -> f32 {
-        let leg = (self.effective_height() - 0.5) * 0.15 - if self.build.race == Race::Dwarf { 0.095 } else { 0. };
-        self.scale() / 1.12 * (1. + leg / 1.80)
-    }
-    pub fn scale(&self) -> f32 {
-        let height = self.effective_height();
-        let k = 1.085 + height * 0.07 - (0.5-height).max(0.)*0.39;
-        k * match self.build.race {
+    // The middle half of the slider covers the usual range. The ends
+    // remain available for unusually short and tall characters.
+    fn height_metres(&self) -> f32 {
+        let t = self.effective_height().clamp(0., 1.) - 0.5;
+        let human = if self.build.female { 1.665 + t * 0.34 } else { 1.78 + t * 0.40 };
+        human * match self.build.race {
             Race::Orc => 1.10,
             Race::Goblin => 0.64,
             Race::Dwarf => 0.72,
             _ => 1.0,
         }
+    }
+    pub fn height_cm(&self) -> u32 {
+        (100. * self.height_metres()).round() as u32
+    }
+    /// Ratio to a standard adult of the same sex for stride and camera placement.
+    pub fn stature_ratio(&self) -> f32 {
+        self.height_metres() / if self.build.female { 1.665 } else { 1.78 }
+    }
+    fn leg_adjustment(&self) -> f32 {
+        (self.effective_height() - 0.5) * 0.15 - if self.build.race == Race::Dwarf { 0.095 } else { 0. }
+    }
+    pub fn scale(&self) -> f32 {
+        // Match Body::face's crown, excluding hair, ears and horns.
+        let (head, offset) = if self.build.female { (1.560, 0.084) } else { (1.648, 0.095) };
+        let crown = head + self.leg_adjustment() + (offset + 0.1235) * self.build.head_scale();
+        self.height_metres() / crown
     }
 }
 /// The parts that take time to make and that several people can share.
@@ -366,6 +374,21 @@ impl Draft {
         }
         Some((Draft { look, asked, hurry: how.hurry, model, medium, low, strands: chains.points, drapes }, Kept { look, fine, pieces }))
     }
+    /// Blender workbench with the game’s hair, face and attachments.
+    pub fn scout(data: &[u8], sample: &Look, shape: [f32; 6], tunic: bool, belt: bool) -> std::io::Result<Self> {
+        // Nose paint rides on the original UVs as the vertices move.
+        let race = sample.build.race;
+        let extra = Extra { kin: sample.extra.kin, wings: sample.extra.wings, horns: sample.extra.horns, ..Default::default() };
+        let asked = Look { build: Build { female: sample.build.female, race,
+            ribcage: sample.build.ribcage, waist: shape[1], hips: sample.build.hips,
+            thigh_width: sample.build.thigh_width, calf_width: sample.build.calf_width, ..Default::default() }, extra, tall: sample.tall, style: sample.style, eyes: 0.09, brows: 0.35, mouth: 0.64, lips: 0.35 + 0.45 * shape[4], ..Default::default() };
+        let look = asked.whole();
+        let body = Body::new(look.build);
+        let mut model = super::scout::load(data, &body, shape, tunic, belt)?;
+        let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, 1.0, extra.horns, extra.kin, look.fringe);
+        let low = model.thin(0.027);
+        Ok(Self { asked, look, model, medium: None, low, hurry: false, strands: chains.points, drapes: Vec::new() })
+    }
     pub fn finish(self, face_px: usize) -> Cast {
         let pixels = face::pixels(&self.look.paint(), face_px, 1);
         self.upload(&pixels, face_px)
@@ -538,7 +561,7 @@ impl Person {
     // hold() already applies the global race/height scale. Account only for
     // extra leg length here so small characters are not scaled twice.
     pub fn gear_ratio(&self) -> f32 {
-        self.cast.look.stature_ratio() * 1.12 / self.cast.look.scale()
+        1.0 + self.cast.look.leg_adjustment() / 1.80
     }
     pub fn bow_ratio(&self) -> f32 { 0.79 * self.gear_ratio() }
     pub fn quiver_mount(&self) -> Mat4 {
@@ -1117,6 +1140,21 @@ mod tests {
         assert_eq!(a.archery().0,0.);
     }
 
+    #[test]
+    fn common_heights_match_the_crown_and_allow_outliers() {
+        for (female, low, high) in [(false, 168, 188), (true, 158, 175)] {
+            for (tall, expected) in [(0.25, low), (0.75, high)] {
+                for head in [0., 0.5, 1.] {
+                    let l = Look { tall, build: Build { female, head, ..Default::default() }, ..Default::default() };
+                    let b = Body::new(l.whole().build);
+                    assert_eq!(l.height_cm(), expected);
+                    assert!(((b.skull.y + 0.1235*b.big)*l.scale() - expected as f32 * 0.01).abs() < 0.0001);
+                    assert!(Look {tall:0., ..l}.height_cm() < low);
+                    assert!(Look {tall:1., ..l}.height_cm() > high);
+                }
+            }
+        }
+    }
     #[test]
     fn dwarves_are_shorter_and_height_is_monotone() {
         for t in 0..=100 {

@@ -207,12 +207,12 @@ impl Carving<'_> {
 fn cuts(b: &Body) -> (f32, f32) {
     (b.at.neck + 0.012, b.at.upper + b.at.fore)
 }
-fn skin_piece(b: &Body, piece: usize, p: Vec3) -> f32 {
+fn skin_piece(b: &Body, piece: usize, p: Vec3, covered: bool) -> f32 {
     let (cut_y, l) = cuts(b);
     match piece {
         0 => {
             let a = b.to_arm(v3(p.x.abs(), p.y, p.z));
-            b.skin(p, 0.0).max(p.y - cut_y - 0.006).max(if a.x.abs() < 0.12 { -a.y - l - 0.004 } else { -1.0 })
+            b.skin_layer(p, 0.0, covered).max(p.y - cut_y - 0.006).max(if a.x.abs() < 0.12 { -a.y - l - 0.004 } else { -1.0 })
         }
         1 => b.skin(p, 0.0).max(cut_y - 0.006 - p.y),
         _ => b.skin(p, 0.0).max(l - 0.008 + b.to_arm(p).y),
@@ -252,14 +252,22 @@ pub fn carved(b: &Body, wear: &[Garment], how: &Carving) -> Pieces {
         (v3(-wide, cut_y - 0.02, -0.16 * b.big), v3(wide, top, 0.16 * b.big), 0.00255),
         (lo, hi, 0.0020),
     ];
+    // When trousers or underwear cover the pelvis the body must fit inside them.
+    // Include this in the reuse decision when the player changes layers.
+    let covered = |body: &Body, garments: &[Garment]| {
+        let s = body.spot(v3(0.,body.at.hip.y-0.058,0.07));
+        !body.b.female && garments.iter().any(|g| !g.trim && (g.edge)(&s) < 0.)
+    };
+    let fitted = covered(b, wear);
     let old = how.before.as_ref();
+    let same_layer = old.is_some_and(|o| fitted == covered(o.body, o.wear));
     // a face loses its nose when it is carved too coarsely, and the rest of somebody only a fold or two
     let fine = |face: bool| if !how.hurry { how.fine } else { how.fine.max(if face { 1.45 } else { 2.1 }) };
     std::thread::scope(|t| {
         let skin: [_; 3] = std::array::from_fn(|i| t.spawn(move || {
             give_way();
-            let kept = old.filter(|o| o.built || o.but_face && i != 1 && untouched(&o.pieces.skin[i], at.neck, |p| skin_piece(b, i, p), |p| skin_piece(o.body, i, p)));
-            kept.map_or_else(|| Arc::new(carve_with(|p| skin_piece(b, i, p), boxes[i].0, boxes[i].1, boxes[i].2 * fine(i == 1), how.hands, how.stop)), |o| o.pieces.skin[i].clone())
+            let kept = old.filter(|_| i != 0 || same_layer).filter(|o| o.built || o.but_face && i != 1 && untouched(&o.pieces.skin[i], at.neck, |p| skin_piece(b, i, p, fitted), |p| skin_piece(o.body, i, p, fitted)));
+            kept.map_or_else(|| Arc::new(carve_with(|p| skin_piece(b, i, p, fitted), boxes[i].0, boxes[i].1, boxes[i].2 * fine(i == 1), how.hands, how.stop)), |o| o.pieces.skin[i].clone())
         }));
         let wear: Vec<_> = wear.iter().enumerate().map(|(i, g)| t.spawn(move || {
             give_way();
@@ -292,13 +300,17 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
             + 0.20 * bump(s.arm, l + 0.09, 0.012)
             + if p.y < 0.03 { 0.25 } else { 0.0 };
         let c = shade(skin.colour.mix(skin.warm, warm.min(0.6)), skin.warm, b.skin(p + n * 0.026, 0.0) / 0.026);
-        if !b.b.female || p.z < 0.0 {
+        if p.z < 0.0 {
             return c;
         }
         let (dist, radius) = b.chest_detail(p.x.abs(), s.y);
         let d = dist / radius;
         let tone = ease(0.055, 0.083, p.z) * (0.40 * ease(1.21, 0.72, d) + 0.27 * ease(0.46, 0.14, d));
         let c = c.mix(skin.warm.lit(0.61), tone);
+        let local = ease(0.042, 0.016, p.x.abs()) * ease(0.024, 0.056, p.z)
+            * ease(-0.025, -0.074, s.y) * ease(-0.18, -0.14, s.y);
+        let c = c.mix(skin.warm.lit(0.78), local * 0.42);
+        if !b.b.female { return c; }
         // the line between, drawn a little darker and thinning out upwards
         let (m, r) = b.chest();
         let k = bump(p.x, 0.0, 0.008) * ease(m.y - r, m.y - r * 0.6, s.y) * ease(m.y + r * 0.95, m.y + r * 0.25, s.y) * ease(0.062, 0.085, r);

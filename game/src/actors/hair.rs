@@ -208,7 +208,9 @@ impl Hair<'_> {
         if self.horn > 0. && p.y > 0.035 {
             for &(centre,r) in &self.curve {
                 let d = p-centre;
-                if d.len() < r { p += d.norm()*(r-d.len()); }
+                // Do not pull strand edges into spikes along the horn.
+                let distance = d.len();
+                if distance < r { p += d.norm()*((r-distance)*0.45).min(0.003); }
             }
         }
         let q = v3(p.x*q.x.signum(), p.y, p.z);
@@ -258,7 +260,7 @@ impl Hair<'_> {
                     let radius = 0.023 * (0.7 + 0.3 * self.horn) + 0.008;
                     if delta.len() < radius {
                         let side = if delta.len() > 0.0001 { delta.norm() } else { v3(0., 0., -1.) };
-                        p = c + side * radius;
+                        p += side * (radius - delta.len()).min(0.003);
                     }
                 }
             }
@@ -410,7 +412,6 @@ impl Hair<'_> {
     /// A layer close to the scalp, so that skin never shows between the locks.
     fn cap(&mut self, thick: f32, line: impl Fn(f32) -> f32 + Sync) {
         self.part = (self.part + 29) & 127;
-        let socket = self.socket;
         let f = |q: Vec3| {
             let a = q.x.abs().atan2(q.z + 0.014);
             let ear = if q.x.abs() > 0.048 && q.y.abs() < 0.085 {
@@ -419,16 +420,9 @@ impl Hair<'_> {
             let strands = 0.0007 * (a * 34.0 + (q.y * 60.0).sin() * 0.4).sin() * ease(0.10, 0.04, q.y);
             let scalp_point = v3(q.x / self.b.girth(), q.y, q.z);
             let cap = cut(scalp(scalp_point) - thick.min(0.006) - strands, line(a) - q.y, 0.004);
-            let cap = if self.kin > 0 {
-                // Leave room where the animal ears emerge above the temples.
-                let base = egg(v3(q.x.abs(), q.y, q.z), socket, v3(0.75, 0.64, 0.44) * self.ear_width);
-                cut(cap, -base, 0.004)
-            } else { cut(cap, -ear, 0.004) };
-            if self.horn > 0.0 {
-                let root = self.roots[1];
-                let hole = (v3(q.x.abs(), q.y, q.z) - root).len() - 0.026 * (0.7 + 0.3 * self.horn);
-                cut(cap, -hole, 0.003)
-            } else { cap }
+            // The roots pass through the undercoat. Only the outer locks
+            // part around them, so the scalp never shows through the gap.
+            if self.kin > 0 { cap } else { cut(cap, -ear, 0.004) }
         };
         let s = carve(f, v3(-0.11, -0.10, -0.13), v3(0.11, 0.145, 0.105), 0.0050 * self.fine);
         let base = self.m.verts.len() as u32;

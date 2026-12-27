@@ -4,6 +4,7 @@
 Omarbeta karaktärssystemets visuella tillgångar från grunden i Blender. Prioritera naturlig anatomi, trovärdiga rörelser, anpassningsmöjligheter och god spelprestanda. Planen kompletterar GAME_PLAN.md.
 
 ## 2. Grundmodeller
+- Ge båda kroppstyperna egna reglage för bröstkorgens bredd, midjebredd, höftbredd, lårbredd och underbenens bredd. Håll bröstvolym skild från bröstkorgens bredd. Kontrollera övergångarna kring armhålor, bäcken, knän och anklar vid kombinerade ändringar.
 - Bygg om manliga och kvinnliga kroppar med naturliga proportioner, mjuka konturer och bättre topologi. Undvik kantiga partier även utan skuggor.
 - Ge magmuskler, navel och näsa naturligt tredimensionellt djup. Förbättra händer, fötter, fingrar, tår, naglar och leder.
 - För vuxna karaktärer: utforma anatomiskt trovärdiga bröstvårtor och könsorgan, med naturliga pigmentvariationer utifrån hudton, tydliga anatomiska former och justerbar storlek för manliga könsorgan. Kläder ska följa kroppens former naturligt.
@@ -47,3 +48,10 @@ Grundmodeller och topologi, därefter riggning och deformation, ansikts- och kro
 - Ge karaktärens förhandsvisning tillräckligt utrymme och undvik att menyer skymmer relevanta kroppsdelar. Gör det enkelt att växla mellan helkropps- och ansiktsvy.
 - Bevara befintliga anpassningsmöjligheter och ge nya inställningar en naturlig plats. Säkerställ att layouten fungerar vid olika upplösningar och fönsterstorlekar.
 - Utvärdera navigation, responsivitet och användbarhet. Exakt layout och kategoriordning beslutas vid implementationen.
+
+## 10. Kroppslängd och särdrag för olika folk
+- Vanliga vuxenlängder för människor är 168–188 cm för män och 158–175 cm för kvinnor. Behåll möjligheten att välja ovanligt korta och långa figurer. Mät från marken till hjässan utan hår, öron eller horn.
+- Skilj på människors rundade öron, alvers långa spetsar, dvärgars bredare öron, demoners utåtriktade öron och beastfolks djuröron. Kontrollera fästet både med hår och med rakad hjässa. Beastfolk ska ha ett enda par öron.
+- Anpassa svansens rot, längd, böjning, päls och rörelse efter djurslag. Kontrollera att svansen följer bäckenet utan att skära genom plagg eller ben.
+- Demonernas horn ska växa naturligt ur huvudet. Vingarna ska fästa vid skulderbladen. Kontrollera hår runt hornfästena samt hur vingarna möter axlar, rygg och kläder vid rörelse.
+- Testa alla fem folk med flera kroppslängder och ansiktsformer. De båda Blender-prototyperna och deras nuvarande begränsningar beskrivs i [Scout](art/README.md).

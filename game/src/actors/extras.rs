@@ -44,6 +44,52 @@ fn ring(b: &mut Builder, c: Vec3, r: [f32; 2], h: f32, thick: f32, col: Rgb, m: 
         }
     }
 }
+/// A continuous shell. The rolled edge and the hollow inside share a surface,
+/// so no seam shows between the lining and the fur when seen from the side.
+fn animal_ear(h: &mut Builder, b: &Body, kin: u8, side: f32, fur: Rgb) {
+    let (root, up, tall, wide, round) = ear_base(b, kin, side);
+    let across = v3(up.y, -up.x, 0.).norm();
+    let forward = across.cross(up).norm();
+    const N: u32 = 32;
+    const ROWS: u32 = 22;
+    let surface = |t: f32, angle: f32| {
+        let (sin, cos) = angle.sin_cos();
+        let width = if round > 0.5 {
+            (1.0 - t.powi(3)).max(0.0).sqrt()
+        } else {
+            (1.0 - t).powf(0.72) * (1.0 + 0.44 * t)
+        };
+        let centre = root + up * (tall * t - 0.009)
+            + across * (side * wide * t * t * 0.14)
+            - forward * (tall * 0.14 * t * t);
+        let hollow = ease(0.09, 0.43, t) * ease(0.96, 0.68, t) * sin.max(0.).powi(5);
+        let depth = 0.43 * sin - 0.38 * hollow;
+        centre + (across * cos + forward * depth) * (width * wide)
+    };
+    h.next();
+    let start = h.verts.len() as u32;
+    for row in 0..ROWS {
+        let t = row as f32 / ROWS as f32;
+        for j in 0..N {
+            let a = TAU * j as f32 / N as f32;
+            let p = surface(t, a);
+            let normal = (surface(t+0.001,a)-surface(t-0.001,a)).cross(surface(t,a+0.001)-surface(t,a-0.001)).norm();
+            let inner = ease(0.50, 0.84, a.sin()) * ease(0.13,0.31,t) * ease(0.91,0.69,t);
+            let col = fur.lit(1.0 - 0.43*ease(0.66,1.,t))
+                .mix(hex(0xf1ad99), inner * (0.47 + 0.36*t));
+            h.verts.push(vert(p, normal, col, mat::CLOTH, h.part));
+            let i = start + row*N + j;
+            let next = start + row*N + (j+1)%N;
+            if row+1 < ROWS {
+                h.idx.extend([i, i+N, next+N, i, next+N, next]);
+            } else {
+                h.idx.extend([i,start+N*ROWS,next]);
+            }
+        }
+    }
+    h.verts.push(vert(surface(1.,0.),up,fur.lit(0.55),mat::CLOTH,h.part));
+}
+
 pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
     let e = l.extra;
     let mut out = Vec::new();
@@ -75,43 +121,7 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
     if (1..=6).contains(&e.kin) {
         any = true;
         for s in [-1.0f32, 1.0] {
-            let (p, up, tall, wide, round) = ear_base(b, e.kin, s);
-            let x = v3(up.y, -up.x, 0.).norm();
-            // Fit overlapping roots along the entire fold. Each follows its
-            // own radius into the scalp, including the downhill outer edge.
-            h.next();
-            for i in -4..=4 {
-                let t = i as f32 * 0.20;
-                let top = p + x * (wide * t);
-                let ray = (top + v3(0., b.at.head, 0.) - b.skull).norm();
-                let (base, _) = on(b, ray.x.atan2(ray.z), ray.y.clamp(-1.,1.).asin(), -0.009 * b.big);
-                let r = wide * (0.48 - 0.29 * t.abs());
-                h.bar(base, top + up * (0.010 * b.big), r, r, 12, fur, mat::HAIR);
-            }
-            // Small tufts soften the rim and hide the seam at the scalp.
-            if !e.shaved {
-                for j in 0..5 {
-                    let t = j as f32 / 4.0;
-                    let a = p + x * ((t - 0.5) * wide * 1.15);
-                    let tip = a + up * (0.021 + 0.012 * (t * PI).sin()) + up * 0.005;
-                    h.next().bar(a, tip, 0.007, 0.0007, 5, fur.lit(0.90 + t * 0.18), mat::HAIR);
-                }
-            }
-            for (k, col, fwd) in [(1.0, fur, 0.0f32), (0.68, fur.mix(hex(0xf6c8c0), 0.7), 0.014)] {
-                let n = 14;
-                h.next();
-                for i in 0..n {
-                    let f = |i: usize| i as f32 / n as f32;
-                    let w = |t: f32| wide * k * if round > 0.5 { (1.0 - (t * 1.02).powi(3)).max(0.0).sqrt() } else { (1.0 - t).powf(0.72) * (1.0 + 0.55 * t) };
-                    let at = |t: f32| p + up * (tall * (0.10 * (1.0 - k) + t * (0.10 + 0.90 * k))) + v3(0., 0., fwd * (1.0 - t));
-                    let (a, c) = (at(f(i)), at(f(i + 1)));
-                    let (wa, wc) = (w(f(i)), w(f(i + 1)));
-                    for q in [-1.0f32, 1.0] {
-                        // two thin wedges that meet in a fold at the back
-                        h.bar(a + x * (q * wa * 0.45), c + x * (q * wc * 0.45), wa * 0.52 + 0.002, wc * 0.52 + 0.001, 8, col, mat::CLOTH);
-                    }
-                }
-            }
+            animal_ear(&mut h, b, e.kin, s, fur);
         }
     }
     if e.crown {
@@ -259,12 +269,17 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
         let n = 12;
         let p = |k: f32| {
             if len < 0.1 { return start + v3(0., len * k * 0.24, -len * k * 1.45); }
+            if matches!(e.kin, 2 | 3) {
+                // A soft S curve, leaving the pelvis before dropping and lifting the tip.
+                return start + v3(0.16 * len * k*k, len * (0.08*k - 1.12*k*k + 0.82*k.powi(4)),
+                    -len * (0.98*k - 0.31*k*k + 0.08*k.powi(3)));
+            }
             let curl = k.powi(4) * bend;
             start + v3(0.055 * bend * k * k, len * (-0.84 * k * k + 0.44 * curl),
                 -len * (0.90 * k - 0.31 * k * k + 0.09 * curl))
         };
         let w = |k: f32| match e.kin {
-            2 | 3 => r * (0.48 + 0.62 * (PI * k).sin()),
+            2 | 3 => r * (0.43 + 0.69 * (PI * k).sin()) * ease(1.03,0.78,k).sqrt(),
             4 | 5 => r * (1.0 - (k * 1.65 - 0.65).powi(2)).max(0.0).sqrt(),
             _ => r * (1.12 - 0.57 * k),
         };
@@ -274,9 +289,23 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
             // bushy ones have locks along them, and all end in a tip
             let lock = if (2..=5).contains(&e.kin) { 1.0 + 0.018 * (k * 34.0).sin().abs() } else { 1.0 };
             let end = ((1.0 - k) * 12.0).min(1.0).sqrt();
-            (p(k), (w(k) * lock * end).max(0.0015), if (2..=3).contains(&e.kin) && k > 0.68 { tip } else { skin })
+            (p(k), (w(k) * lock * end).max(0.0015), if matches!(e.kin, 2 | 3) { skin.mix(tip, ease(0.64, 0.79, k)) } else { skin })
         }).collect();
         t.tube(&line, 20, if e.kin == 0 { mat::CLOTH } else { mat::HAIR });
+        if matches!(e.kin, 2 | 3) {
+            for j in 0..32 {
+                let k = 0.22 + 0.56 * (j as f32 / 32.);
+                let a = j as f32 * 2.4;
+                let axis = (p(k+0.01)-p(k)).norm();
+                let side = Vec3::Y.cross(axis).norm();
+                let dir = side*a.cos()+axis.cross(side)*a.sin();
+                let tuft = [0.,0.055,0.12].map(|u| {
+                    let col = skin.mix(tip,ease(0.62,0.74,k+u)).lit(0.91+u);
+                    (p(k+u)+dir*(w(k+u)*(0.78+u*2.7)), r*(0.24-1.96*u), col)
+                });
+                t.tube(&tuft,6,mat::HAIR);
+            }
+        }
         if e.kin == 6 {
             t.next().ball(p(1.0), v3(0.035, 0.05, 0.035), tip, mat::CLOTH, 8);
         }
@@ -328,8 +357,12 @@ fn wings(b: &Body, k: f32, hide: Rgb, clearance: f32) -> Builder {
             }
         }
         let bone = hide.lit(0.62);
-        w.next().bar(root + v3(0., 0., clearance + 0.008), root, 0.026, 0.020, 8, bone, mat::PLAIN);
-        w.next().bar(root, wrist, 0.020, 0.013, 8, bone, mat::PLAIN);
+        let shoulder = root + v3(0., -0.024, clearance + 0.019);
+        w.next().tube(&[(shoulder,0.034,bone), (root,0.028,hide),
+            (root.lerp(wrist,0.21),0.019,bone)], 12, mat::PLAIN);
+        w.next().tube(&[(root,0.021,bone), (root.lerp(wrist,0.50),0.016,hide),
+            (wrist,0.015,bone)], 12, mat::PLAIN);
+        w.ball(wrist, v3(0.018,0.018,0.018),bone,mat::PLAIN,6);
         for t in tips {
             w.next().bar(wrist, t, 0.0095, 0.0025, 6, bone, mat::PLAIN);
         }
