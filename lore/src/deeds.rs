@@ -7,7 +7,7 @@ use crate::data::*;
 use crate::growth::*;
 use crate::kinds::*;
 use crate::lands::{CHESTS, PEAKS, SEATS, SHRINES};
-use crate::places::{in_city, ARENA, SHOPS_OF, YARD};
+use crate::places::{in_city, ARENA, SHOPS_OF, YARDS};
 use crate::prey::{count, number, quest_xp, tally, Prey, Sort, BELOWS};
 use crate::rooms::*;
 use crate::tables::*;
@@ -77,6 +77,10 @@ pub struct Mind {
     cup: Option<usize>,
     took: HashSet<String>,
     pails: HashMap<&'static str, (f64, f64)>,
+}
+/// Near one of the training yards.
+fn in_yard(m: &Mind, r: f32) -> bool {
+    YARDS.iter().any(|y| m.near(y[0], y[1], r))
 }
 impl Mind {
     fn near(&self, x: f32, z: f32, r: f32) -> bool {
@@ -381,7 +385,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                         matches!(b, "str" | "agi") && (*v - 2.0).abs() < 0.01 && h.get(k) + v <= steps as f64 * 2.0 + 2.0
                     }
                     "handling" => b == mine && m.pail("handling", *v, 30.0, 6.0),
-                    "archery" => h.get(k) + v <= 120.0 && m.near(YARD[0], YARD[1], 40.0) && m.pail("archery", *v, 20.0, 3.0),
+                    "archery" => h.get(k) + v <= 120.0 && in_yard(m, 40.0) && m.pail("archery", *v, 20.0, 3.0),
                     _ => false,
                 };
                 if !ok || *v < 0.0 {
@@ -971,7 +975,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             let i = int(1)?;
             let won = arg(2) == "won";
             let Some(c) = PARTNERS.get(i) else { return lie("nobody by that number") };
-            if !m.near(YARD[0], YARD[1], 60.0) || !m.pail("partner", 1.0, 2.0, 0.12) {
+            if !in_yard(m, 60.0) || !m.pail("partner", 1.0, 2.0, 0.12) {
                 return late("nobody has seen that bout");
             }
             let lv = (level(h) as i32 + c.gap).max(1) as u32;
@@ -982,7 +986,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         }
         "drill" => {
             let n = int(1)?.min(600) as f64;
-            if !m.near(YARD[0], YARD[1], 60.0) || !m.pail("drill", 1.0, 1.0, 0.03) {
+            if !in_yard(m, 60.0) || !m.pail("drill", 1.0, 1.0, 0.03) {
                 return late("nobody has seen that drill");
             }
             h.add("gold", (n * 0.6).round());

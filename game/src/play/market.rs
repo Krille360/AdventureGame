@@ -105,7 +105,7 @@ impl Play {
                 Page::Trade(_, t, ..) => Some(t.clone()),
                 Page::Potions => Some(self.host_name("Juniper")),
                 Page::Tomes => Some(self.host_name("Professor Quill")),
-                Page::Trainer | Page::Techniques => Some("Captain Hild".into()),
+                Page::Trainer | Page::Techniques => Some(self.master_at_arms()),
                 Page::Smithy(w) => Some(self.host_name(if *w { "Hakon" } else { "Madame Plume" })),
                 Page::Inn => Some(self.host_name("Old Tam")),
                 Page::Stable => Some("Fenna".into()),
@@ -136,7 +136,7 @@ impl Play {
                 let title = far.as_ref().map_or("The Inkwell Arcanum".into(), |f| f.0.clone());
                 let line = match (&far, mine) {
                     (Some(f), true) => f.1.clone(),
-                    (Some(_), false) => "“Nothing here for people who swing things. Captain Hild in Lightholm teaches your kind.”".into(),
+                    (Some(_), false) => "“Nothing here for people who swing things. Ask in the Training Yard. They shout, but they teach.”".into(),
                     (None, true) => "“Every tome teaches one thing, once. Read it aloud, away from curtains.”".into(),
                     _ => "“For you? These are books, dear. The people who hit things learn from Captain Hild, in the Training Yard by the south gate.”".into(),
                 };
@@ -144,7 +144,8 @@ impl Play {
             }
             Page::Techniques => {
                 let mine = !Save::scholar(self.men[0].cls.id);
-                self.school(false, "Captain Hild’s techniques".into(), if mine { "“Talent is what lazy people call practice. Show me you can do the basics, and I will show you something better.”" } else { "“You hold that like a book. Quill at The Inkwell Arcanum teaches your kind. But the crystals and the targets are yours to blow up.”" }.into(), mine, None)
+                let who = self.master_at_arms();
+                self.school(false, format!("{who}’s techniques"), if mine { "“Talent is what lazy people call practice. Show me you can do the basics, and I will show you something better.”" } else { "“You hold that like a book. Quill at The Inkwell Arcanum teaches your kind. But the crystals and the targets are yours to blow up.”" }.into(), mine, None)
             }
             Page::Fireside => {
                 let mine = !Save::scholar(self.men[0].cls.id);
@@ -521,7 +522,7 @@ impl Play {
                 p.spar_with(i);
             }).off(busy)
         }).collect();
-        Sheet::new("Captain Hild", vec![
+        Sheet::new(self.master_at_arms(), vec![
             Block::P("“Out there you learn slowly, and it bites. In here you learn fast, and I shout. Pick one.”".into()),
             Block::Craft(c.craft.into(), k.0, k.1),
             Block::Craft("Defence".into(), d.0, d.1),

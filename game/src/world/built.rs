@@ -5,6 +5,8 @@
 pub(crate) mod frontier;
 #[path = "sylvanor.rs"]
 mod sylvanor;
+#[path = "yards.rs"]
+pub mod yards;
 use super::map::*;
 use super::joinery;
 use super::wares::{self, Trade};
@@ -821,6 +823,7 @@ impl Built {
         tell(0.04);
         let mut laid = lay_out(&mut heap);
         laid.extend(frontier::build(&mut solids,&mut signs,&mut lamps,&mut spots));
+        laid.extend(yards::build(&mut solids, &mut signs, &mut lamps));
         tell(0.14);
         let mut still = pieces(heap, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
         still.extend(laid);

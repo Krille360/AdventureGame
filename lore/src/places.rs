@@ -16,6 +16,23 @@ pub const ARENA: [f32; 3] = [-33., 81., 15.];
 pub const MARKET: [f32; 3] = [-82., -19., 11.];
 /// Square places: x, z, half width, half depth.
 pub const YARD: [f32; 4] = [31., 80., 17., 15.];
+/// The training yards: the capital's, and then one for each city in the order of `SEATS`.
+pub const YARDS: [[f32; 4]; 10] = [
+    YARD,
+    [1015., -555., 10.5, 9.],
+    [1025., 830., 9., 8.],
+    [1526., -66., 10.5, 9.],
+    [-538., -1216., 10.5, 9.],
+    [-1076., 289., 10.5, 9.],
+    [-514., 904., 10.5, 9.],
+    [320., 777., 10.5, 9.],
+    [980., -1281., 10.5, 9.],
+    [-1593., 1606., 9., 8.],
+];
+/// Which yard a point lies in, or no further than so many metres from.
+pub fn yard_at(x: f32, z: f32, m: f32) -> Option<usize> {
+    YARDS.iter().position(|y| (x - y[0]).abs() < y[2] + m && (z - y[1]).abs() < y[3] + m)
+}
 pub const STABLE: [f32; 4] = [76., 24., 11., 8.];
 pub const GAOL: [f32; 4] = [34., -62., 7., 6.];
 pub const CHAPEL: [f32; 4] = [82., -19., 9., 14.];

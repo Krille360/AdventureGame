@@ -601,6 +601,7 @@ fn free(x: f64, z: f64, gap: f64, s: &Solids) -> bool {
             FlatKind::Camp(_) | FlatKind::Hollow => f.r + 3.0,
             FlatKind::Stop(_) => 26.0,
             FlatKind::Seat(_) => f.r + 6.0,
+            FlatKind::Yard => f.r + 2.0,
         }
     })
 }
@@ -802,7 +803,7 @@ impl Flora {
             if city && (z < -150.0 && x.abs() < 40.0 || hall_at(x, z).is_some()) {
                 continue;
             }
-            if (x - ARENA[0]).hypot(z - ARENA[1]) < ARENA[2] || (x - YARD[0]).abs() < YARD[2] && (z - YARD[1]).abs() < YARD[3] {
+            if (x - ARENA[0]).hypot(z - ARENA[1]) < ARENA[2] || yard_at(x, z, 0.0).is_some() {
                 continue;
             }
             if flats(dx, dz).iter().any(|f| match f.kind {

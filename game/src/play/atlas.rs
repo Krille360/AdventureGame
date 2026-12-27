@@ -546,8 +546,9 @@ impl Play {
     }
     fn letters(&self) -> Vec<(&'static str, f32, f32)> {
         let mut l: Vec<(&'static str, f32, f32)> = HALLS.iter().map(|h| (h.id, h.x, h.z)).collect();
-        l.extend([("yard", crate::world::map::YARD[0], crate::world::map::YARD[1]), ("arena", ARENA[0], ARENA[1]), ("stable", STABLE[0], STABLE[1])]);
+        l.extend([("arena", ARENA[0], ARENA[1]), ("stable", STABLE[0], STABLE[1])]);
         l.extend(lore::places::BRANCHES.iter().map(|b|("guild",b.2,b.3)));
+        l.extend(lore::places::YARDS.iter().map(|y| ("yard", y[0], y[1])));
         l.push(("inn",-435.,123.));
         l.retain(|q| self.chart.knows(q.1, q.2));
         l.extend(self.known_shops().map(|f| (f.shop, f.x, f.z)));

@@ -98,6 +98,8 @@ pub enum FlatKind {
     Stop(usize),
     Hollow,
     Seat(usize),
+    /// A training yard outside a wall.
+    Yard,
 }
 #[derive(Default)]
 struct Cell {
@@ -141,6 +143,12 @@ fn terrain() -> &'static Terrain {
         flats.extend(STOPS.iter().enumerate().map(|(i, c)| flat(c.x, c.z, 16.0, FlatKind::Stop(i))));
         flats.push(flat(-430.0, 110.0, 19.0, FlatKind::Hollow));
         flats.extend(SEATS.iter().enumerate().map(|(i, c)| flat(c.x, c.z, c.r + 6.0, FlatKind::Seat(i))));
+        flats.extend(YARDS.iter().skip(1).zip(&SEATS).filter_map(|(y, s)| {
+            let (x, z) = (y[0] as f64, y[1] as f64);
+            let far = (x - s.x).hypot(z - s.z);
+            // close to the wall it lies as high as the town does
+            (far > s.r).then(|| Flat { h: if far < s.r + 34.0 { rolling(s.x, s.z).max(1.4) } else { rolling(x, z).max(1.4) }, ..flat(x, z, 14.0, FlatKind::Yard) })
+        }));
         let mut spread = |x: f64, z: f64, l: f64, put: &dyn Fn(&mut Cell)| {
             let f = |v: f64| (v / 64.0).floor() as i32;
             for i in f(x - l)..=f(x + l) {
@@ -795,6 +803,9 @@ pub fn haven(x: f32, z: f32) -> f32 {
     for s in &SEATS {
         d = d.min((x - s.x as f32).hypot(z - s.z as f32) - s.r as f32 - 5.0);
     }
+    for y in &YARDS {
+        d = d.min((x - y[0]).hypot(z - y[1]) - 18.0);
+    }
     d
 }
 pub fn zone(x: f32, z: f32) -> &'static str {
@@ -802,15 +813,15 @@ pub fn zone(x: f32, z: f32) -> &'static str {
     if let Some(c) = CAMPS.iter().find(|c| near(c.x, c.z, c.r + 6.0)) {
         return c.name;
     }
+    if yard_at(x, z, 0.0).is_some() {
+        return "Training Yard";
+    }
     if in_city(x, z, 0.0) {
         if let Some(h) = hall_at(x, z) {
             return h.name;
         }
         if (x - ARENA[0]).hypot(z - ARENA[1]) < ARENA[2] {
             return "The Arena";
-        }
-        if (x - YARD[0]).abs() < YARD[2] && (z - YARD[1]).abs() < YARD[3] {
-            return "Training Yard";
         }
         return if z < -152.0 { "King’s Castle" } else { "Lightholm" };
     }

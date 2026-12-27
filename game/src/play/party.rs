@@ -626,8 +626,10 @@ impl Play {
         self.mm(id).skill = c.skill;
         let t = self.pick(&["“Whenever you are ready. That was a trick. Now.”", "“Guard up. Eyes open. Again until it is easy.”", "“Hit me like you mean it.”"]);
         self.shout(c.name, t);
-        let p = v3(yard::YARD[0], self.height(yard::YARD[0], yard::YARD[1]), yard::YARD[1] - 2.0);
-        self.begin_bout(id, 0, (p, 11.0), 0.14, Match::Spar(i));
+        let n = self.my_yard();
+        let y = lore::places::YARDS[n];
+        let p = v3(y[0], self.height(y[0], y[1]), y[1] - if n == 0 { 2.0 } else { 0.0 });
+        self.begin_bout(id, 0, (p, if n == 0 { 11.0 } else { 7.0 }), 0.14, Match::Spar(i));
     }
     fn hold(&mut self, i: usize) -> u32 {
         self.borrow(i);
@@ -996,7 +998,10 @@ impl Play {
         }
         let r = [self.rng.f(), self.rng.f(), self.rng.range(70.0, 190.0)];
         let goal = match task {
-            "train" => (yard::YARD[0] - 9.0 + r[0] * 18.0, yard::YARD[1] - 2.0 + r[1] * 5.0),
+            "train" => {
+                let y = lore::places::YARDS[self.yard_by(v3(self.lives[i].x, 0., self.lives[i].z))];
+                if y[2] > 15.0 { (y[0] - 9.0 + r[0] * 18.0, y[1] - 2.0 + r[1] * 5.0) } else { (y[0] + (r[0] - 0.5) * 5.0, y[1] + (r[1] - 0.5) * 5.0) }
+            }
             "arena" => {
                 let a = 2.4 + r[0] * 1.5;
                 (ARENA.0 + a.sin() * 20.0, ARENA.1 + a.cos() * 20.0)

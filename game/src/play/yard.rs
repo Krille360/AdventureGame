@@ -24,8 +24,8 @@ pub struct Drill {
     pub score: u32,
     pub bulls: u32,
 }
-/// Middle of the yard and half of how large it is.
-pub const YARD: [f32; 4] = [31.0, 80.0, 17.0, 15.0];
+use crate::world::built::yards::Yard;
+use lore::places::{yard_at, YARD, YARDS};
 impl Play {
     pub fn furnish_yard(&mut self) {
         let mut l: Vec<(&'static str, f32, f32, f32, f32, bool, &'static str)> = self.w.built.row("dummies").iter().take(4).map(|s| ("dummy", s.pos.x, s.pos.z, PI, 0.0, false, "Training Dummy")).collect();
@@ -42,6 +42,24 @@ impl Play {
             l.push(("crystal", p.0, p.1, PI, 0.0, false, "Spell Crystal"));
         }
         l.push(("spinner", c.0, c.1, PI, 0.0, false, "Quintain"));
+        for y in Yard::all() {
+            // the targets stand at the back, the dummies to the left, and what hits back has room around it
+            let (front, side) = (y.front.yaw(), y.right());
+            let aside = side.x.abs() > 0.5;
+            let mut put = |id, u: f32, v: f32, yaw: f32, slide: f32, name| {
+                let p = y.at(u, v);
+                l.push((id, p.x, p.z, yaw, slide, aside, name));
+            };
+            put("disc", -y.w + 2.6, -y.d + 1.3, front, 0.0, "Target");
+            put("disc", -y.w + 5.4, -y.d + 1.3, front, 0.0, "Target");
+            put("disc", y.w * 0.42, -y.d + 1.3, front, (y.w * 0.42).min(3.4), "Moving Target");
+            for k in 0..3 {
+                put("dummy", -y.w + 1.9, -y.d + 5.2 + k as f32 * 2.7, side.yaw(), 0.0, "Training Dummy");
+            }
+            put("crystal", y.w - 1.5, -y.d + 4.2, front, 0.0, "Spell Crystal");
+            put("crystal", y.w - 1.5, -y.d + 7.4, front, 0.0, "Spell Crystal");
+            put("spinner", y.w * 0.30, 0.6, front, 0.0, "Quintain");
+        }
         for (id, x, z, yaw, slide, across, name) in l {
             let n = self.fresh();
             let at = v3(x, self.height(x, z), z);
@@ -54,6 +72,18 @@ impl Play {
             f.form = Form::Puppet(Box::new(Puppet::new(self.a.models.get(&format!("yard.{id}")), 0, 1.0, 0.0)));
             self.foes.push(f);
         }
+    }
+    /// The yard one is in, or the nearest.
+    pub(super) fn my_yard(&self) -> usize {
+        self.yard_by(self.men[0].pos)
+    }
+    pub(super) fn yard_by(&self, p: Vec3) -> usize {
+        (0..YARDS.len()).min_by(|a, b| (YARDS[*a][0] - p.x).hypot(YARDS[*a][1] - p.z).total_cmp(&(YARDS[*b][0] - p.x).hypot(YARDS[*b][1] - p.z))).unwrap_or(0)
+    }
+    /// Whoever teaches in the nearest yard.
+    pub(super) fn master_at_arms(&self) -> String {
+        let y = YARDS[self.my_yard()];
+        super::people::PEOPLE.iter().filter(|f| f.shop == "trainer").min_by(|a, b| (a.x - y[0]).hypot(a.z - y[1]).total_cmp(&(b.x - y[0]).hypot(b.z - y[1]))).map_or("Captain Hild", |f| f.name).into()
     }
     pub fn dummy_hurt(&mut self, i: usize, o: &Hit) {
         let me = o.src == Who::Man(0);
@@ -174,16 +204,24 @@ impl Play {
     /// Points for everything one can hit in the yard.
     pub fn start_drill(&mut self) {
         self.drill = Some(Drill { t: 45.0, score: 0, bulls: 0 });
-        self.place(0, YARD[0] + 4.0, YARD[1] - 6.0);
-        self.view.yaw = PI / 2.0;
+        let n = self.my_yard();
+        if let Some(y) = n.checked_sub(1).and_then(|n| Yard::all().nth(n)) {
+            let p = y.at(-1.0, -y.d + 8.5);
+            self.place(0, p.x, p.z);
+            self.view.yaw = (y.front * -1.0).yaw();
+        } else {
+            self.place(0, YARD[0] + 4.0, YARD[1] - 6.0);
+            self.view.yaw = PI / 2.0;
+        }
         self.snd("horn", None, 0.7);
-        self.shout("Captain Hild", "“Forty-five seconds. The yellow bit in the middle is ten. GO!”");
+        let who = self.master_at_arms();
+        self.shout(&who, "“Forty-five seconds. The yellow bit in the middle is ten. GO!”");
     }
     pub fn drill_update(&mut self, dt: f32) {
         let p = self.men[0].pos;
         let Some(d) = &mut self.drill else { return };
         d.t -= dt;
-        if d.t > 0.0 && (p.x - YARD[0]).hypot(p.z - YARD[1]) < 26.0 {
+        if d.t > 0.0 && yard_at(p.x, p.z, 9.0).is_some() {
             return;
         }
         let (now, bulls) = (d.score, d.bulls);

@@ -34,8 +34,11 @@ pub fn colour(x: f64, z: f64, h: f64) -> Rgb {
     if beach < 5. { return sand; }
     let (fx, fz) = (x as f32, z as f32);
     if in_city(fx, fz, 4.0) {
-        let dusty = (fx - ARENA[0]).hypot(fz - ARENA[1]) < ARENA[2] || (fx - YARD[0]).abs() < YARD[2] && (fz - YARD[1]).abs() < YARD[3];
+        let dusty = (fx - ARENA[0]).hypot(fz - ARENA[1]) < ARENA[2] || yard_at(fx, fz, 0.0).is_some();
         return if dusty { hex(0xc9a877).mix(hex(0xb8956a), n2 as f32) } else { hex(0x8fb95a).mix(hex(0x74a24d), ease(0.35, 0.65, n as f32)) };
+    }
+    if yard_at(fx, fz, wob as f32 * 0.5).is_some() {
+        return hex(0xc9a877).mix(hex(0xb8956a), n2 as f32);
     }
     for f in flats(x, z) {
         let l = (x - f.x).hypot(z - f.z);
