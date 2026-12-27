@@ -611,7 +611,7 @@ mod tests {
         let game = || Purse::open(f.clone(), home.clone());
         // nobody has logged in here, and there is nothing to write down
         let p = game();
-        p.hand(handed("Anna"));
+        p.hand(handed("Anna"), None);
         assert_eq!((p.tag().as_deref(), p.enter(&at, "", &|_| {}).map_err(|e| format!("{e:?}")).unwrap().1.tag.as_str()), (Some("Anna"), "Anna"));
         assert!(!f.exists());
         // when it is over one is told what to do
@@ -620,21 +620,40 @@ mod tests {
         // Bo has logged in here himself once. Anna does not become him when hers is over, and he stays logged in
         game().register("bosse@example.org", "Bo", "hemligt!").unwrap();
         let p = game();
-        p.hand(handed("Anna"));
+        p.hand(handed("Anna"), None);
         assert_eq!(p.tag().as_deref(), Some("Anna"));
         assert!(p.access(true).is_err() && p.tag().is_none());
         assert_eq!((game().tag().as_deref(), game().access(false).is_ok()), (Some("Bo"), true));
         // but whoever has done both goes on
         let p = game();
         p.login("anna@example.org", "hemligt!").unwrap();
-        p.hand(handed("Anna"));
+        p.hand(handed("Anna"), None);
         assert!(p.access(true).is_ok() && p.tag().as_deref() == Some("Anna"));
         // logging out here does not log the launcher out
         let before = g.state.lock().unwrap().refresh.len();
         let p = Purse::open(dir.join("other.txt"), home.clone());
-        p.hand(handed("Anna"));
+        p.hand(handed("Anna"), None);
         p.logout();
         assert_eq!((p.tag(), g.state.lock().unwrap().refresh.len()), (None, before + 1));
+        // a launcher that gets a new one puts it in the same file, and the game finds it there. Bo has nothing to do with Anna's game
+        let t = dir.join("token");
+        let p = Purse::open(dir.join("other.txt"), home.clone());
+        let old = handed("Anna");
+        p.hand(old.clone(), Some(t.clone()));
+        std::fs::write(&t, pass(&g, "Bo").access).unwrap();
+        assert_eq!(p.access(false).as_ref(), Ok(&old.access));
+        let new = loop {
+            let n = pass(&g, "Anna").access;
+            if n != old.access {
+                break n;
+            }
+            std::thread::sleep(Duration::from_millis(200));
+        };
+        std::fs::write(&t, &new).unwrap();
+        assert_eq!((p.access(false).as_ref(), p.access(true).as_ref()), (Ok(&old.access), Ok(&new)));
+        assert_eq!(p.enter(&at, "", &|_| {}).map_err(|e| format!("{e:?}")).unwrap().1.tag, "Anna");
+        std::fs::write(&t, pass(&g, "Bo").access).unwrap();
+        assert!(p.access(true).is_err() && p.tag().is_none());
     }
     #[test]
     fn glic_says_who_may_stay() {

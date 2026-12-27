@@ -13,6 +13,8 @@ pub struct Purse {
     now: Mutex<Option<Session>>,
     /// What one logs in with again is good once, so only one at a time does that.
     turn: Mutex<()>,
+    /// Where the launcher says who plays, if it was the launcher that said it.
+    from: Mutex<Option<PathBuf>>,
 }
 fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -21,12 +23,14 @@ fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 const SPENT: &str = "The login from the launcher is over. Start Eldoria from the launcher again, or log in here.";
 impl Purse {
     pub fn open(file: PathBuf, home: String) -> Purse {
-        let p = Purse { file, home, now: Mutex::new(None), turn: Mutex::new(()) };
+        let p = Purse { file, home, now: Mutex::new(None), turn: Mutex::new(()), from: Mutex::new(None) };
         *held(&p.now) = p.read();
         p
     }
     /// Whoever is logged in in the launcher plays, and not whoever was here the last time. Nothing of it is written down.
-    pub fn hand(&self, s: Session) {
+    /// `from` is the file it stood in.
+    pub fn hand(&self, s: Session, from: Option<PathBuf>) {
+        *held(&self.from) = from;
         *held(&self.now) = Some(s);
     }
     pub fn home(&self) -> &str {
@@ -80,13 +84,25 @@ impl Purse {
         let Some(s) = held(&self.now).clone() else { return Err(Trouble { code: String::new(), http: 401, text: "Log in first.".into() }) };
         // what a launcher has handed over is good until GLic says that it is not
         let given = s.refresh.is_empty();
-        if !anew && (given || s.fresh()) {
+        if !anew && s.fresh() {
             return Ok(s.access);
+        }
+        // the launcher may have got a new one since, and put it where the old one was. If somebody else has logged in there, that
+        // is not who plays here
+        if given {
+            let n = held(&self.from).as_deref().and_then(glic::look);
+            if let Some(n) = n.filter(|n| n.access != s.access && n.fresh() && n.account().is_some() && n.account() == s.account()) {
+                *held(&self.now) = Some(n.clone());
+                return Ok(n.access);
+            }
         }
         let spent = || {
             held(&self.now).take();
             Err(Trouble { code: String::new(), http: 401, text: SPENT.into() })
         };
+        if given && !anew {
+            return Ok(s.access);
+        }
         // another game on this computer may have been here in between
         let mut with = self.read().map_or(s.refresh.clone(), |s| s.refresh);
         if with.is_empty() {

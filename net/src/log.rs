@@ -126,9 +126,11 @@ mod tests {
             std::fs::write(d.join(n), "old").unwrap();
         }
         begin(&d, Some(14)).unwrap();
-        put("server", "one\ntwo");
+        put("two lines", "one\ntwo");
+        // there is one book for the whole program, and another test may write in it at the same time
         let t = std::fs::read_to_string(d.join("latest.log")).unwrap();
-        assert!(t.lines().count() == 2 && t.lines().all(|l| l.contains("  server    ")), "{t}");
+        let l: Vec<&str> = t.lines().filter_map(|l| l.split_once("  two lines ").map(|l| l.1)).collect();
+        assert_eq!(l, ["one", "two"], "{t}");
         assert!(!d.join("2001-01-01.log").exists() && d.join("notes.log").exists() && d.join("2001-01-01.txt").exists());
         assert_eq!(std::fs::read_dir(&d).unwrap().count(), 4, "today, the latest, and what is not ours");
         begin(&d, None).unwrap();

@@ -39,7 +39,7 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 - **Never:** put `server-private.pem`, `server-identity.json`, `login.txt`, `manager.txt`, `server.txt` or a database in the repository, a release or a test. The repository is public.
 - **Never:** speak plain `http` to anything but a private network. `net/src/web.rs` sees to that; do not work around it.
 - **Must:** get a server's program, identity and key from GLic in the egg, with an install token the first time and the server's own signature after that (`bootstrap-install`, then `update-download`). An update never touches the identity or the key. Never a way to install without a token, and never a key in the egg, an image or the repository.
-- **Must:** take only an `accessToken` from the launcher, in the environment and [as written](docs/glic.md#logged-in-by-the-launcher), and only for the GLic it came from. It is not written down anywhere.
+- **Must:** take only an `accessToken` from the launcher, out of the file it points to with `GLIC_AUTH_ACCESS_TOKEN_FILE` and [as written](docs/glic.md#logged-in-by-the-launcher), and only for the GLic it came from. The file is only read, and the token is not written down anywhere.
 - What one logs in again with (`refreshToken`) is good once. Write the new one down before anything else is done.
 - **Must:** play on a server. Playing alone has been taken away: there is no button for it and no hero is read from the computer, and it is not put back unless the owner asks for it. What the code still does without a server is for the scripts of `--demo`, which GitHub Actions uses to try the game out.
 

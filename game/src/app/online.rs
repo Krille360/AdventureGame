@@ -90,8 +90,8 @@ impl Host {
 /// Who is logged in: whoever the launcher says, or else whoever this computer remembers.
 pub(super) fn purse() -> Arc<Purse> {
     let p = Purse::open(data_dir().join("login.txt"), glic::home());
-    if let Some(s) = glic::from_launcher(p.home()) {
-        p.hand(s);
+    if let Some((s, from)) = glic::from_launcher(p.home()) {
+        p.hand(s, Some(from));
         put("login", &format!("the launcher says that {} plays", p.tag().unwrap_or("somebody without a name".into())));
     } else {
         put("login", &match p.tag() { Some(t) => format!("this computer remembers {t}"), None => "nobody is logged in".into() });

@@ -39,6 +39,10 @@ GLic does not mind what a product is written in, but its launchers do not do the
 - **On Windows** the launcher sees to .NET 11, Vulkan and the Visual C++ runtime before it installs anything, for every product. That cannot be turned off for one of them. Eldoria only uses the last.
 - **On Linux** the launcher installs nothing. The game carries everything inside but what a desktop has already: `libGL`, `libX11` and `libcurl`, and `libXi` and `libasound` if they are there. Nothing may be added to that list without telling players.
 
+## What the launcher does with the game's folder
+
+The launcher writes down in `.glic-files` which files came with the game, and takes away those that a newer release does not have. What the game has put there itself, such as `logs/`, is not in that list and is left alone. The game therefore needs nothing in its zip but the program, and never writes over a file that came with it. On Windows it is started without a console.
+
 ## Where the game looks for GLic
 
 First in the environment variable `ELDORIA_GLIC`, then in `GLIC_AUTH_API_URL` or `GLIC_AUTH_URL`, which a launcher can [set when it starts the game](glic.md#logged-in-by-the-launcher), then in `authApiUrl` in the `launcher-settings.json` of the launcher that installed it (in the game's own folder or up to four above it), and then at the address it was built with. What the launcher says only counts when it is `https`, or `http` on the same computer. That is `https://glic.natverkstjanst.se`, unless the repository has a variable called `GLIC_URL` (**Settings → Secrets and variables → Actions → Variables**) that says something else. `GLIC_PRODUCT` changes the product's id in the same way.

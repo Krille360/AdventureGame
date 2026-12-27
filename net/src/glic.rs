@@ -6,7 +6,8 @@ use crate::curve::Key;
 use crate::json::Json;
 use crate::secret::{b64, chance, un64};
 use crate::web::{ask, trusted, Reply};
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -19,46 +20,92 @@ pub const PRODUCT: &str = match option_env!("GLIC_PRODUCT") { Some(p) if !p.is_e
 pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
-/// What a launcher puts in the environment when it starts the game: where its GLic is, and what shows GLic who plays.
+/// What a launcher puts in the environment when it starts the game, as GLic's guide has it: where its GLic is, and in which
+/// file the token lies that shows GLic who plays.
 const WHERE: [&str; 2] = ["GLIC_AUTH_API_URL", "GLIC_AUTH_URL"];
-const WHO: &str = "GLIC_ACCESS_TOKEN";
-static HANDED: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
+const WHO: &str = "GLIC_AUTH_ACCESS_TOKEN_FILE";
+#[derive(Clone, Default)]
+struct Handed {
+    at: Option<String>,
+    file: Option<PathBuf>,
+    /// What stood in the file when the game was started, or what was wrong with it.
+    token: Option<Result<String, String>>,
+}
+impl Handed {
+    fn new(said: impl Fn(&str) -> Option<String>) -> Handed {
+        let said = |k: &str| said(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        let file = said(WHO).map(PathBuf::from);
+        Handed { at: WHERE.iter().find_map(|k| said(k)).map(|u| tidy(&u)).filter(|u| trusted(u)), token: file.as_deref().map(lying), file }
+    }
+    /// What one GLic has given is for no other, so the launcher has to say which one that was: when it started the game, or in
+    /// its settings.
+    fn who(&self, home: &str, written: Option<String>) -> Option<(Session, PathBuf)> {
+        self.at.clone().or(written).filter(|a| a == home)?;
+        Some((Session::handed(self.token.as_ref()?.as_ref().ok()?)?, self.file.clone()?))
+    }
+}
+static HANDED: OnceLock<Handed> = OnceLock::new();
 /// Takes what the launcher has handed over, and puts it where no program that the game starts gets to see it. Has to be
 /// called before there is more than one thread.
 pub fn take_over() {
-    let took = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
-    HANDED.get_or_init(|| (WHERE.iter().find_map(|k| took(k)).map(|u| tidy(&u)).filter(|u| trusted(u)), took(WHO)));
+    HANDED.get_or_init(|| Handed::new(|k| std::env::var(k).ok()));
     std::env::remove_var(WHO);
+}
+/// The token in the file a launcher has pointed to, or what was wrong with it. Nothing of what stands there is told. The guide
+/// does not say how the file is written, so it may be the token and nothing else, or JSON the way GLic gives it. Only the
+/// token is taken from that.
+fn lying(f: &Path) -> Result<String, String> {
+    let mut b = Vec::new();
+    let read = std::fs::metadata(f).and_then(|m| if m.is_file() { std::fs::File::open(f)?.take(1 << 16).read_to_end(&mut b) } else { Err(std::io::ErrorKind::InvalidInput.into()) });
+    read.map_err(|e| format!("the file it pointed to could not be read: {e}"))?;
+    let t = String::from_utf8_lossy(&b);
+    let t = t.trim_start_matches('\u{feff}').trim();
+    let t = match Json::read(t) {
+        Some(Json::Text(t)) => t,
+        Some(j) => j.get("session").unwrap_or(&j).word(&["accessToken"]).unwrap_or_default(),
+        None => t.into(),
+    };
+    if Session::handed(&t).is_some() { Ok(t) } else { Err(format!("the file it pointed to has {} bytes, and no token that this game understands", b.len())) }
+}
+/// Whoever the launcher's file speaks of now. It may have been written anew since the game was started.
+pub fn look(f: &Path) -> Option<Session> {
+    Session::handed(&lying(f).ok()?)
 }
 /// A launcher has started the game, or lies beside it, and has not said who plays.
 pub fn silent() -> bool {
-    let (at, who) = handed();
-    who.is_none() && at.or_else(written).is_some()
+    let h = handed();
+    !matches!(h.token, Some(Ok(_))) && h.at.or_else(written).is_some()
 }
 /// What the launcher has handed over, in words, for whoever wonders why one has to log in.
 pub fn handover() -> String {
-    let (at, who) = handed();
-    let at = match at.or_else(written) { Some(a) => format!("the launcher's GLic is {a}"), None => "no launcher has said where its GLic is".into() };
-    format!("{at}, and {}", if who.is_some() { "it has said who plays".into() } else { format!("it has not said who plays: there was no {WHO}") })
+    let h = handed();
+    let at = h.at.or_else(written);
+    let who = match h.token {
+        None => format!("it has not said who plays: there was no {WHO}"),
+        Some(Err(e)) => format!("it has not said who plays: {e}"),
+        Some(Ok(t)) => {
+            let left = Session::handed(&t).map_or(0, |s| s.until.saturating_sub(now()) / 60);
+            let to = home();
+            format!("it has said who plays, which is good for {left} minutes{}", if at.as_ref() == Some(&to) { String::new() } else { format!(". That is let be, for the game goes to {to}") })
+        }
+    };
+    format!("{}, and {who}", at.map_or("no launcher has said where its GLic is".into(), |a| format!("the launcher's GLic is {a}")))
 }
 /// The launcher's own GLic, as it stands in its settings beside the game.
 fn written() -> Option<String> {
     launcher("authApiUrl").map(|u| tidy(&u)).filter(|u| trusted(u))
 }
-fn handed() -> (Option<String>, Option<String>) {
+fn handed() -> Handed {
     HANDED.get().cloned().unwrap_or_default()
 }
 /// Where to log in: what the launcher that started the game says, or what was decided when it was built.
 pub fn home() -> String {
-    let said = std::env::var("ELDORIA_GLIC").ok().or_else(|| handed().0);
+    let said = std::env::var("ELDORIA_GLIC").ok().or_else(|| handed().at);
     tidy(&said.or_else(written).unwrap_or_else(|| HOME.into()))
 }
-/// Whoever is logged in in the launcher, if it has said so. What one GLic has given is for no other, so it has to say
-/// which one that was.
-pub fn from_launcher(home: &str) -> Option<Session> {
-    let (at, token) = handed();
-    // said when it started the game, or written in its settings
-    at.or_else(written).filter(|a| a == home).and(token).and_then(|t| Session::handed(&t))
+/// Whoever is logged in in the launcher, if it has said so, and the file where it says it.
+pub fn from_launcher(home: &str) -> Option<(Session, PathBuf)> {
+    handed().who(home, written())
 }
 /// What the launcher has written about something in its own settings.
 fn settled(d: &Path, what: &str) -> Option<String> {
@@ -363,5 +410,33 @@ mod tests {
         for bad in ["", "x", "a.b", &t("{}"), &t(r#"{"displayName":"Krille","expiresAtUnix":4102444800}"#), &t(r#"{"accountId":"a","expiresAtUnix":1}"#)] {
             assert_eq!(Session::handed(bad), None, "{bad}");
         }
+    }
+    /// The way GLic's guide says that a launcher does it: the address in one variable, and the path to a file in another.
+    #[test]
+    fn a_launcher_points_to_a_file() {
+        let d = std::env::temp_dir().join(format!("eldoria-handed-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("a file with blanks.token");
+        let t = format!("{}.c2ln", b64(r#"{"accountId":"a-1","displayName":"Åke","entitlements":[],"issuedAtUnix":1,"expiresAtUnix":4102444800}"#.as_bytes()));
+        let from = |url: &'static str| Handed::new(|k| match k { "GLIC_AUTH_API_URL" => Some(url.into()), "GLIC_AUTH_ACCESS_TOKEN_FILE" => f.to_str().map(String::from), _ => None });
+        const HERE: &str = "https://glic.example.se";
+        let who = |h: Handed, home: &str| h.who(home, None).map(|s| (s.0.tag, s.0.access == t));
+        let ake = Some(("Åke".to_string(), true));
+        // the token and nothing else, with what an editor may put round it, or the whole of GLic's answer
+        for w in [t.clone(), format!("\u{feff}{t}\r\n"), format!("\"{t}\""), format!(r#"{{"AccountId":"a-1","AccessToken":"{t}","RefreshToken":"r"}}"#), format!(r#"{{"session":{{"accessToken":"{t}"}}}}"#)] {
+            std::fs::write(&f, &w).unwrap();
+            assert_eq!(who(from("https://glic.example.se/"), HERE), ake, "{w}");
+            assert_eq!(look(&f).map(|s| s.refresh), Some(String::new()), "what the launcher logs in again with is its own");
+        }
+        // not for another GLic, nor for one whose address cannot be trusted
+        assert_eq!((who(from(HERE), "https://other.example.se"), who(from("http://glic.example.se"), "http://glic.example.se")), (None, None));
+        // whatever is wrong with it is told, but never what stands there
+        std::fs::write(&f, "secret words").unwrap();
+        let e = from(HERE).token.unwrap().unwrap_err();
+        assert!(e.contains("12 bytes") && !e.contains("secret"), "{e}");
+        assert!(from(HERE).who(HERE, None).is_none());
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(from(HERE).token.unwrap().unwrap_err().contains("could not be read") && lying(&std::env::temp_dir()).is_err());
+        assert!(Handed::new(|_| None).token.is_none());
     }
 }
