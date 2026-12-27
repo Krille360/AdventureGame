@@ -76,6 +76,9 @@ pub struct Wear {
     pub accent: Rgb,
     pub leg: Rgb,
     pub shoe: Rgb,
+    pub cape_cut: u8,
+    pub scarf_cut: u8,
+    pub jacket_colour: Option<Rgb>,
     pub cape: Option<Rgb>,
     pub scarf: Option<Rgb>,
     pub hat: bool,
@@ -101,7 +104,7 @@ impl Extra {
 }
 impl Default for Wear {
     fn default() -> Self {
-        Wear { own: 0, jacket: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, bra: false, briefs: false, slung: 0, lingerie: [0; 2] }
+        Wear { own: 0, jacket: 0, top: 2, bottom: 0, legs: 1, shoes: 0, show: 1, accent: hex(0x7c2f38), leg: hex(0x2a2434), shoe: hex(0x6d4634), cape_cut: 0, scarf_cut: 0, jacket_colour: None, cape: None, scarf: None, hat: false, tier: 0, chosen: false, hold: 0, bra: false, briefs: false, slung: 0, lingerie: [0; 2] }
     }
 }
 impl Default for Extra {
@@ -265,6 +268,7 @@ impl Look {
         (self.style, self.fringe, self.extra.beard, self.extra.shaved) = (d.style, d.fringe, 0, false);
         (self.extra.fur, self.extra.horn, self.extra.mark) = (none, none, none);
         (self.wear.accent, self.wear.leg, self.wear.shoe) = (none, none, none);
+        self.wear.jacket_colour = None;
         (self.wear.cape, self.wear.scarf) = (self.wear.cape.map(|_| none), self.wear.scarf.map(|_| none));
         self.flesh()
     }
@@ -617,7 +621,8 @@ impl Person {
         // an umbrella leans into the wind
         let gust = wind.flat();
         let lean = wind.scale(v3(1., 0., 1.)) * ((gust / 18.0).min(0.3) / gust.max(0.1));
-        let wind = wind * (0.72 / (1.0 + wind.len() * 0.092));
+        let gust_phase = time * 2.7 + self.pos.x * 0.31 + self.pos.z * 0.18;
+        let wind = wind * ((0.72 + 0.16 * gust_phase.sin()) / (1.0 + wind.len() * 0.092));
         let wind = wind + Vec3::Y * (wind.flat() * 0.36 * (0.7 + 0.3 * (time * 2.1).sin()));
         let (mut pose, shift, whole) = self.anim.update(dt, time, g);
         // Keep the blade trajectory but transfer handle tilt to the wrist.

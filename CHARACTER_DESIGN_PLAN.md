@@ -55,3 +55,10 @@ Grundmodeller och topologi, därefter riggning och deformation, ansikts- och kro
 - Anpassa svansens rot, längd, böjning, päls och rörelse efter djurslag. Kontrollera att svansen följer bäckenet utan att skära genom plagg eller ben.
 - Demonernas horn ska växa naturligt ur huvudet. Vingarna ska fästa vid skulderbladen. Kontrollera hår runt hornfästena samt hur vingarna möter axlar, rygg och kläder vid rörelse.
 - Testa alla fem folk med flera kroppslängder och ansiktsformer. De båda Blender-prototyperna och deras nuvarande begränsningar beskrivs i [Scout](art/README.md).
+
+## 11. Hår, vind och plaggvarianter
+
+- Jämför båda vuxna grundfigurerna med spelmodellerna före Blender-arbetet (commit `199c5ba`) i samma kamera, ljus, klädsel och rörelse. Granska särskilt profil, tyngdöverföring, andning och hur håret följer axlarna. Prova människor, alver, beastfolk, orcher, demoner och dvärgar samt gobliner i testläget. Behåll referensbilder innan modellen byts ut. Ersätt spelmodellerna först när både män och kvinnor tydligt överträffar referensen i alla spelbara folk.
+- Bygg frisyrer och skägg från förankrade rötter, med individuella längder, riktningar och mjuka böjar. Låt styva partier, flätor och lösa hårtoppar reagera olika. På högsta detaljnivå ska enskilda hårstrån kunna röra sig självständigt. Mät kostnaden för närbild och folksamling separat.
+- Samma vindfält ska styra hår, skägg och tyg. Kontrollera vindstilla, svag vind, byar, storm och riktningsbyte under gång och löpning. Kontrollera sömmar och fästen, särskilt vid hals, axlar och midja. Jämför OpenGL och Vulkan med skuggor på och av.
+- Välj färdiga plaggvarianter med färgade miniatyrer direkt vid plagget. Mantlar och halsdukar ska ha egna kort och kunna bytas oberoende. Behåll gamla sparade färger tills spelaren väljer nytt. Lägg till matchande underkläder med skira partier i flera färger som även går att bära separat.

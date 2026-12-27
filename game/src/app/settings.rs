@@ -115,7 +115,7 @@ impl Settings {
                 "aa" => g.aa = quality,
                 // One choice used to stand for several. A file from then says nothing of the others, and what it says
                 // counts for them too, so that everything looks as it did. They come after it in a newer file.
-                "lod" => (g.lod, g.people, g.trees, g.grass) = (quality, quality, quality, quality),
+                "lod" => (g.lod, g.people, g.hair, g.trees, g.grass) = (quality, quality, quality, quality, quality),
                 "lighting" => (g.lighting, g.shafts) = (quality, (quality == 3) as u8),
                 "shadows" => (g.shadows, g.shadow_map) = (quality, [3, 1, 3, 4][quality as usize]),
                 "particles" => (g.particles, g.weather) = (quality, quality),
@@ -128,6 +128,7 @@ impl Settings {
                 "bloom" => g.bloom = up_to(2.),
                 "occlusion" => g.occlusion = quality,
                 "people" => g.people = quality,
+                "hair" => g.hair = quality,
                 "trees" => g.trees = quality,
                 "grass" => g.grass = up_to(4.),
                 "density" => g.density = up_to(4.),
@@ -158,6 +159,7 @@ impl Settings {
         // these have to come after those they were once a part of. See `parse`
         out += &format!("people {}\ntrees {}\ngrass {}\ndensity {}\nview {}\nshadow_map {}\nshadow_far {}\nweather {}\nshafts {}\nmirrors {}\n",
             g.people, g.trees, g.grass, g.density, g.view, g.shadow_map, g.shadow_far, g.weather, g.shafts, g.mirrors);
+        out += &format!("hair {}\n", g.hair);
         out += &format!("closely {}\nlimit {}\nfloor {}\nlens {}\nshake {}\nrush {}\nbrightness {}\ncontrast {}\ncolour {}\nsharpness {}\nvignette {}\n",
             self.closely as u8, self.limit, self.floor, self.lens, self.shake, self.rush as u8, p.brightness, p.contrast, p.colour, p.sharpness, p.vignette);
         let f = self.frame;
@@ -455,6 +457,7 @@ impl App {
                 f.head("World");
                 f.pick("View distance", "How far away hills, houses and forests can be seen. Haze hides the rest.", &["Near", "Medium", "Far", "Very far"], &mut g.view);
                 f.pick("Buildings", "How near a house has to be to show every beam and roof tile.", &DETAIL, &mut g.lod);
+                f.pick("Hair & beard wind", "From guide motion to separate gusts and fine flutter along strands.", &DETAIL, &mut g.hair);
                 f.pick("People & creatures", "How near they have to be to show every fold and strand of hair.", &DETAIL, &mut g.people);
                 f.pick("Trees", "How near a tree has to be to show all its leaves.", &DETAIL, &mut g.trees);
                 f.pick("Grass distance", "How far away grass and flowers grow.", &["24 m", "32 m", "40 m", "56 m", "80 m"], &mut g.grass);

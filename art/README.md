@@ -125,3 +125,33 @@ Koordinaterna lagras i meter med Y uppåt. Varje hörn har högst fyra vikter.
 Klienten blandar formskillnaderna en gång vid inläsning och räknar om
 normalerna före animation. Endast testläget använder filen. Karaktärsskaparen sparar
 de nya värdena sist på raden `tailoring`. Äldre rader får 0,5 för saknade mått.
+
+## Spelmodeller, garderob och vind
+
+[Jämför spelmodellerna](../docs/character-comparison.jpg) från `199c5ba`
+till vänster med de uppdaterade till höger. Uppifrån syns människa, alv,
+orch, goblin, demon, beastfolk och dvärg. Goblin finns bara i testläget
+av dessa sju. Kameran är låst så att även ändringarna av kroppslängd syns.
+
+[Provrummet](../docs/character-wardrobe.jpg) visar plaggens färgvarianter.
+Under **Wardrobe** väljer du plagg och klickar på en av miniatyrerna.
+Enkla symboler visar färgerna medan spelet förbereder bilderna.
+Använd **Capes** och **Scarves** för att prova eller ta av ytterplaggen.
+Prova **Still**, **Breeze**, **Wind** och **Storm** i stående, gång och löpning.
+
+Se [hår och kläder i blåst](../docs/character-wind.jpg). I grafikmenyn styr **Hair & beard wind** hur hårstrån följer vindbyarna.
+Lägsta läget behåller rörelsen i hårets styrkurvor. Nästa nivå böjer
+stråna längs vinden. De två högsta varierar rörelsen mellan hårslingor
+och lägger till snabbare rörelser i topparna. Det är en blandning av
+styrkurvor och animerade hårstrån. Kollisionsberäkningen använder
+styrkurvorna. Kjolar, mantlar och halsdukar har tygsimulering som
+reagerar starkare vid fria kanter. Åtsittande plagg följer kroppen.
+
+Exempel från repots rot med den vanliga klienten och samma reglage
+som i provrummet finns nedan. I fotoläget anges vindstyrkan direkt.
+
+```sh
+cargo run --release -p eldoria -- --lab wind.ppm sex=fm hair=23 beard=11 top=39 bottom=11 cape=2 scarf=1 wind=18 hairwind=3 yaw=.5,2.4 gap=.9 fov=.39 fine=1.35
+cargo run --release -p eldoria -- --lab styles.ppm sex=fm hair=23,24 top=39,40 bottom=11 yaw=.4 gap=.79 fov=.36 wind=12 fine=1.35
+cargo run --release -p eldoria -- --lab beard.ppm sex=m hair=24,23 beard=11,12 view=face yaw=.4 gap=.44 fov=.2 wind=15
+```

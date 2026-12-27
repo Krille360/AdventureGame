@@ -17,6 +17,7 @@ pub enum Shot2 {
     Class,
     /// Crops for the fitting room, always shown without weapons.
     Ensemble,
+    Back,
     Upper,
     Waist,
     Lower,
@@ -24,7 +25,7 @@ pub enum Shot2 {
 }
 impl Shot2 {
     fn sample(self) -> bool {
-        matches!(self, Self::Ensemble | Self::Upper | Self::Waist | Self::Lower | Self::Feet)
+        matches!(self, Self::Ensemble | Self::Back | Self::Upper | Self::Waist | Self::Lower | Self::Feet)
     }
 }
 struct Wish {
@@ -109,6 +110,7 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
     });
     p.yaw = match w.kind {
         Shot2::Bust => 0.28,
+        Shot2::Back => 2.82,
         _ if w.cls == "hunter" => 0.8,
         _ => 0.38,
     };
@@ -142,6 +144,7 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
         ((128, 128), Camera { eye: v3(0., y + 0.14, 3.6), to: v3(0., y, 0.), fov }, 0xa2a39b)
     };
     let (size, cam, back) = match w.kind {
+        Shot2::Back => sample(1.02, 0.46),
         Shot2::Ensemble => sample(0.94, 0.62),
         Shot2::Upper => sample(1.31, 0.26),
         Shot2::Waist => sample(0.94, 0.225),

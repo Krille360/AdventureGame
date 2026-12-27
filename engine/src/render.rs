@@ -15,6 +15,7 @@ pub struct Graphics {
     /// How near houses, people and trees have to be to be drawn with all their detail.
     pub lod: u8,
     pub people: u8,
+    pub hair: u8,
     pub trees: u8,
     /// How far away grass grows, and how close it stands.
     pub grass: u8,
@@ -45,7 +46,7 @@ impl Graphics {
     pub fn preset(level: u8) -> Self {
         let Some(level) = level.min(5).checked_sub(1) else {
             return Self {
-                aa: 1, lod: 0, people: 0, trees: 0, grass: 0, density: 1, view: 0, lighting: 0,
+                aa: 1, lod: 0, people: 0, hair: 0, trees: 0, grass: 0, density: 1, view: 0, lighting: 0,
                 shadows: 0, shadow_map: 0, shadow_far: 0, particles: 0, weather: 0, water: 0,
                 surfaces: 1, occlusion: 0, contact: 0, bloom: 0, shafts: 0, mirrors: 0,
             };
@@ -53,7 +54,7 @@ impl Graphics {
         let q = (level + 2).min(3);
         Self {
             aa: if level < 2 { 2 } else { 3 },
-            lod: q, people: q, trees: q, grass: q, density: if level < 4 { 2 } else { 3 }, view: 2,
+            lod: q, people: q, hair: q, trees: q, grass: q, density: if level < 4 { 2 } else { 3 }, view: 2,
             lighting: q, shadows: q, shadow_map: q + 1, shadow_far: 2, particles: q, weather: q, water: q,
             surfaces: level + 2, occlusion: q,
             contact: level.saturating_sub(2),
@@ -550,7 +551,8 @@ impl Renderer {
                 c.mesh.draw_many(visible.len());
             }
         }
-        figure.bind().mat("uView", view);
+        figure.bind().mat("uView", view).vec2("uWind", e.wind[0], e.wind[1])
+            .float("uClock", e.time).float("uHair", self.graphics.hair as f32);
         for f in s.figures.iter().filter(|f| seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < self.graphics.shadow_reach() * 0.52)) {
             figure.mats("uBones", &f.bones);
             figure.vec4s("uContact", &f.contact);

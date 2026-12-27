@@ -5,7 +5,7 @@ use super::*;
 
 /// What a man can choose between, in the order they are shown. The numbers are saved with the hero, and 1 is what there was
 /// when there was only one kind.
-pub const BEARDS: [(u8, &str); 11] = [(0, "None"), (2, "Stubble"), (3, "Moustache"), (4, "Handlebars"), (5, "Goatee"), (6, "Side-whiskers"), (7, "Short"), (1, "Full"), (8, "Long"), (9, "Braided"), (10, "Two braids")];
+pub const BEARDS: [(u8, &str); 13] = [(0, "None"), (2, "Stubble"), (3, "Moustache"), (4, "Handlebars"), (5, "Goatee"), (6, "Side-whiskers"), (7, "Short"), (1, "Full"), (8, "Long"), (9, "Braided"), (10, "Two braids"), (11, "Ducktail"), (12, "Royal curl")];
 
 /// How a kind of beard is cut. Lengths are in the head's own measure.
 #[derive(Clone, Copy)]
@@ -39,6 +39,8 @@ fn shape(kind: u8) -> Option<Shape> {
         8 => Shape { thick: 0.0110, hang: 0.150, wide: 0.060, lip: Lip::Heavy, ..s },
         9 => Shape { thick: 0.0105, hang: 0.030, wide: 0.046, lip: Lip::Heavy, braids: 1, ..s },
         10 => Shape { thick: 0.0105, hang: 0.026, wide: 0.050, lip: Lip::Heavy, braids: 2, ..s },
+        11 => Shape { thick: 0.008, hang: 0.088, wide: 0.023, lip: Lip::Trim, ..s },
+        12 => Shape { to: 1.15, thick: 0.011, hang: 0.053, wide: 0.049, lip: Lip::Curled, ..s },
         _ => return None,
     })
 }

@@ -36,9 +36,11 @@ pub enum Style {
     Wolf,
     Spiky,
     Taper,
+    Cascade,
+    Shag,
 }
 /// Every style there is. New ones go last, because a saved hero remembers the number.
-pub const STYLES: [Style; 23] = [Style::Long, Style::Bob, Style::Ponytail, Style::Bun, Style::Braid, Style::Short, Style::Swept, Style::Wild, Style::Bald, Style::HalfUp, Style::Crown, Style::Layers, Style::Flow, Style::Hime, Style::Wavy, Style::Side, Style::Twin, Style::LowTwin, Style::Drill, Style::Chignon, Style::Wolf, Style::Spiky, Style::Taper];
+pub const STYLES: [Style; 25] = [Style::Long, Style::Bob, Style::Ponytail, Style::Bun, Style::Braid, Style::Short, Style::Swept, Style::Wild, Style::Bald, Style::HalfUp, Style::Crown, Style::Layers, Style::Flow, Style::Hime, Style::Wavy, Style::Side, Style::Twin, Style::LowTwin, Style::Drill, Style::Chignon, Style::Wolf, Style::Spiky, Style::Taper, Style::Cascade, Style::Shag];
 type Named = &'static [(Style, &'static str)];
 /// Whether there is hair over the forehead, which can be longer or shorter. All of them but two have it.
 pub fn has_fringe(s: Style) -> bool {
@@ -48,11 +50,11 @@ pub fn has_fringe(s: Style) -> bool {
 pub const WOMEN: Named = &[
     (Style::Long, "Long"), (Style::HalfUp, "Half-up with side braids"), (Style::Crown, "Crown braid"), (Style::Layers, "Long layers"), (Style::Flow, "Flowing, very long"), (Style::Hime, "Princess cut"), (Style::Wavy, "Wavy"),
     (Style::Ponytail, "Ponytail"), (Style::Side, "Side tail"), (Style::Twin, "Twin tails"), (Style::Braid, "Braid"), (Style::LowTwin, "Two low braids"), (Style::Drill, "Ringlets"), (Style::Bob, "Bob"), (Style::Bun, "Bun"),
-    (Style::Chignon, "Low chignon"), (Style::Wolf, "Wolf cut"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Wild, "Messy"), (Style::Spiky, "Spiky"), (Style::Bald, "None"),
+    (Style::Chignon, "Low chignon"), (Style::Wolf, "Wolf cut"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Wild, "Messy"), (Style::Spiky, "Spiky"), (Style::Cascade, "Soft cascade"), (Style::Shag, "Feathered shag"), (Style::Bald, "None"),
 ];
 pub const MEN: Named = &[
     (Style::Wild, "Messy"), (Style::Short, "Short"), (Style::Taper, "Tapered crop"), (Style::Spiky, "Spiky"), (Style::Wolf, "Wolf cut"), (Style::Swept, "Swept back"), (Style::HalfUp, "Half-up"), (Style::Layers, "Layered"), (Style::Long, "Long"),
-    (Style::Flow, "Very long"), (Style::Ponytail, "Ponytail"), (Style::Wavy, "Wavy"), (Style::Braid, "Braid"), (Style::Bun, "Topknot"), (Style::Bald, "None"),
+    (Style::Flow, "Very long"), (Style::Ponytail, "Ponytail"), (Style::Wavy, "Wavy"), (Style::Braid, "Braid"), (Style::Bun, "Topknot"), (Style::Cascade, "Soft cascade"), (Style::Shag, "Feathered shag"), (Style::Bald, "None"),
 ];
 
 /// Strings of bones that hair hangs on: where each starts and how far down it reaches.
@@ -315,6 +317,17 @@ impl Hair<'_> {
                 p.z = angle.cos() * r - 0.014;
             }
         }
+        // Ease the change of direction around the ear without moving
+        // roots, ends or the points that were pushed clear of a shoulder.
+        for i in 1..routed.len() - 1 {
+            let p = routed[i];
+            if p.y < -0.08 || p.y > 0.04 || p.x.abs() < 0.055 { continue; }
+            let a = routed[i - 1];
+            let b = routed[i + 1];
+            let t = (p - a).len() / ((p - a).len() + (b - p).len()).max(1e-6);
+            let d = a.lerp(b, t) - p;
+            routed[i] += d * (0.002 / d.len().max(0.004));
+        }
         let path = routed.as_slice();
         let n = path.len() - 1;
         let out = |q: Vec3| gradient(&|p| scalp(p), q, 0.002);
@@ -331,6 +344,16 @@ impl Hair<'_> {
         }
         let tone = self.colour.lit(1.0 + (self.seed.f() - 0.5) * 0.10);
         let near = self.fine < 2.0;
+        // Fine, individually rooted flyaways share the comb direction.
+        // Leave the main generator in the same state at every detail level.
+        if self.fine <= 1.4 && path[0].y - path[n].y > 0.18 {
+            let seed = self.seed.clone();
+            for side in [-1., 1.] {
+                self.ribbon(path, &frame, tone.lit(1.16), side * width, 0.00055,
+                    0.00038, 0.95 + side * 0.045, thick * 0.66, 3);
+            }
+            self.seed = seed;
+        }
         // the lock itself, and on top of it narrower ones that part from it towards the tip
         self.ribbon(path, &frame, tone, 0.0, width, thick, 1.0, 0.0, if near { 8 } else { 4 });
         if near {
@@ -398,7 +421,7 @@ impl Hair<'_> {
                 // darker at the root and along the edges, paler at the tip
                 let edge = 1.0 - 0.16 * ca.abs().powi(3) - if sa < -0.2 { 0.14 } else { 0.0 };
                 let c = tone.mix(tone.lit(0.70), ease(0.30, 0.0, t) * 0.45).mix(tone.lit(1.22), ease(0.55, 1.0, t) * 0.30).lit(edge);
-                self.strand(q, nn, c, [shift + ca * w / 0.0019, t * whole * 9.0 + shift]);
+                self.strand(q, nn, c, [shift + ca * w / 0.0019, 1024.0 + shift.floor() * 16.0 + (t * whole * long * 9.0).min(15.9)]);
             }
         }
         let (n, k) = (n as u32, sides as u32);
@@ -496,8 +519,8 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
     let at = |q: Vec3| b.skull + q * b.big;
     let string = |a: Vec3, z: Vec3| (0..=LINKS).map(|i| at(a.lerp(z, i as f32 / LINKS as f32))).collect::<Vec<_>>();
     match style {
-        Style::Long | Style::Layers | Style::Flow | Style::Hime | Style::Wavy | Style::HalfUp | Style::Crown => {
-            let k = match style { Style::Flow => 1.65, Style::Layers => 1.10, Style::Hime => 1.25, Style::Crown => 0.95, _ => 1.0 };
+        Style::Cascade | Style::Shag | Style::Long | Style::Layers | Style::Flow | Style::Hime | Style::Wavy | Style::HalfUp | Style::Crown => {
+            let k = match style { Style::Cascade => 1.32, Style::Shag => 0.62, Style::Flow => 1.65, Style::Layers => 1.10, Style::Hime => 1.25, Style::Crown => 0.95, _ => 1.0 };
             for (x, z, x1, z1, l) in [(0.078, 0.036, 0.094, 0.116, 0.245 * k), (0.072, -0.060, 0.090, -0.102, 0.40 * k)] {
                 for s in [-1.0, 1.0] {
                     chains.points.push(string(v3(s * x, -0.065, z), v3(s * x1, -0.065 - l, z1)));
@@ -564,6 +587,19 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
     };
     let soft = table(&[(0., 0.046), (0.7, 0.036), (1.15, 0.006), (1.48, 0.009), (1.78, 0.005), (2.25, -0.022), (PI, -0.052)]);
     match style {
+        Style::Cascade | Style::Shag => {
+            h.cap(0.011, soft);
+            if style == Style::Cascade {
+                h.fall(style, 0.525, 0.304);
+                h.frame(-0.140, 0.014);
+                h.fringe(10, 0.108, 0.72, 0.015);
+            } else {
+                h.fall(style, 0.237, 0.155);
+                h.mop(9, -0.074, 0.95, 0.018, 0.023, 0.55);
+                h.frame(-0.086, 0.013);
+                h.fringe(11, 0.108, -0.55, 0.014);
+            }
+        }
         Style::Long => {
             h.cap(0.0105, soft);
             h.fall(style, 0.395, 0.234);
@@ -804,7 +840,7 @@ impl Hair<'_> {
                 let jitter = self.seed.range(-1.,1.);
                 let length = if front { front_hem * (0.88 + 0.12*i as f32) }
                     else { hem * (0.9 + 0.1*u) };
-                let end = length * (1. + jitter * if style==Style::Layers {0.24} else if style==Style::Hime {0.012} else {0.055});
+                let end = length * (1. + jitter * if matches!(style, Style::Layers | Style::Shag) {0.24} else if style==Style::Hime {0.012} else {0.055});
                 let mut path = Vec::new();
                 let up = if front || !braided { 1.48 }
                     else if style == Style::Crown { 0.62 + 0.10*a.cos() }
@@ -833,6 +869,10 @@ impl Hair<'_> {
                     if style==Style::Bob {
                         p.x *= 1. - 0.16*ease(0.60,1.,t);
                         p.z += 0.009*ease(0.60,1.,t);
+                    }
+                    if style == Style::Cascade {
+                        let wave = (y * 24. + a * 2. + jitter * 0.35).sin();
+                        p += v3(a.cos()*s, 0., -a.sin()) * (wave * 0.018 * shoulder);
                     }
                     if style==Style::Wavy {
                         p += v3(a.cos()*s,0.,-a.sin()) * ((y*34.+a*4.).sin()*0.013*neck);

@@ -305,14 +305,15 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
     foundation(b, top, bottom, wear.lingerie, &mut w);
     w.extend(whole(b, o, main, second, &wear, hang));
     if wear.jacket > 0 && wear.own == 2 {
+        let jacket = wear.jacket_colour.unwrap_or(wear.accent);
         let hem = match wear.jacket {1 => b.low().min(0.28), 2 => 0.112, _ => 0.064};
         let neck = b.at.neck;
         let sleeve = b.at.upper + if wear.jacket == 1 { -0.082 } else { b.at.fore - 0.034 };
         let open = move |s:&Spot| (0.070 + 0.060*ease(0.25,0.48,s.y) - s.p.x).min(s.p.z);
         let edge = move |s:&Spot| from(s,hem).max(s.p.y-neck-0.007).max(s.arm-sleeve).max(open(s));
-        w.push(garment(wear.accent,0.020,edge).snug(0.032));
+        w.push(garment(jacket,0.020,edge).snug(0.032));
         w.push(garment(main.lit(1.18),0.0225,move |s| edge(s).max(-edge(s)-0.011)).snug(0.032).trim());
-        if wear.jacket == 3 { hang(&|| open_skirt(b,hem+0.006,0.57,0.095,0.012,wear.accent,Some(main),22,104,0.62)); }
+        if wear.jacket == 3 { hang(&|| open_skirt(b,hem+0.006,0.57,0.095,0.012,jacket,Some(main),22,104,0.62)); }
     }
     if let Some(radius) = tail_gap(look) {
         for piece in &mut w {
@@ -330,7 +331,7 @@ fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
         }
         if let Some(c) = wear.scarf {
             scarf(b, c, &mut w);
-            hang(&|| scarf_end(b, c));
+            hang(&|| scarf_end(b, c, wear.scarf_cut));
         }
     }
     if wear.slung > 0 {
@@ -387,9 +388,12 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
         5 => (hex(0x601633), hex(0xe4aa74)),
         6 => (hex(0x125555), hex(0xffd697)),
         7 => (hex(0x272042), hex(0xc3b7eb)),
+        8 => (hex(0x21182e), hex(0xba98d8)),
+        9 => (hex(0x982e51), hex(0xf7baa1)),
+        10 => (hex(0x17555c), hex(0xe4c782)),
         _ => (hex(0x443650), hex(0xd7b0aa)),
     };
-    let fabric = |id| if matches!(id, 1 | 5) { mat::LACE } else { mat::CLOTH };
+    let fabric = |id| if id >= 8 { mat::SHEER } else if matches!(id, 1 | 5) { mat::LACE } else { mat::CLOTH };
     let lace = |s: &Spot| 0.0035 * (s.round * 32.).cos();
     if top && female {
         let (c, piping) = palette(bra);
@@ -400,6 +404,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
             let dip = bump(s.p.x, 0., 0.045) * front;
             let peak = bump(s.p.x, m.x, 0.057) * front;
             let edge = match bra {
+                8..=10 => 0.035 * peak - 0.056 * dip + lace(s),
                 1 => 0.024 * peak - 0.078 * dip + lace(s),
                 2 => -0.019 + 0.008 * peak - 0.024 * dip,
                 3 => 0.061 * peak - 0.050 * dip - 0.020,
@@ -418,6 +423,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
             let rim = if bra == 0 { 1. } else { band(neckline(s), -0.006, 0.0035) };
             let seam = match bra {
                 5 => band(s.p.x, 0.056, 0.003).max(s.y - m.y + r * 0.55),
+                8..=10 => band(s.y + 0.38 * s.p.x, m.y + 0.006, 0.003).max(-s.p.z),
                 6 => band((s.p.x - m.x).hypot(s.y - m.y), r * 0.84, 0.004).max(s.y - m.y).max(-s.p.z),
                 7 => band(s.y + 0.52 * s.p.x * s.side, m.y - 0.027, 0.006).max(-s.p.z),
                 _ => 1.,
@@ -434,7 +440,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
         let waist = move |s: &Spot| s.y - rise + match brief {
             1 | 3 => 0.039 * (s.round * 2.).cos(),
             2 => 0.012 * (s.round * 2.).cos(),
-            5 => lace(s),
+            5 | 8..=10 => lace(s),
             _ => 0.,
         };
         // Narrow back on the two string cuts, joined to a continuous waistband.
@@ -450,14 +456,14 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
                 }
                 2 => -0.127 + (x - 0.022).max(0.) * (0.62 + 0.23 * front) - s.y,
                 4 => -0.153 + 0.02 * x - s.y,
-                5 => -0.124 + (x - 0.025).max(0.) * 0.63 - s.y + lace(s),
+                5 | 8..=10 => -0.124 + (x - 0.025).max(0.) * 0.63 - s.y + lace(s),
                 _ => -0.122 + (if female { 0.46 } else { 0.08 }) * (x - 0.026).max(0.) - s.y,
             };
             y.max(s.hole)
         };
         w.push(garment(c, 0.0027, move |s| waist(s).max(leg(s))).of(fabric(brief)).snug(0.009).detail(0.72));
         w.push(garment(piping, 0.0038, move |s| {
-            let trim = if matches!(brief, 1 | 2 | 5) { band(leg(s), -0.006, 0.0035) } else { 1. };
+            let trim = if matches!(brief, 1 | 2 | 5..=10) { band(leg(s), -0.006, 0.0035) } else { 1. };
             band(waist(s), -0.006, 0.0035).min(trim).max(waist(s)).max(leg(s))
         }).snug(0.009).trim());
     }
@@ -488,13 +494,18 @@ fn scarf(b: &Body, c: Rgb, w: &mut Vec<Garment>) {
         }).detail(0.75));
     }
 }
-fn scarf_end(b: &Body, c: Rgb) -> Drape {
+fn scarf_end(b: &Body, c: Rgb, cut: u8) -> Drape {
+    let (length, width, trim) = match cut {
+        1 => (0.31, 0.060, Some(GOLD)),
+        2 => (0.59, 0.092, Some(CREAM)),
+        _ => (0.49, 0.074, Some(c.lit(1.35))),
+    };
     let at = b.at;
     // A vertical tangent below the fullest part keeps the tail off the abdomen.
     let mut profile = [0.0_f32; 15];
     let mut reach = b.ring(at.neck + 0.020, 0., 0.029).z;
     for (i,z) in profile.iter_mut().enumerate() {
-        let y = at.neck - 0.012 - 0.49 * i as f32 / 14.0;
+        let y = at.neck - 0.012 - length * i as f32 / 14.0;
         for x in [0.012, 0.045, 0.081] {
             let mut d = 0.34;
             for _ in 0..14 {
@@ -504,14 +515,20 @@ fn scarf_end(b: &Body, c: Rgb) -> Drape {
         }
         *z = reach;
     }
-    Drape::new(Cut { kind: Kind::Scarf, cols: 5, rows: 15, closed: false, bone: CHEST, stiff: 6.0, colour: c.lit(0.96), trim: Some(c.lit(1.35)), pleats: 0.002, part: 120 }, move |u, t| {
-        v3(lerp(0.009, 0.083, u), at.neck - at.chest - 0.012 - 0.49*t, profile[(t*14.).round() as usize] + 0.003*(u*PI).sin())
+    Drape::new(Cut { kind: Kind::Scarf, cols: 5, rows: 15, closed: false, bone: CHEST, stiff: 6.0, colour: c.lit(0.96), trim, pleats: 0.002, part: 120 }, move |u, t| {
+        v3(0.009 + width*u, at.neck - at.chest - 0.012 - length*t, profile[(t*14.).round() as usize] + 0.003*(u*PI).sin())
     })
 }
 fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -> Vec<Garment> {
     // those who choose for themselves also choose whether to wear a cape
     let own = wear.chosen;
-    let caped = !own || wear.cape.is_some();
+    let custom_cape = own && wear.cape_cut > 0;
+    let caped = !own || (wear.cape.is_some() && !custom_cape);
+    if let Some(c) = wear.cape.filter(|_| custom_cape) {
+        let (length, trim) = if wear.cape_cut == 1 { (0.54, CREAM) } else { (1.09, GOLD) };
+        let from = if matches!(o, Outfit::Knight | Outfit::Regalia) { BEHIND } else { OVER };
+        hang(&|| cape(b, length, c, Some(trim), 110, from));
+    }
     let second_cape = wear.cape.filter(|_| own).unwrap_or(second);
     let show = if own { wear.show } else { 1 };
     let deeper = [-0.06, 0.0, 0.030, 0.045][show.min(3) as usize];
@@ -902,6 +919,28 @@ fn own_top(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Vec<G
     // anything short ends below the bust, however large it is
     let low = if f { (b.low() - 0.014).min(0.296) } else { 0.296 };
     match wear.top {
+        39 | 40 => {
+            let silk = wear.top == 40;
+            let sleeve = if silk { at.upper + 0.065 } else { long };
+            let hem = if silk && f { 0.116 } else { 0.088 };
+            let trim = if silk { CREAM } else { GOLD };
+            let edge = move |s: &Spot| from(s, hem).max(neckline(s, if silk { 0.103 } else { 0.044 }, wide)).max(s.arm - sleeve);
+            let out = move |s: &Spot| 0.007 + folds(s, at.upper)
+                + if silk { 0.031 * bump(s.arm, sleeve - 0.077, 0.059) } else { 0.009 * bump(s.arm, 0.048, 0.052) };
+            w.push(garment(main, 0., edge).loose(out).snug(0.023));
+            let border = move |s: &Spot| {
+                let bib = if silk {
+                    band(s.y + 0.045 * (s.round * 2.).cos(), hem + 0.065, 0.004)
+                } else {
+                    band(s.p.x, 0.029 + 0.080 * ease(hem, sh, s.y), 0.006).max(-s.p.z)
+                };
+                edge(s).max((-edge(s)-0.011).min(bib.max(s.hole)).min(band(s.arm, sleeve-0.032, 0.004)))
+            };
+            w.push(garment(trim, 0., border).loose(move |s| out(s)+0.002).snug(0.023).trim());
+            if !silk {
+                for y in [0.153, 0.202, 0.251] { button(b, y, w); }
+            }
+        }
         35 | 36 => {
             let moon = wear.top == 35;
             let trim = if moon { hex(0xd0e6f4) } else { GOLD };

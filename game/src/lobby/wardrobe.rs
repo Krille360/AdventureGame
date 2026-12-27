@@ -12,13 +12,15 @@ const UNDER: u8 = 7;
 const BRA: u8 = 8;
 const BRIEF: u8 = 9;
 const JACKET: u8 = 10;
+const CAPE: u8 = 11;
+const SCARF: u8 = 12;
 const BASE_STYLES: [&[&str]; 3] = [
-    &["Plum cotton", "Rose lace", "Midnight satin", "Ivory ribbon", "Athletic", "Garnet lingerie"],
-    &["Bralette", "Lace plunge", "Balconette", "Triangle bra", "Sports bra", "Longline lace", "Jade petal bra", "Midnight wrap bra"],
-    &["Classic briefs", "Lace thong", "Satin bikini", "G-string", "Boyshorts", "High-waist lace"],
+    &["Plum cotton", "Rose lace", "Midnight satin", "Ivory ribbon", "Athletic", "Garnet lingerie", "Jade petal", "Midnight wrap", "Onyx sheer", "Rose sheer", "Lagoon sheer"],
+    &["Bralette", "Lace plunge", "Balconette", "Triangle bra", "Sports bra", "Longline lace", "Jade petal bra", "Midnight wrap bra", "Onyx sheer bra", "Rose sheer bra", "Lagoon sheer bra"],
+    &["Classic briefs", "Lace thong", "Satin bikini", "G-string", "Boyshorts", "High-waist lace", "Jade lace", "Midnight lace", "Onyx sheer briefs", "Rose sheer briefs", "Lagoon sheer briefs"],
 ];
 const PAGE: usize = 6;
-const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (JACKET, "Jackets"), (BOTTOM, "Bottoms"), (LEG, "Legwear"), (SHOE, "Shoes"), (UNDER, "Underwear"), (DYE, "Fit & dyes")];
+const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (JACKET, "Jackets"), (BOTTOM, "Bottoms"), (LEG, "Legwear"), (SHOE, "Shoes"), (UNDER, "Underwear"), (CAPE, "Capes"), (SCARF, "Scarves"), (DYE, "Fit")];
 const EMPTY: [u8; 4] = [BASE, BASE, 0, 5];
 
 pub(super) fn base_layer(underwear: bool) -> Wear {
@@ -31,9 +33,15 @@ pub(super) struct Browser {
     class: u8,
     page: usize,
     motion: u8,
+    breeze: u8,
     layer: u8,
+    variants: Option<Item>,
 }
 impl Browser {
+    pub(super) fn wind(&self, time: f32) -> Vec3 {
+        let amplitude = [1., 0., 8., 24.][self.breeze as usize];
+        v3(0.4 + 0.22 * (time * 0.6).sin(), 0., 0.2) * amplitude
+    }
     pub(super) fn speed(&self) -> f32 {
         [0., 2.8, 6.4][self.motion as usize]
     }
@@ -49,10 +57,10 @@ struct Collection {
     accent: u32,
 }
 const SETS: [Collection; 6] = [
-    Collection { id: "swordsman", name: "Rose duelist", pieces: [&[24, 0, 3, 5, 16, 23, 10, 25, 27, 29], &[0, 1, 2, 6, 13], &[1, 2, 6], &[0, 3]], mens: [10, 6, 0, 0], accent: 0x983957 },
+    Collection { id: "swordsman", name: "Rose duelist", pieces: [&[24, 39, 0, 3, 5, 16, 23, 10, 25, 27, 29], &[0, 1, 2, 6, 13], &[1, 2, 6], &[0, 3]], mens: [10, 6, 0, 0], accent: 0x983957 },
     Collection { id: "knight", name: "Dawn guard", pieces: [&[7, 36, 37, 2, 14, 19, 1, 26, 30], &[10, 3, 11], &[5, 1], &[2, 1]], mens: [1, 11, 0, 1], accent: 0x704055 },
     Collection { id: "hunter", name: "Briar scout", pieces: [&[8, 38, 4, 6, 12, 20, 26, 28, 29], &[13, 6, 7, 9], &[6, 5, 0], &[1, 0, 4]], mens: [8, 6, 0, 1], accent: 0x63402d },
-    Collection { id: "mage", name: "Starfall", pieces: [&[13, 35, 36, 37, 3, 5, 9, 14, 18, 22, 25, 27, 30], &[4, 2, 5, 8, 12], &[7, 3, 4], &[3, 4]], mens: [9, 11, 0, 4], accent: 0x8770ad },
+    Collection { id: "mage", name: "Starfall", pieces: [&[13, 40, 35, 36, 37, 3, 5, 9, 14, 18, 22, 25, 27, 30], &[4, 2, 5, 8, 12], &[7, 3, 4], &[3, 4]], mens: [9, 11, 0, 4], accent: 0x8770ad },
     Collection { id: "alchemist", name: "Amber vial", pieces: [&[17, 35, 38, 0, 1, 9, 11, 21, 28, 30], &[1, 4, 8, 11, 12], &[3, 2, 7], &[0, 3]], mens: [9, 11, 0, 0], accent: 0x316763 },
     Collection { id: "smith", name: "Ember forge", pieces: [&[19, 8, 10, 15, 21, 26, 29], &[3, 6, 7, 11], &[5, 4, 0], &[0, 1]], mens: [1, 11, 0, 0], accent: 0x492f37 },
 ];
@@ -108,6 +116,13 @@ fn catalogue(female: bool, kind: u8, filter: u8, profession: &str) -> Vec<Item> 
             items.push(Item {kind:JACKET, id, name});
         }
     }
+    for (slot, names) in [(CAPE, ["Scout mantle", "Royal cloak"]), (SCARF, ["Silk neckerchief", "Winter scarf"])] {
+        if kind == ALL || kind == slot {
+            for (i, name) in names.into_iter().enumerate() {
+                items.push(Item { kind: slot, id: i as u8 + 1, name });
+            }
+        }
+    }
     if female && matches!(kind, ALL | UNDER | BRA | BRIEF) {
         let rack = kind.max(UNDER);
         for (id, name) in BASE_STYLES[(rack - UNDER) as usize].iter().enumerate() {
@@ -120,6 +135,8 @@ impl Item {
     fn worn(self, look: &Look) -> bool {
         let w = look.wear;
         match self.kind {
+            CAPE => return w.cape.is_some() && w.cape_cut == self.id,
+            SCARF => return w.scarf.is_some() && w.scarf_cut == self.id,
             JACKET => return w.jacket == self.id,
             UNDER => return w.bra && w.briefs && w.lingerie == [self.id; 2],
             BRA | BRIEF => return (if self.kind == BRA {w.bra} else {w.briefs}) && w.lingerie[(self.kind - BRA) as usize] == self.id,
@@ -133,17 +150,44 @@ impl Item {
         }
         w.own == 2 && slots(w) == SETS[(self.id - 2) as usize].outfit(look.build.female)
     }
+    fn fabrics(self) -> &'static [u32] {
+        match self.kind {
+            LEG if self.id == 0 => &[],
+            SHOE if self.id == 5 => &[],
+            LEG => &LEGC,
+            SHOE => &SHOEC,
+            TOP | JACKET | BOTTOM | CAPE | SCARF => &CLOTH,
+            _ => &[],
+        }
+    }
+    fn fabric(self, l: &mut Look) -> Option<&mut Rgb> {
+        let w = &mut l.wear;
+        Some(match self.kind {
+            TOP => &mut l.main,
+            JACKET => w.jacket_colour.get_or_insert(w.accent),
+            BOTTOM => &mut w.accent,
+            LEG => &mut w.leg,
+            SHOE => &mut w.shoe,
+            CAPE => w.cape.as_mut()?,
+            SCARF => w.scarf.as_mut()?,
+            _ => return None,
+        })
+    }
     /// A fixed model per cut keeps dye changes and slider drags out of the
     /// portrait queue. Only the large mirror uses the player's live measurements.
-    fn picture(self, ui: &mut Ui, stage: &mut Stage, r: Rect, cls: usize, female: bool) {
+    fn picture(self, ui: &mut Ui, stage: &mut Stage, r: Rect, cls: usize, female: bool, fabric: Option<u32>) {
         let class_key = if self.kind == SET { cls } else { 0 };
-        let key = format!("card.rack.{female}.{class_key}.{}.{}", self.kind, self.id);
+        let key = format!("card.rack.{female}.{class_key}.{fabric:?}.{}.{}", self.kind, self.id);
         if ui.has_picture(&key) {
             ui.picture(r, &key, [0., 1., 1., 0.], [1.; 4]);
             return;
         }
-        ui.fill(r, tint(0xcbbd9f, 1.));
-        ui.icon(r.inset(10.), self.icon(), 1.8, tint(INK, 1.));
+        // Colour is visible immediately while the portrait is being made.
+        ui.fill(r, tint(0xe4d8bd, 1.));
+        ui.icon(r.inset(10.), self.icon(), 2.8, tint(fabric.unwrap_or(INK), 1.));
+        if let Some(c) = fabric {
+            ui.fill(rect(r.x + 3., r.y + r.h - 7., r.w - 6., 4.), tint(c, 1.));
+        }
         if stage.busy() { return; }
         let mut sample = Look {
             build: Build { female, ..Default::default() },
@@ -153,7 +197,8 @@ impl Item {
         };
         let crop = match (self.kind, self.id) {
             (SET | UNDER, _) => Shot2::Ensemble,
-            (BRA, _) => Shot2::Upper,
+            (CAPE, _) => Shot2::Back,
+            (BRA | SCARF, _) => Shot2::Upper,
             (BRIEF, _) => Shot2::Waist,
             (TOP, 35 | 36) => Shot2::Ensemble,
             (TOP | JACKET, _) => Shot2::Upper,
@@ -164,14 +209,22 @@ impl Item {
         if self.kind == LEG || self.kind == SHOE {
             sample.wear.bottom = 6;
         }
-        if self.kind == JACKET { sample.wear.top=10; }
+        if matches!(self.kind, JACKET | CAPE | SCARF) {
+            sample.wear.top = 10;
+            sample.wear.bottom = 11;
+        }
         try_on(&mut sample, cls, self);
+        if let Some(c) = fabric {
+            if let Some(slot) = self.fabric(&mut sample) { *slot = hex(c); }
+        }
         let mut worn = fighter::attire(&sample, CLASSES[cls].id, 0);
         worn.wear.slung = 0;
         stage.want(&key, &worn, "", 0, crop);
     }
     fn icon(self) -> &'static str {
         match (self.kind, self.id) {
+            (CAPE, _) => "M11 5Q16 10 21 5L28 26Q16 30 4 26ZM11 5L8 24M21 5L24 24",
+            (SCARF, _) => "M6 6Q16 10 26 6V12Q16 16 6 12ZM12 14L9 26L15 28L18 14",
             (UNDER | BRA | BRIEF, _) => "M4 13L9 5L16 10L23 5L28 13L24 16H8ZM5 20L16 23L27 20L18 29H14Z",
             (SET, _) => "M5 8L12 4L16 9L20 4L27 8L24 15L21 13L21 19L25 28H7L11 19V13L8 15ZM11 18H21M14 13H18",
             (TOP, 2 | 5 | 7 | 14 | 16 | 19 | 25 | 26) => "M7 6Q10 3 16 8Q22 3 25 6L22 18L24 25L16 29L8 25L10 18ZM13 11L19 15L13 19L19 23M19 11L13 15L19 19L13 23",
@@ -190,7 +243,13 @@ fn try_on(look: &mut Look, cls: usize, item: Item) {
     let selected = item.worn(look);
     let female = look.build.female;
     let w = &mut look.wear;
-    if item.kind == JACKET {
+    if item.kind == CAPE {
+        w.cape_cut = if selected { 0 } else { item.id };
+        w.cape = (!selected).then(|| hex(CLOTH[item.id as usize]));
+    } else if item.kind == SCARF {
+        w.scarf_cut = if selected { 0 } else { item.id };
+        w.scarf = (!selected).then(|| hex(CLOTH[item.id as usize]));
+    } else if item.kind == JACKET {
         w.jacket = if selected { 0 } else { item.id };
         if w.jacket > 0 && w.own != 2 { w.own = 2; w.top = 10; w.bottom = 11; }
         if w.jacket > 0 && matches!(w.top,8|9|35|36) { w.top = 10; }
@@ -238,6 +297,7 @@ impl Maker {
         let types: Vec<_> = TYPES.iter().copied().filter(|(k, _)| female || *k != LEG).collect();
         if let Some(v) = seg(ui, x, y, w, &types, b.kind) {
             b.kind = v;
+            b.variants = None;
             b.page = 0;
             self.roll = 0.;
             self.mix = None;
@@ -250,6 +310,10 @@ impl Maker {
             let old = self.look.wear;
             self.look.wear = Wear { lingerie:old.lingerie, briefs:old.briefs, ..base_layer(old.bra) };
             self.look.extra.helm=false;
+        }
+        *y += 6.;
+        if let Some(v) = seg(ui, x, y, w, &[(1, "Still"), (0, "Breeze"), (2, "Wind"), (3, "Storm")], b.breeze) {
+            b.breeze = v;
         }
         if b.kind == DYE {
             self.tailoring(ui, x, y, w);
@@ -273,15 +337,45 @@ impl Maker {
             }
             catalogue(female, UNDER + b.layer, 0, CLASSES[self.cls].id)
         } else {
-            title(ui, x, y, "Class style");
-            let mut filters = vec![(0, "Any")];
-            filters.extend(SETS.iter().enumerate().map(|(i, s)| (i as u8 + 1, class(s.id).name)));
-            if let Some(v) = seg(ui, x, y, w, &filters, b.class) {
-                b.class = v;
-                b.page = 0;
+            if !matches!(b.kind, CAPE | SCARF | JACKET) {
+                title(ui, x, y, "Class style");
+                let mut filters = vec![(0, "Any")];
+                filters.extend(SETS.iter().enumerate().map(|(i, s)| (i as u8 + 1, class(s.id).name)));
+                if let Some(v) = seg(ui, x, y, w, &filters, b.class) {
+                    b.class = v;
+                    b.page = 0;
+                }
             }
             catalogue(female, b.kind, b.class, CLASSES[self.cls].id)
         };
+        if matches!(b.kind, CAPE | SCARF) {
+            let cape = b.kind == CAPE;
+            let w = &mut self.look.wear;
+            if text_button(ui, rect(x, *y + 3., 164., 32.), if cape { "Remove cape" } else { "Remove scarf" }, false, 1.) {
+                if cape { w.cape = None; w.cape_cut = 0; }
+                else { w.scarf = None; w.scarf_cut = 0; }
+                self.dyed = true;
+            }
+            *y += 38.;
+        }
+        if let Some(item) = b.variants.filter(|i| i.worn(&self.look) && items.iter().any(|j| i.kind == j.kind && i.id == j.id)) {
+            title(ui, x, y, item.name);
+            let fabrics = item.fabrics();
+            let size = ((w - 16.) / 5.).min(66.);
+            for (i, &c) in fabrics.iter().enumerate() {
+                let r = rect(x + (i % 5) as f32 * (size + 4.), *y + (i / 5) as f32 * (size + 4.), size, size);
+                let current = item.fabric(&mut self.look).is_some_and(|v| *v == hex(c));
+                ui.panel(r, 4., tint(if current { INK } else { PAPER2 }, 1.));
+                item.picture(ui, stage, r.inset(3.), self.cls, female, Some(c));
+                if ui.pressed(r) {
+                    if let Some(slot) = item.fabric(&mut self.look) { *slot = hex(c); }
+                    self.dyed = true;
+                }
+            }
+            *y += fabrics.len().div_ceil(5) as f32 * (size + 4.) + 6.;
+        } else {
+            b.variants = None;
+        }
         let pages = items.len().div_ceil(PAGE).max(1);
         b.page = b.page.min(pages - 1);
         *y += 9.;
@@ -306,11 +400,19 @@ impl Maker {
             let over = ui.over(r);
             let ink = if active { PAPER } else { INK };
             ui.panel(r, 5., tint(if active { INK } else if over { 0xf9eccd } else { PAPER2 }, 1.));
-            item.picture(ui, stage, rect(r.x + 5., r.y + 5., 56., 56.), self.cls, female);
+            let fabrics = item.fabrics();
+            let default = if fabrics.is_empty() { None } else {
+                let current = item.fabric(&mut { self.look }).copied();
+                let chosen = fabrics.iter().copied().find(|&c| current == Some(hex(c)));
+                Some(if active { chosen.unwrap_or(fabrics[0]) } else { fabrics[item.id as usize % fabrics.len()] })
+            };
+            item.picture(ui, stage, rect(r.x + 5., r.y + 5., 56., 56.), self.cls, female, default);
             let label = match (item.kind, item.id) {
                 (SET, n) if n >= 2 => class(SETS[(n - 2) as usize].id).name,
                 (SET, _) => "Full outfit",
                 (TOP, _) => "Top",
+                (CAPE, _) => "Cape",
+                (SCARF, _) => "Scarf",
                 (JACKET, _) => "Jacket",
                 (BOTTOM, _) => "Bottom",
                 (LEG, _) => "Legwear",
@@ -340,6 +442,15 @@ impl Maker {
         *y += rows as f32 * 73.;
         if let Some(item) = pick {
             try_on(&mut self.look, self.cls, item);
+            b.variants = None;
+            if !item.fabrics().is_empty() && item.worn(&self.look) {
+                b.variants = Some(item);
+                let fabrics = item.fabrics();
+                if let Some(slot) = item.fabric(&mut self.look) {
+                    *slot = hex(fabrics[item.id as usize % fabrics.len()]);
+                }
+                self.dyed = true;
+            }
             if item.kind == SET {
                 self.dyed = item.id != 0;
             }
@@ -356,6 +467,25 @@ impl Maker {
 mod tests {
     use super::*;
     use crate::actors::outfit::dress_only;
+
+    #[test]
+    fn accessories_and_their_fabrics_are_independent() {
+        for female in [false, true] {
+            let mut l = Look::default();
+            l.build.female = female;
+            l.wear = base_layer(true);
+            let cape = catalogue(female, CAPE, 0, "hunter")[0];
+            let scarf = catalogue(female, SCARF, 0, "hunter")[1];
+            try_on(&mut l, 0, cape);
+            *cape.fabric(&mut l).unwrap() = hex(CLOTH[5]);
+            try_on(&mut l, 0, scarf);
+            assert!(cape.worn(&l) && scarf.worn(&l));
+            assert_eq!(l.wear.cape, Some(hex(CLOTH[5])));
+            assert_eq!(slots(l.wear), EMPTY);
+            try_on(&mut l, 0, cape);
+            assert!(l.wear.cape.is_none() && scarf.worn(&l));
+        }
+    }
 
     #[test]
     fn jackets_keep_the_top_and_bottom_when_toggled() {

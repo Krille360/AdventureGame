@@ -52,10 +52,10 @@ const SHOEC: [u32; 6] = [0x6d4634, 0x2a2434, 0x7c2f38, 0xd8dcd4, 0x35507f, 0xc08
 /// How a bust is held, and what one is told about it.
 const HELD: [(&str, &str); 7] = [("As the clothes are sewn", ""), ("Natural", "Nothing holds it. Lower, softer, a little apart."), ("Lifted", "Carried from below, full on top."), ("Pushed together", "Up and in, with a deep line between."), ("Banded", "A band straight across that it swells over."), ("Apart", "Each side for itself, with room between."), ("Bound flat", "Pressed close to the ribs. Good for archery.")];
 type List = &'static [(u8, &'static str)];
-const TOPS: [List; 2] = [&[(35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),
+const TOPS: [List; 2] = [&[(39, "Sunspire doublet"), (40, "Frost lily blouse"), (35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),
     (37, "Dawn petal crop"), (38, "Sable wrap crop"), (25, "Velvet heart crop"), (26, "Laced crop vest"), (27, "Dancer bolero"),
     (28, "Sun halter"), (29, "One-shoulder top"), (30, "Starlight cutout"),
-    (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),(31, "Miner’s henley"), (32, "Guard tunic"), (33, "Sleeveless gambeson"), (10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
+    (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(39, "Sunspire doublet"), (40, "Frost lily blouse"), (35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),(31, "Miner’s henley"), (32, "Guard tunic"), (33, "Sleeveless gambeson"), (10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
 const BOTTOMS: [List; 2] = [&[(0, "Pleated miniskirt"), (1, "Tartan miniskirt"), (2, "Swinging miniskirt"), (3, "Leather miniskirt"), (4, "Layered miniskirt"), (5, "Long skirt with slit"), (6, "Shorts"), (7, "High-cut shorts"), (8, "Sarong"), (9, "Ribbon briefs"), (10, "Battle skirt"), (12, "Bodysuit and train"), (13, "Wrap miniskirt"), (11, "Trousers")], &[(11, "Trousers"), (6, "Shorts"), (14, "Riding breeches"), (15, "Scout trousers")]];
 const LEGS: List = &[(0, "Bare"), (1, "Thigh-highs"), (2, "Garter straps"), (3, "Sheer tights"), (4, "Fishnet tights"), (7, "Fishnet thigh-highs"), (5, "Leather straps"), (6, "One stocking")];
 const SHOES: [List; 2] = [&[(0, "Ankle boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Pumps"), (6, "Strapped heels"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (0, "Short boots"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")]];
@@ -556,7 +556,7 @@ impl Maker {
                 m.anim.play(if c.id == "swordsman" { &clips::TWIRL } else if matches!(c.id, "mage" | "alchemist") { &clips::INSPECT } else { &clips::LOOK }, 1.0);
             }
             let speed = if self.page == 2 { self.closet.speed() } else { 0.0 };
-            m.update(dt, time, Gait { speed, ready: armed, ..Default::default() }, v3(0.4 + 0.3 * (time * 0.6).sin(), 0., 0.2), true);
+            m.update(dt, time, Gait { speed, ready: armed, ..Default::default() }, self.closet.wind(time), true);
         }
         self.armed = armed;
     }
@@ -575,6 +575,8 @@ impl Maker {
     }
     pub fn env(&self) -> Env {
         let mut e = crate::world::sky::env(10.5, self.time);
+        let wind = self.closet.wind(self.time);
+        e.wind = [wind.x, wind.z];
         (e.top, e.low) = (hex(0x2b4a7a).vec(), hex(0xe2c8a6).vec());
         (e.sun, e.sun_col, e.shade) = (v3(0.45, 0.80, 0.70).norm(), v3(1.02, 0.97, 0.90), v3(0.70, 0.68, 0.82));
         (e.fog, e.cloud, e.push) = (0.0, -0.2, [0.0; 4]);
@@ -633,7 +635,7 @@ impl Maker {
         l.extra = Extra { kin: if p == 2 { 1 + r.below(6) as u8 } else { 0 }, horns: if p == 4 { 0.6 + r.f() } else { 0.0 }, wings: if p == 4 { *r.pick(&[0.0, 0.8, 0.8, 1.15]) } else { 0.0 }, horn: hex(*r.pick(&HORN)), mark: if p == 4 { hex(*r.pick(&EMBER)) } else { hex(0) }, fur: hex(*r.pick(&FUR)), full: p == 2 && !f && r.f() < 0.5, beard: if f { 0 } else if PEOPLES[p].1 == Race::Dwarf { *r.pick(&DWARF_BEARDS) } else if r.f() < 0.4 { hair::BEARDS[1 + r.below(hair::BEARDS.len() - 1)].0 } else { 0 }, glasses: r.f() < 0.14, scar: r.f() < 0.15, makeup: f && r.f() < 0.4, ..Default::default() };
         let mut one = |l: List| l[r.below(l.len())].0;
         let (top, bottom, legs, shoes) = (one(TOPS[s]), one(BOTTOMS[s]), if f { one(LEGS) } else { 0 }, one(SHOES[s]));
-        l.wear = Wear { slung: 0, own: 2, jacket: if !matches!(top,8|9|35|36) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, bra: l.wear.bra, briefs: l.wear.briefs, lingerie: if f { [r.below(8) as u8, r.below(6) as u8] } else { [0;2] } };
+        l.wear = Wear { slung: 0, cape_cut: 0, scarf_cut: 0, jacket_colour: None, own: 2, jacket: if !matches!(top,8|9|35|36) && r.f() < 0.34 { 1+r.below(3) as u8 } else { 0 }, top, bottom, legs, shoes, show: r.below(if f {4} else {3}) as u8, accent: hex(*r.pick(&CLOTH)), leg: hex(*r.pick(&LEGC[..3])), shoe: hex(*r.pick(&SHOEC[..3])), cape: (r.f() < 0.7).then(|| hex(*r.pick(&CLOTH))), scarf: (r.f() < 0.6).then(|| hex(*r.pick(&CLOTH))), hat: true, tier: 0, chosen: true, hold: 0, bra: l.wear.bra, briefs: l.wear.briefs, lingerie: if f { [r.below(8) as u8, r.below(6) as u8] } else { [0;2] } };
         l.main = hex(*r.pick(&CLOTH));
         l.second = l.wear.cape.unwrap_or(hex(*r.pick(&CLOTH)));
         self.dyed = true;
@@ -1073,22 +1075,6 @@ impl Maker {
     }
     fn tailoring(&mut self, ui: &mut Ui, x: f32, y: &mut f32, w: f32) {
         let s = !self.look.build.female as usize;
-        if self.look.wear.own == 2 {
-            title(ui, x, y, "Second colour");
-            if let Some(Some(c)) = self.colours(ui, "accent", x, y, w, &CLOTH, Some(self.look.wear.accent), false) {
-                self.look.wear.accent = c;
-            }
-            if s == 0 {
-                title(ui, x, y, "Leg colour");
-                if let Some(Some(c)) = self.colours(ui, "leg", x, y, w, &LEGC, Some(self.look.wear.leg), false) {
-                    self.look.wear.leg = c;
-                }
-            }
-            title(ui, x, y, "Shoe colour");
-            if let Some(Some(c)) = self.colours(ui, "shoe", x, y, w, &SHOEC, Some(self.look.wear.shoe), false) {
-                self.look.wear.shoe = c;
-            }
-        }
         title(ui, x, y, if self.look.wear.own == 2 { "How daring" } else { "Style" });
         if let Some(v) = seg(ui, x, y, w, SHOW[s], self.look.wear.show) {
             self.look.wear.show = v;
@@ -1102,22 +1088,6 @@ impl Maker {
             // what it is just now, also when the clothes decide
             let now = HOLDS.iter().position(|h| *h == self.look.held()).unwrap_or(0);
             note(ui, x, y, w, if now == 0 { "Held where it is." } else { HELD[now].1 });
-        }
-        title(ui, x, y, "Main colour");
-        if let Some(Some(c)) = self.colours(ui, "coat", x, y, w, &CLOTH, Some(self.look.main), false) {
-            self.look.main = c;
-            self.dyed = true;
-        }
-        title(ui, x, y, "Cape");
-        if let Some(c) = self.colours(ui, "cape", x, y, w, &CLOTH, self.look.wear.cape, true) {
-            self.look.wear.cape = c;
-            self.look.second = c.unwrap_or(self.look.second);
-            self.dyed = true;
-        }
-        title(ui, x, y, "Scarf");
-        if let Some(c) = self.colours(ui, "scarf", x, y, w, &CLOTH, self.look.wear.scarf, true) {
-            self.look.wear.scarf = c;
-            self.dyed = true;
         }
         title(ui, x, y, "Helmet, for heavy knights");
         if let Some(v) = seg(ui, x, y, w, &[(0, "Show my face"), (1, "Wear helmet")], self.look.extra.helm as u8) {

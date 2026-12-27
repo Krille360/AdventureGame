@@ -17,6 +17,7 @@ pub fn run(args: &[String]) {
     let mut w = crate::app::window(1280, 720);
     let (sw, sh) = w.size();
     let mut r = Renderer::new(sw, sh);
+    r.configure(Graphics { hair: num("hairwind", 3.).clamp(0., 3.) as u8, ..Graphics::default() });
     let view = get("view").unwrap_or("body".into());
     let mut looks = Vec::new();
     let mut face_rng = get("faces").and_then(|seed| seed.parse().ok()).map(Rng::new);
@@ -85,7 +86,7 @@ pub fn run(args: &[String]) {
             }
             let w = &mut look.wear;
             if tops.is_some() || get("wear").is_some() || shows.is_some() {
-                *w = Wear { own: num("wear", if tops.is_some() { 2.0 } else { 0.0 }) as u8, top: of(&tops, i, 2) as u8, bottom: of(&bottoms, i, 0) as u8, legs: of(&legs, i, 1) as u8, shoes: of(&shoes, i, 0) as u8, show: of(&shows, i, 1) as u8, chosen: true, lingerie: [of(&lingerie, i, 0).min(7) as u8, of(&lingerie, i, 0).min(5) as u8], briefs: get("underwear").is_some_and(|v| v == "1"), bra: get("underwear").is_some_and(|v| v == "1"), cape: get("cape").map(|_| hex(0x7c2f38)), scarf: get("scarf").map(|_| hex(0xa93a3f)), hat: get("hat").is_some(), hold: num("hold", 0.0) as u8, tier: num("tier", 0.0) as u8, ..Default::default() };
+                *w = Wear { own: num("wear", if tops.is_some() { 2.0 } else { 0.0 }) as u8, top: of(&tops, i, 2) as u8, bottom: of(&bottoms, i, 0) as u8, legs: of(&legs, i, 1) as u8, shoes: of(&shoes, i, 0) as u8, show: of(&shows, i, 1) as u8, chosen: true, lingerie: [of(&lingerie, i, 0).min(10) as u8, of(&lingerie, i, 0).min(10) as u8], briefs: get("underwear").is_some_and(|v| v == "1"), bra: get("underwear").is_some_and(|v| v == "1"), cape_cut: num("cape", 0.).clamp(0., 2.) as u8, scarf_cut: num("scarf", 0.).clamp(0., 2.) as u8, cape: get("cape").map(|_| hex(0x7c2f38)), scarf: get("scarf").map(|_| hex(0xa93a3f)), hat: get("hat").is_some(), hold: num("hold", 0.0) as u8, tier: num("tier", 0.0) as u8, ..Default::default() };
             }
         }
     }
@@ -115,7 +116,7 @@ pub fn run(args: &[String]) {
     let mut g = Builder::new();
     g.cube(v3(0., -0.5, 0.), v3(60., 1., 60.), hex(0x9fae9a), mat::PLAIN);
     let ground = g.upload();
-    let e = Env { moon: false, sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: 0., wind: [1., 0.], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2], show: [0.; 4] };
+    let e = Env { moon: false, sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: num("t", 1.), wind: [0.5*num("wind", 1.), 0.2*num("wind", 1.)], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2], show: [0.; 4] };
     let yaws: Vec<f32> = get("yaw").map_or(if matches!(view.as_str(), "hand" | "grip") { vec![0.] } else if casts.len() > 1 { vec![0.35] } else { vec![0.0, 0.7, 1.57, PI] }, |v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let prop = get("prop");
     let tool = prop.as_ref().map(|k| k.strip_prefix("hand.").map_or_else(|| crate::world::wares::held(k, 2).unwrap().mesh, crate::play::props::make).upload());

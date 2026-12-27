@@ -432,7 +432,7 @@ pub fn look_text(l: &Look) -> String {
     o += &format!("marks {} {} {} {} {} {} {} {} {}\n", e.glasses as u8, e.scar as u8, e.makeup as u8, e.full as u8, e.wings, c(e.fur), c(e.horn), c(e.mark), e.shaved as u8);
     let w = &l.wear;
     let some = |c_: Option<Rgb>| c_.map_or("none".into(), c);
-    o += &format!("dress {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", w.own, w.top, w.bottom, w.legs, w.shoes, w.show, w.hat as u8, w.chosen as u8, c(w.accent), c(w.leg), c(w.shoe), some(w.cape), some(w.scarf), w.hold, w.bra as u8, w.lingerie[0], w.lingerie[1]);
+    o += &format!("dress {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}\n", w.own, w.top, w.bottom, w.legs, w.shoes, w.show, w.hat as u8, w.chosen as u8, c(w.accent), c(w.leg), c(w.shoe), some(w.cape), some(w.scarf), w.hold, w.bra as u8, w.lingerie[0], w.lingerie[1], w.cape_cut, w.scarf_cut, some(w.jacket_colour));
     o += &format!("tailoring {} {} {} {} {} {} {} {}\n", b.waist, w.jacket, w.bra as u8, w.briefs as u8, b.ribcage, b.thigh_width, b.calf_width, b.genital_size);
     o += &format!("wear {style} {outfit}\ncolours {} {} {} {} {}\n", c(l.skin), c(l.hair), c(l.iris), c(l.main), c(l.second));
     o
@@ -449,7 +449,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
         "face" => (l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (part(0), part(1), part(2), part(3), part(4), part(5)),
         // younger than the others: whoever was made before them looks as they did
         "features" => (l.build.nose_y, l.fringe) = (part(0), part(1)),
-        "extra" => l.extra = Extra { kin: at(0, 0.0).clamp(0.0, 6.0) as u8, horns: at(1, 0.0).clamp(0.0, 2.0), crown: at(2, 0.0) > 0.0, helm: at(3, 0.0) > 0.0, beard: at(4, 0.0).clamp(0.0, 10.0) as u8, ..l.extra },
+        "extra" => l.extra = Extra { kin: at(0, 0.0).clamp(0.0, 6.0) as u8, horns: at(1, 0.0).clamp(0.0, 2.0), crown: at(2, 0.0) > 0.0, helm: at(3, 0.0) > 0.0, beard: at(4, 0.0).clamp(0.0, (hair::BEARDS.len() - 1) as f32) as u8, ..l.extra },
         "bust" => {
             let b = &mut l.build;
             (b.bust_width, b.projection, b.spacing, b.drape) = (part(0), part(1), part(2), part(3));
@@ -477,7 +477,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             let c = |i: usize| w.get(i).and_then(|t| u32::from_str_radix(t, 16).ok()).map(hex);
             let d = Wear::default();
             l.wear = Wear { slung: 0, jacket: 0, own: n(0).min(2), top: n(1), bottom: n(2), legs: n(3), shoes: n(4), show: n(5).min(3), hat: n(6) > 0, chosen: n(7) > 0, accent: c(8).unwrap_or(d.accent), leg: c(9).unwrap_or(d.leg), shoe: c(10).unwrap_or(d.shoe), cape: c(11), scarf: c(12), tier: 0, hold: n(13).min(6), bra: n(14)>0 || (n(0)==2 && n(1)==u8::MAX && !matches!(n(2),0..=4|10|13)),
-                briefs: n(14)>0 || (n(0)==2 && n(2)==u8::MAX), lingerie: [n(15).min(7), n(16).min(5)] };
+                briefs: n(14)>0 || (n(0)==2 && n(2)==u8::MAX), lingerie: [n(15).min(10), n(16).min(10)], cape_cut: n(17).min(2), scarf_cut: n(18).min(2), jacket_colour: c(19) };
         }
         "wear" => {
             l.style = hair::STYLES[(at(0, 0.0) as usize).min(hair::STYLES.len() - 1)];
@@ -543,11 +543,13 @@ mod tests {
     fn a_beard_is_kept_and_an_old_one_is_still_one() {
         let mut s = Save::fresh("Grim", "smith", "dwarf");
         s.look.build.female = false;
-        s.look.extra.beard = 10;
-        assert_eq!(Save::parse(&s.text()).look.extra.beard, 10);
+        for (id, _) in hair::BEARDS {
+            s.look.extra.beard = id;
+            assert_eq!(Save::parse(&s.text()).look.extra.beard, id);
+        }
         // when there was only one kind it was there or it was not
         let old = |n: &str| Save::parse(&format!("eldoria 11\nextra 0 0 0 0 {n}")).look.extra.beard;
-        assert_eq!((old("0"), old("1"), old("99"), old("-3")), (0, 1, 10, 0));
+        assert_eq!((old("0"), old("1"), old("99"), old("-3")), (0, 1, 12, 0));
     }
     #[test]
     fn the_server_keeps_everything_there_is_to_a_look() {
@@ -630,7 +632,10 @@ mod tests {
         s.look.build.spacing = 0.3;
         s.look.build.drape = 0.22;
         s.look.wear.bra = true;
-        s.look.wear.lingerie = [7, 5];
+        s.look.wear.lingerie = [9, 10];
+        s.look.wear.cape_cut = 2;
+        s.look.wear.scarf_cut = 1;
+        s.look.wear.jacket_colour = Some(hex(0x335544));
         s.look.wear.top = u8::MAX;
         s.look.style = hair::Style::Braid;
         s.say("slot.mage.z", "mage.lance");

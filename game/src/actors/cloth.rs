@@ -388,6 +388,7 @@ impl Drape {
         let sd = (dt / steps as f32).min(0.012);
         let centre = m.point(Vec3::ZERO);
         let up = m.dir(Vec3::Y);
+        let drag = match self.kind { Kind::Scarf => 2.1, Kind::Cape => 1.45, Kind::Skirt => 1.05 };
         let lifted = [solid[0], solid[3]].map(|s| (s, ease(0.90, 0.60, (s.a - s.b).norm().dot(up))));
         for _ in 0..steps {
             for i in w..w * h {
@@ -398,7 +399,7 @@ impl Drape {
                 let home = m.point(self.rest[i]);
                 // cloth has a will of its own near where it is sewn
                 let will = self.stiff * (1.0 - 0.72 * (r as f32 / h as f32));
-                self.p[i] = self.p[i] + v + (v3(0., -9.0, 0.) + wind) * (sd * sd) + (home - self.p[i]) * (will * 18.0 * sd * sd).min(0.5);
+                self.p[i] = self.p[i] + v + (v3(0., -9.0, 0.) + wind * (drag * ease(0., 0.75, r as f32 / (h - 1) as f32))) * (sd * sd) + (home - self.p[i]) * (will * 18.0 * sd * sd).min(0.5);
             }
             for c in 0..w {
                 self.p[c] = m.point(self.pins[c]);

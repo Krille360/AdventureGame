@@ -8,6 +8,7 @@ layout(location=5) in vec2 aUv;
 uniform mat4 uBones[96];
 uniform vec4 uContact[4];
 uniform float uSurfaces;
+uniform float uHair;
 #else
 uniform mat4 uModel;
 layout(location=9) in vec2 aAt;
@@ -37,6 +38,21 @@ void main(){
   mat4 m=uBones[aBone.x]*aWeight.x+uBones[aBone.y]*aWeight.y+uBones[aBone.z]*aWeight.z+uBones[aBone.w]*aWeight.w;
   vUv=aUv;
   vec4 p=m*vec4(aPos,1.); vNorm=mat3(m)*aNorm.xyz;
+  // Ribbon phase is constant across the cross section, keeping each
+  // strand intact. Arc length pins the root and limits short beard hairs.
+  if(vMat==3. && aUv.y>=1024.){
+    float phase=floor((aUv.y-1024.)/16.);
+    float arc=aUv.y-1024.-phase*16.;
+    vUv.y=phase+arc;
+    if(uHair>.5){
+      float speed=length(uWind);
+      float wave=sin(uClock*2.7-arc*.78+phase*1.73);
+      float flutter=uHair>2.5?sin(uClock*6.1+phase*3.4-arc*1.2)*.22:0.;
+      float sway=.55+(uHair>1.5?.38*wave:0.)+flutter;
+      float bend=smoothstep(.12,1.8,arc)*.0034;
+      p.xz+=uWind*(bend*sway/(1.+speed*.23));
+    }
+  }
   // Face coordinates are in a 170 mm square. Keep the silhouette and
   // painted features registered, adding relief along the skull's forward axis.
   if(uSurfaces>0.5 && vMat==1. && all(lessThan(abs(aUv-.5),vec2(.5)))){

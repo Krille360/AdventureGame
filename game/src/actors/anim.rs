@@ -305,7 +305,11 @@ impl Anim {
         self.step = v > 0.5 && !g.air && ((before + PI * 0.5) / PI).floor() != ((self.phase + PI * 0.5) / PI).floor();
         self.phase %= TAU * 64.0;
         self.aloft = damp(self.aloft, g.air as u8 as f32, 16.0, dt);
-        let breath = (time * 2.1 + self.own).sin();
+        // A shorter inhale and a slower release. Blend into a faster
+        // rhythm with pace without restarting the cycle when a step ends.
+        let phase = time * 2.1 + self.own;
+        let rest = (phase + 0.18 * phase.sin()).sin();
+        let breath = lerp(rest, (phase * 1.54).sin() * 1.28, run);
         let mut t: Pose = [[0.0; 3]; LOOSE];
         let mut add = |b: usize, x: f32, y: f32, z: f32| {
             t[b][0] += x;
