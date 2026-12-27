@@ -432,7 +432,7 @@ pub struct Flora {
     blades: [Vec<Inst>; 3],
     patches: [Vec<Cluster>; 3],
     prepared: Option<(Vec3, [u8; 4], f32)>,
-    city: Vec<[f32; 2]>,
+    pub city: Vec<[f32; 2]>,
     pub reach: f32,
     /// How near a tree is drawn with all its leaves.
     pub lod: u8,
@@ -468,6 +468,32 @@ fn free(x: f64, z: f64, gap: f64, s: &Solids) -> bool {
         }
     })
 }
+/// The crowns and boulders in a piece of the land, as they look from above: where, how wide and which colour. The same
+/// trees as one walks among, though those that somebody has felled are drawn as well.
+pub fn crowns(city: &[[f32; 2]], built: &Solids, x0: f32, z0: f32, x1: f32, z1: f32) -> Vec<(f32, f32, f32, Rgb)> {
+    let f = |v: f32| (v as f64 / TILE).floor() as i32;
+    let t = TILE as f32;
+    (f(x0 - 5.0)..=f(x1 + 5.0)).flat_map(|i| (f(z0 - 5.0)..=f(z1 + 5.0)).map(move |j| (i, j))).flat_map(|(i, j)| {
+        let mut s = built.within(i as f32 * t - 12.0, j as f32 * t - 12.0, (i + 1) as f32 * t + 12.0, (j + 1) as f32 * t + 12.0);
+        Flora::sow(city, i, j, &mut s)
+    }).filter_map(|p| {
+        let wide = match p.kind {
+            Kind::Broad => 2.3,
+            Kind::Pine => 1.7,
+            Kind::Silver => 2.0,
+            Kind::Acacia => 2.7,
+            Kind::Bush => 0.8,
+            Kind::Rock if p.at.scale > BOULDER => 0.9,
+            _ => return None,
+        };
+        Some((p.at.pos.x, p.at.pos.z, wide * p.at.scale, Rgb(p.at.tint[0], p.at.tint[1], p.at.tint[2])))
+    }).collect()
+}
+/// How thick the forest is, from nought to one, without asking every tree.
+pub fn thicket(x: f64, z: f64) -> f32 {
+    let w = wood(biome(x, z));
+    ((noise(x * 0.013 + 11.0, z * 0.013) as f32 - 0.84 + w.0) / 0.22 + 0.1).clamp(0.0, 1.0)
+}
 impl Flora {
     pub fn new(city: Vec<[f32; 2]>) -> Flora {
         let up = |b: Builder| b.upload().instanced::<Inst>(&INSTANCE);
@@ -494,7 +520,7 @@ impl Flora {
             marks: HashMap::new(),
         }
     }
-    fn sow(&self, i: i32, j: i32, solids: &mut Solids) -> Vec<Plant> {
+    fn sow(city: &[[f32; 2]], i: i32, j: i32, solids: &mut Solids) -> Vec<Plant> {
         let mut r = Rng::new(((i + 60) as u32).wrapping_mul(7919) ^ ((j + 60) as u32).wrapping_mul(104729) ^ 17);
         // every tile is sown by itself and never looks at its neighbours, so that the same trees stand everywhere
         let mut o: Vec<Plant> = Vec::new();
@@ -513,7 +539,7 @@ impl Flora {
             o.push(Plant { origin: v3(x, y, z), kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
         };
         let (x0, z0) = (i as f64 * TILE, j as f64 * TILE);
-        for (n, t) in self.city.iter().enumerate().filter(|(_, t)| (t[0] as f64 / TILE).floor() as i32 == i && (t[1] as f64 / TILE).floor() as i32 == j) {
+        for (n, t) in city.iter().enumerate().filter(|(_, t)| (t[0] as f64 / TILE).floor() as i32 == i && (t[1] as f64 / TILE).floor() as i32 == j) {
             let c = if n % 3 == 0 { hex(*r.pick(&GREENS)) } else { hex(*r.pick(&PINKS)) };
             put(&mut o, solids, &mut r, Kind::Broad, t[0], t[1], c, 0.82);
         }
@@ -693,7 +719,7 @@ impl Flora {
             let k = (t(p.x) + i, t(p.z) + j);
             if !self.tiles.contains_key(&k) {
                 made += 1;
-                let l = self.sow(k.0, k.1, solids);
+                let l = Self::sow(&self.city, k.0, k.1, solids);
                 self.tiles.insert(k, l);
                 for (n, m) in self.marks.get(&k).cloned().unwrap_or_default() {
                     self.apply(k, n, m, solids);

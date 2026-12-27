@@ -167,6 +167,38 @@ pub fn view(args: &[String]) {
     eprintln!("all in {:?}", t.elapsed());
     w.swap();
 }
+/// --map file x z metres …: pieces of the map beside the ground as it looks from straight above.
+pub fn map(args: &[String]) {
+    use crate::world::*;
+    let mut w = Window::open("Eldoria", crate::ICON, 700, 700).unwrap();
+    gl::load(&w).unwrap();
+    let (sw, sh) = w.size();
+    let mut r = Renderer::new(sw, sh);
+    let fonts = crate::ui::fonts();
+    let mut world = crate::play::World::new(&fonts[2], &fonts[0], &mut |_| {});
+    let paint = crate::play::atlas::Paint::new(&world.solids, &world.flora.city);
+    let save = |path: String, n: usize, px: &[[u8; 3]]| std::fs::write(path, [format!("P6 {n} {n} 255\n").into_bytes(), px.concat()].concat()).unwrap();
+    for (i, v) in args[2..].chunks(3).enumerate() {
+        let n: Vec<f32> = v.iter().map(|a| a.parse().unwrap()).collect();
+        let t = std::time::Instant::now();
+        save(format!("{}{i}-map.ppm", args[1]), 700, &paint.piece((n[0] - n[2] * 0.5) as f64, (n[1] - n[2] * 0.5) as f64, n[2] as f64, 700));
+        eprintln!("painted in {:?}", t.elapsed());
+        let p = v3(n[0], world.solids.height(n[0], n[1]), n[1]);
+        while world.ground.update(p, true) < 1.0 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        world.flora.update(p, &mut world.solids, 999);
+        let e = sky::env(12.0, 20.0);
+        let mut s = Scene { focus: p, ..Default::default() };
+        let eye = p + v3(0., n[2] * 1.2, 2.0);
+        world.draw(&mut s, eye, 3.0, 0.0, false);
+        for _ in 0..2 {
+            r.frame(&Camera { eye, to: p, fov: 2.0 * (0.5f32 / 1.2).atan() }, &e, &s);
+        }
+        shot(&format!("{}{i}-eye.ppm", args[1]), sw, sh);
+        w.swap();
+    }
+}
 /// --zoo file: every creature that came over from the first game, side by side.
 pub fn zoo(args: &[String]) {
     use crate::actors::{anim::*, models::*};

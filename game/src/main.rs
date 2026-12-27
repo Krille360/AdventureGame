@@ -35,6 +35,7 @@ fn main() {
         Some("--lab") => lab::run(&args),
         Some("--view") => lab::view(&args),
         Some("--zoo") => lab::zoo(&args),
+        Some("--map") => lab::map(&args),
         Some("--tune") => {
             // --tune file n: a tune as numbers, to be listened to
             let w = tunes::TUNES[args[2].parse::<usize>().unwrap()].play();

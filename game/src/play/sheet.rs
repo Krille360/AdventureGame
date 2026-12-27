@@ -1100,7 +1100,7 @@ impl Desk {
                         p.ui.text(q.x + 22.0, q.y + 30.0, SYSB, 22.0, Align::Mid, tint(0xe6f6ff, 1.0), t);
                         if p.ui.pressed(q) {
                             match i {
-                                0 => atlas.zoom = (atlas.zoom * 1.5).min(7.0),
+                                0 => atlas.zoom = (atlas.zoom * 1.5).min(48.0),
                                 1 => atlas.zoom = (atlas.zoom / 1.5).max(1.0),
                                 _ => {
                                     atlas.zoom = atlas.zoom.max(3.4);

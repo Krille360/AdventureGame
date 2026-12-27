@@ -262,6 +262,10 @@ pub fn soil(x: f32, z: f32) -> f32 {
     soil64(x as f64, z as f64) as f32
 }
 
+/// Which land's capital a point lies in, and how far it is there to the edge of a street. Below nought is on the stones.
+pub fn seat_at(x: f64, z: f64) -> Option<(&'static Seat, f64)> {
+    flats(x, z).iter().find_map(|f| if let FlatKind::Seat(i) = f.kind { Some(&SEATS[i]).filter(|s| (x - s.x).hypot(z - s.z) < s.r + 4.0) } else { None }).map(|s| (s, seat_street(s, x, z)))
+}
 /// Something solid, square or round, standing on the ground.
 #[derive(Clone, Copy, Debug)]
 pub struct Block {
@@ -371,6 +375,21 @@ pub struct Solids {
     first: std::collections::HashMap<(i32, i32), Vec<Block>>,
 }
 impl Solids {
+    /// What was built, by itself, for whoever draws the map in the background.
+    pub fn plan(&self) -> Solids {
+        Solids { kerbs: self.kerbs.clone(), blocks: self.first.clone(), slabs: self.slabs.clone(), first: self.first.clone(), decks: Default::default() }
+    }
+    /// The squares of it that lie within a frame.
+    pub(super) fn within(&self, x0: f32, z0: f32, x1: f32, z1: f32) -> Solids {
+        let f = |v: f32| (v / 12.0).floor() as i32;
+        let mut o = Solids::default();
+        for k in (f(x0)..=f(x1)).flat_map(|i| (f(z0)..=f(z1)).map(move |j| (i, j))) {
+            self.first.get(&k).map(|l| (o.blocks.insert(k, l.clone()), o.first.insert(k, l.clone())));
+            self.slabs.get(&k).map(|l| o.slabs.insert(k, l.clone()));
+            self.kerbs.get(&k).map(|l| o.kerbs.insert(k, l.clone()));
+        }
+        o
+    }
     /// Everything is built: from here on, things only come and go.
     pub fn settle(&mut self) {
         self.first = self.blocks.clone();

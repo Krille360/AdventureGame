@@ -139,7 +139,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town"]);
         if a.set.full {
@@ -162,7 +162,7 @@ impl App {
                     self.meanwhile(&m, dt);
                 }
             });
-            self.atlas = Atlas::new(w.solids.all());
+            self.atlas = Atlas::new(crate::play::atlas::Paint::new(&w.solids, &w.flora.city));
             self.world = Some(w);
         }
     }
@@ -848,6 +848,9 @@ pub fn demo(script: &str) {
                     "legend" => Page::Legend("a goose".into()), "gate" => Page::Gate(0), "wyrm" => Page::Wyrm(4, "Well?".into()), "guard" => Page::Guard, "broker" => Page::Broker,
                     q => panic!("no page {q}"),
                 };
+            }
+            "chart" => {
+                a.play.as_mut().unwrap().chart.reveal(0.0, 0.0, 9999.0);
             }
             "shut" => a.play.as_mut().unwrap().close(),
             "rent" => {

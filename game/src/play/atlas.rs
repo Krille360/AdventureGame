@@ -19,6 +19,8 @@ const SEA: u32 = 0x4f8794;
 const WHOLE: usize = 1536;
 const TILE_M: f64 = 130.0;
 const TILE_PX: usize = 200;
+/// From this close on the great map shows those pieces instead of the painted world.
+const CLOSE: f32 = 5.0;
 /// Pixels of the map in the corner.
 const DIAL: usize = 312;
 /// Radius of the map in the corner, and pixels for each metre on it.
@@ -29,11 +31,20 @@ enum Made {
     Whole(Vec<u8>),
     Tile((i32, i32), Vec<[u8; 3]>),
 }
+/// What the map is painted from: the ground itself, everything that was built on it and the trees that stand there.
+#[derive(Default)]
+pub struct Paint {
+    solids: Solids,
+    city: Vec<[f32; 2]>,
+}
 pub struct Atlas {
     ask: Sender<(i32, i32)>,
     made: Receiver<Made>,
     asked: HashSet<(i32, i32)>,
     tiles: HashMap<(i32, i32), Vec<[u8; 3]>>,
+    /// Which of them have been made into pictures for the great map, and which of them it shows just now.
+    shown: HashSet<(i32, i32)>,
+    view: Option<[i32; 4]>,
     drawn: Option<(Vec3, usize)>,
     /// What the great map shows: middle and how much closer than all of it.
     pub at: [f32; 2],
@@ -64,123 +75,208 @@ fn land_colour(r: Realm) -> Rgb {
         Realm::Human => 0x3a62a8,
     })
 }
-/// The whole continent as painted paper.
-fn whole(walls: &[[f32; 4]]) -> Vec<u8> {
-    let n = WHOLE;
-    let at = |i: usize| (i as f64 + 0.5) / n as f64 * SIZE - SIZE / 2.0;
-    let mut h = vec![0f32; n * n];
-    for j in 0..n {
-        for i in 0..n {
-            h[j * n + i] = soil(at(i) as f32, at(j) as f32);
-        }
-    }
-    let mut px = vec![255u8; n * n * 4];
-    let sea = hex(SEA);
-    for j in 0..n {
-        for i in 0..n {
-            let (x, z) = (at(i), at(j));
-            let y = h[j * n + i];
-            let mut c = if y < WATER {
-                if y > WATER - 1.1 { sea.lit(1.2) } else { sea }
-            } else {
-                let q = h[(j + 3).min(n - 1) * n + (i + 3).min(n - 1)];
-                colour(x, z, y as f64).lit((1.0 - (q - y) * 0.04).clamp(0.6, 1.28))
-            };
-            if shore(x, z) >= 0.0 {
-                let r = realm_at(x, z);
-                let near = if x > 560.0 { frontier(x, z) } else { 999.0 };
-                let k = (1.0 - near as f32 / 95.0).clamp(0.0, 1.0).powf(1.6);
-                c = c.mix(land_colour(r), if r == Realm::Empire { 0.07 } else { 0.2 } + 0.42 * k);
-                let d = road(x, z);
-                let w = if d < 5.0 { 1.0 } else { 0.0 };
-                if d < 9.0 && y >= WATER {
-                    c = c.mix(hex(0x6b4a36), ease(9.5, 7.0, d as f32)).mix(hex(0xe0bf8d), w);
-                }
-            }
-            px[(j * n + i) * 4..][..3].copy_from_slice(&[c.0, c.1, c.2]);
-        }
-    }
-    // the lines between the lands
-    let mut edge = Vec::new();
-    for j in 0..n - 1 {
-        for i in (n * 6 / 10)..n - 1 {
-            let (x, z) = (at(i), at(j));
-            if shore(x, z) > 0.0 && (realm_at(x, z) != realm_at(at(i + 1), z) || realm_at(x, z) != realm_at(x, at(j + 1))) {
-                edge.push((i as i32, j as i32));
-            }
-        }
-    }
-    for (r, c) in [(4i32, hex(0x241d2e)), (1, hex(0xffe9a8))] {
-        for (i, j) in &edge {
-            for (a, b) in (-r..=r).flat_map(|a| (-r..=r).map(move |b| (a, b))).filter(|(a, b)| a * a + b * b <= r * r + 1) {
-                let (u, v) = (i + a, j + b);
-                if u >= 0 && v >= 0 && (u as usize) < n && (v as usize) < n {
-                    px[(v as usize * n + u as usize) * 4..][..3].copy_from_slice(&[c.0, c.1, c.2]);
-                }
-            }
-        }
-    }
-    let k = n as f32 / SIZE as f32;
-    for w in walls {
-        let f = |v: f32| ((v + SIZE as f32 / 2.0) * k).max(0.0) as usize;
-        for j in f(w[1] - w[3])..(f(w[1] + w[3]) + 1).min(n) {
-            for i in f(w[0] - w[2])..(f(w[0] + w[2]) + 1).min(n) {
-                px[(j * n + i) * 4..][..3].copy_from_slice(&[0x5b, 0x3a, 0x35]);
-            }
-        }
-    }
-    px
+/// What the streets of a town are laid with.
+fn paving(s: &lore::places::Seat) -> Rgb {
+    hex(match s.realm {
+        Realm::Elf => 0xd6dbe0,
+        Realm::Beast => 0xcf9a68,
+        Realm::Human => 0xb9b6ae,
+        Realm::Dwarf => 0xa89c93,
+        _ => 0xc2b49e,
+    })
 }
-/// A piece of the world close up, with houses and streets.
-fn tile(key: (i32, i32), walls: &[[f32; 4]]) -> Vec<[u8; 3]> {
-    let n = TILE_PX;
-    let k = TILE_M / n as f64;
-    let (x0, z0) = (key.0 as f64 * TILE_M, key.1 as f64 * TILE_M);
-    let mut px = vec![[0u8; 3]; n * n];
-    for j in 0..n {
-        for i in 0..n {
-            let (x, z) = (x0 + (i as f64 + 0.5) * k, z0 + (j as f64 + 0.5) * k);
-            let h = soil64(x, z);
-            let mut c = if h < WATER as f64 { hex(SEA) } else { colour(x, z, h) };
-            let (fx, fz) = (x as f32, z as f32);
-            if in_city(fx, fz, 0.0) {
-                c = c.mix(hex(0xb9ac98), ease(0.4, -0.4, street(fx, fz)));
-            } else if h >= WATER as f64 {
-                c = c.mix(hex(0xb98f62), ease(4.6, 3.4, road(x, z) as f32));
-            }
-            if room_at(fx, fz).is_some() {
-                c = hex(0xc4a988);
-            }
-            px[j * n + i] = [c.0, c.1, c.2];
-        }
+/// The way under one's feet, if there is one: its colour, and how far it is to its edge. Below nought is on it.
+fn way(x: f64, z: f64) -> (f32, Rgb) {
+    if in_city(x as f32, z as f32, 0.0) {
+        return (street(x as f32, z as f32), hex(0xc2b49e));
     }
-    let f = |v: f32, o: f64| (((v as f64 - o) / k).round().clamp(0.0, n as f64)) as usize;
-    for w in walls.iter().filter(|w| (w[0] as f64 + w[2] as f64) > x0 && (w[0] as f64 - w[2] as f64) < x0 + TILE_M && (w[1] as f64 + w[3] as f64) > z0 && (w[1] as f64 - w[3] as f64) < z0 + TILE_M) {
-        for j in f(w[1] - w[3], z0)..f(w[1] + w[3], z0) {
-            for i in f(w[0] - w[2], x0)..f(w[0] + w[2], x0) {
-                px[j * n + i] = [0x5b, 0x3a, 0x35];
+    if let Some((s, d)) = seat_at(x, z) {
+        return (d as f32, paving(s));
+    }
+    (road(x, z) as f32 - 3.4, hex(0xdcb585))
+}
+const EDGE: u32 = 0x6b4a36;
+impl Paint {
+    pub fn new(solids: &Solids, city: &[[f32; 2]]) -> Paint {
+        Paint { solids: solids.plan(), city: city.to_vec() }
+    }
+    /// The whole continent as painted paper.
+    fn whole(&self) -> Vec<u8> {
+        let n = WHOLE;
+        let at = |i: usize| (i as f64 + 0.5) / n as f64 * SIZE - SIZE / 2.0;
+        let mut h = vec![0f32; n * n];
+        for j in 0..n {
+            for i in 0..n {
+                h[j * n + i] = soil(at(i) as f32, at(j) as f32);
             }
         }
+        let mut px = vec![255u8; n * n * 4];
+        let sea = hex(SEA);
+        let mut dice = Rng::new(7);
+        for j in 0..n {
+            for i in 0..n {
+                let (x, z) = (at(i), at(j));
+                let y = h[j * n + i];
+                let mut c = if y < WATER {
+                    if y > WATER - 1.1 { sea.lit(1.2) } else { sea }
+                } else {
+                    let q = h[(j + 3).min(n - 1) * n + (i + 3).min(n - 1)];
+                    colour(x, z, y as f64).lit((1.0 - (q - y) * 0.04).clamp(0.6, 1.28))
+                };
+                if shore(x, z) >= 0.0 {
+                    let (d, stone) = way(x, z);
+                    if y >= WATER && d > 4.0 && y < 44.0 && dice.f() < crate::world::flora::thicket(x, z) * 0.8 && flats(x, z).iter().all(|f| (x - f.x).hypot(z - f.z) > f.r) {
+                        c = c.mix(hex(0x2f4a3a), 0.34);
+                    }
+                    let r = realm_at(x, z);
+                    let near = if x > 560.0 { frontier(x, z) } else { 999.0 };
+                    let k = (1.0 - near as f32 / 95.0).clamp(0.0, 1.0).powf(1.6);
+                    c = c.mix(land_colour(r), if r == Realm::Empire { 0.07 } else { 0.2 } + 0.42 * k);
+                    // from so far away a road is drawn wider than it is, and a street as it is
+                    let town = in_city(x as f32, z as f32, 0.0) || seat_at(x, z).is_some();
+                    let wide = if town { 0.6 } else { 1.9 };
+                    if d < wide + 3.6 && y >= WATER {
+                        c = c.mix(hex(EDGE), ease(wide + 3.8, wide + 1.6, d) * if town { 0.5 } else { 1.0 }).mix(if town { stone.lit(1.08) } else { hex(0xeccb98) }, ease(wide + 1.2, wide, d));
+                    }
+                }
+                px[(j * n + i) * 4..][..3].copy_from_slice(&[c.0, c.1, c.2]);
+            }
+        }
+        // the lines between the lands
+        let mut edge = Vec::new();
+        for j in 0..n - 1 {
+            for i in (n * 6 / 10)..n - 1 {
+                let (x, z) = (at(i), at(j));
+                if shore(x, z) > 0.0 && (realm_at(x, z) != realm_at(at(i + 1), z) || realm_at(x, z) != realm_at(x, at(j + 1))) {
+                    edge.push((i as i32, j as i32));
+                }
+            }
+        }
+        for (r, c) in [(4i32, hex(0x241d2e)), (1, hex(0xffe9a8))] {
+            for (i, j) in &edge {
+                for (a, b) in (-r..=r).flat_map(|a| (-r..=r).map(move |b| (a, b))).filter(|(a, b)| a * a + b * b <= r * r + 1) {
+                    let (u, v) = (i + a, j + b);
+                    if u >= 0 && v >= 0 && (u as usize) < n && (v as usize) < n {
+                        px[(v as usize * n + u as usize) * 4..][..3].copy_from_slice(&[c.0, c.1, c.2]);
+                    }
+                }
+            }
+        }
+        let k = n as f32 / SIZE as f32;
+        for w in self.solids.all().filter(|w| w.x < DEPTH && w.a.min(w.b) > 1.15) {
+            let f = |v: f32| ((v + SIZE as f32 / 2.0) * k).max(0.0) as usize;
+            for j in f(w.z - w.b)..(f(w.z + w.b) + 1).min(n) {
+                for i in f(w.x - w.a)..(f(w.x + w.a) + 1).min(n) {
+                    px[(j * n + i) * 4..][..3].copy_from_slice(&[0x5b, 0x3a, 0x35]);
+                }
+            }
+        }
+        px
     }
-    px
+    /// A square piece of the world close up, with houses, streets and trees: where it begins, how many metres there
+    /// are to its side and how many points.
+    pub fn piece(&self, x0: f64, z0: f64, side: f64, n: usize) -> Vec<[u8; 3]> {
+        let k = side / n as f64;
+        let mut px = vec![Rgb(0, 0, 0); n * n];
+        let mut h = vec![0f64; (n + 1) * (n + 1)];
+        for j in 0..=n {
+            for i in 0..=n {
+                h[j * (n + 1) + i] = soil64(x0 + i as f64 * k, z0 + j as f64 * k);
+            }
+        }
+        let soft = (k as f32 * 0.7).max(0.3);
+        for j in 0..n {
+            for i in 0..n {
+                let (x, z) = (x0 + (i as f64 + 0.5) * k, z0 + (j as f64 + 0.5) * k);
+                let y = h[j * (n + 1) + i];
+                let (fx, fz) = (x as f32, z as f32);
+                let mut c = if y < WATER as f64 {
+                    hex(SEA).lit(if y > WATER as f64 - 1.1 { 1.16 } else { 1.0 })
+                } else {
+                    // the light comes from the north-west, and slopes show
+                    let fall = (h[(j + 1) * (n + 1) + i + 1] - y) / (k * 1.414);
+                    colour(x, z, y).lit((1.0 - fall as f32 * 0.55).clamp(0.62, 1.3))
+                };
+                if y >= WATER as f64 - 0.3 {
+                    let (d, stone) = way(x, z);
+                    c = c.mix(hex(EDGE), 0.62 * ease(1.3 + soft, 0.5 + soft * 0.5, d)).mix(stone, ease(soft, -soft, d));
+                    if self.solids.paved(fx, fz, 0.0) {
+                        c = c.mix(hex(0xc2b49e), 0.8);
+                    }
+                }
+                if room_at(fx, fz).is_some() {
+                    c = hex(0xc4a988);
+                }
+                if x > 400.0 && shore(x, z) > 0.0 {
+                    // where one land ends and the next begins
+                    let (me, r) = (realm_at(x, z), (k * 1.5).max(1.1));
+                    if realm_at(x + r, z) != me || realm_at(x, z + r) != me {
+                        c = c.mix(hex(0xffe9a8), 0.75);
+                    }
+                }
+                px[j * n + i] = c;
+            }
+        }
+        let (x1, z1) = (x0 + side, z0 + side);
+        let disc = |px: &mut Vec<Rgb>, x: f32, z: f32, r: f32, paint: &dyn Fn(f32, f32, Rgb) -> Rgb| {
+            let f = |v: f64| (v / k).floor().clamp(0.0, n as f64) as usize;
+            for j in f(z as f64 - r as f64 - z0)..f(z as f64 + r as f64 - z0 + k).min(n) {
+                for i in f(x as f64 - r as f64 - x0)..f(x as f64 + r as f64 - x0 + k).min(n) {
+                    let (u, v) = ((x0 + (i as f64 + 0.5) * k) as f32 - x, (z0 + (j as f64 + 0.5) * k) as f32 - z);
+                    if u.hypot(v) < r {
+                        px[j * n + i] = paint(u / r, v / r, px[j * n + i]);
+                    }
+                }
+            }
+        };
+        // what stands there: first the shadows, then the thing itself
+        let mut wood = crate::world::flora::crowns(&self.city, &self.solids, x0 as f32, z0 as f32, x1 as f32, z1 as f32);
+        wood.sort_by(|a, b| a.1.total_cmp(&b.1));
+        for (x, z, r, _) in &wood {
+            disc(&mut px, x + r * 0.32, z + r * 0.36, r * 1.04, &|_, _, c| c.mix(hex(0x241d2e), 0.30));
+        }
+        for (x, z, r, c) in &wood {
+            disc(&mut px, *x, *z, *r, &|u, v, _| c.lit(0.80 - 0.22 * (u + v)));
+        }
+        let mut blocks: Vec<Block> = Vec::new();
+        for i in (x0 / 12.0).floor() as i32 - 2..=(x1 / 12.0).floor() as i32 + 2 {
+            for j in (z0 / 12.0).floor() as i32 - 2..=(z1 / 12.0).floor() as i32 + 2 {
+                blocks.extend(self.solids.near(i as f32 * 12.0 + 6.0, j as f32 * 12.0 + 6.0));
+            }
+        }
+        for w in blocks.iter().filter(|b| b.x < DEPTH && (b.a > 0.55 || b.b > 0.55)) {
+            let c = if w.h > 2.0 { hex(0x5b3a35) } else { hex(0x7d6450) };
+            if w.round {
+                disc(&mut px, w.x, w.z, w.a.max(k as f32 * 0.7), &|_, _, _| c);
+                continue;
+            }
+            let f = |v: f32, o: f64| (((v as f64 - o) / k).round().clamp(0.0, n as f64)) as usize;
+            for j in f(w.z - w.b, z0)..f(w.z + w.b, z0) {
+                for i in f(w.x - w.a, x0)..f(w.x + w.a, x0) {
+                    px[j * n + i] = c;
+                }
+            }
+        }
+        px.into_iter().map(|c| [c.0, c.1, c.2]).collect()
+    }
 }
 impl Atlas {
-    pub fn new(blocks: impl Iterator<Item = Block>) -> Atlas {
-        let walls: Arc<Vec<[f32; 4]>> = Arc::new(blocks.filter(|b| !b.round && b.h != 2.4 && (b.a > 1.15 || b.b > 1.15) && b.x < DEPTH).map(|b| [b.x, b.z, b.a, b.b]).collect());
+    pub fn new(paint: Paint) -> Atlas {
+        let paint = Arc::new(paint);
         let (ask, todo) = channel::<(i32, i32)>();
         let (give, made) = channel();
-        let (w, g) = (walls.clone(), give.clone());
+        let (w, g) = (paint.clone(), give.clone());
         std::thread::spawn(move || {
-            let _ = g.send(Made::Whole(whole(&w)));
+            let _ = g.send(Made::Whole(w.whole()));
         });
         std::thread::spawn(move || {
             for k in todo {
-                if give.send(Made::Tile(k, tile(k, &walls))).is_err() {
+                if give.send(Made::Tile(k, paint.piece(k.0 as f64 * TILE_M, k.1 as f64 * TILE_M, TILE_M, TILE_PX))).is_err() {
                     return;
                 }
             }
         });
-        Atlas { ask, made, asked: HashSet::new(), tiles: HashMap::new(), drawn: None, at: [0.0; 2], zoom: 1.0, grip: None, paper: 0 }
+        Atlas { ask, made, asked: HashSet::new(), tiles: HashMap::new(), shown: HashSet::new(), view: None, drawn: None, at: [0.0; 2], zoom: 1.0, grip: None, paper: 0 }
     }
     /// Takes in what has been painted, and paints the map in the corner anew when one has moved.
     pub fn update(&mut self, ui: &mut Ui, p: Vec3, deep: Option<&Deep>) {
@@ -207,11 +303,14 @@ impl Atlas {
                     }
                 }
             }
-            if self.tiles.len() > 60 {
+            if self.tiles.len() > 60 && self.view.is_none() {
                 let (a, b) = (key(p.x), key(p.z));
                 self.tiles.retain(|k, _| (k.0 - a).abs() < 3 && (k.1 - b).abs() < 3);
                 self.asked = self.tiles.keys().copied().collect();
+                self.shown.clear();
+                ui.drop_pictures("piece ");
             }
+            self.view = None;
         }
         let n = DIAL;
         let step = 2.0 * DIAL_R / DIAL_K / n as f32;
@@ -534,6 +633,51 @@ impl Play {
         let at = |x: f32, y: f32| (r.x + r.w * 0.5 + (x - a.at[0]) * k, r.y + r.h * 0.5 + (y - a.at[1]) * k);
         let (x, y) = at(-s / 2.0, -s / 2.0);
         ui.picture(rect(x, y, s * k, s * k), "world", [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+        if z >= CLOSE {
+            // close up it is painted anew, piece by piece, from the middle outwards
+            let half = s / z * 0.5;
+            let key = |v: f32| (v as f64 / TILE_M).floor() as i32;
+            let v = [key(a.at[0] - half), key(a.at[0] + half), key(a.at[1] - half), key(a.at[1] + half)];
+            a.view = Some(v);
+            if a.tiles.len() > 260 {
+                a.tiles.retain(|k, _| (v[0]..=v[1]).contains(&k.0) && (v[2]..=v[3]).contains(&k.1));
+                a.asked = a.tiles.keys().copied().collect();
+                a.shown.clear();
+                ui.drop_pictures("piece ");
+            }
+            let mid = [a.at[0] / TILE_M as f32 - 0.5, a.at[1] / TILE_M as f32 - 0.5];
+            let mut l: Vec<(i32, i32)> = (v[0]..=v[1]).flat_map(|i| (v[2]..=v[3]).map(move |j| (i, j))).filter(|k| {
+                // nobody paints what lies under blank paper
+                let m = |k: i32, t: f64| ((k as f64 + t) * TILE_M) as f32;
+                [0.1, 0.5, 0.9].iter().any(|t| [0.1, 0.5, 0.9].iter().any(|u| self.chart.knows(m(k.0, *t), m(k.1, *u))))
+            }).collect();
+            l.sort_by(|p, q| (p.0 as f32 - mid[0]).hypot(p.1 as f32 - mid[1]).total_cmp(&(q.0 as f32 - mid[0]).hypot(q.1 as f32 - mid[1])));
+            let mut new = 0;
+            for t in l {
+                let name = format!("piece {} {}", t.0, t.1);
+                match a.tiles.get(&t) {
+                    None if a.asked.len() < a.tiles.len() + 4 => {
+                        if a.asked.insert(t) {
+                            let _ = a.ask.send(t);
+                        }
+                        continue;
+                    }
+                    None => continue,
+                    Some(px) if !a.shown.contains(&t) => {
+                        if new > 3 {
+                            continue;
+                        }
+                        new += 1;
+                        ui.set_picture(&name, TILE_PX as u32, TILE_PX as u32, &px.iter().flat_map(|c| [c[0], c[1], c[2], 255]).collect::<Vec<u8>>());
+                        a.shown.insert(t);
+                    }
+                    _ => {}
+                }
+                let (x, y) = at(t.0 as f32 * TILE_M as f32, t.1 as f32 * TILE_M as f32);
+                let w = TILE_M as f32 * k;
+                ui.picture(rect(x, y, w + 0.3, w + 0.3), &name, [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+            }
+        }
         if a.paper != self.chart.age || !ui.has_picture("paper") {
             a.paper = self.chart.age;
             ui.set_picture("paper", chart::SHEET as u32, chart::SHEET as u32, &self.chart.paper());
@@ -621,8 +765,8 @@ impl Play {
             }
             ui.fade = 1.0;
         }
-        for (name, x, z) in std::iter::once(("Lightholm", 0.0, 0.0)).chain(SEATS.iter().map(|c| (c.name, c.x as f32, c.z as f32))).filter(|t| self.chart.knows(t.1, t.2)) {
-            let (x, y) = at(x, z);
+        for (name, x, zz) in std::iter::once(("Lightholm", 0.0, 0.0)).chain(SEATS.iter().map(|c| (c.name, c.x as f32, c.z as f32))).filter(|t| self.chart.knows(t.1, t.2)) {
+            let (x, y) = at(x, zz);
             for (r, c) in [(9.6, INK), (7.4, tint(0xffcf4a, 1.0))] {
                 let q = |i: usize| {
                     let (s, k) = (i as f32 * PI / 5.0).sin_cos();
