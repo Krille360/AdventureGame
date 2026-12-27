@@ -235,6 +235,9 @@ Samla de nuvarande inställningskategorierna Effects och Picture under Graphics 
 ## 48. Dynamiskt husbyggande i NPC-städer
 NPC:er ska själva kunna planera och bygga nya hus i befintliga städer och bosättningar, så att dessa kan växa organiskt även utan spelarens medverkan. Byggandet ska utgå från behov, exempelvis befolkningstillväxt och bostadsbrist, samt tillgängliga resurser, arbetskraft och lämplig mark. Nya hus ska integreras med stadens vägar och befintliga byggnader utan överlappning. Byggprojekt ska kunna fortskrida över tid och färdiga hus ska sparas som bestående förändringar i världen. Exakta byggregler och simuleringens detaljnivå fastställs vid implementation.
 
+## 49. Bugg: onormalt hög löphastighet när stamina tar slut
+Vid löpning kan spelaren plötsligt få extremt hög hastighet när stamina tar slut. Undersök även om sprintläget förblir aktivt trots att stamina är noll. Förväntat beteende är att sprint avslutas och att spelaren återgår till normal rörelsehastighet utan plötslig acceleration. Felsök övergången mellan sprint och normal rörelse, hastighetsmodifierare och staminaåterhämtning. Testa med sprintknappen fortsatt nedtryckt och vid upprepade övergångar mellan sprint och normal rörelse. Grundorsaken är ännu inte fastställd.
+
 ---
 
 ## Slutlig vision
