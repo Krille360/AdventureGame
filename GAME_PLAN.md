@@ -138,6 +138,30 @@ Karaktärssystemet ska utökas för samtliga spelbara folk och NPC-karaktärer, 
 ## 28. Omarbetning av dvärgarnas huvudstad
 Dvärgarnas huvudstad och startområde ska ses över. De befintliga lågupplösta byggnadsmodellerna ska ersättas med nya, mer detaljerade modeller skapade i Blender, med en sammanhängande arkitektonisk identitet anpassad för dvärgar. Hela huvudstadens byggnadsbestånd ska inventeras och jämföras med övriga städer, så att saknade butiker, verksamheter och relevanta byggnadstyper kan läggas till. Staden ska även uppfylla spelplanens tidigare krav på funktionella byggnader, tillgängliga interiörer, NPC-arbete och ekonomi. Exakt arkitektur och modellista fastställs efter genomgång av den befintliga staden.
 
+## 29. Ljudbugg vid återgång till huvudmenyn
+När spelaren befinner sig nära en spelande musiker och byter karaktär, loggar ut eller på annat sätt återgår till huvudmenyn fortsätter musik från spelvärlden att spelas över titelmusiken. Allt världsbundet ljud ska avslutas vid övergången så att endast huvudmenyns avsedda ljud hörs.
+
+## 30. Vapenanimationer, fästen och förstapersonsvy
+Bågskyttarnas onaturliga armställning när de går med en oanvänd båge ska korrigeras. Utrustade vapen som inte används i strid ska kunna bäras på ryggen eller vid höften beroende på föremålstyp, exempelvis bågar och stora hammare på ryggen och knivar vid höften. En stor hammare ska kunna bäras tillsammans med en sköld utan visuella konflikter. Sköldar, koger och bågskyttarnas höftknivar ska ha trovärdiga synliga remmar, hölster eller andra fästen så att de inte ser ut att sväva.
+Hammare och trollstavar skymmer i nuläget sikten i förstaperson. Grepp, position och animationer ska justeras så att sikten förblir fri och utrustningen bärs naturligt. En trollstav kan exempelvis hållas mer upprätt, som en gåstav.
+
+## 31. Primary- och Secondary-utrustning
+Vänster musknapp ska vara kopplad till utrustad Primary och höger musknapp till utrustad Secondary. Alla vapen som karaktären bär ska finnas i inventoryt, där spelaren kan välja vilka som utrustas i respektive plats och tydligt se aktuell utrustning. Visuell placering och animation ska följa vald utrustning och om den används aktivt. Exakta regler för exempelvis tvåhandsvapen återstår att specificera.
+
+## 32. Klasspecifik vapendesign
+Blacksmith och Heavy Knight använder i nuläget visuellt identiska stora hammare. Utrustningen ska ses över för att ge klasserna tydligare identitet. Blacksmith kan få en mindre, mer yrkesanpassad hammare; hammaren kan även övervägas för Alchemist. Heavy Knight kan i stället få ett längre och grövre svärd än Swordsman. Den slutliga vapenfördelningen och modellerna är öppna designfrågor.
+
+## 33. Renderingsoptimering och synlighetsavstånd
+Trädens lövverk ska använda lämplig detaljnivå (LOD) och undvika onödigt detaljerad rendering utanför kamerans synfält. En marginal utanför bild och snabba, stabila detaljövergångar ska förhindra synliga förändringar när spelaren vrider kameran.
+Servern ska fortsatt äga och simulera NPC:er och monster. Klientens synlighetsavstånd och serverns distribution av relevanta entiteter ska samordnas så att entiteter finns tillgängliga innan spelaren kan se dem, utan synlig pop-in framför spelaren. Exakta avstånd, marginaler och prestandabudgetar ska fastställas genom tester.
+
+## 34. Handlarspecifika butikssortiment
+Butiker och försäljare ska endast erbjuda varor som hör till deras verksamhet. En frukthandlare ska exempelvis sälja frukt, medan andra specialiserade handlare inte automatiskt ska erbjuda samma varor. Nuvarande fel där orelaterade varor kan köpas hos fel försäljare ska åtgärdas. Sortimentet ska på sikt samverka med den lokala ekonomin, faktiska lager och produktionskedjor enligt avsnitt 4–6.
+
+## 35. Dynamisk NPC-befolkning och äventyrare
+Antalet äventyrar-NPC:er ska initialt utökas från de få fasta karaktärerna (i nuläget tre på samma plats) och på sikt ersättas av ett dynamiskt system. Som en vidareutveckling av avsnitt 2, 9 och 11 ska NPC:er kunna bilda familjer, skaffa bostäder och få barn. Barn ska inte visas som karaktärer i spelvärlden, men ska kunna växa upp över simulerad tid och tillkomma som nya vuxna NPC:er. Befolkningstillväxt ska kunna skapa behov av nya bostäder som NPC:erna bygger.
+Vissa nya vuxna NPC:er ska kunna bli äventyrare med individuella namn, klass, medfödda abilities och förmågor enligt samma grundprinciper som för spelarkaraktärer. De ska kunna ge sig ut i världen som självständiga äventyrare. NPC:ernas folk, ursprung och uppväxt ska vara förenliga med platsens befolkning och lore, exempelvis alver som växer upp i alvernas samhällen, inte slumpmässigt blandade folk på olämpliga platser. Servern ska ansvara för simuleringen. Exakta tillväxttakter, klassval och populationsregler beslutas senare.
+
 ---
 
 ## Slutlig vision
