@@ -10,6 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::mpsc::{sync_channel, Receiver};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 type Queue = Arc<(Mutex<Vec<(u8, Look)>>, Condvar)>;
@@ -21,6 +22,142 @@ pub struct Studio {
     done: RefCell<Vec<(Rc<Cast>, f32, u8)>>,
     asked: RefCell<Vec<(u8, Look)>>,
     time: Cell<f32>,
+    mirror: std::cell::OnceCell<Mirror>,
+}
+/// Whoever stands before the mirror and changes their mind all the time. Somebody of their own works for them alone, on
+/// nothing but the last thing they wished for: first quickly, so that there is something to see at once, and then properly.
+struct Mirror {
+    wish: Arc<Wish>,
+    seen: Receiver<Glimpse>,
+    /// What has been asked for and has not come yet.
+    awaited: Cell<Option<(u8, Look)>>,
+    /// What came last, which the next one may have the face or all but the face in common with.
+    last: RefCell<Option<Rc<Cast>>>,
+    came: Cell<f32>,
+    /// Whether that was made for any of the wishes there have been since everything had come.
+    recent: Cell<bool>,
+}
+#[derive(Default)]
+struct Wish {
+    /// Goes up with each wish, so that whoever works can see that theirs has grown old.
+    count: AtomicU64,
+    what: Mutex<Option<(u8, Look)>>,
+    bell: Condvar,
+}
+struct Glimpse {
+    asked: Look,
+    care: u8,
+    /// None when only the face is another than the last time, and then nothing else.
+    draft: Option<Box<Draft>>,
+    pixels: Option<Vec<u8>>,
+}
+/// How long the mirror remembers what stood before it when nobody wishes for anything, in seconds. It is a lot to remember.
+const REMEMBER: u64 = 20;
+impl Mirror {
+    fn new() -> Mirror {
+        let wish: Arc<Wish> = Default::default();
+        let (show, seen) = sync_channel(1);
+        let w = wish.clone();
+        aside(move || Mirror::work(&w, |g| show.send(g).is_ok()));
+        Mirror { wish, seen, awaited: Cell::new(None), last: Default::default(), came: Cell::new(0.0), recent: Cell::new(false) }
+    }
+    fn ask(&self, care: u8, l: &Look) {
+        if self.awaited.get() == Some((care, *l)) {
+            return;
+        }
+        if self.awaited.replace(Some((care, *l))).is_none() {
+            self.recent.set(false);
+        }
+        {
+            // both at once: whoever takes a wish has to know which one it was
+            let mut what = self.wish.what.lock().unwrap();
+            *what = Some((care, *l));
+            self.wish.count.fetch_add(1, Ordering::SeqCst);
+        }
+        self.wish.bell.notify_one();
+    }
+    fn work(wish: &Arc<Wish>, show: impl Fn(Glimpse) -> bool) {
+        let hands = hands();
+        let mut kept: Option<Kept> = None;
+        // what was shown last: how finely, whether in a hurry, the figure and the face
+        let mut last: Option<(u8, bool, Look, crate::actors::face::Paint)> = None;
+        loop {
+            let mut what = wish.what.lock().unwrap();
+            let (care, asked) = loop {
+                if let Some(w) = what.take() {
+                    break w;
+                }
+                let (q, late) = wish.bell.wait_timeout(what, std::time::Duration::from_secs(REMEMBER)).unwrap();
+                what = q;
+                if late.timed_out() && what.is_none() {
+                    (kept, last) = (None, None);
+                    if Arc::strong_count(wish) == 1 {
+                        return;
+                    }
+                }
+            };
+            let mine = wish.count.load(Ordering::SeqCst);
+            drop(what);
+            let old = || wish.count.load(Ordering::SeqCst) != mine;
+            let (fine, px) = PORTRAITS[care as usize];
+            let (whole, paint) = (asked.whole(), asked.whole().paint());
+            let face = |last: &Option<(u8, bool, Look, crate::actors::face::Paint)>| (!last.as_ref().is_some_and(|l| l.0 == care && l.3 == paint)).then(|| crate::actors::face::pixels(&paint, px, hands));
+            if last.as_ref().is_some_and(|l| (l.0, l.1) == (care, false) && l.2 == whole.flesh()) {
+                if !show(Glimpse { asked, care, draft: None, pixels: face(&last) }) {
+                    return;
+                }
+                last = Some((care, false, whole.flesh(), paint));
+                continue;
+            }
+            // whatever has only got another colour or other hair is made properly at once
+            for hurry in if kept.as_ref().is_some_and(|k| k.is_enough_for(&whole, fine)) { &[false][..] } else { &[true, false] } {
+                let never = || false;
+                let how = Making { hands, hurry: *hurry, kept: kept.as_ref(), stop: if *hurry { &never } else { &old } };
+                let Some((draft, pieces)) = Draft::make(asked, fine, &how) else { break };
+                let pixels = face(&last);
+                if !show(Glimpse { asked, care, draft: Some(Box::new(draft)), pixels }) {
+                    return;
+                }
+                last = Some((care, *hurry, whole.flesh(), paint));
+                if !hurry {
+                    kept = Some(pieces);
+                } else if old() {
+                    break;
+                }
+            }
+        }
+    }
+    /// Takes in what has come. Gives it when it is worth keeping.
+    fn look(&self, time: f32) -> Option<(Rc<Cast>, u8)> {
+        let Ok(g) = self.seen.try_recv() else {
+            // by now it has forgotten too
+            if self.awaited.get().is_none() && time - self.came.get() > REMEMBER as f32 * 1.5 {
+                self.last.take();
+            }
+            return None;
+        };
+        self.came.set(time);
+        self.recent.set(true);
+        let last = self.last.take();
+        let face = match (&g.pixels, &last) {
+            (Some(px), _) => Rc::new(crate::actors::face::upload(px, PORTRAITS[g.care as usize].1)),
+            (None, Some(l)) => l.face.clone(),
+            (None, None) => return None,
+        };
+        let c = Rc::new(match (g.draft, last) {
+            (Some(d), _) => d.upload_with(face),
+            (None, Some(l)) => l.repainted(g.asked, face),
+            (None, None) => return None,
+        });
+        *self.last.borrow_mut() = Some(c.clone());
+        if c.hurried {
+            return None;
+        }
+        if self.awaited.get() == Some((g.care, g.asked)) {
+            self.awaited.set(None);
+        }
+        Some((c, g.care))
+    }
 }
 // Mesh step and width of each expression in the atlas. Keep the two
 // crowd budgets independent of the hero to bound residency in a city.
@@ -33,7 +170,7 @@ impl Studio {
     }
 
     pub fn current(&self, cast: &Cast) -> bool {
-        gl::is_blind() || cast.face.w == 3 * PORTRAITS[self.hero.get() as usize].1 as u32
+        gl::is_blind() || !cast.hurried && cast.face.w == 3 * PORTRAITS[self.hero.get() as usize].1 as u32
     }
 
     fn new() -> Studio {
@@ -52,13 +189,13 @@ impl Studio {
                 let (k, l) = q.remove(i);
                 drop(q);
                 let d = Draft::new(l, PORTRAITS[k as usize].0);
-                let pixels = d.paint(PORTRAITS[k as usize].1);
+                let pixels = crate::actors::face::pixels(&d.look.paint(), PORTRAITS[k as usize].1, 1);
                 if give.send((k, d, pixels)).is_err() {
                     return;
                 }
             });
         }
-        Studio { hero: Cell::new(2), queue, made, done: Default::default(), asked: Default::default(), time: Cell::new(0.0) }
+        Studio { hero: Cell::new(2), queue, made, done: Default::default(), asked: Default::default(), time: Cell::new(0.0), mirror: Default::default() }
     }
     /// `care`: 0 for the crowd, 1 for those one speaks with, 2 for the hero.
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
@@ -82,16 +219,19 @@ impl Studio {
         }
         None
     }
-    /// The figure somebody is trying things on with. While one is being made no other is begun, so that a pulled
-    /// slider does not leave a hundred wishes behind.
+    /// The figure somebody is trying things on with, or the best there is of it so far. Only the last wish counts, so that
+    /// a pulled slider does not leave a hundred of them behind. While it is pulled one sees the last it got to on the way.
     pub fn latest(&self, l: &Look) -> Option<Rc<Cast>> {
-        if self.done.borrow().iter().any(|c| c.0.asked == *l && c.2 == self.hero.get()) || !self.asked.borrow().iter().any(|q| q.0 >= 2) {
+        let care = self.hero.get();
+        if gl::is_blind() || self.done.borrow().iter().any(|c| c.0.asked == *l && c.2 == care) {
             return self.cast(l, 2);
         }
-        None
+        let m = self.mirror.get_or_init(Mirror::new);
+        m.ask(care, l);
+        m.last.borrow().as_ref().filter(|_| m.recent.get()).cloned()
     }
     pub fn waiting(&self) -> usize {
-        self.asked.borrow().len()
+        self.asked.borrow().len() + self.mirror.get().is_some_and(|m| m.awaited.get().is_some()) as usize
     }
     /// Takes in one finished figure and forgets those nobody has looked at for long.
     pub fn update(&self, dt: f32) {
@@ -104,6 +244,15 @@ impl Studio {
             cache.push((c, self.time.get(), k));
         }
         let mut d = self.done.borrow_mut();
+        if let Some((c, k)) = self.mirror.get().and_then(|m| m.look(self.time.get())) {
+            d.retain(|prev| prev.0.asked != c.asked);
+            d.push((c, self.time.get(), k));
+            // a hero is large. Of those that were only tried on the last few are kept, in case somebody changes their mind
+            let mut few = 4;
+            let keep: Vec<bool> = d.iter().rev().map(|c| c.2 < 2 || Rc::strong_count(&c.0) > 1 || { few -= 1; few >= 0 }).collect();
+            let mut keep = keep.into_iter().rev();
+            d.retain(|_| keep.next().unwrap());
+        }
         if d.len() > 36 {
             let t = self.time.get();
             if let Some(i) = (0..d.len()).filter(|i| Rc::strong_count(&d[*i].0) == 1 && (d[*i].2 >= 2 || t - d[*i].1 > 12.0)).min_by(|a, b| d[*a].1.total_cmp(&d[*b].1)) {

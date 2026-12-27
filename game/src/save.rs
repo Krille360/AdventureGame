@@ -426,6 +426,7 @@ pub fn look_text(l: &Look) -> String {
     o += &format!("bust {} {} {} {}\n", b.bust_width, b.projection, b.spacing, b.drape);
     o += &format!("shape {} {} {} {} {} {} {} {}\n", b.chin, b.point, b.width, b.head, b.gap, b.eye_y, b.mouth_y, b.wide);
     o += &format!("face {} {} {} {} {} {}\n", l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall);
+    o += &format!("features {} {}\n", b.nose_y, l.fringe);
     let e = &l.extra;
     o += &format!("extra {} {} {} {} {}\n", e.kin, e.horns, e.crown as u8, e.helm as u8, e.beard);
     o += &format!("marks {} {} {} {} {} {} {} {} {}\n", e.glasses as u8, e.scar as u8, e.makeup as u8, e.full as u8, e.wings, c(e.fur), c(e.horn), c(e.mark), e.shaved as u8);
@@ -446,6 +447,8 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             l.build = Build { female: at(0, 1.0) == 1.0, race, bust: part(2), muscle: part(3), hips: part(4), seat: part(5), jaw: part(6), cheeks: part(7), nose: part(8), ears: part(9), ..l.build };
         }
         "face" => (l.lips, l.eyes, l.tilt, l.brows, l.mouth, l.tall) = (part(0), part(1), part(2), part(3), part(4), part(5)),
+        // younger than the others: whoever was made before them looks as they did
+        "features" => (l.build.nose_y, l.fringe) = (part(0), part(1)),
         "extra" => l.extra = Extra { kin: at(0, 0.0).clamp(0.0, 6.0) as u8, horns: at(1, 0.0).clamp(0.0, 2.0), crown: at(2, 0.0) > 0.0, helm: at(3, 0.0) > 0.0, beard: at(4, 0.0).clamp(0.0, 10.0) as u8, ..l.extra },
         "bust" => {
             let b = &mut l.build;
@@ -544,6 +547,18 @@ mod tests {
         // when there was only one kind it was there or it was not
         let old = |n: &str| Save::parse(&format!("eldoria 11\nextra 0 0 0 0 {n}")).look.extra.beard;
         assert_eq!((old("0"), old("1"), old("99"), old("-3")), (0, 1, 10, 0));
+    }
+    #[test]
+    fn the_server_keeps_everything_there_is_to_a_look() {
+        let mut s = Save::fresh("Mira", "mage", "elf");
+        (s.look.build.nose_y, s.look.fringe, s.look.lips) = (0.2, 0.9, 0.7);
+        // the server reads it by itself, and drops every line it does not know the name of
+        let back = Save::parse(&lore::Hero::read(&s.text()).unwrap().text());
+        assert_eq!(look_text(&back.look), look_text(&s.look));
+        assert_eq!((back.look.build.nose_y, back.look.fringe), (0.2, 0.9));
+        // whoever was made before there was a choice looks as they did
+        let old = Save::parse("eldoria 11\nface 0.4 0.5 0.5 0.5 0.5 0.5");
+        assert_eq!((old.look.build.nose_y, old.look.fringe), (0.5, 0.5));
     }
     #[test]
     fn legacy_dress_has_neutral_shape_and_keeps_its_piece_ids() {

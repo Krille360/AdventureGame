@@ -34,7 +34,7 @@ pub struct Hero {
     pub t: BTreeMap<String, String>,
 }
 /// The lines a figure is written in.
-const LOOK: [&str; 10] = ["body", "bust", "shape", "face", "extra", "marks", "dress", "tailoring", "wear", "colours"];
+const LOOK: [&str; 11] = ["body", "bust", "shape", "face", "features", "extra", "marks", "dress", "tailoring", "wear", "colours"];
 /// More names than this no hero has ever had.
 const MOST: usize = 40_000;
 

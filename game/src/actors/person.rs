@@ -11,6 +11,7 @@ use super::rig::*;
 use crate::world::map::Beside;
 use ink::render::*;
 use ink::*;
+use std::rc::Rc;
 
 /// Everything needed to make someone.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -20,6 +21,8 @@ pub struct Look {
     pub hair: Rgb,
     pub iris: Rgb,
     pub style: Style,
+    /// How far down over the forehead the hair hangs: 0 high up, 0.5 the way it is cut, 1 over the brows and the eyelids.
+    pub fringe: f32,
     pub outfit: Outfit,
     pub main: Rgb,
     pub second: Rgb,
@@ -111,6 +114,7 @@ impl Default for Look {
             hair: hex(0x7a4a2c),
             iris: hex(0x3f7fc0),
             style: Style::Long,
+            fringe: 0.5,
             outfit: Outfit::Traveller,
             main: hex(0x2f4f86),
             second: hex(0x7c4a34),
@@ -128,7 +132,7 @@ impl Default for Look {
 }
 impl Look {
     /// Someone with the whole head of an animal has fur all over.
-    fn whole(mut self) -> Look {
+    pub fn whole(mut self) -> Look {
         self.build.stature = self.effective_height() - 0.5;
         if self.build.race == Race::Dwarf {
             self.build.wide = 0.48 + 0.52 * self.build.wide;
@@ -192,13 +196,15 @@ pub struct Cast {
     pub tail_root: Vec3,
     pub body: Body,
     pub rig: Rig,
-    pub mesh: gl::Mesh,
-    medium: Option<gl::Mesh>,
+    pub mesh: Rc<gl::Mesh>,
+    medium: Option<Rc<gl::Mesh>>,
     /// The same figure with far fewer corners, for a distance.
-    pub low: gl::Mesh,
-    pub face: gl::Texture,
+    pub low: Rc<gl::Mesh>,
+    pub face: Rc<gl::Texture>,
+    /// Made in a hurry, and only shown until there is a better one.
+    pub hurried: bool,
     /// Horns, ears, tails and hats, each on its bone.
-    pub worn: Vec<(usize, gl::Mesh)>,
+    pub worn: Rc<Vec<(usize, gl::Mesh)>>,
     strands: Vec<Vec<Vec3>>,
     /// The loose clothes as they were cut. Everybody who looks like this gets their own of the same kind.
     drapes: Vec<Drape>,
@@ -208,6 +214,7 @@ pub struct Draft {
     pub look: Look,
     /// The look somebody asked for, before it was made whole: the one to find this figure by.
     pub asked: Look,
+    hurry: bool,
     model: Model,
     medium: Option<Model>,
     low: Model,
@@ -215,15 +222,102 @@ pub struct Draft {
     /// The loose clothes as they were cut. Everybody who looks like this gets their own of the same kind.
     drapes: Vec<Drape>,
 }
+/// Somebody who has been made, and what they were carved into: the next one takes over whatever has stayed the same.
+pub struct Kept {
+    look: Look,
+    fine: f32,
+    pieces: Pieces,
+}
+/// How to go about making a figure.
+pub struct Making<'a> {
+    /// How many work at it at once.
+    pub hands: usize,
+    /// Only to have something to show until there is a better one.
+    pub hurry: bool,
+    pub kept: Option<&'a Kept>,
+    /// Whether nobody wants it any longer.
+    pub stop: &'a (dyn Fn() -> bool + Sync),
+}
+impl Making<'_> {
+    pub fn alone() -> Self {
+        Making { hands: 1, hurry: false, kept: None, stop: &|| false }
+    }
+}
+impl Look {
+    /// The same figure as far as the shape of body and clothes goes: whatever only gives them their colours, is painted on
+    /// the face or grows on the head is left out.
+    fn carved(mut self) -> Look {
+        let (none, d) = (hex(0), Look::default());
+        (self.skin, self.hair, self.iris, self.main, self.second) = (none, none, none, none, none);
+        (self.style, self.fringe, self.extra.beard, self.extra.shaved) = (d.style, d.fringe, 0, false);
+        (self.extra.fur, self.extra.horn, self.extra.mark) = (none, none, none);
+        (self.wear.accent, self.wear.leg, self.wear.shoe) = (none, none, none);
+        (self.wear.cape, self.wear.scarf) = (self.wear.cape.map(|_| none), self.wear.scarf.map(|_| none));
+        self.flesh()
+    }
+    /// The same figure but for what is painted on the face and nowhere else.
+    pub fn flesh(mut self) -> Look {
+        let d = Look::default();
+        self.iris = hex(0);
+        (self.lips, self.eyes, self.tilt, self.brows, self.mouth) = (d.lips, d.eyes, d.tilt, d.brows, d.mouth);
+        (self.extra.scar, self.extra.makeup) = (false, false);
+        self
+    }
+    /// With the face everybody has.
+    fn faceless(mut self) -> Look {
+        let (b, d) = (&mut self.build, Build::default());
+        (b.jaw, b.cheeks, b.nose, b.nose_y, b.ears) = (d.jaw, d.cheeks, d.nose, d.nose_y, d.ears);
+        (b.chin, b.point, b.width, b.gap, b.eye_y, b.mouth_y) = (d.chin, d.point, d.width, d.gap, d.eye_y, d.mouth_y);
+        self
+    }
+    pub fn paint(&self) -> Paint {
+        let l = self;
+        let body = Body::new(l.build);
+        Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 13.0 - (l.build.chin - 0.5) * 5.6, nose_y: (l.build.nose_and_mouth().0 - Build { nose_y: 0.5, ..l.build }.nose_and_mouth().0) * 1000.0, muzzle: l.build.muzzle, beard: l.bearded() }
+    }
+}
+impl Kept {
+    #[cfg(test)]
+    fn taken_over(&self, from: &Kept) -> usize {
+        self.pieces.shared(&from.pieces)
+    }
+    /// Whether somebody can be made from this without carving anything.
+    pub fn is_enough_for(&self, whole: &Look, fine: f32) -> bool {
+        self.fine == fine && self.look.carved() == whole.carved()
+    }
+}
 impl Draft {
     pub fn new(look: Look, fine: f32) -> Draft {
+        Draft::make(look, fine, &Making::alone()).unwrap().0
+    }
+    /// Makes somebody, unless they are no longer wanted before they are done.
+    pub fn make(look: Look, fine: f32, how: &Making) -> Option<(Draft, Kept)> {
         let asked = look;
         let look = look.whole();
         let time = std::time::Instant::now();
         let body = Body::new(look.build);
         let skin = Skin { fur: look.extra.kin > 0 && look.extra.full && !look.extra.shaved, colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42), beard: (look.bearded(), look.skin.mix(look.hair.mix(hex(0x2a1a28), 0.45), 0.80)) };
         let d = garments(&body, &look);
-        let mut model = sculpt(&body, &skin, &d, fine);
+        let old = how.kept.filter(|k| k.fine == fine).map(|k| {
+            let was = Body::new(k.look.build);
+            let wear = garments(&was, &k.look);
+            (k, was, wear)
+        });
+        let before = old.as_ref().map(|(k, was, wear)| {
+            let (then, now) = (k.look.carved(), look.carved());
+            let naked = |l: Look| Look { build: l.build, ..Look::default() };
+            Before {
+                body: was, wear, pieces: &k.pieces,
+                built: then.build == now.build,
+                but_face: naked(then).faceless() == naked(now).faceless(),
+                dressed: Look { build: now.build, ..then } == now && wear.len() == d.len(),
+            }
+        });
+        let pieces = carved(&body, &d, &Carving { fine, hurry: how.hurry, hands: how.hands, before, stop: how.stop });
+        if (how.stop)() {
+            return None;
+        }
+        let mut model = sculpt(&body, &skin, &d, &pieces, how.hands);
         super::finery::sew(&mut model, &body, &look, fine);
         // under a skirt the legs are a finger slimmer than they look, so that no step brings skin through the cloth
         let hip = body.at.hip.y;
@@ -242,7 +336,7 @@ impl Draft {
         if std::env::var("COUNT").is_ok() {
             eprintln!("without hair {} after {:?}", model.idx.len() / 3, time.elapsed());
         }
-        let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine, look.extra.horns, look.extra.kin);
+        let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine, look.extra.horns, look.extra.kin, look.fringe);
         if look.bearded() > 0 {
             hair::beard(&mut model, &body, look.bearded(), look.hair, look.seed, fine);
         }
@@ -251,38 +345,53 @@ impl Draft {
         }
         // Preserve the full sculpt at portrait distances. Only the densest
         // casts justify an extra buffer for normal third-person distances.
-        let medium = (model.idx.len() > 3 * 170_000).then(|| model.thin(0.0075));
-        let low = model.thin(0.027);
+        let half = || (!how.hurry && model.idx.len() > 3 * 170_000).then(|| model.thin(0.0075));
+        let (medium, low) = if how.hands == 1 { (half(), model.thin(0.027)) } else {
+            std::thread::scope(|t| {
+                let m = t.spawn(|| {
+                    ink::platform::give_way();
+                    half()
+                });
+                let low = model.thin(0.027);
+                (m.join().unwrap(), low)
+            })
+        };
         if std::env::var("COUNT").is_ok() {
             eprintln!("all after {:?}, {} triangles from afar", time.elapsed(), low.idx.len() / 3);
         }
-        Draft { look, asked, model, medium, low, strands: chains.points, drapes }
-    }
-    pub fn paint(&self, face_px: usize) -> Vec<u8> {
-        let l = &self.look;
-        let body = Body::new(l.build);
-        let paint = Paint { female: l.build.female, race: l.build.race, skin: l.skin, iris: l.iris, brow: l.hair, lips: l.lips, eyes: l.eyes, tilt: l.tilt, brows: l.brows, mouth: l.mouth, scar: l.extra.scar, makeup: l.extra.makeup, mark: l.extra.mark, gap: (l.build.gap - 0.5) * 6.0 + (body.girth() - 1.0) * 30.0, eye_y: (l.build.eye_y - 0.5) * 8.0, mouth_y: (l.build.mouth_y - 0.5) * 13.0 - (l.build.chin - 0.5) * 5.6, muzzle: l.build.muzzle, beard: l.bearded() };
-        face::pixels(&paint, face_px)
+        Some((Draft { look, asked, hurry: how.hurry, model, medium, low, strands: chains.points, drapes }, Kept { look, fine, pieces }))
     }
     pub fn finish(self, face_px: usize) -> Cast {
-        let pixels = self.paint(face_px);
+        let pixels = face::pixels(&self.look.paint(), face_px, 1);
         self.upload(&pixels, face_px)
     }
     /// Somebody who can move and is never seen: bones without a body.
     pub fn bare(look: Look) -> Cast {
         let nothing = || Model { verts: Vec::new(), idx: Vec::new() };
         let whole = look.whole();
-        let mut c = Draft { look: whole, asked: look, model: nothing(), medium: None, low: nothing(), strands: Vec::new(), drapes: Vec::new() }.upload(&[], 0);
-        c.worn.clear();
+        let mut c = Draft { look: whole, asked: look, hurry: false, model: nothing(), medium: None, low: nothing(), strands: Vec::new(), drapes: Vec::new() }.upload(&[], 0);
+        c.worn = Rc::default();
         c
     }
     pub fn upload(self, pixels: &[u8], face_px: usize) -> Cast {
+        self.upload_with(Rc::new(face::upload(pixels, face_px)))
+    }
+    /// With a face that somebody else has as well.
+    pub fn upload_with(self, face: Rc<gl::Texture>) -> Cast {
         let body = Body::new(self.look.build);
         let rig = Rig::new(body.at);
         let l = &self.look;
         let y = body.at.hip.y + 0.075;
         let belt = v3(body.ring(y, PI * 0.5, 0.012).x, 1.0, body.ring(y, 0.0, 0.014).z.max(-body.ring(y, PI, 0.014).z));
-        Cast { belt, tail_root: super::extras::tail_root(&body), worn: super::extras::worn(&body, l), mesh: self.model.upload(), medium: self.medium.map(|m| m.upload()), low: self.low.upload(), face: face::upload(pixels, face_px), body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
+        Cast { belt, tail_root: super::extras::tail_root(&body), worn: Rc::new(super::extras::worn(&body, l)), mesh: Rc::new(self.model.upload()), medium: self.medium.map(|m| Rc::new(m.upload())), low: Rc::new(self.low.upload()), face, hurried: self.hurry, body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
+    }
+}
+impl Cast {
+    /// The same figure with something else painted on the face.
+    pub fn repainted(&self, asked: Look, face: Rc<gl::Texture>) -> Cast {
+        let look = asked.whole();
+        let body = Body::new(look.build);
+        Cast { look, asked, belt: self.belt, tail_root: self.tail_root, rig: Rig::new(body.at), body, mesh: self.mesh.clone(), medium: self.medium.clone(), low: self.low.clone(), face, hurried: self.hurried, worn: self.worn.clone(), strands: self.strands.clone(), drapes: self.drapes.iter().map(|d| d.twin()).collect() }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -819,7 +928,7 @@ impl Person {
             &self.cast.mesh
         };
         s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
-        for (b, mesh) in &self.cast.worn {
+        for (b, mesh) in self.cast.worn.iter() {
             let mut m = self.m[*b];
             if *b == HIPS && (self.cast.look.extra.tail() || self.cast.look.build.race == Race::Demon) {
                 // tails swing
@@ -913,6 +1022,51 @@ mod tests {
         }
     }
 
+    #[test]
+    fn whoever_takes_over_from_another_is_the_same_as_one_made_from_nothing() {
+        use Outfit::*;
+        let mut r = Rng::new(5);
+        let looks = [(Knight, true, Race::Human), (Mage, false, Race::Elf), (Ranger, true, Race::Beast), (Gown, true, Race::Demon), (Traveller, false, Race::Dwarf)];
+        for (i, (outfit, female, race)) in looks.into_iter().enumerate() {
+            let mut l = Look { outfit, build: Build { female, race, ..Default::default() }, extra: Extra { kin: (race == Race::Beast) as u8, horns: (race == Race::Demon) as u8 as f32, ..Default::default() }, ..Default::default() };
+            let fine = 3.2;
+            let mut kept = Draft::make(l, fine, &Making::alone()).unwrap().1;
+            let mut reused = 0;
+            for step in 0..8 {
+                match (step + i) % 8 {
+                    0 => (l.skin, l.hair, l.main, l.second) = (hex(0x8a5a3a), hex(0x202020), hex(0x336633), hex(0x993311)),
+                    1 => (l.build.nose_y, l.build.jaw, l.build.chin) = (r.f(), r.f(), r.f()),
+                    2 => (l.style, l.fringe) = (Style::Short, 0.2),
+                    3 => (l.build.ears, l.build.width, l.build.cheeks) = (r.f(), r.f(), r.f()),
+                    4 => (l.wear.own, l.wear.chosen, l.wear.top, l.wear.bottom, l.wear.shoes) = (2, true, 3 + i as u8, 2, 1),
+                    5 => (l.build.bust, l.build.muscle) = (r.f(), r.f()),
+                    6 => (l.wear.accent, l.wear.leg, l.wear.shoe, l.iris, l.lips) = (hex(0x123456), hex(0x654321), hex(0xabcdef), hex(0x55aa55), 0.9),
+                    _ => (l.build.head, l.tall, l.extra.beard) = (r.f(), r.f(), 7),
+                }
+                let how = |kept| Making { hands: 3, hurry: false, kept, stop: &|| false };
+                let ((new, _), (over, next)) = (Draft::make(l, fine, &Making::alone()).unwrap(), Draft::make(l, fine, &how(Some(&kept))).unwrap());
+                for (a, b) in [(&new.model, &over.model), (&new.low, &over.low)] {
+                    assert!(a.idx == b.idx, "{outfit:?} after {step}: {} and {} corners", a.verts.len(), b.verts.len());
+                    let far = a.verts.iter().zip(&b.verts).map(|(a, b)| (a.v.pos - b.v.pos).len()).fold(0.0, f32::max);
+                    // a hundredth of a millimetre here or there is as close as anybody can come
+                    assert!(far < 1e-5, "{outfit:?} after {step}: {far} m");
+                    let off = |a: &ink::mesh::SkinVert, b: &ink::mesh::SkinVert| (0..4).map(|i| (a.v.normal[i] as i32 - b.v.normal[i] as i32).abs().max((a.v.colour[i] as i32 - b.v.colour[i] as i32).abs())).max().unwrap();
+                    let worst = a.verts.iter().zip(&b.verts).map(|(a, b)| off(a, b)).max().unwrap();
+                    assert!(worst <= 2, "{outfit:?} after {step}: colours or light are {worst} off");
+                }
+                reused += next.taken_over(&kept);
+                kept = next;
+            }
+            assert!(reused > 60, "{outfit:?}: only {reused} pieces were taken over");
+        }
+    }
+    #[test]
+    fn what_nobody_wants_is_given_up_at_once() {
+        let l = Look { outfit: Outfit::Knight, ..Default::default() };
+        let t = std::time::Instant::now();
+        assert!(Draft::make(l, 0.5, &Making { hands: 2, hurry: false, kept: None, stop: &|| true }).is_none());
+        assert!(t.elapsed().as_secs_f32() < 1.0);
+    }
     #[test]
     fn springs_are_bounded_settle_and_ignore_teleports() {
         for fps in [30., 60., 144.] {

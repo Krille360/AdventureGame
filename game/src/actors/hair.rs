@@ -40,6 +40,10 @@ pub enum Style {
 /// Every style there is. New ones go last, because a saved hero remembers the number.
 pub const STYLES: [Style; 23] = [Style::Long, Style::Bob, Style::Ponytail, Style::Bun, Style::Braid, Style::Short, Style::Swept, Style::Wild, Style::Bald, Style::HalfUp, Style::Crown, Style::Layers, Style::Flow, Style::Hime, Style::Wavy, Style::Side, Style::Twin, Style::LowTwin, Style::Drill, Style::Chignon, Style::Wolf, Style::Spiky, Style::Taper];
 type Named = &'static [(Style, &'static str)];
+/// Whether there is hair over the forehead, which can be longer or shorter. All of them but two have it.
+pub fn has_fringe(s: Style) -> bool {
+    !matches!(s, Style::Bald | Style::Swept)
+}
 /// What women and men can choose between.
 pub const WOMEN: Named = &[
     (Style::Long, "Long"), (Style::HalfUp, "Half-up with side braids"), (Style::Crown, "Crown braid"), (Style::Layers, "Long layers"), (Style::Flow, "Flowing, very long"), (Style::Hime, "Princess cut"), (Style::Wavy, "Wavy"),
@@ -100,6 +104,8 @@ pub struct Hair<'a> {
     front: Option<bool>,
     /// It grows on the chin and not on the scalp.
     beard: bool,
+    /// See `Look::fringe`.
+    low: f32,
     seed: Rng,
     fine: f32,
 }
@@ -402,7 +408,7 @@ impl Hair<'_> {
         }
     }
     /// A layer close to the scalp, so that skin never shows between the locks.
-    fn cap(&mut self, thick: f32, line: impl Fn(f32) -> f32) {
+    fn cap(&mut self, thick: f32, line: impl Fn(f32) -> f32 + Sync) {
         self.part = (self.part + 29) & 127;
         let socket = self.socket;
         let f = |q: Vec3| {
@@ -437,7 +443,8 @@ impl Hair<'_> {
     }
     /// Hair over the forehead. `len` 0.10 ends at the brows and 0.12 over the eyelids; `sweep` combs it to one side.
     fn fringe(&mut self, n: usize, len: f32, sweep: f32, width: f32) {
-        let hem = 0.004 - (len - 0.104) * 1.1;
+        // cut shorter or longer than that, to where whoever wears it wants it
+        let hem = 0.004 - (len - 0.104) * 1.1 + if self.low < 0.5 { (0.5 - self.low) * 0.080 } else { (0.5 - self.low) * 0.024 };
         // two layers: a dense one underneath, and larger pointed locks on top
         for layer in 0..if self.fine < 2.0 { 2 } else { 1 } {
             let n = if layer == 0 { n + 3 } else { n - 3 };
@@ -490,7 +497,7 @@ impl Hair<'_> {
     }
 }
 
-pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine: f32, horn: f32, kin: u8) -> Chains {
+pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine: f32, horn: f32, kin: u8, fringe: f32) -> Chains {
     let mut chains = Chains::default();
     let at = |q: Vec3| b.skull + q * b.big;
     let string = |a: Vec3, z: Vec3| (0..=LINKS).map(|i| at(a.lerp(z, i as f32 / LINKS as f32))).collect::<Vec<_>>();
@@ -554,7 +561,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
             p += v3(dx*(1.9-t*2.6),0.42+t*0.95,-0.55*(1.-t*1.35)).norm()*(0.0205*horn.powf(0.8)/b.big);
         }
     }
-    let mut h = Hair { horn, kin, roots, socket, ear_up, ear_width, curve, b, m, colour, part: 60, chains, front: None, beard: false, seed: Rng::new(seed), fine };
+    let mut h = Hair { horn, kin, roots, socket, ear_up, ear_width, curve, b, m, colour, part: 60, chains, front: None, beard: false, low: fringe, seed: Rng::new(seed), fine };
     let table = |p: &'static [(f32, f32)]| {
         move |a: f32| {
             let i = p.iter().position(|q| q.0 >= a).unwrap_or(p.len() - 1).max(1);
@@ -1059,7 +1066,7 @@ mod tests {
         for fine in [1., 2.2] {
             for style in [Style::Braid, Style::LowTwin, Style::HalfUp, Style::Crown] {
                 let mut m = Model::default();
-                grow(&mut m, &b, style, hex(0xf3dd94), 17, fine, 0., 0);
+                grow(&mut m, &b, style, hex(0xf3dd94), 17, fine, 0., 0, 0.5);
                 // Connected components by triangle indices, independent of vertex order.
                 let mut parent: Vec<_> = (0..m.verts.len()).collect();
                 let root = |p: &[usize], mut i: usize| {
@@ -1094,12 +1101,39 @@ mod tests {
     }
 
     #[test]
+    fn a_fringe_is_as_long_as_one_wants_it_and_stays_in_front_of_the_face() {
+        for female in [true, false] {
+            let b = Body::new(Build { female, ..Default::default() });
+            for (style, name) in if female { WOMEN } else { MEN } {
+                if !has_fringe(*style) {
+                    continue;
+                }
+                let hem = |fringe: f32| {
+                    let mut m = Model::default();
+                    grow(&mut m, &b, *style, hex(0xf3dd94), 17, 1.6, 0., 0, fringe);
+                    let front = m.verts.iter().map(|v| (v.v.pos - b.skull) / b.big).filter(|p| p.x.abs() < 0.045 && p.z > 0.05);
+                    // above this lies the scalp, where all of it has its roots
+                    front.filter(|p| p.y < 0.030).fold(0.030f32, |hem, p| {
+                        let clear = b.face(b.skull + v3(p.x.abs(), p.y, p.z) * b.big) / b.big;
+                        // the back of a lock may rest on the skin
+                        assert!(clear > -0.001, "{name} at {fringe} is {clear} into the face at {p:?}");
+                        hem.min(p.y)
+                    })
+                };
+                let l = [0.0, 0.25, 0.5, 0.75, 1.0].map(hem);
+                assert!(l.windows(2).all(|w| w[1] < w[0] - 0.004 || w[0] == 0.030), "{name}: {l:?}");
+                // never so long that nothing of the eyes is left
+                assert!(l[4] > -0.035 && l[4] < 0.010 && l[0] > 0.018, "{name}: {l:?}");
+            }
+        }
+    }
+    #[test]
     fn temples_are_pinned_and_forelocks_never_follow_back_guides() {
         for (race, width, fine) in [(Race::Elf, 0., 1.), (Race::Elf, 1., 2.2), (Race::Human, 0.5, 1.6)] {
             let b = Body::new(Build { race, width, ears: 1., ..Default::default() });
             for style in [Style::Long, Style::Flow, Style::Layers, Style::Wavy, Style::Hime] {
                 let mut m = Model::default();
-                let chains = grow(&mut m, &b, style, hex(0xf3dd94), 17, fine, 0., 0);
+                let chains = grow(&mut m, &b, style, hex(0xf3dd94), 17, fine, 0., 0, 0.5);
                 assert_eq!(chains.points.len(), 5);
                 let mut tips = [0; 2];
                 for v in m.verts {

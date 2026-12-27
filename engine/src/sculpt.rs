@@ -73,7 +73,12 @@ pub fn gradient(f: &impl Fn(Vec3) -> f32, p: Vec3, e: f32) -> Vec3 {
 }
 /// Surface nets: one point per cell the surface passes through, pulled on to the surface itself.
 /// Blocks far from the surface are skipped, so a whole figure takes a few hundredths of a second.
-pub fn carve(f: impl Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> Shape {
+pub fn carve(f: impl Fn(Vec3) -> f32 + Sync, lo: Vec3, hi: Vec3, step: f32) -> Shape {
+    carve_with(f, lo, hi, step, 1, &|| false)
+}
+/// The same shape to the last corner, made by several at once. When `stop` says that nobody wants it any longer, what there
+/// is of it is given back, and is not worth keeping.
+pub fn carve_with(f: impl Fn(Vec3) -> f32 + Sync, lo: Vec3, hi: Vec3, step: f32, hands: usize, stop: &(dyn Fn() -> bool + Sync)) -> Shape {
     const B: usize = 4;
     const E: usize = B + 1;
     const NONE: u32 = u32::MAX;
@@ -83,12 +88,14 @@ pub fn carve(f: impl Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> Shape {
     // only blocks near the surface get any room: `slot` says which, by block
     let mut slot = vec![NONE; nx * ny * nz];
     let of = |i: usize, j: usize, k: usize| i + nx * (j + ny * k);
-    let mut val: Vec<[f32; E * E * E]> = Vec::new();
     let mut blocks: Vec<[usize; 3]> = Vec::new();
     let reach = step * B as f32 * 0.5 * 1.7321 * 2.6;
     // large blocks first, so that empty space costs next to nothing
     const S: usize = 4;
     for sk in 0..nz.div_ceil(S) {
+        if stop() {
+            break;
+        }
         for sj in 0..ny.div_ceil(S) {
             for si in 0..nx.div_ceil(S) {
                 let h = (B * S) as f32 * 0.5;
@@ -109,64 +116,109 @@ pub fn carve(f: impl Fn(Vec3) -> f32, lo: Vec3, hi: Vec3, step: f32) -> Shape {
             }
         }
     }
-    for (n, &[bi, bj, bk]) in blocks.iter().enumerate() {
-        // corners shared with a block that is done already are copied from it
-        let old = |a: usize, b: usize, c: usize| if a > bi || b > bj || c > bk { NONE } else { slot[of(bi - a, bj - b, bk - c)] };
-        let done = [old(1, 0, 0), old(0, 1, 0), old(0, 0, 1)].map(|s| if (s as usize) < n { s } else { NONE });
-        let mut v = [0f32; E * E * E];
-        for k in 0..E {
-            for j in 0..E {
-                for i in 0..E {
-                    v[i + E * (j + E * k)] = if i == 0 && done[0] != NONE {
-                        val[done[0] as usize][B + E * (j + E * k)]
-                    } else if j == 0 && done[1] != NONE {
-                        val[done[1] as usize][i + E * (B + E * k)]
-                    } else if k == 0 && done[2] != NONE {
-                        val[done[2] as usize][i + E * (j + E * B)]
-                    } else {
-                        f(at(bi * B + i, bj * B + j, bk * B + k))
-                    };
+    // Everybody takes a stretch of the blocks. Those that lie next to each other mostly do so in the list too.
+    let hands = hands.min(blocks.len() / 200).max(1);
+    let each = blocks.len().div_ceil(hands).max(1);
+    let (blocks, slot) = (&blocks, &slot);
+    let measure = |first: usize| {
+        let mut val: Vec<[f32; E * E * E]> = Vec::with_capacity(each);
+        for (n, &[bi, bj, bk]) in blocks.iter().enumerate().skip(first).take(each) {
+            if n % 16 == 0 && stop() {
+                val.resize((blocks.len() - first).min(each), [1.0; E * E * E]);
+                break;
+            }
+            // corners shared with a block that is done already are copied from it
+            let old = |a: usize, b: usize, c: usize| if a > bi || b > bj || c > bk { NONE } else { slot[of(bi - a, bj - b, bk - c)] };
+            let done = [old(1, 0, 0), old(0, 1, 0), old(0, 0, 1)].map(|s| if s != NONE && (first..n).contains(&(s as usize)) { s as usize - first } else { usize::MAX });
+            let mut v = [0f32; E * E * E];
+            for k in 0..E {
+                for j in 0..E {
+                    for i in 0..E {
+                        v[i + E * (j + E * k)] = if i == 0 && done[0] != usize::MAX {
+                            val[done[0]][B + E * (j + E * k)]
+                        } else if j == 0 && done[1] != usize::MAX {
+                            val[done[1]][i + E * (B + E * k)]
+                        } else if k == 0 && done[2] != usize::MAX {
+                            val[done[2]][i + E * (j + E * B)]
+                        } else {
+                            f(at(bi * B + i, bj * B + j, bk * B + k))
+                        };
+                    }
                 }
             }
+            val.push(v);
         }
-        val.push(v);
-    }
-    let mut cell = vec![[NONE; B * B * B]; blocks.len()];
-    let mut s = Shape { pos: Vec::new(), normal: Vec::new(), idx: Vec::new() };
+        val
+    };
     let e = step * 0.2;
-    for (n, &[bi, bj, bk]) in blocks.iter().enumerate() {
-        let v = &val[n];
-        for k in 0..B {
-            for j in 0..B {
-                for i in 0..B {
-                    let c: [f32; 8] = std::array::from_fn(|q| v[i + (q & 1) + E * (j + (q >> 1 & 1) + E * (k + (q >> 2)))]);
-                    let inside = c.iter().filter(|v| **v < 0.0).count();
-                    if inside == 0 || inside == 8 {
-                        continue;
-                    }
-                    let (mut sum, mut m) = (Vec3::ZERO, 0.0);
-                    for q in 0..8usize {
-                        for b in [1usize, 2, 4] {
-                            if q & b == 0 && (c[q] < 0.0) != (c[q | b] < 0.0) {
-                                let t = c[q] / (c[q] - c[q | b]);
-                                let w = |bit: usize, axis: usize| (q >> axis & 1) as f32 + if b == bit { t } else { 0.0 };
-                                sum += v3(w(1, 0), w(2, 1), w(4, 2));
-                                m += 1.0;
+    // the corners of a stretch, counted from its own beginning
+    let settle = |first: usize, val: &[[f32; E * E * E]]| {
+        let mut cell = vec![[NONE; B * B * B]; val.len()];
+        let mut s = Shape { pos: Vec::new(), normal: Vec::new(), idx: Vec::new() };
+        for (n, v) in val.iter().enumerate() {
+            if n % 16 == 0 && stop() {
+                break;
+            }
+            let [bi, bj, bk] = blocks[first + n];
+            for k in 0..B {
+                for j in 0..B {
+                    for i in 0..B {
+                        let c: [f32; 8] = std::array::from_fn(|q| v[i + (q & 1) + E * (j + (q >> 1 & 1) + E * (k + (q >> 2)))]);
+                        let inside = c.iter().filter(|v| **v < 0.0).count();
+                        if inside == 0 || inside == 8 {
+                            continue;
+                        }
+                        let (mut sum, mut m) = (Vec3::ZERO, 0.0);
+                        for q in 0..8usize {
+                            for b in [1usize, 2, 4] {
+                                if q & b == 0 && (c[q] < 0.0) != (c[q | b] < 0.0) {
+                                    let t = c[q] / (c[q] - c[q | b]);
+                                    let w = |bit: usize, axis: usize| (q >> axis & 1) as f32 + if b == bit { t } else { 0.0 };
+                                    sum += v3(w(1, 0), w(2, 1), w(4, 2));
+                                    m += 1.0;
+                                }
                             }
                         }
+                        let mut p = at(bi * B + i, bj * B + j, bk * B + k) + sum * (step / m);
+                        let g = gradient(&f, p, e);
+                        for _ in 0..2 {
+                            p -= g * f(p).clamp(-step * 0.5, step * 0.5);
+                        }
+                        let g = gradient(&f, p, e);
+                        cell[n][i + B * (j + B * k)] = s.pos.len() as u32;
+                        s.pos.push(p);
+                        s.normal.push(g);
                     }
-                    let mut p = at(bi * B + i, bj * B + j, bk * B + k) + sum * (step / m);
-                    let g = gradient(&f, p, e);
-                    for _ in 0..2 {
-                        p -= g * f(p).clamp(-step * 0.5, step * 0.5);
-                    }
-                    let g = gradient(&f, p, e);
-                    cell[n][i + B * (j + B * k)] = s.pos.len() as u32;
-                    s.pos.push(p);
-                    s.normal.push(g);
                 }
             }
         }
+        (cell, s)
+    };
+    let work = |first: usize| {
+        let val = measure(first);
+        let (cell, s) = settle(first, &val);
+        (val, cell, s)
+    };
+    let mut parts: Vec<_> = if hands == 1 { vec![work(0)] } else {
+        let work = &work;
+        std::thread::scope(|t| {
+            let l: Vec<_> = (0..blocks.len()).step_by(each).map(|first| t.spawn(move || {
+                crate::platform::give_way();
+                work(first)
+            })).collect();
+            l.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    };
+    let (mut val, mut cell, mut s) = parts.remove(0);
+    for (v, c, more) in parts {
+        let base = s.pos.len() as u32;
+        val.extend(v);
+        cell.extend(c.into_iter().map(|c| c.map(|i| if i == NONE { NONE } else { i + base })));
+        s.pos.extend(more.pos);
+        s.normal.extend(more.normal);
+    }
+    if stop() {
+        return s;
     }
     let mut quad = |a: u32, b: u32, c: u32, d: u32, flip: bool| {
         if [a, b, c, d].contains(&NONE) {
@@ -209,6 +261,12 @@ mod tests {
         let r = rod(v3(0., -0.2, 0.), v3(0., 0.2, 0.), 0.2, 0.1);
         let s = carve(|p| r.dist(p), v3(-0.3, -0.5, -0.3), v3(0.3, 0.4, 0.3), 0.02);
         assert!(s.pos.len() > 500);
+        // however many there are who make it, it is the same one
+        let s = carve(|p| r.dist(p), v3(-0.3, -0.5, -0.3), v3(0.3, 0.4, 0.3), 0.006);
+        for hands in [2, 3, 7] {
+            let o = carve_with(|p| r.dist(p), v3(-0.3, -0.5, -0.3), v3(0.3, 0.4, 0.3), 0.006, hands, &|| false);
+            assert!(o.pos == s.pos && o.normal == s.normal && o.idx == s.idx, "{hands}");
+        }
         let mut edges = std::collections::HashMap::new();
         for t in s.idx.chunks(3) {
             let (a, b, c) = (s.pos[t[0] as usize], s.pos[t[1] as usize], s.pos[t[2] as usize]);

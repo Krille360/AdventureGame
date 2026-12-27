@@ -130,7 +130,7 @@ pub fn wolf() -> Beast {
         }
         pack_weights(&w)
     };
-    m.add(&s, |p, n| {
+    m.add(&s, 1, |p, n| {
         let under = ease(0.25, -0.5, n.y) * ease(0.30, 0.45, p.y) + ease(0.965, 0.90, p.y) * ease(0.62, 0.72, p.z) + ease(0.22, 0.10, p.y) * 0.8;
         let c = dark.lit(0.90 + 0.18 * ease(0.4, 1.0, p.y)).mix(light, under.min(1.0));
         let c = if p.z > 0.895 && p.y > 0.915 { hex(0x2a2430) } else { c };
@@ -200,7 +200,7 @@ pub fn golem(rig: &Rig) -> gl::Mesh {
         let col = col.lit(r.range(0.93, 1.07));
         // sculpted in the bone's own frame; the matrices bring it there
         let back = rig.inv[bone].inv_rigid();
-        m.add(&s, |p, n| SkinVert { v: vert(back.point(p), back.dir(n).norm(), col, mat::STONE, part), bones: [bone as u8, 0, 0, 0], weights: [255, 0, 0, 0], uv: NO_FACE });
+        m.add(&s, 1, |p, n| SkinVert { v: vert(back.point(p), back.dir(n).norm(), col, mat::STONE, part), bones: [bone as u8, 0, 0, 0], weights: [255, 0, 0, 0], uv: NO_FACE });
     }
     let mut glow = |bone: usize, f: &dyn Fn(&mut Builder)| {
         let mut b = Builder::new();

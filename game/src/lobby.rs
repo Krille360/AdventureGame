@@ -453,6 +453,7 @@ pub(crate) fn randomize_face(l: &mut Look, r: &mut Rng) {
     b.cheeks = 0.30 * (1.0 - angle) + 0.70 * r.f();
     b.chin = r.f();
     b.nose = r.f();
+    b.nose_y = 0.15 + 0.70 * r.f();
     b.gap = 0.12 + 0.76 * r.f();
     b.eye_y = r.f();
     b.mouth_y = 0.10 + 0.80 * r.f();
@@ -497,8 +498,8 @@ impl Maker {
             m.scale = want.scale();
         }
         if self.model.as_ref().is_none_or(|m| m.1 != sculpt || !a.studio.current(&m.0.cast)) {
-            // one at a time: while one is being made, further wishes wait
-            if let Some(c) = a.studio.latest(&sculpt) {
+            // first one made in a hurry, and then the proper one
+            if let Some(c) = a.studio.latest(&sculpt).filter(|c| self.model.as_ref().is_none_or(|m| !Rc::ptr_eq(c, &m.0.cast))) {
                 let mut p = Person::new(c, Stance::None, 0.31);
                 if let Some((old, _)) = &mut self.model {
                     let spread = p.anim.spread;
@@ -506,7 +507,8 @@ impl Maker {
                     p.anim.spread = spread;
                 }
                 p.scale = want.scale();
-                self.model = Some((p, want));
+                let shown = p.cast.asked;
+                self.model = Some((p, shown));
             }
         }
         if input.pressed[0] {
@@ -979,6 +981,10 @@ impl Maker {
             if let Some(v) = seg(ui, x, y, w, &l, on as u8) {
                 self.look.style = styles(f)[v as usize].0;
             }
+            if hair::has_fringe(self.look.style) {
+                title(ui, x, y, "Length of the fringe");
+                slide(ui, 930, x, y, w, &mut self.look.fringe);
+            }
             // the snout of an animal has whiskers of its own
             if !f && !(self.look.extra.full && self.look.extra.kin > 0) {
                 title(ui, x, y, "Beard");
@@ -1025,7 +1031,7 @@ impl Maker {
             ("Head", vec![("Head size", &mut b.head), ("Face width", &mut b.width), ("Ears", &mut b.ears)]),
             ("Jaw and chin", vec![("Jaw", &mut b.jaw), ("Cheeks", &mut b.cheeks), ("Chin length", &mut b.chin), ("Pointed chin", &mut b.point)]),
             ("Eyes", vec![("Eye size", &mut l.eyes), ("Distance between eyes", &mut b.gap), ("Eye height", &mut b.eye_y), ("Eye tilt", &mut l.tilt), ("Eyebrows", &mut l.brows)]),
-            ("Nose and mouth", vec![("Nose", &mut b.nose), ("Mouth size", &mut l.mouth), ("Mouth height", &mut b.mouth_y), ("Lip colour", &mut l.lips)]),
+            ("Nose and mouth", vec![("Nose size", &mut b.nose), ("Nose height", &mut b.nose_y), ("Mouth size", &mut l.mouth), ("Mouth height", &mut b.mouth_y), ("Lip colour", &mut l.lips)]),
         ] {
             title(ui, x, y, t);
             let k = rows.len();
@@ -1043,7 +1049,7 @@ impl Maker {
             let b = &mut l.build;
             (b.jaw, b.cheeks, b.nose, b.ears) = (d.build.jaw, d.build.cheeks, d.build.nose, d.build.ears);
             (b.chin, b.point, b.width, b.head) = (d.build.chin, d.build.point, d.build.width, d.build.head);
-            (b.gap, b.eye_y, b.mouth_y) = (d.build.gap, d.build.eye_y, d.build.mouth_y);
+            (b.gap, b.eye_y, b.mouth_y, b.nose_y) = (d.build.gap, d.build.eye_y, d.build.mouth_y, d.build.nose_y);
             (l.eyes, l.tilt, l.brows, l.mouth, l.lips) = (d.eyes, d.tilt, d.brows, d.mouth, d.lips);
         }
         *y += 40.0;

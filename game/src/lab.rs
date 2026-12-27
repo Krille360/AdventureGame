@@ -42,7 +42,7 @@ pub fn run(args: &[String]) {
                 Race::Goblin => hex(0x9cc05a),
                 _ => hex(0xf6d3b8),
             };
-            looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), bust_width: num("bust_width", 0.5), projection: num("projection", 0.5), spacing: num("spacing", 0.5), drape: num("drape", 0.5), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), chin: num("chin", 0.5), point: num("point", 0.5), width: num("width", 0.5), head: num("head", 0.5), gap: num("gapx", 0.5), eye_y: num("eye_y", 0.5), mouth_y: num("mouth_y", 0.5), wide: num("wide", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style % 8]), style: hair::STYLES[style], extra: Extra { kin: num("kin", 0.0) as u8, full: num("full", 0.0) > 0.0, horns: num("horns", 0.0), wings: num("wings", 0.0), glasses: num("glasses", 0.0) > 0.0, makeup: num("makeup", 0.0) > 0.0, beard: of(&beards, i, 0) as u8, scar: num("scar", 0.0) > 0.0, mark: hex(num("mark", 0.0) as u32 * 0xff4a5a), ..Default::default() }, ..Default::default() });
+            looks.push(Look { build: Build { female, race, bust: num("bust", 0.45), bust_width: num("bust_width", 0.5), projection: num("projection", 0.5), spacing: num("spacing", 0.5), drape: num("drape", 0.5), muscle: num("muscle", 0.35), hips: num("hips", 0.5), seat: num("seat", 0.5), jaw: num("jaw", 0.5), nose: num("nose", 0.4), nose_y: num("nose_y", 0.5), chin: num("chin", 0.5), point: num("point", 0.5), width: num("width", 0.5), head: num("head", 0.5), gap: num("gapx", 0.5), eye_y: num("eye_y", 0.5), mouth_y: num("mouth_y", 0.5), wide: num("wide", 0.5), ..Default::default() }, skin, outfit: outfits[o], main: hex(colours[o].0), second: hex(colours[o].1), hair: hex(hairs[style % 8]), style: hair::STYLES[style], fringe: num("fringe", 0.5), extra: Extra { kin: num("kin", 0.0) as u8, full: num("full", 0.0) > 0.0, horns: num("horns", 0.0), wings: num("wings", 0.0), glasses: num("glasses", 0.0) > 0.0, makeup: num("makeup", 0.0) > 0.0, beard: of(&beards, i, 0) as u8, scar: num("scar", 0.0) > 0.0, mark: hex(num("mark", 0.0) as u32 * 0xff4a5a), ..Default::default() }, ..Default::default() });
             let look = looks.last_mut().unwrap();
             if let Some(r) = &mut face_rng {
                 crate::lobby::randomize_face(look, r);
@@ -122,7 +122,7 @@ pub fn run(args: &[String]) {
     let b = &casts[0].body;
     let k = casts[0].look.scale();
     let (eye, to, fov) = match view.as_str() {
-        "face" => (v3(0., b.skull.y * k, 3.2), v3(0., (b.skull.y - 0.02) * k, 0.), 0.18),
+        "face" => (v3(num("x", 0.), b.skull.y * k, 3.2), v3(num("x", 0.), (b.skull.y - num("at", 0.02)) * k, 0.), num("fov", 0.18)),
         "bust" => (v3(0., (b.skull.y - 0.02) * k, 3.2), v3(0., (b.skull.y - 0.12) * k, 0.), 0.30),
         "legs" => (v3(0., 0.8 * k, 3.6), v3(0., 0.62 * k, 0.), 0.36),
         _ => (v3(0., 1.15, 6.), v3(0., 0.92, 0.), num("fov", 0.36)),

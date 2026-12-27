@@ -102,6 +102,8 @@ pub struct Build {
     pub jaw: f32,
     pub cheeks: f32,
     pub nose: f32,
+    /// How high it sits, whatever its size.
+    pub nose_y: f32,
     pub ears: f32,
     /// How long and how pointed the chin is, and how wide and big the head.
     pub chin: f32,
@@ -124,10 +126,24 @@ pub struct Build {
 }
 impl Default for Build {
     fn default() -> Self {
-        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, waist: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
+        Build { female: true, race: Race::Human, bust: 0.45, bust_width: 0.5, projection: 0.5, spacing: 0.5, drape: 0.5, muscle: 0.35, hips: 0.5, seat: 0.5, jaw: 0.5, cheeks: 0.5, nose: 0.4, nose_y: 0.5, ears: 0.5, chin: 0.5, point: 0.5, width: 0.5, head: 0.5, gap: 0.5, eye_y: 0.5, mouth_y: 0.5, wide: 0.5, waist: 0.5, stature: 0.0, muzzle: false, hold: Hold::Held, edge: false }
     }
 }
 
+impl Build {
+    /// How much further down everything sits in a longer face.
+    fn down(&self) -> f32 {
+        (if self.female { 0.0 } else { 0.0065 }) + if matches!(self.race, Race::Orc | Race::Goblin) { 0.006 } else { 0.0 }
+    }
+    /// How high the tip of the nose and the line between the lips are, in the head's own measure. However either of them is
+    /// moved there is an upper lip between them.
+    pub fn nose_and_mouth(&self) -> (f32, f32) {
+        let mouth = -0.0600 - self.down() * 0.8 + (self.mouth_y - 0.5) * 0.013 - (self.chin - 0.5) * 0.016 * 0.35;
+        let nose = -0.0430 - self.down() * 0.6;
+        // where it always was it may stay, also in a face whose mouth is right below it
+        (nose + ((self.nose_y - 0.5) * 0.012).max((mouth + 0.0095 - nose).min(0.0)), mouth)
+    }
+}
 /// A smooth curve through points, tabled so that it can be asked millions of times.
 struct Curve<const N: usize> {
     lo: f32,
@@ -560,7 +576,6 @@ impl Body {
         let blunt = (0.5 - b.point) * 0.012 - if b.muzzle { 0.0 } else { 0.0022 };
         let apart = (b.gap - 0.5) * 0.006;
         let lift = (b.eye_y - 0.5) * 0.008;
-        let my = (b.mouth_y - 0.5) * 0.013 - long * 0.35;
         let f = b.female;
         let beast = matches!(b.race, Race::Orc | Race::Goblin);
         // dwarves are hewn and not drawn: a broad nose, heavy brows, wide cheekbones and a jaw to match. Their women less so
@@ -568,7 +583,8 @@ impl Body {
         let j = (b.jaw - 0.5) * 0.019 + if beast { 0.012 } else { 0.0 } + 0.0065 * hewn;
         // men have a longer face and more jaw, everyone else a short one that narrows to a small chin
         let w = if f { 0.0 } else { 0.0035 };
-        let down = if f { 0.0 } else { 0.0065 } + if beast { 0.006 } else { 0.0 };
+        let down = b.down();
+        let (ny, ly) = b.nose_and_mouth();
         let mut o = egg(q, v3(0., 0.030, -0.014), v3(0.0800 + w * 0.4, 0.0935, 0.0985));
         // the face is drawn the way one would draw its outline: so wide and so deep at every height,
         // round over the cheeks and then quickly in to a small chin
@@ -589,12 +605,16 @@ impl Body {
         // the shallow beds the eyes are painted in, so that they stay flat from the side as well
         o = melt(o, rod(v3(0.010, 0.0080, 0.0825), v3(0.0500, 0.0060, 0.0640), if f { 0.0030 } else { 0.0056 } + 0.0030 * hewn, 0.0030 + 0.0014 * hewn).dist(q), 0.018);
         o = cut(o, -egg(q, v3(0.0360 + apart, -0.0215 + lift, 0.1015), v3(0.0280, 0.0180, 0.0170)), 0.020);
-        // a small nose with its tip a little up
+        // a small nose with its tip a little up: a narrow ridge, a round tip, and a wing on either side of it. Each of them
+        // has an edge of its own that catches the light, so that one sees it from the front as well
         let n = (b.nose - 0.4) * 0.006 + if f { 0.0 } else { 0.0030 } + 0.0052 * hewn;
-        let ny = -0.0430 - down * 0.6;
-        let (root, tip) = (v3(0., -0.0200, 0.0815), v3(0., ny - n * 0.3, 0.0895 + n));
-        o = melt(o, rod(root, tip, 0.0016 + n * 0.3, 0.0024 + n * 0.4).dist(q), 0.010);
-        o = melt(o, egg(q, v3(0.0036 + n * 0.5, ny - 0.0012, 0.0850 + n * 0.5), v3(0.0040 + n * 0.4, 0.0030, 0.0050)), 0.0060);
+        let (root, tip) = (v3(0., -0.0200 + (ny + 0.0430 + down * 0.6) * 0.5, 0.0822), v3(0., ny + 0.0012 - n * 0.3, 0.0908 + n));
+        // Nothing here is thinner than the net the head is caught in, or there would be holes in it.
+        // Behind the ridge it is broader, all the way in to the beds of the eyes: a ridge by itself would be a bridge over them.
+        o = melt(o, rod(root - v3(0., 0., 0.0072), tip - v3(0., 0., 0.0098 + n * 0.3), 0.0044 + n * 0.3, 0.0060 + n * 0.4).dist(q), 0.0070);
+        o = melt(o, rod(root, tip, 0.0026 + n * 0.3, 0.0036 + n * 0.4).dist(q), 0.0072);
+        o = melt(o, egg(q, v3(0., ny - n * 0.3, 0.0905 + n), v3(0.0050 + n * 0.45, 0.0044 + n * 0.3, 0.0050 + n * 0.3)), 0.0050);
+        o = melt(o, egg(q, v3(0.0052 + n * 0.6, ny - 0.0010, 0.0852 + n * 0.5), v3(0.0042 + n * 0.4, 0.0038 + n * 0.2, 0.0060)), 0.0052);
         if hewn > 0.0 {
             // the bridge is wide, and the tip round as a plum
             o = melt(o, rod(v3(0., -0.0180, 0.0810), v3(0., ny + 0.004, 0.0880 + n * 0.8), 0.0030 + 0.0022 * hewn, 0.0040 + 0.0030 * hewn).dist(q), 0.010);
@@ -604,7 +624,6 @@ impl Body {
             o = melt(o, egg(q, v3(0., ny + 0.002, 0.088), v3(0.017, 0.012, 0.016 + if b.race == Race::Goblin { 0.020 } else { 0.0 })), 0.016);
         }
         // hardly any lips, and the soft point of the chin
-        let ly = -0.0600 - down * 0.8 + my;
         o = melt(o, rod(v3(0., ly, 0.0790), v3(0.0080, ly - 0.0006, 0.0765), 0.0016, 0.0006).dist(q), 0.0050);
         o = melt(o, rod(v3(0., ly - 0.0056, 0.0778), v3(0.0060, ly - 0.0052, 0.0755), 0.0020, 0.0008).dist(q), 0.0050);
         if b.muzzle {
@@ -846,6 +865,44 @@ mod tests {
                     assert!(w[0]>200);
                 }
             }
+        }
+    }
+    /// Everybody's face at its utmost: the size and height of the nose, the height of the mouth and the length of the chin.
+    pub(crate) fn faces() -> impl Iterator<Item = Build> {
+        let races = [Race::Human, Race::Elf, Race::Orc, Race::Goblin, Race::Demon, Race::Beast, Race::Dwarf];
+        races.into_iter().flat_map(|race| (0..32).map(move |i| {
+            let at = |k: u32| (i >> k & 1) as f32;
+            Build { race, female: i & 1 == 0, nose: at(1), nose_y: at(2), mouth_y: at(3), chin: at(4), ..Default::default() }
+        }))
+    }
+    #[test]
+    fn every_nose_grows_out_of_the_face_and_stays_above_the_mouth() {
+        for build in faces() {
+            let (nose, mouth) = build.nose_and_mouth();
+            assert!(nose > mouth + 0.007, "{build:?}");
+            let b = Body::new(build);
+            for i in 0..=24 {
+                let y = lerp(-0.012, nose - 0.002, i as f32 / 24.0);
+                for x in [0.0, 0.002, 0.004] {
+                    // from inside and outwards there is one way out, and nothing beyond it
+                    let out: Vec<bool> = (0..90).map(|j| b.face(b.skull + v3(x, y, 0.040 + j as f32 * 0.001) * b.big) > 0.0).collect();
+                    assert!(!out[0] && out[89] && out.windows(2).filter(|w| w[0] != w[1]).count() == 1, "{build:?} is open at {x} {y}");
+                }
+            }
+        }
+    }
+    #[test]
+    fn a_nose_goes_up_and_down_without_growing() {
+        for female in [true, false] {
+            let front = |nose, nose_y| {
+                let b = Body::new(Build { female, nose, nose_y, ..Default::default() });
+                let out = |y: f32| (0..130).map(|j| 0.050 + j as f32 * 0.0005).find(|z| b.face(b.skull + v3(0., y, *z) * b.big) > 0.0).unwrap();
+                (0..60).map(|i| -0.070 + i as f32 * 0.001).map(|y| (y, out(y))).filter(|p| p.0 < -0.020).fold((0.0, 0.0), |a, p| if p.1 > a.1 { p } else { a })
+            };
+            let (low, usual, high) = (front(0.4, 0.0), front(0.4, 0.5), front(0.4, 1.0));
+            assert!(low.0 < usual.0 - 0.003 && high.0 > usual.0 + 0.003, "{low:?} {usual:?} {high:?}");
+            assert!((low.1 - high.1).abs() < 0.0015, "{low:?} {high:?}");
+            assert!(front(1.0, 0.5).1 > front(0.0, 0.5).1 + 0.003);
         }
     }
     #[test]

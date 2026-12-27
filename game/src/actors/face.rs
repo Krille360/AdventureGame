@@ -32,6 +32,7 @@ pub struct Paint {
     pub gap: f32,
     pub eye_y: f32,
     pub mouth_y: f32,
+    pub nose_y: f32,
     pub muzzle: bool,
     /// Which beard there is. See `hair::BEARDS`.
     pub beard: u8,
@@ -42,12 +43,21 @@ const INK: Rgb = hex(0x2a1a28);
 pub fn mood(i: usize) -> [f32; 4] {
     [1.0 / 3.0, 0.5, (i % 3) as f32 / 3.0, (i / 3) as f32 * 0.5]
 }
-pub fn pixels(p: &Paint, s: usize) -> Vec<u8> {
+pub fn pixels(p: &Paint, s: usize, hands: usize) -> Vec<u8> {
     let mut px = vec![0u8; s * s * 6 * 4];
-    // The studio already has a worker pool. Paint one expression at a
-    // time instead of starting six more threads and retaining six copies.
+    // The studio already has a worker pool. A crowd is painted one expression at a time instead of starting six more
+    // threads and retaining six copies. Only whoever stands before the mirror waits for theirs.
+    let mut done: Vec<_> = if hands == 1 { Vec::new() } else {
+        std::thread::scope(|t| {
+            let l: Vec<_> = (0..6).map(|i| t.spawn(move || {
+                ink::platform::give_way();
+                one(p, s, i)
+            })).collect();
+            l.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    };
     for i in 0..6 {
-        let q = one(p,s,i);
+        let q = if hands == 1 { one(p, s, i) } else { std::mem::take(&mut done[i]) };
         for y in 0..s {
             let to = ((i / 3 * s + y) * s * 3 + i % 3 * s) * 4;
             px[to..to + s * 4].copy_from_slice(&q[y * s * 4..(y + 1) * s * 4]);
@@ -59,7 +69,7 @@ pub fn upload(px: &[u8], s: usize) -> gl::Texture {
     gl::Texture::new(s as u32 * 3, s as u32 * 2, gl::Kind::Rgba8, Some(px), true, true)
 }
 pub fn face(p: &Paint, s: usize) -> gl::Texture {
-    upload(&pixels(p,s), s)
+    upload(&pixels(p, s, 1), s)
 }
 /// Drawn in millimetres on the head, the middle of the face at zero and y downwards.
 fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
@@ -129,7 +139,7 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
     c.origin = [mid, mid];
     if hewn > 0.0 && !p.muzzle {
         // a nose that has seen both frost and ale
-        c.fill(&ellipse(0.0, 41.5, 13.0, 9.0), soft(0.0, 41.5, 13.0, 9.0, warm, 0.24 + 0.16 * hewn));
+        c.fill(&ellipse(0.0, 41.5 - p.nose_y, 13.0, 9.0), soft(0.0, 41.5 - p.nose_y, 13.0, 9.0, warm, 0.24 + 0.16 * hewn));
         if !f {
             for s in [-1.0, 1.0] {
                 c.stroke(&[To(s * 14.0, 45.0), Quad(s * 20.5, 50.0, s * 22.0, 58.0)], 1.1, 0.15, Fill::Flat(low, 0.55));
@@ -141,16 +151,28 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
         return c.px;
     }
     // under the nose
-    let ny = if f { 45.4 } else { 48.0 };
+    let ny = if f { 45.4 } else { 48.0 } - p.nose_y;
     if p.beard == 2 {
         stubble(&mut c, p);
     }
     let nw = 4.6 + 3.2 * hewn;
     c.fill(&ellipse(0.8, ny, nw, 1.7), soft(0.8, ny, nw, 1.7, low, 0.85));
-    c.fill(&ellipse(-0.4, ny - 5.0, 1.5, 2.2), soft(-0.4, ny - 5.0, 1.5, 2.2, p.skin.mix(hex(0xffffff), 0.8), 0.75));
+    // the ridge and the tip catch the light, and what slopes away from them on either side does not. No line anywhere
+    let shine = p.skin.mix(hex(0xffffff), 0.8);
+    for s in [-1.0, 1.0] {
+        let (x, y) = (s * (6.2 + 2.0 * hewn), ny - 9.0);
+        c.fill(&ellipse(x, y, 4.6, 11.0), soft(x, y, 4.6, 11.0, low, if f { 0.42 } else { 0.52 }));
+        // the fold behind each wing, and what it hides from the light underneath
+        let x = s * (8.4 + 3.0 * hewn);
+        c.fill(&ellipse(x, ny - 2.2, 2.4, 3.2), soft(x, ny - 2.2, 2.4, 3.2, low, if f { 0.52 } else { 0.62 }));
+        let x = s * (2.9 + 1.4 * hewn);
+        c.fill(&ellipse(x, ny + 0.2, 1.7 + 0.8 * hewn, 0.95), soft(x, ny + 0.2, 1.7 + 0.8 * hewn, 0.95, low.mix(INK, 0.35), 0.75));
+    }
+    c.fill(&ellipse(-0.3, ny - 13.0, 1.7, 9.0), soft(-0.3, ny - 13.0, 1.7, 9.0, shine, 0.40));
+    c.fill(&ellipse(-0.4, ny - 5.0, 1.9, 2.4), soft(-0.4, ny - 5.0, 1.9, 2.4, shine, 0.80));
     if beast {
         for s in [-1.0, 1.0] {
-            c.fill(&ellipse(s * 6.0, 43.0, 2.6, 1.8), Fill::Flat(p.skin.mix(INK, 0.7), 0.8));
+            c.fill(&ellipse(s * 6.0, 43.0 - p.nose_y, 2.6, 1.8), Fill::Flat(p.skin.mix(INK, 0.7), 0.8));
         }
     }
     let my = if beast { 68.2 } else if f { 61.0 } else { 65.8 } - p.mouth_y;
