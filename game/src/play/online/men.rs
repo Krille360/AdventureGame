@@ -112,7 +112,12 @@ impl Play {
                 if n.age > 1.5 {
                     n.note("", format!("{} has arrived.", card.name));
                 }
-                n.peers.insert(id, Peer { card, look, at: None, man: None, ms: 0, camp: Vec::new() });
+                // a double has its own player in its own place
+                let man = (n.double == Some(id)).then_some(0);
+                n.peers.insert(id, Peer { card, look, at: None, man, ms: 0, camp: Vec::new() });
+                if man.is_some() {
+                    self.dress(id, 0);
+                }
             }
         }
     }
@@ -138,7 +143,7 @@ impl Play {
         m
     }
     pub(super) fn vanish(&mut self, id: u32) {
-        let Some(m) = self.net.as_mut().and_then(|n| n.peers.get_mut(&id)).and_then(|p| p.man.take()) else { return };
+        let Some(m) = self.net.as_mut().and_then(|n| n.peers.get_mut(&id)).and_then(|p| p.man.take_if(|m| *m != 0)) else { return };
         self.fades(m);
     }
     /// Somebody is not here any more, and neither is anything they have done.
@@ -160,7 +165,7 @@ impl Play {
     /// Figures are only here for those in the same place, and as long as something is heard of them.
     pub(super) fn scatter(&mut self) {
         let place = self.whereabouts();
-        let away: Vec<u32> = self.net.as_ref().unwrap().peers.iter().filter(|p| p.1.man.is_some() && p.1.at.as_ref().is_none_or(|a| a.place != place)).map(|p| *p.0).collect();
+        let away: Vec<u32> = self.net.as_ref().unwrap().peers.iter().filter(|p| p.1.man.is_some_and(|m| m != 0) && p.1.at.as_ref().is_none_or(|a| a.place != place)).map(|p| *p.0).collect();
         away.into_iter().for_each(|id| self.vanish(id));
         self.figs_gone(|f| f.net.as_ref().is_none_or(|n| n.4 > 2.5));
     }
@@ -409,6 +414,36 @@ impl Play {
             self.outbox.push(Say::Claim { group: g });
             self.adventurer_is(g, true);
         }
+    }
+    /// The server looks after the adventurers again once a bout is over.
+    pub(super) fn give_back(&mut self) {
+        if !self.kept() || self.bout.is_some() || self.next_cup.0 > 0.0 {
+            return;
+        }
+        let l: Vec<u32> = self.net.as_ref().unwrap().own.iter().copied().filter(|g| *g >= RIVAL && !self.lives.get((g - RIVAL) as usize).is_some_and(|l| l.busy)).collect();
+        for g in l {
+            self.net.as_mut().unwrap().own.remove(&g);
+            self.adventurer_is(g, false);
+            self.deal(g, wire::deal::BACK, 0.0);
+        }
+    }
+    /// An adventurer comes along for a while, or no longer.
+    pub fn hunt_with(&mut self, id: u32, secs: f32) {
+        self.mm(id).follow = self.time + secs;
+        if let Some(i) = self.m(id).rival {
+            self.deal(RIVAL + i as u32, wire::deal::FOLLOW, secs);
+        }
+    }
+    /// Somebody speaks to an adventurer, who stops for it.
+    pub(super) fn attends(&mut self, i: usize) {
+        let me = self.men[0].pos;
+        let Some(id) = self.lives.get(i).and_then(|l| l.f) else { return };
+        let f = self.mm(id);
+        f.hop_goal = f.pos;
+        f.yaw = (me - f.pos).yaw();
+        let p = f.pos;
+        self.lives[i].goal = Some((p.x, p.z));
+        self.lives[i].wait(8.0);
     }
     /// Whether somebody else is in the ring, and who.
     pub fn ring_guest(&self) -> Option<&str> {

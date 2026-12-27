@@ -1,8 +1,11 @@
 //! Everybody who is there, what they are told, and who moves whom.
 //!
-//! Monsters, animals and people belong to groups: a camp, a dungeon floor, or one of them alone. The first who comes
-//! near a group moves it. When they leave, somebody else stands closer or talks to them, it is handed over, and
-//! everyone else is shown what happens.
+//! Monsters, animals and people belong to groups: a camp, a dungeon floor, or one of them alone. They are moved here on
+//! the server, by the players' doubles (`eldoria::play::online::double`): every player has one, that stands where they
+//! stand and moves whoever is near. The first double that comes near a group moves it. When its player leaves, or
+//! somebody else stands closer or talks to them, it is handed over, and everyone is shown what happens.
+//!
+//! Should a double fail, whoever has lost it moves what is near them until another has come.
 
 use crate::config::Config;
 use crate::desk::{log, note};
@@ -15,10 +18,11 @@ use lore::growth;
 use lore::prey::{fill_board, prey, Sort, BROOD};
 use lore::trade::{lot_key, rent_day, vacate, Rent};
 use lore::{Books, Hero};
+use eldoria::play::online::{double::Cue, Arrival};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{SyncSender, TrySendError};
+use std::sync::mpsc::{Sender, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wire::glic::Trouble;
@@ -61,6 +65,16 @@ struct Conn {
     /// Too slow to listen, or asked to leave. Gone at the next opportunity.
     lost: bool,
 }
+/// A program without pictures that moves everybody around a player.
+struct Double {
+    ear: Sender<Result<Hear, String>>,
+    /// Whether it has said anything yet. Until then nothing can be left to it.
+    ready: bool,
+    /// Monsters that belong to nobody's home, and came for this very player.
+    stray: HashMap<u32, Seen>,
+    /// When it was last told of its player's books.
+    told: Instant,
+}
 struct Peer {
     slot: u8,
     card: Card,
@@ -82,6 +96,8 @@ struct Group {
     dead: HashMap<u32, Instant>,
     /// Monsters that are hurt or angry.
     seen: HashMap<u32, Seen>,
+    /// An adventurer whom a player has taken along to the ring.
+    lent: bool,
 }
 struct Duel {
     two: [u32; 2],
@@ -92,6 +108,12 @@ pub struct Hub {
     pub store: Store,
     pub realm: Realm,
     conns: BTreeMap<u32, Conn>,
+    doubles: BTreeMap<u32, Double>,
+    /// Where doubles are made, if anywhere.
+    pub stage: Option<Sender<Cue>>,
+    /// Those who have lost their double, and when they get another. How many have been lost.
+    lame: Vec<(u32, Instant)>,
+    fell: u32,
     groups: HashMap<u32, Group>,
     parties: Vec<Vec<u32>>,
     duels: Vec<Duel>,
@@ -149,12 +171,14 @@ impl Hub {
         realm.words.remove("ring.by");
         realm.open_shops();
         realm.news = Default::default();
-        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, heard: 0, trade: 0.0, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new() })
+        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), doubles: BTreeMap::new(), stage: None, lame: Vec::new(), fell: 0, groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, heard: 0, trade: 0.0, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new() })
     }
 
     // ---------- telling ----------
     pub fn tell(&mut self, id: u32, m: &Hear) {
-        if let Some(c) = self.conns.get_mut(&id) {
+        if let Some(d) = self.double(id) {
+            let _ = d.ear.send(Ok(m.clone()));
+        } else if let Some(c) = self.conns.get_mut(&id) {
             send(c, &Arc::new(frame(m)));
         }
     }
@@ -164,16 +188,82 @@ impl Hub {
     fn peer(&self, id: u32) -> Option<&Peer> {
         self.conns.get(&id)?.peer()
     }
-    /// Everybody in the world but one.
+    /// Everybody in the world but one. Their doubles have to know who is there and what the world remembers.
     fn tell_all(&mut self, but: u32, m: &Hear) {
         let f = Arc::new(frame(m));
         self.conns.iter_mut().filter(|(i, c)| **i != but && c.peer().is_some()).for_each(|(_, c)| send(c, &f));
+        if !matches!(m, Hear::Chat { .. } | Hear::Pings { .. } | Hear::Closing {}) {
+            self.doubles.iter().filter(|(i, _)| **i | DOUBLE != but).for_each(|(_, d)| drop(d.ear.send(Ok(m.clone()))));
+        }
     }
-    /// Everyone who is close enough to somebody to see what they do.
+    /// Everyone who is close enough to somebody to see what they do, and what those do whom their double moves.
     fn tell_near(&mut self, id: u32, m: &Hear) {
-        let Some(at) = self.peer(id).and_then(|p| p.at.clone()) else { return };
+        let Some(at) = self.peer(id & !DOUBLE).and_then(|p| p.at.clone()) else { return };
         let f = Arc::new(frame(m));
-        self.conns.iter_mut().filter(|(i, c)| **i != id && c.peer().and_then(|p| p.at.as_ref()).is_some_and(|q| far(&at, q) < SIGHT)).for_each(|(_, c)| send(c, &f));
+        let near: Vec<u32> = self.peers().filter(|(_, p)| p.at.as_ref().is_some_and(|q| far(&at, q) < SIGHT)).map(|p| p.0).collect();
+        for i in near {
+            if let Some(c) = self.conns.get_mut(&i).filter(|_| i != id) {
+                send(c, &f);
+            }
+            if let Some(d) = self.doubles.get(&i).filter(|_| i | DOUBLE != id) {
+                let _ = d.ear.send(Ok(m.clone()));
+            }
+        }
+    }
+
+    // ---------- the players' doubles ----------
+    fn double(&mut self, id: u32) -> Option<&mut Double> {
+        self.doubles.get_mut(&(id & !DOUBLE)).filter(|_| id & DOUBLE != 0)
+    }
+    /// Whether somebody may move others: a double always, and a player only as long as they have none.
+    fn mover(&self, id: u32) -> bool {
+        id & DOUBLE != 0 || !self.doubles.get(&id).is_some_and(|d| d.ready)
+    }
+    /// Asks for somebody to move whoever is near a player.
+    fn send_for_double(&mut self, id: u32) {
+        let (Some(stage), Some(p)) = (&self.stage, self.peer(id)) else { return };
+        let (ear, hears) = std::sync::mpsc::channel();
+        let arrival = Arrival { you: id | DOUBLE, name: p.card.name.clone(), numbers: self.realm.numbers.iter().map(|(k, v)| (k.clone(), *v)).collect(), words: self.realm.words.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), clock: self.realm.clock, day: self.realm.day, sky: self.realm.sky };
+        let welcome = link::Welcome { tag: String::new(), server: self.conf.title().into(), motd: String::new(), pvp: self.conf.pvp, wild: self.conf.wild, vouched: true, heroes: Vec::new() };
+        for (i, p) in self.peers() {
+            let _ = ear.send(Ok(Hear::Join { id: i, card: p.card.clone() }));
+            if !p.camp.0.is_empty() || !p.camp.1.is_empty() {
+                let _ = ear.send(Ok(Hear::Camp { id: i, fire: p.camp.0.clone(), tent: p.camp.1.clone() }));
+            }
+        }
+        if stage.send(Cue::Enter { id, hero: p.watch.hero.text(), welcome: Box::new(welcome), arrival: Box::new(arrival), ear: hears }).is_ok() {
+            self.doubles.insert(id, Double { ear, ready: false, stray: HashMap::new(), told: Instant::now() });
+        }
+    }
+    /// A double is there, and from now on nobody but doubles moves anybody.
+    fn takes_the_stage(&mut self, id: u32) {
+        if let Some(d) = self.doubles.get_mut(&id).filter(|d| !d.ready) {
+            d.ready = true;
+            self.tell(id, &Hear::Kept { on: true });
+        }
+    }
+    fn dismiss(&mut self, id: u32) {
+        self.lame.retain(|l| l.0 != id);
+        if self.doubles.remove(&id).is_none() {
+            return;
+        }
+        if let Some(s) = &self.stage {
+            let _ = s.send(Cue::Leave { id });
+        }
+        for g in self.groups.iter().filter(|g| g.1.near.contains(&(id | DOUBLE))).map(|g| *g.0).collect::<Vec<_>>() {
+            self.away(id | DOUBLE, g);
+        }
+    }
+    /// Something broke in somebody's world. Until there is a new one, they and those near them do as well as they can.
+    pub fn stumbled(&mut self, id: u32) -> Option<String> {
+        let id = id & !DOUBLE;
+        self.dismiss(id);
+        self.fell += 1;
+        self.peer(id)?;
+        self.tell(id, &Hear::Kept { on: false });
+        // a little longer every time, so that nothing is made only to break
+        self.lame.push((id, Instant::now() + Duration::from_secs(3 * self.fell.min(100) as u64)));
+        Some(format!("{}Something went wrong in the world around {}. It is made anew in a moment, and what broke is in the log", self.mark(id), self.name(id)))
     }
     pub fn announce(&mut self, t: &str) {
         self.tell_all(0, &Hear::Chat { id: 0, text: clean(t, LINE) });
@@ -353,6 +443,7 @@ impl Hub {
         }
         self.tell_all(id, &Hear::Join { id, card: card.clone() });
         self.conns.get_mut(&id)?.stage = Stage::World(Box::new(Peer { slot, card, at: None, ms: 0, camp: Default::default(), watch, new: false, wrote: Instant::now(), buried: false }));
+        self.send_for_double(id);
         self.landlords(id);
         self.board(id);
         self.spread();
@@ -367,6 +458,7 @@ impl Hub {
         }
         self.write_down(id, true);
         let name = self.peer(id)?.card.name.clone();
+        self.dismiss(id);
         self.part(id);
         self.end_duel(id);
         for g in self.groups.iter().filter(|g| g.1.near.contains(&id)).map(|g| *g.0).collect::<Vec<_>>() {
@@ -397,6 +489,11 @@ impl Hub {
         let Some(h) = Hero::read(text).filter(|h| !p.buried && h.name == p.card.name) else { return false };
         let (numbers, words) = p.watch.save(h);
         p.new = true;
+        // what people and dragons think of somebody is in there as well, and their double has to know
+        if let Some(d) = self.doubles.get_mut(&id).filter(|d| d.told.elapsed().as_secs() >= 3) {
+            d.told = Instant::now();
+            let _ = d.ear.send(Ok(Hear::Hero { slot: p.slot, text: p.watch.hero.text() }));
+        }
         if !numbers.is_empty() || !words.is_empty() {
             let t = format!("{}{}: other books than ours: {}", self.mark(id), self.name(id), numbers.iter().take(12).map(|n| n.0.as_str()).collect::<Vec<_>>().join(", "));
             if self.conf.loud { log(&t) } else { note("books", &t) }
@@ -637,8 +734,9 @@ impl Hub {
         }
         let seen = match g {
             Some(g) => g.seen.remove(&key),
-            None => self.watch(id).and_then(|w| w.stray.remove(&key)),
+            None => self.strays(id).and_then(|s| s.remove(&key)),
         }.unwrap_or_default();
+        let double = id & DOUBLE != 0;
         let who = prey(key, seen.kind, seen.tier);
         let secs = who.as_ref().map_or(secs, |q| secs.max(q.back * 0.97));
         let bury = |h: &mut Hub| {
@@ -651,7 +749,7 @@ impl Hub {
             bury(self);
             return None;
         };
-        let at = self.peer(id)?.at.clone()?;
+        let at = self.peer(id & !DOUBLE)?.at.clone()?;
         let party = self.party(by).map(|n| self.parties[n].clone()).unwrap_or_default();
         let others: f32 = seen.hits.values().sum();
         // everybody who stands near, and whether they had a part in it
@@ -665,7 +763,7 @@ impl Hub {
             (d < SIGHT).then_some((i, did || by != 0 && party.contains(&i) && d < 100.0))
         }).collect();
         let far_off = q.home.is_some_and(|h| at.place != 0 || (h[0] - at.pos[0]).hypot(h[1] - at.pos[2]) > if matches!(q.sort, Sort::Dragon(_)) { 5000.0 } else { 260.0 });
-        let hunted = key & BROOD == 0 || self.watch(id).is_some_and(|w| { w.mind.now = now; w.mind.pail("brood", 1.0, 14.0, 0.2) });
+        let hunted = double || key & BROOD == 0 || self.watch(id).is_some_and(|w| { w.mind.now = now; w.mind.pail("brood", 1.0, 14.0, 0.2) });
         let ok = !far_off && hunted && possible(&q, near.iter().filter(|n| n.1).filter_map(|n| self.peer(n.0)).map(|p| &p.watch.hero), seen.since.map_or(0.0, |t| now - t));
         // guards and adventurers can have done what the heroes could not
         if !ok && by != 0 {
@@ -684,12 +782,16 @@ impl Hub {
         }
         None
     }
+    /// Monsters without a home that came for a player: their double keeps count of them, or they do so themselves.
+    fn strays(&mut self, id: u32) -> Option<&mut HashMap<u32, Seen>> {
+        if id & DOUBLE != 0 { self.double(id).map(|d| &mut d.stray) } else { self.watch(id).map(|w| &mut w.stray) }
+    }
     /// What somebody who moves a monster says about it.
     fn note_beast(&mut self, id: u32, b: &Beast) {
         let now = self.began.elapsed().as_secs_f64();
         let list = match self.groups.get_mut(&b.group) {
             Some(g) => &mut g.seen,
-            None => match self.watch(id) { Some(w) => &mut w.stray, None => return },
+            None => match self.strays(id) { Some(s) => s, None => return },
         };
         let hurt = b.hp < b.max - 0.5 || b.flags & mood::FIGHT != 0;
         if !hurt {
@@ -825,6 +927,13 @@ impl Hub {
     }
     /// Somebody says something. Gives a line for the log if it is worth one.
     pub fn hear(&mut self, id: u32, m: Say) -> Option<String> {
+        if id & DOUBLE != 0 {
+            self.heard += 1;
+            if let Say::Slain { key, group, by, .. } = &m {
+                note("slain", &format!("{key} of group {group}, by player {by}, around {}", self.name(id & !DOUBLE)));
+            }
+            return self.follow(id, m);
+        }
         let mark = self.mark(id);
         self.heard += 1;
         match &m {
@@ -839,6 +948,35 @@ impl Hub {
             _ => {}
         }
         self.listen(id, m).map(|l| mark + &l)
+    }
+    /// What a double says. It is part of the server, and believed.
+    fn follow(&mut self, id: u32, m: Say) -> Option<String> {
+        let player = id & !DOUBLE;
+        self.double(id)?;
+        self.takes_the_stage(player);
+        match m {
+            Say::Set { key, v } if v.is_finite() && world::number(&key) => {
+                self.realm.set(&key, v);
+                self.spread();
+            }
+            Say::Add { key, v } if v.is_finite() && world::number(&key) => {
+                self.realm.add(&key, v);
+                self.spread();
+            }
+            // an adventurer or a guard strikes what another double moves
+            Say::Blow { blow } => {
+                let to = self.owner(blow.group).filter(|o| *o != id)?;
+                self.tell(to, &Hear::Blow { id: player, blow });
+            }
+            Say::Stagger { key, group, secs } => {
+                let to = self.owner(group).filter(|o| *o != id)?;
+                self.tell(to, &Hear::Stagger { key, secs: secs.clamp(0.0, 10.0) });
+            }
+            Say::Deal { key, what, v, .. } => self.tell(player, &Hear::Deal { id: 0, key, what, v }),
+            m @ (Say::Near { .. } | Say::Far { .. } | Say::Beasts { .. } | Say::Souls { .. } | Say::Figs { .. } | Say::Lives { .. } | Say::Cast { .. } | Say::Gesture { .. } | Say::Assault { .. } | Say::Slain { .. } | Say::Line { .. } | Say::Shout { .. }) => return self.moves(id, m),
+            _ => {}
+        }
+        None
     }
     fn listen(&mut self, id: u32, m: Say) -> Option<String> {
         let account = {
@@ -947,59 +1085,38 @@ impl Hub {
                 }
                 p.at = Some(at);
             }
-            Say::Cast { cast } if cast.key == 0 || self.owns(id, cast.group) => self.tell_near(id, &Hear::Cast { id, cast }),
-            Say::Gesture { key, group, clip, rate } if key == 0 || self.owns(id, group) => self.tell_near(id, &Hear::Gesture { id, key, clip, rate }),
-            Say::Near { list } => self.approach(id, list),
-            Say::Far { list } => list.into_iter().take(AROUND).for_each(|g| self.away(id, g)),
+            m @ (Say::Cast { .. } | Say::Gesture { .. } | Say::Near { .. } | Say::Far { .. } | Say::Beasts { .. } | Say::Souls { .. } | Say::Figs { .. } | Say::Lives { .. } | Say::Assault { .. } | Say::Slain { .. } | Say::Line { .. } | Say::Shout { .. }) => return self.moves(id, m),
             Say::Claim { group } => {
-                let g = self.groups.get(&group)?;
-                if g.near.contains(&id) && g.owner != Some(id) {
+                let mover = self.mover(id);
+                let g = self.groups.get_mut(&group)?;
+                // the only ones a player still takes along are adventurers, to the ring
+                if g.near.contains(&id) && g.owner != Some(id) && (mover || group >= lore::prey::RIVAL) {
+                    g.lent = !mover;
                     self.hand_over(group, id);
                 }
             }
-            Say::Beasts { mut beasts } => {
-                beasts.truncate(MOST);
-                beasts.retain(|b| self.owns(id, b.group) && b.act.len() <= 48);
-                // nobody rises from the dead before it is time
-                let now = Instant::now();
-                beasts.retain(|b| !self.groups.get(&b.group).is_some_and(|g| g.dead.get(&b.key).is_some_and(|t| *t > now)));
-                for b in &beasts {
-                    self.seen(b.group, b.pos);
-                    self.note_beast(id, b);
+            Say::Deal { key, group, what, v } => {
+                let to = id | DOUBLE;
+                if !v.is_finite() || !self.doubles.get(&id).is_some_and(|d| d.ready) {
+                    return None;
                 }
-                if !beasts.is_empty() {
-                    self.tell_near(id, &Hear::Beasts { beasts });
+                let g = self.groups.get_mut(&group).filter(|g| g.near.contains(&id))?;
+                if what == deal::BACK {
+                    if g.owner == Some(id) {
+                        g.lent = false;
+                        g.owner = None;
+                        if let Some((n, _)) = self.nearest(group) {
+                            self.hand_over(group, n);
+                        }
+                    }
+                    return None;
                 }
+                // whoever has to do with somebody has them moved by their own double, which knows them best
+                if g.near.contains(&to) && g.owner != Some(to) && !g.lent {
+                    self.hand_over(group, to);
+                }
+                self.tell(to, &Hear::Deal { id, key, what, v });
             }
-            Say::Souls { mut souls } => {
-                souls.truncate(MOST * 2);
-                // everybody who lives in a town is a group of their own
-                souls.retain(|s| self.owns(id, s.key));
-                for s in &souls {
-                    self.seen(s.key, s.pos);
-                }
-                if !souls.is_empty() {
-                    self.tell_near(id, &Hear::Souls { souls });
-                }
-            }
-            Say::Figs { mut figs } => {
-                figs.truncate(24);
-                figs.retain(|f| self.owns(id, f.group));
-                for f in &mut figs {
-                    f.name = clean(&f.name, 40);
-                    self.seen(f.group, f.at.pos);
-                }
-                if !figs.is_empty() {
-                    self.tell_near(id, &Hear::Figs { id, figs });
-                }
-            }
-            Say::Lives { mut lives } => {
-                lives.truncate(32);
-                lives.retain(|l| l.camp.len() <= 9);
-                self.tell_all(id, &Hear::Lives { lives });
-            }
-            Say::Assault { what } if self.owns(id, what.group) => self.tell_near(id, &Hear::Assault { what }),
-            Say::Slain { key, group, by, secs } if self.owns(id, group) => return self.fallen(id, key, group, by, secs),
             Say::Blow { mut blow } => {
                 let to = self.owner(blow.group).filter(|o| *o != id)?;
                 let now = self.began.elapsed().as_secs_f64();
@@ -1012,8 +1129,9 @@ impl Hub {
                     return self.doubt(id, 3.0, "too many blows, and too hard");
                 }
                 let at = w.mind.pos;
-                if let Some(g) = self.groups.get_mut(&blow.group).filter(|g| g.seen.len() < MOST || g.seen.contains_key(&blow.key)) {
-                    let s = g.seen.entry(blow.key).or_insert_with(|| Seen { at, ..Default::default() });
+                let list = if blow.group >= PERSONAL { self.strays(to) } else { self.groups.get_mut(&blow.group).map(|g| &mut g.seen) };
+                if let Some(l) = list.filter(|l| l.len() < MOST || l.contains_key(&blow.key)) {
+                    let s = l.entry(blow.key).or_insert_with(|| Seen { at, ..Default::default() });
                     s.since.get_or_insert(now);
                     *s.hits.entry(id).or_default() += blow.n;
                 }
@@ -1023,8 +1141,6 @@ impl Hub {
                 let to = self.owner(group).filter(|o| *o != id)?;
                 self.tell(to, &Hear::Stagger { key, secs: secs.clamp(0.0, 10.0) });
             }
-            Say::Line { key, group, text } if self.owns(id, group) => self.tell_near(id, &Hear::Line { key, text: clean(&text, LINE) }),
-            Say::Shout { who, text } => self.tell_near(id, &Hear::Shout { who: clean(&who, 40), text: clean(&text, LINE) }),
             Say::Chat { text } => {
                 let text = clean(&text, LINE);
                 if !text.is_empty() {
@@ -1122,7 +1238,63 @@ impl Hub {
                     self.tell(i, &Hear::Offer { from: id, quest: quest.clone() });
                 }
             }
-            Say::Cast { .. } | Say::Gesture { .. } | Say::Assault { .. } | Say::Slain { .. } | Say::Line { .. } | Say::Invite { .. } => {}
+            Say::Invite { .. } => {}
+        }
+        None
+    }
+    /// What is said by whoever moves others: a double, or a player who has none and speaks for their own companions.
+    fn moves(&mut self, id: u32, m: Say) -> Option<String> {
+        match m {
+            Say::Cast { cast } if cast.key == 0 || self.owns(id, cast.group) => self.tell_near(id, &Hear::Cast { id, cast }),
+            Say::Gesture { key, group, clip, rate } if key == 0 || self.owns(id, group) => self.tell_near(id, &Hear::Gesture { id, key, clip, rate }),
+            Say::Near { list } => self.approach(id, list),
+            Say::Far { list } => list.into_iter().take(AROUND).for_each(|g| self.away(id, g)),
+            Say::Beasts { mut beasts } => {
+                beasts.truncate(MOST);
+                beasts.retain(|b| self.owns(id, b.group) && b.act.len() <= 48);
+                // nobody rises from the dead before it is time
+                let now = Instant::now();
+                beasts.retain(|b| !self.groups.get(&b.group).is_some_and(|g| g.dead.get(&b.key).is_some_and(|t| *t > now)));
+                for b in &beasts {
+                    self.seen(b.group, b.pos);
+                    self.note_beast(id, b);
+                }
+                if !beasts.is_empty() {
+                    self.tell_near(id, &Hear::Beasts { beasts });
+                }
+            }
+            Say::Souls { mut souls } => {
+                souls.truncate(MOST * 2);
+                // everybody who lives in a town is a group of their own
+                souls.retain(|s| self.owns(id, s.key));
+                for s in &souls {
+                    self.seen(s.key, s.pos);
+                }
+                if !souls.is_empty() {
+                    self.tell_near(id, &Hear::Souls { souls });
+                }
+            }
+            Say::Figs { mut figs } => {
+                figs.truncate(24);
+                figs.retain(|f| self.owns(id, f.group));
+                for f in &mut figs {
+                    f.name = clean(&f.name, 40);
+                    self.seen(f.group, f.at.pos);
+                }
+                if !figs.is_empty() {
+                    self.tell_near(id, &Hear::Figs { id, figs });
+                }
+            }
+            Say::Lives { mut lives } => {
+                lives.truncate(32);
+                lives.retain(|l| l.camp.len() <= 9);
+                self.tell_all(id, &Hear::Lives { lives });
+            }
+            Say::Assault { what } if self.owns(id, what.group) => self.tell_near(id, &Hear::Assault { what }),
+            Say::Slain { key, group, by, secs } if self.owns(id, group) => return self.fallen(id, key, group, by, secs),
+            Say::Line { key, group, text } if self.owns(id, group) => self.tell_near(id, &Hear::Line { key, text: clean(&text, LINE) }),
+            Say::Shout { who, text } => self.tell_near(id, &Hear::Shout { who: clean(&who, 40), text: clean(&text, LINE) }),
+            _ => {}
         }
         None
     }
@@ -1191,6 +1363,7 @@ impl Hub {
     // ---------- monsters and people ----------
     fn approach(&mut self, id: u32, list: Vec<(u32, [f32; 2])>) {
         let have = self.groups.values().filter(|g| g.near.contains(&id)).count();
+        let mover = self.mover(id);
         let (mut mine, mut others) = (Vec::new(), Vec::new());
         for (group, at) in list.into_iter().filter(|g| g.0 < PERSONAL).take(AROUND.saturating_sub(have)) {
             let g = self.groups.entry(group).or_default();
@@ -1201,11 +1374,13 @@ impl Hub {
                 g.at = at;
             }
             g.near.push(id);
-            let free = g.owner.is_none();
-            if free {
-                g.owner = Some(id);
-            }
+            // a double takes over from any player who had to do without one
+            let free = mover && g.owner.is_none_or(|o| id & DOUBLE != 0 && o & DOUBLE == 0 && !g.lent);
+            let was = if free { g.owner.replace(id) } else { None };
             let dead = self.dead(group);
+            if let Some(o) = was {
+                self.tell(o, &Hear::NotYours { groups: vec![(group, dead.clone())] });
+            }
             if free { mine.push((group, dead)) } else { others.push((group, dead)) }
         }
         if !mine.is_empty() {
@@ -1235,7 +1410,7 @@ impl Hub {
         let Some(g) = self.groups.get_mut(&group) else { return };
         g.near.retain(|i| *i != id);
         if g.owner == Some(id) {
-            g.owner = None;
+            (g.owner, g.lent) = (None, false);
             if let Some((n, _)) = self.nearest(group) {
                 self.hand_over(group, n);
             }
@@ -1249,16 +1424,17 @@ impl Hub {
     /// How far somebody is from a group.
     fn gap(&self, group: u32, id: u32) -> f32 {
         let g = &self.groups[&group];
-        self.peer(id).and_then(|p| p.at.as_ref()).map_or(1e6, |a| (a.pos[0] - g.at[0]).hypot(a.pos[2] - g.at[1]))
+        self.peer(id & !DOUBLE).and_then(|p| p.at.as_ref()).map_or(1e6, |a| (a.pos[0] - g.at[0]).hypot(a.pos[2] - g.at[1]))
     }
+    /// Whoever stands closest of those who can move them.
     fn nearest(&self, group: u32) -> Option<(u32, f32)> {
-        self.groups[&group].near.iter().map(|i| (*i, self.gap(group, *i))).min_by(|a, b| a.1.total_cmp(&b.1))
+        self.groups[&group].near.iter().filter(|i| self.mover(**i)).map(|i| (*i, self.gap(group, *i))).min_by(|a, b| a.1.total_cmp(&b.1))
     }
     /// Whoever stands closer takes over.
     fn balance(&mut self) {
         let now = Instant::now();
         self.groups.retain(|_, g| !g.near.is_empty() || g.dead.values().any(|t| *t > now));
-        for k in self.groups.iter().filter(|g| !(FLOORS..ABOVE).contains(g.0) && g.1.near.len() > 1).map(|g| *g.0).collect::<Vec<_>>() {
+        for k in self.groups.iter().filter(|g| !(FLOORS..ABOVE).contains(g.0) && g.1.near.len() > 1 && !g.1.lent).map(|g| *g.0).collect::<Vec<_>>() {
             let (Some(o), Some((n, d))) = (self.groups[&k].owner, self.nearest(k)) else { continue };
             let was = self.gap(k, o);
             if n != o && was > 45.0 && d < was * 0.8 {
@@ -1328,8 +1504,22 @@ impl Hub {
             let ms = self.peers().map(|(i, p)| (i, p.ms)).collect();
             self.tell_all(0, &Hear::Pings { ms });
         }
+        if slow {
+            let now = Instant::now();
+            let back: Vec<u32> = self.lame.iter().filter(|l| l.1 <= now).map(|l| l.0).collect();
+            self.lame.retain(|l| l.1 > now);
+            back.into_iter().for_each(|id| self.send_for_double(id));
+        }
         // those far away are told of once a second
         let at: Vec<(u32, Move)> = self.peers().filter_map(|(i, p)| p.at.clone().map(|a| (i, a))).collect();
+        for (id, d) in &self.doubles {
+            // a double knows where its own player is, and everybody around
+            let own = at.iter().find(|a| a.0 == *id).map(|a| &a.1);
+            let l: Vec<(u32, Move)> = at.iter().filter(|(_, a)| slow || own.is_some_and(|q| far(a, q) < WIDE)).cloned().collect();
+            if !l.is_empty() {
+                let _ = d.ear.send(Ok(Hear::Moves { at: l }));
+            }
+        }
         for (id, c) in self.conns.iter_mut() {
             let Some(p) = c.peer() else { continue };
             let l: Vec<(u32, Move)> = at.iter().filter(|(i, a)| i != id && (slow || p.at.as_ref().is_some_and(|q| far(a, q) < WIDE))).cloned().collect();

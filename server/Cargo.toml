@@ -6,6 +6,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+eldoria = { path = "../game" }
 lore = { path = "../lore" }
 mysql = { version = "28", default-features = false, features = ["minimal-rust"] }
 p256 = "0.14"

@@ -319,6 +319,7 @@ dependencies = [
 name = "eldoria-server"
 version = "0.11.6"
 dependencies = [
+ "eldoria",
  "lore",
  "mysql",
  "p256",

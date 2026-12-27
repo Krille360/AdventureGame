@@ -12,6 +12,7 @@ mod watch;
 
 use config::Config;
 use desk::{log, Desk, Then, ORDERS};
+use eldoria::play::online::double::{self, News};
 use guild::{Guest, Guild};
 use hub::Hub;
 use manager::Ask;
@@ -47,6 +48,8 @@ enum Event {
     /// What GLic shows of this server in the game's list, or nothing when it is not there.
     Listed(Option<glic::Official>),
     Order(String),
+    /// Something from the players' doubles.
+    Double(News),
     /// The manager wants something, and waits for an answer.
     Ask(Ask, manager::Answer),
 }
@@ -195,6 +198,11 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
     std::thread::spawn(move || listen(l, to));
     let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(7, |d| d.as_nanos() as u64);
     let mut h = Hub::new(conf, store, seed)?;
+    // everybody who lives in the world is moved in a thread of its own
+    let (stage, cues) = channel();
+    let news = back.clone();
+    std::thread::Builder::new().name("world".into()).stack_size(8 << 20).spawn(move || double::stage(cues, move |n| drop(news.send(Event::Double(n))))).map_err(|e| format!("The world could not be set in motion: {e}"))?;
+    h.stage = Some(stage);
     if let Some(g) = &guild {
         h.known = (g.id.clone(), g.product.clone());
     }
@@ -228,6 +236,19 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
                     std::thread::spawn(move || to.send(Event::Guest(id, g.redeem(&ticket, &made))));
                 }
             }
+            Ok(Event::Double(n)) => match n {
+                News::Say(id, m) => {
+                    if let Some(l) = h.hear(id, m) {
+                        log(&l);
+                    }
+                }
+                News::Fell(id) => {
+                    if let Some(l) = h.stumbled(id) {
+                        log(&l);
+                    }
+                }
+                News::Note(t) => desk::note("world", &t),
+            },
             Ok(Event::Gone(id)) => {
                 sockets.remove(&id);
                 desk::note("net", &format!("connection {id} is over"));
@@ -428,6 +449,11 @@ fn main() {
     std::panic::set_hook(Box::new(|i| {
         eprintln!("{i}");
         desk::note("broken", &format!("{i}\n{}", std::backtrace::Backtrace::force_capture()));
+        // the world around one player can be made anew. Anything else that breaks takes the whole server with it, so
+        // that whoever watches over it starts it again
+        if std::thread::current().name() != Some("world") {
+            std::process::abort();
+        }
     }));
     for (k, v) in c.all() {
         desk::note("setting", &format!("{k} = {}", if k == "password" { if v.is_empty() { "none" } else { "(set)" } } else { &v }));

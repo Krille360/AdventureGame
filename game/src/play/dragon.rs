@@ -183,6 +183,7 @@ impl Play {
         let k = format!("wyrm.{i}.r");
         let v = (self.s.f(&k) + d).clamp(-100.0, 100.0);
         self.s.set(&k, v as f64);
+        self.deal(lore::prey::WYRM + i as u32, wire::deal::PLEASE, d);
     }
     pub fn awaken(&mut self) {
         for (i, k) in WYRMS.iter().enumerate() {
@@ -236,6 +237,8 @@ impl Play {
     pub fn call_off(&mut self) {
         if let Some((i, _)) = self.drake_of(4).filter(|f| f.1.ghost.is_none() && !f.1.c.dead) {
             self.go_home(i);
+        } else {
+            self.deal(lore::prey::WYRM + 4, wire::deal::PEACE, 0.0);
         }
     }
     /// Another one has taken the peak, or the old one is well again.
@@ -330,6 +333,10 @@ impl Play {
     }
     /// A friendly trial: a fifth of its strength, and nobody dies.
     pub fn spar(&mut self, i: usize) {
+        if self.foes[i].ghost.is_some() {
+            let k = self.d(i).i;
+            return self.deal(lore::prey::WYRM + k as u32, wire::deal::SPAR, 0.0);
+        }
         let hp = self.foes[i].c.hp;
         let d = self.d(i);
         (d.sparring, d.spar_hp, d.way, d.wait) = (true, hp, Way::Fight, 1.4);
@@ -343,6 +350,13 @@ impl Play {
         let (k, hp) = (d.i, d.spar_hp);
         self.foes[i].c.hp = hp;
         self.foes[i].c.st = States::default();
+        if self.is_double() {
+            return self.outcome(lore::prey::WYRM + k as u32, wire::deal::SPARRED, won as u32 as f32);
+        }
+        self.after_trial(k, won);
+    }
+    /// What the hero gets out of it.
+    pub(super) fn after_trial(&mut self, k: usize, won: bool) {
         let p = &mut self.men[0];
         p.life = p.life.max((p.max * 0.4).round());
         (p.burn, p.sick, p.slow) = (0.0, 0.0, 0.0);
@@ -359,6 +373,9 @@ impl Play {
     /// Somebody said it to its face.
     pub fn provoke(&mut self, w: usize) {
         let Some(i) = self.foes.iter().position(|f| matches!(&f.sort, Sort::Dragon(d) if d.i == w) && !f.c.dead) else { return };
+        if self.foes[i].ghost.is_some() {
+            return self.deal(lore::prey::WYRM + w as u32, wire::deal::PROVOKE, 0.0);
+        }
         let d = self.d(i);
         (d.way, d.t, d.wait) = (Way::Fight, 0.0, 1.6);
         self.roar(i, "alert");
@@ -1692,6 +1709,7 @@ impl Play {
         l.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (d, v) = l[(r[1] * r[1] * 9.0) as usize % l.len()];
         let (x, z) = (v.x as f32, v.z as f32);
+        let village = STOPS.iter().position(|s| s.name == v.name).unwrap_or(0);
         if d < 330.0 {
             let c = v3(x, self.height(x, z), z);
             let w = self.d(i);
@@ -1701,14 +1719,28 @@ impl Play {
             self.foes[i].c.active = true;
             self.start(i, "ascend", Who::Man(0));
             self.proclaim(WYRMS[4].name, format!("“{} will do.”", v.name));
-            self.tell(format!("Aurelion is attacking {}!", v.name));
-            self.snd("horn", None, 1.3);
-            self.shake(0.5);
-            self.way = Some((x, z, v.name.into()));
+            if self.is_double() {
+                return self.outcome(lore::prey::WYRM + 4, wire::deal::RAID, village as f32);
+            }
+            self.raid_seen(village);
         } else {
             let dead = self.mourn(x, z, 2 + (r[2] * 3.0) as usize);
-            self.shout("A rider, out of breath", format!("“{} is burning! {}The golden one came down at noon!”", v.name, if dead > 0 { format!("{dead} are dead. ") } else { String::new() }));
-            self.snd("horn", None, 0.7);
+            if self.is_double() {
+                return self.outcome(lore::prey::WYRM + 4, wire::deal::BURNT, (village * 16 + dead.min(15)) as f32);
+            }
+            self.raid_heard(village, dead);
         }
+    }
+    pub(super) fn raid_seen(&mut self, village: usize) {
+        let Some(v) = STOPS.get(village) else { return };
+        self.tell(format!("Aurelion is attacking {}!", v.name));
+        self.snd("horn", None, 1.3);
+        self.shake(0.5);
+        self.way = Some((v.x as f32, v.z as f32, v.name.into()));
+    }
+    pub(super) fn raid_heard(&mut self, village: usize, dead: usize) {
+        let Some(v) = STOPS.get(village) else { return };
+        self.shout("A rider, out of breath", format!("“{} is burning! {}The golden one came down at noon!”", v.name, if dead > 0 { format!("{dead} are dead. ") } else { String::new() }));
+        self.snd("horn", None, 0.7);
     }
 }

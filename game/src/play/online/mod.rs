@@ -12,6 +12,7 @@
 //! - `table`: who is here, what they say, parties and duels
 
 mod beasts;
+pub mod double;
 mod men;
 mod souls;
 mod table;
@@ -102,6 +103,10 @@ pub struct Online {
     ms: u32,
     card: Option<wire::Card>,
     camp: Option<(Vec<f32>, Vec<f32>)>,
+    /// Whether the server moves everybody but the players.
+    kept: bool,
+    /// Whose double this is, if it is one.
+    double: Option<u32>,
 }
 /// What a server tells when one enters its world.
 #[derive(Default)]
@@ -149,7 +154,7 @@ impl Online {
         format!("on {} as {}, {} ms away, {} others, near {} groups and moving {}, party {:?}, duel {:?}{}", self.server, self.name, self.ms, self.peers.len(), self.near.len(), self.own.len(), self.party, self.duel, self.link.over.as_ref().map_or(String::new(), |w| format!(", and the line is broken: {w}")))
     }
     pub fn new(link: Link, w: &Welcome, a: &Arrival) -> Online {
-        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, wild: w.wild, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None };
+        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, wild: w.wild, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None, kept: false, double: None };
         n.note("", format!("You are on {}. Enter to write, Tab to see who is here.", w.server));
         if !w.motd.is_empty() {
             n.note(&w.server, w.motd.clone());
@@ -158,7 +163,9 @@ impl Online {
     }
     /// A number for something that is only here because one plays.
     pub fn own_key(&self, id: u32) -> (u32, u32) {
-        (BROOD | (self.me & 0x1ffff) << 14 | id & 0x3fff, wire::PERSONAL + self.me)
+        // a double and its player call up things of their own, with numbers of their own
+        let me = if self.double.is_some() { self.me ^ 0x10000 } else { self.me };
+        (BROOD | (me & 0x1ffff) << 14 | id & 0x3fff, wire::PERSONAL + self.me)
     }
     fn mine(&self, group: u32) -> bool {
         self.own.contains(&group) || group == wire::PERSONAL + self.me
@@ -210,7 +217,7 @@ impl Play {
         self.bivouacs.clear();
     }
     pub fn is_peer(&self, w: Who) -> bool {
-        self.net.is_some() && matches!(w, Who::Man(i) if i != 0 && self.men.iter().any(|m| m.id == i && m.peer.is_some()))
+        self.net.is_some() && matches!(w, Who::Man(i) if self.men.iter().any(|m| m.id == i && m.peer.is_some()))
     }
     /// Whether another program moves somebody.
     pub fn elsewhere(&self, w: Who) -> bool {
@@ -248,7 +255,7 @@ impl Play {
     /// Said so loudly that everybody near hears it.
     pub fn proclaim(&mut self, who: impl Into<String>, t: impl Into<String>) {
         let (who, t) = (who.into(), t.into());
-        if self.net.is_some() {
+        if self.net.is_some() && !self.is_double() {
             self.outbox.push(Say::Shout { who: who.clone(), text: t.clone() });
         }
         self.shout(who, t);
@@ -300,10 +307,14 @@ impl Play {
     pub fn take_over(&mut self, group: u32) {
         let time = self.time;
         let Some(n) = &mut self.net else { return };
-        if n.mine(group) || !n.near.contains(&group) || n.asked.get(&group).is_some_and(|t| time - t < 1.0) {
+        if n.double.is_some() || n.mine(group) || !n.near.contains(&group) || n.asked.get(&group).is_some_and(|t| time - t < 1.0) {
             return;
         }
         n.asked.insert(group, time);
+        if n.kept {
+            // the server goes on moving them, and only has to know that somebody stands there
+            return self.deal(group, wire::deal::HEED, 0.0);
+        }
         self.outbox.push(Say::Claim { group });
     }
     /// Whether anybody else is close enough to a place to see what goes on there.
@@ -322,6 +333,10 @@ impl Play {
         self.gestures();
         let place = self.whereabouts();
         let near = self.watched(self.men[0].pos, SIGHT);
+        // whoever one speaks with is told so again and again, for as long as it lasts
+        if let Some(i) = self.host.filter(|_| self.kept() && self.open != Page::None).and_then(|h| self.folk.iter().position(|f| f.c.id == h)) {
+            self.address(i);
+        }
         let mut l = std::mem::take(&mut self.outbox);
         if let Some(a) = &mut self.s.away {
             l.append(&mut a.news);
@@ -343,8 +358,9 @@ impl Play {
             }
             d
         };
+        let double = n.double.is_some();
         let (moves, figs, beasts, souls, lives, ping) = (due(&mut n.move_t, 0.05), due(&mut n.fig_t, 0.1), due(&mut n.beast_t, 0.1), due(&mut n.soul_t, 0.2), due(&mut n.life_t, 1.0), due(&mut n.ping_t, 2.0));
-        if ping {
+        if ping && !double {
             n.pinged = Some(Instant::now());
             l.push(Say::Ping { t: n.ms.max(1) });
             let c = wire::Card { name: n.name.clone(), ..card(&self.s) };
@@ -358,10 +374,10 @@ impl Play {
             n.save_t = 1.0;
             l.push(Say::Save { text: self.s.text() });
         }
-        if moves {
+        if moves && !double {
             l.push(Say::Move { at: self.move_of(0, place) });
         }
-        if ping {
+        if ping && !double {
             l.extend(self.tell_camp());
         }
         if beasts {
@@ -379,7 +395,7 @@ impl Play {
             l.extend(self.tell_lives());
         }
         let n = self.net.as_ref().unwrap();
-        l.into_iter().for_each(|m| n.link.say(m));
+        l.into_iter().filter(|m| !double || Play::may_be_told(m)).for_each(|m| n.link.say(m));
     }
     /// Goodbye: everything that has not been told yet, and the hero for the last time.
     pub fn part_ways(&mut self) {
@@ -445,6 +461,7 @@ impl Play {
             self.outbox.push(Say::Near { list: new });
         }
         self.fill_dens(floor.is_some());
+        self.give_back();
     }
     /// What the server knows of a group one has come near, or that has changed hands.
     fn assigned(&mut self, group: u32, mine: bool, dead: Vec<(u32, f32)>) {
@@ -571,6 +588,13 @@ impl Play {
             Hear::Invite { from, duel } => self.invited(from, duel),
             Hear::Duel { with, on, won } => self.duel_is(with, on, won),
             Hear::Offer { from, quest } => self.offered(from, quest),
+            Hear::Kept { on } => {
+                let Some(n) = &mut self.net else { return };
+                n.kept = on;
+                put("server", if on { "the server moves everybody here" } else { "the server moves nobody here: whoever is nearest does" });
+            }
+            Hear::Deal { key, what, v, .. } => self.dealt(key, what, v),
+            Hear::Hero { text, .. } if self.is_double() => self.books_are(&text),
             Hear::Closing {} => {
                 self.store();
                 self.s.write();

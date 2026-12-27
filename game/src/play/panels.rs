@@ -1289,7 +1289,7 @@ impl Play {
         if self.bout.is_none() && self.lives.get(r).is_some_and(|l| l.f.is_some()) {
             o.push(button("Hunt together for a while", move |p| {
                 let Some(id) = p.lives[r].f else { return };
-                p.mm(id).follow = p.time + 420.0;
+                p.hunt_with(id, 420.0);
                 p.close();
                 p.shout(RIVALS[r].name, if r == 0 || r == 6 { "“Keep up.”" } else { "“Lead the way!”" });
                 p.tell(format!("{} joins you for seven minutes.", RIVALS[r].name));
@@ -1333,7 +1333,7 @@ impl Play {
         let follow: Vec<Row> = self.men.iter().filter(|m| m.rival.is_some() && m.follow > self.time).map(|m| {
             let id = m.id;
             row(m.name.clone(), "Hunting with you", format!("{} min left", ((m.follow - self.time) / 60.0).ceil()), move |p| {
-                p.mm(id).follow = -1.0;
+                p.hunt_with(id, -1.0);
             }).now(true)
         }).collect();
         let mut body = vec![Block::Soft("Bring up to two companions. They run, or ride, on their own legs, so do not leave them behind. Hit them often enough and they will hit back.".into()), Block::List(l)];

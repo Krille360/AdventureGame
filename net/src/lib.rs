@@ -64,6 +64,29 @@ pub mod doing {
     pub const FLOAT: u16 = 32;
     pub const HIDDEN: u16 = 64;
 }
+/// What one can have to do with somebody the server moves. The first are for the server, the others come from it.
+pub mod deal {
+    /// One stands there and speaks with them.
+    pub const HEED: u8 = 0;
+    /// A dragon is asked for a friendly trial, or told to its face what one thinks of it.
+    pub const SPAR: u8 = 1;
+    pub const PROVOKE: u8 = 2;
+    /// It thinks more or less of one than before.
+    pub const PLEASE: u8 = 3;
+    /// Aurelion is asked to go home.
+    pub const PEACE: u8 = 4;
+    /// An adventurer comes along for so many seconds.
+    pub const FOLLOW: u8 = 5;
+    /// The bout is over, and the server looks after the adventurer again.
+    pub const BACK: u8 = 6;
+    /// The trial is over, and won or not.
+    pub const SPARRED: u8 = 10;
+    /// Aurelion has come down on a village: which one, and how many have died there if one was too far away to see it.
+    pub const RAID: u8 = 11;
+    pub const BURNT: u8 = 12;
+}
+/// The number of the program on the server that moves everybody around a player: the player's own number and this.
+pub const DOUBLE: u32 = 1 << 26;
 /// How a monster is, one bit each.
 pub mod mood {
     pub const FIGHT: u16 = 1;
@@ -300,6 +323,8 @@ message! {
         37 Offer { quest: Quest }
         /// Something that has changed what one has or can: why, and by how much. The server works it out again.
         38 Deed { why: String, list: Vec<(String, f64)>, words: Vec<(String, String)> }
+        /// One has to do with somebody the server moves: `deal` tells what, and `v` how much of it.
+        39 Deal { key: u32, group: u32, what: u8, v: f32 }
     }
 }
 message! {
@@ -362,6 +387,9 @@ message! {
         /// The landlord of a shop has been there. `own` is what was taken from the purse. `left` is how many days one can
         /// still owe, 0 when the locks have been changed and 255 when all is paid.
         42 Rent { lot: u8, own: f64, left: u8 }
+        /// Whether the server moves everybody but the players themselves. If it does not, whoever is nearest does.
+        43 Kept { on: bool }
+        44 Deal { id: u32, key: u32, what: u8, v: f32 }
     }
 }
 

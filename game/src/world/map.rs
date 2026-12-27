@@ -501,7 +501,7 @@ pub struct Deck {
 /// Nothing higher than this can be jumped over or stood on.
 const HURDLE: f32 = 1.75;
 /// What stands in the way, sorted into squares so that few have to be asked.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Solids {
     pub(super) kerbs: std::collections::HashMap<(i32,i32),Vec<super::kerb::Kerb>>,
     blocks: std::collections::HashMap<(i32, i32), Vec<Block>>,

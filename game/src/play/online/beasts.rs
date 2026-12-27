@@ -372,6 +372,14 @@ impl Play {
                 };
                 let f = &mut self.foes[i];
                 (f.c.pos, f.c.yaw) = (pos, b.yaw);
+                if b.group >= wire::PERSONAL && f.kind().is_some_and(|k| k.id == "wolf") {
+                    // it comes out of the night, and for somebody
+                    f.c.name = "Night Stalker".into();
+                    if (pos - self.men[0].pos).flat() < 40.0 && !self.is_double() {
+                        self.voice("wolf", "alert", pos, 0.7);
+                        self.hint("night", "Something is hunting you. Fire keeps the night away.");
+                    }
+                }
                 i
             }
         };

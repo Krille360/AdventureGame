@@ -5,10 +5,15 @@ use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::mpsc::*;
 use std::time::{Duration, Instant};
 
+enum Mouth {
+    Wire(Sender<Vec<u8>>),
+    /// Straight into the ear of somebody in the same program.
+    Here(Box<dyn Fn(Say) + Send>),
+}
 pub struct Link {
-    say: Sender<Vec<u8>>,
+    say: Mouth,
     hear: Receiver<Result<Hear, String>>,
-    socket: TcpStream,
+    socket: Option<TcpStream>,
     /// What ended the connection, once something has.
     pub over: Option<String>,
 }
@@ -85,6 +90,10 @@ fn genuine(home: &str, id: &str, product: &str, to: &str, l: &[std::net::SocketA
     if same { Ok(()) } else { Err(format!("This server says that it is {}, but that one lives at {there}.", s.name).into()) }
 }
 impl Link {
+    /// A line that never leaves the program.
+    pub fn beside(say: impl Fn(Say) + Send + 'static, hear: Receiver<Result<Hear, String>>) -> Link {
+        Link { say: Mouth::Here(Box::new(say)), hear, socket: None, over: None }
+    }
     /// Goes to a server and asks to be let in. This can take several seconds: call it from a thread of its own.
     /// `tell` hears how far one has come.
     pub fn open(to: &str, pass: &Pass, tell: &dyn Fn(Way)) -> Result<(Link, Welcome), No> {
@@ -171,10 +180,13 @@ impl Link {
             }
             let _ = b.shutdown(Shutdown::Both);
         });
-        Ok((Link { say, hear, socket: s, over: None }, w))
+        Ok((Link { say: Mouth::Wire(say), hear, socket: Some(s), over: None }, w))
     }
     pub fn say(&self, m: Say) {
-        let _ = self.say.send(frame(&m));
+        match &self.say {
+            Mouth::Wire(w) => drop(w.send(frame(&m))),
+            Mouth::Here(f) => f(m),
+        }
     }
     /// The next thing that was said, if there is one.
     pub fn hear(&mut self) -> Option<Hear> {
@@ -213,6 +225,8 @@ impl Link {
 }
 impl Drop for Link {
     fn drop(&mut self) {
-        let _ = self.socket.shutdown(Shutdown::Both);
+        if let Some(s) = &self.socket {
+            let _ = s.shutdown(Shutdown::Both);
+        }
     }
 }

@@ -764,7 +764,6 @@ impl Play {
             self.strike_tent(false);
             self.tell("Your tent has decayed.");
         }
-        let p = self.men[0].pos;
         // a blow in the middle of work: pick up the weapon again
         if self.men[0].action.is_none() && self.angling.is_none() && !self.men[0].tool.is_empty() {
             self.men[0].tool = "";
@@ -776,6 +775,22 @@ impl Play {
         } else if !self.men[0].playing(&EAT) && !self.men[0].playing(&DRINK) {
             self.men[0].eats = "";
         }
+        // on a server the double does this
+        if !self.kept() {
+            self.night_hunt(dt);
+        }
+        if let Some(f) = &mut self.camp.fire {
+            f.1 -= dt;
+            if f.1 < 0.0 {
+                self.douse();
+                self.tell("Your fire has burned out.");
+            }
+        }
+        self.felled_update(dt);
+    }
+    /// Whatever hunts by night comes for whoever is out there without a fire.
+    pub(super) fn night_hunt(&mut self, dt: f32) {
+        let p = self.men[0].pos;
         let dark = self.night > 0.6 && p.x < DEPTH;
         let fires: Vec<(Vec3, f32)> = self.fires().filter(|f| (f.0 - p).flat() < 60.0).collect();
         let mut packs = 0;
@@ -809,13 +824,10 @@ impl Play {
                 }
             }
         }
-        if let Some(f) = &mut self.camp.fire {
-            f.1 -= dt;
-            if f.1 < 0.0 {
-                self.douse();
-                self.tell("Your fire has burned out.");
-            }
-        }
+    }
+    /// Trees that come down, and all that grows back.
+    fn felled_update(&mut self, dt: f32) {
+        let p = self.men[0].pos;
         let day = self.s.get("day");
         let mut l = std::mem::take(&mut self.fallen_trees);
         l.retain_mut(|f| {

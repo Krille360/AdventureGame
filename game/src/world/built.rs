@@ -143,6 +143,7 @@ pub struct Room {
     pub y: f32,
     pub h: f32,
 }
+#[derive(Clone)]
 pub struct Door {
     pub pos: Vec3,
     pub base: f32,
@@ -153,6 +154,7 @@ pub struct Door {
     pub was: bool,
     pub mesh: usize,
 }
+#[derive(Clone)]
 pub struct Fire {
     pub pos: Vec3,
     pub size: f32,
@@ -160,6 +162,7 @@ pub struct Fire {
     pub village: bool,
     pub camp: String,
 }
+#[derive(Clone)]
 pub struct Basin {
     pub pos: Vec3,
     pub r: f32,
@@ -167,6 +170,7 @@ pub struct Basin {
     /// Where drops land: a point on the water.
     pub hits: Vec<Vec3>,
 }
+#[derive(Clone)]
 pub struct Lamp {
     pub pos: Vec3,
     pub street: bool,
@@ -699,6 +703,15 @@ pub fn read_parts(f: &mut Bin, keep: bool) -> Vec<Still> {
     parts
 }
 impl Built {
+    /// The same places once more, without anything to look at.
+    pub fn again(&self) -> Built {
+        let nothing = || Builder::new().upload();
+        Built {
+            still: Vec::new(), solids: Solids::default(), spots: self.spots.clone(), lamps: self.lamps.clone(), fires: self.fires.clone(), chimneys: self.chimneys.clone(), porches: self.porches.clone(), trees: Vec::new(),
+            doors: self.doors.clone(), door_mesh: Vec::new(), mills: self.mills.clone(), sails: nothing(), beam: self.beam, ray: nothing(), basins: self.basins.clone(), pools: Vec::new(), signs: Vec::new(),
+            paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(),
+        }
+    }
     pub fn spot(&self, k: &str) -> Spot {
         self.spots.get(k).copied().unwrap_or_else(|| { eprintln!("no place called {k}"); Spot { pos: Vec3::ZERO, yaw: 0.0, r: 0.0 } })
     }

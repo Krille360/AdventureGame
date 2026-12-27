@@ -27,6 +27,7 @@ pub fn run() {
         let d = ink::platform::data_dir();
         let _ = std::fs::create_dir_all(&d);
         let _ = std::fs::write(d.join("crash.txt"), format!("Eldoria {}\n{i}\n", env!("CARGO_PKG_VERSION")));
+        std::process::abort();
     }));
     // whoever is logged in in the launcher is logged in here
     wire::glic::take_over();
