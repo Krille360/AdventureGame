@@ -213,6 +213,7 @@ impl Play {
                 self.pitch(q, 0.5);
                 "pitched".into()
             }
+            "concert" => format!("{:.1?}", self.concert()),
             "camps" => format!("{:?} {:?}", self.others_fires().collect::<Vec<_>>(), self.others_tents().collect::<Vec<_>>()),
             "champion" => {
                 self.duel(n(1) as usize);

@@ -560,7 +560,7 @@ impl Play {
         ui.clip(r);
         ui.fill(r, tint(if p.x > DEPTH { 0x1d1826 } else { SEA }, 1.0));
         if let Some(d) = &self.deep {
-            let k = r.w / (SIDE as f32 * TILE + 10.0);
+            let k = r.w.min(r.h) / (SIDE as f32 * TILE + 10.0);
             let at = |x: f32, z: f32| (r.x + r.w * 0.5 + (x - PIT - SIDE as f32 * TILE * 0.5) * k, r.y + r.h * 0.5 + (z - Z0 - SIDE as f32 * TILE * 0.5) * k);
             let c = [0x8a6a50, 0x6a7290, 0x80506a][d.d.min(2)];
             for (w, c) in [(3.0, 0x8d7f96), (0.0, c)] {
@@ -601,7 +601,8 @@ impl Play {
         let over = ui.over(r);
         let m = ui.mouse;
         let s = SIZE as f32;
-        let to_world = |a: &Atlas, q: [f32; 2]| [a.at[0] + ((q[0] - r.x) / r.w - 0.5) * s / a.zoom, a.at[1] + ((q[1] - r.y) / r.h - 0.5) * s / a.zoom];
+        // all of the land is as high as the frame when nothing is closer, however wide the frame is
+        let to_world = |a: &Atlas, q: [f32; 2]| [a.at[0] + (q[0] - r.x - r.w * 0.5) / r.h * s / a.zoom, a.at[1] + ((q[1] - r.y) / r.h - 0.5) * s / a.zoom];
         if over && m.wheel != 0.0 {
             let q = to_world(a, m.pos);
             let old = a.zoom;
@@ -616,7 +617,7 @@ impl Play {
         } else if let Some((from, moved)) = a.grip {
             let d = [m.pos[0] - from[0], m.pos[1] - from[1]];
             let far = moved + d[0].abs() + d[1].abs();
-            a.at[0] -= d[0] * s / a.zoom / r.w;
+            a.at[0] -= d[0] * s / a.zoom / r.h;
             a.at[1] -= d[1] * s / a.zoom / r.h;
             a.grip = Some((m.pos, far));
             if !m.down {
@@ -628,19 +629,22 @@ impl Play {
                 }
             }
         }
-        let out = s / 2.0 * (1.0 - 1.0 / a.zoom);
-        a.at = a.at.map(|v| v.clamp(-out, out));
-        let (k, z) = (r.w / s * a.zoom, a.zoom);
+        for (v, seen) in a.at.iter_mut().zip([r.w / r.h, 1.0]) {
+            let out = (s / 2.0 * (1.0 - seen / a.zoom)).max(0.0);
+            *v = v.clamp(-out, out);
+        }
+        let (k, z) = (r.h / s * a.zoom, a.zoom);
         let at = |x: f32, y: f32| (r.x + r.w * 0.5 + (x - a.at[0]) * k, r.y + r.h * 0.5 + (y - a.at[1]) * k);
         let (x, y) = at(-s / 2.0, -s / 2.0);
         ui.picture(rect(x, y, s * k, s * k), "world", [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
         if z >= CLOSE {
             // close up it is painted anew, piece by piece, from the middle outwards
             let half = s / z * 0.5;
+            let wide = half * r.w / r.h;
             let key = |v: f32| (v as f64 / TILE_M).floor() as i32;
-            let v = [key(a.at[0] - half), key(a.at[0] + half), key(a.at[1] - half), key(a.at[1] + half)];
+            let v = [key(a.at[0] - wide), key(a.at[0] + wide), key(a.at[1] - half), key(a.at[1] + half)];
             a.view = Some(v);
-            if a.tiles.len() > 260 {
+            if a.tiles.len() > 420 {
                 a.tiles.retain(|k, _| (v[0]..=v[1]).contains(&k.0) && (v[2]..=v[3]).contains(&k.1));
                 a.asked = a.tiles.keys().copied().collect();
                 a.shown.clear();
@@ -683,7 +687,12 @@ impl Play {
             a.paper = self.chart.age;
             ui.set_picture("paper", chart::SHEET as u32, chart::SHEET as u32, &self.chart.paper());
         }
-        ui.picture(rect(x, y, s * k, s * k), "paper", [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+        // the paper goes on to the edge of the frame, also where there is no land any more
+        let side = s * k;
+        ui.picture(rect(x, y, side, side), "paper", [0.0, 0.0, 1.0, 1.0], [1.0; 4]);
+        let (left, right) = (((x - r.x) / side).clamp(0.0, 1.0), ((r.x + r.w - x - side) / side).clamp(0.0, 1.0));
+        ui.picture(rect(x - left * side, y, left * side, side), "paper", [left, 0.0, 0.0, 1.0], [1.0; 4]);
+        ui.picture(rect(x + side, y, right * side, side), "paper", [1.0, 0.0, 1.0 - right, 1.0], [1.0; 4]);
         let known = |x: f64, z: f64| self.chart.knows(x as f32, z as f32);
         let mark = |ui: &mut Ui, t: &str, x: f32, y: f32, size: f32, c: u32| {
             for i in 0..8 {

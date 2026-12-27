@@ -762,7 +762,11 @@ impl Bank {
             if self.bards.get(who).is_some_and(|b| b.tune != *tune) {
                 a.stop(self.bards.remove(who).unwrap().voice);
             }
-            let b = self.bards.entry(*who).or_insert_with(|| Bard { tune: *tune, voice: a.join(&w, *at), gain: 0.0 });
+            if !self.bards.contains_key(who) {
+                let Some(voice) = a.join(&w, *at) else { continue };
+                self.bards.insert(*who, Bard { tune: *tune, voice, gain: 0.0 });
+            }
+            let Some(b) = self.bards.get_mut(who) else { continue };
             b.gain = damp(b.gain, *gain, 5.0, dt);
             a.place(b.voice, b.gain, *pan);
         }

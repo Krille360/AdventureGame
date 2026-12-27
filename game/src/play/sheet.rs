@@ -1086,7 +1086,7 @@ impl Desk {
             Block::World => {
                 let side = (p.ui.h * 0.66).min(w);
                 if p.draw {
-                    let r = rect(x + (w - side) * 0.5, y, side, side);
+                    let r = rect(x, y, w, side);
                     p.ui.glow(r, 0.0, 22.0, tint(0x1f9dff, 0.33));
                     if let Some(i) = play.world_map(p.ui, atlas, r.inset(1.0)) {
                         *p.done = Done::Travel(i);
