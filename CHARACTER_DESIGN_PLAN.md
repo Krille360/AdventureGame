@@ -31,3 +31,11 @@ Testa modeller från alla vinklar, i olika ljusförhållanden inklusive utan sku
 
 ## 8. Föreslagen arbetsordning
 Grundmodeller och topologi, därefter riggning och deformation, ansikts- och kroppsanpassning, kläder, hår och skägg, kroppsfysik samt integration och tester. Exakta tekniska lösningar och justeringsintervall beslutas vid implementationen.
+
+## 9. Omdesign av Character Designer-menyn
+- Anpassa menyernas visuella stil till övriga spelets gränssnitt: typografi, färger, knappar, paneler, reglage och navigering.
+- Organisera menyvalen i logiska kategorier, exempelvis kropp, ansikte, hud, hår och skägg. Gruppera relaterade inställningar och ge dem tydliga namn.
+- Gör justeringarna intuitiva och konsekventa, med tydliga reglage, begripliga värden och direkt visuell återkoppling. Överväg återställning per inställning och kategori.
+- Ge karaktärens förhandsvisning tillräckligt utrymme och undvik att menyer skymmer relevanta kroppsdelar. Gör det enkelt att växla mellan helkropps- och ansiktsvy.
+- Bevara befintliga anpassningsmöjligheter och ge nya inställningar en naturlig plats. Säkerställ att layouten fungerar vid olika upplösningar och fönsterstorlekar.
+- Utvärdera navigation, responsivitet och användbarhet. Exakt layout och kategoriordning beslutas vid implementationen.
