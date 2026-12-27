@@ -1135,7 +1135,9 @@ impl Play {
             }
         }
         self.lives[i].k = self.rng.range(3.0, 8.0);
-        let c: [&'static Clip; 5] = [&LOOK, &STRETCH, &TALK1, &NOD, &INSPECT];
+        // a word to somebody who is there, and not to the air
+        let near = self.folk.iter().any(|o| o.c.active && !o.hidden() && (o.c.pos - p).flat() < 3.0) || self.men.iter().any(|m| m.id != id && m.alive && (m.pos - p).flat() < 3.0);
+        let c: [&'static Clip; 5] = [&LOOK, &STRETCH, if near { &TALK1 } else { &crate::actors::gestures::THINK }, if near { &NOD } else { &LOOK }, &INSPECT];
         let c = c[self.rng.below(5)];
         self.mm(id).play(c, 1.0);
     }

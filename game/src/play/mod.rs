@@ -18,6 +18,7 @@ pub mod fx;
 pub mod hands;
 pub mod hud;
 pub mod icons;
+pub mod life;
 pub use lore::{data, kinds, rooms as furniture};
 pub mod market;
 pub mod minds;
@@ -28,11 +29,14 @@ pub mod online;
 pub mod panels;
 pub mod party;
 pub mod people;
+pub mod props;
 pub mod quests;
 pub mod scene;
 pub mod sheet;
 pub mod shop;
 pub mod stage;
+pub mod steps;
+pub mod study;
 pub mod skills;
 pub mod town;
 pub mod trade;
@@ -98,6 +102,8 @@ pub enum Page {
     None,
     Menu,
     Settings,
+    /// Asked once more before one leaves the server, or the game.
+    Leave,
     Exit,
     Retire,
     Bag,
@@ -184,9 +190,42 @@ pub struct Notice {
 }
 pub type Heard = (&'static str, Option<Vec3>, f32, f32);
 
+/// How the camera behaves, for those who want it calmer or wider.
+#[derive(Clone, Copy)]
+pub struct Comfort {
+    /// How much more one sees than usual, as a factor on half the height of the view.
+    pub lens: f32,
+    /// How much blows shake the camera, from 0 to 1.
+    pub shake: f32,
+    /// Lines along the edges and a wider view at great speed.
+    pub rush: bool,
+}
+impl Default for Comfort {
+    fn default() -> Self {
+        Comfort { lens: 1.0, shake: 1.0, rush: true }
+    }
+}
+impl Comfort {
+    fn wide(self, fov: f32) -> f32 {
+        // beyond this first person looks like the inside of a goldfish bowl
+        2.0 * ((fov * 0.5).tan() * self.lens).min(1.05).atan()
+    }
+}
+#[test]
+fn the_usual_lens_changes_nothing_and_a_wide_one_has_an_end() {
+    for fov in [0.98f32, 1.29, 1.38] {
+        assert!((Comfort::default().wide(fov) - fov).abs() < 1e-4);
+        let c = Comfort { lens: 1.5, ..Default::default() };
+        assert!(c.wide(fov) > fov && c.wide(fov) < 1.63);
+    }
+}
+
 pub struct Play {
     bag_selection: String,
+    /// Everybody is made ready to be looked at, also those out of sight.
+    pub studied: bool,
     pub graphics: ink::render::Graphics,
+    pub comfort: Comfort,
     pub aspect: f32,
     views: [Option<ink::render::Frustum>; 2],
     pub s: Save,
@@ -195,6 +234,9 @@ pub struct Play {
     pub men: Vec<Fighter>,
     pub foes: Vec<foes::Foe>,
     pub folk: Vec<folk::Folk>,
+    /// Those who stand and talk, and everybody there is to walk around.
+    pub talks: Vec<life::Talk>,
+    crowd: Vec<steps::Body>,
     pub fx: Fx,
     pub rng: Rng,
     pub time: f32,
@@ -327,8 +369,8 @@ impl Play {
         let brains = brain::Brains::load(&s);
         let mut p = Play {
             bag_selection: String::new(),
-            graphics: Default::default(), aspect: 16./9., views: [None; 2],
-            men: vec![hero], foes: Vec::new(), folk: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
+            studied: false, graphics: Default::default(), comfort: Default::default(), aspect: 16./9., views: [None; 2],
+            men: vec![hero], foes: Vec::new(), folk: Vec::new(), talks: Vec::new(), crowd: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
@@ -663,7 +705,7 @@ impl Play {
     // Pose preparation uses the previous camera plus a small movement margin.
     // The final scene uses the current camera separately for each viewport.
     fn needs_pose(&self, pos: Vec3, radius: f32) -> bool {
-        self.views[0].is_none() || self.views.iter().flatten()
+        self.studied || self.views[0].is_none() || self.views.iter().flatten()
             .any(|v| v.sees(pos + Vec3::Y, radius + 0.6))
     }
     pub fn update(&mut self, raw: f32) {
@@ -684,6 +726,7 @@ impl Play {
         self.umbrellas();
         self.fighter(0, dt);
         self.trail_update(dt);
+        self.crowd_up();
         self.party_update(dt);
         self.camps_update(dt);
         self.law(dt);
@@ -1042,8 +1085,9 @@ impl Play {
         let up = if p.mount.is_some() { 1.1 } else { 0.0 } + if p.buff("giant") { 0.9 } else { 0.0 };
         let hall = indoors(p.pos.x, p.pos.z);
         let roof = deep.or(hall.map(|h| h.0 + h.1));
-        let fast = self.fx.speed;
-        let rush = p.rush && p.vel.flat() > 5.6 || p.sprint && p.vel.flat() > 7.0;
+        let calm = !self.comfort.rush;
+        let fast = if calm { 0.0 } else { self.fx.speed };
+        let rush = !calm && (p.rush && p.vel.flat() > 5.6 || p.sprint && p.vel.flat() > 7.0);
         let friend = self.buddy.and_then(|id| self.men.iter().find(|m| m.id == id)).map(|m| m.pos);
         let solo = friend.is_none() || self.split;
         if self.first && !p.buff("giant") && friend.is_none() {
@@ -1080,7 +1124,7 @@ impl Play {
                 len = len.min(((r - 0.5 - side.y) / -d.y).max(0.7));
             }
             v.now = if len < v.now { len } else { damp(v.now, len, 4.0, dt) };
-            v.fov = damp(v.fov, 0.98 + fast * 0.157 + if p.mount.is_some() && p.vel.flat() > 13.0 { 0.14 } else if rush { 0.07 } else { 0.0 }, 9.0, dt);
+            v.fov = damp(v.fov, 0.98 + fast * 0.157 + if !calm && p.mount.is_some() && p.vel.flat() > 13.0 { 0.14 } else if rush { 0.07 } else { 0.0 }, 9.0, dt);
         }
         self.fx.speed = (self.fx.speed - dt * 2.6).max(0.0);
         let v = &self.view;
@@ -1088,7 +1132,7 @@ impl Play {
         let right = v3(-v.yaw.cos(), 0., v.yaw.sin());
         let low = v.pitch.min(0.42);
         let back = v3(v.yaw.sin() * low.cos(), low.sin(), v.yaw.cos() * low.cos());
-        let k = self.shake * self.shake * 0.9 + self.shake * 0.12;
+        let k = (self.shake * self.shake * 0.9 + self.shake * 0.12) * self.comfort.shake;
         let t = self.time * 61.0;
         let jolt = right * ((t.sin() + (t * 2.3).sin()) * 0.25 * k) + v3(0., ((t * 1.7).cos() + (t * 2.9).sin()) * 0.25 * k, 0.);
         let breath = v3(0., (self.time * 1.1).sin() * 0.012, 0.);
@@ -1103,7 +1147,7 @@ impl Play {
         };
         let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
         let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
-        self.view.cam = Camera { eye, to: eye + d, fov: self.view.fov };
+        self.view.cam = Camera { eye, to: eye + d, fov: self.comfort.wide(self.view.fov) };
         self.look_after(dt);
     }
     /// The second player's half of the window.
@@ -1128,7 +1172,7 @@ impl Play {
         let eye = v.pivot - d * v.now;
         let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
         let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
-        v.cam = Camera { eye, to: eye + d, fov: v.fov };
+        v.cam = Camera { eye, to: eye + d, fov: self.comfort.wide(v.fov) };
     }
     /// Whom the hero points at, and where.
     pub fn aim(&mut self) {

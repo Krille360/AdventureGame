@@ -27,13 +27,6 @@ pub struct Shelter {
     /// In there because of something with teeth.
     pub scared: bool,
 }
-/// Notices when somebody pushes against something without getting anywhere.
-#[derive(Clone, Copy, Default)]
-pub struct Stuck {
-    at: Vec3,
-    t: f32,
-    n: u32,
-}
 
 impl Play {
     /// Something dangerous near a place, and how near.
@@ -74,9 +67,8 @@ impl Play {
         f.t = 7.0;
         f.told = false;
         f.threat = who;
-        f.plan = None;
+        f.drop_all();
         f.pause = 0.0;
-        f.porch = None;
         f.stop();
         f.express(crate::actors::face::PAIN, 5.0);
         if r < 0.45 {
@@ -107,7 +99,7 @@ impl Play {
     }
     /// Behind a door already. Says whether they stay there.
     pub(super) fn stays_in(&mut self, i: usize, dt: f32) -> bool {
-        let night = self.night > 0.35 && !self.folk[i].d.walk.is_empty();
+        let night = self.night > 0.35 && self.folk[i].sleeps() && !self.folk[i].owl;
         let wet = self.sky.rain > 0.3 && !self.sky.snow || self.sky.rain > 0.75;
         let f = &self.folk[i];
         let (door, scared) = (f.c.pos, f.shelter.scared);
@@ -147,9 +139,21 @@ impl Play {
         if f.role == Role::Guard || f.d.keeper || f.d.named || !f.d.ruler.is_empty() || !f.d.court.is_empty() || indoors(f.c.pos.x, f.c.pos.z).is_some() || f.c.pos.x > DEPTH {
             return false;
         }
-        let late = self.night > 0.55 && !f.owl && !f.d.walk.is_empty();
+        let late = self.night > 0.55 && !f.owl && f.sleeps();
         let pours = if self.sky.snow { self.sky.rain > 0.8 } else { self.sky.rain > if f.umbrella.is_some() { 0.80 } else { 0.34 } };
         late || pours
+    }
+    /// Through a door, and out again after a while.
+    pub(super) fn goes_in(&mut self, i: usize, q: Vec3, wait: f32) {
+        let f = &mut self.folk[i];
+        f.drop_all();
+        f.indoors = true;
+        f.shelter = Shelter { wait, scared: false };
+        f.steps = Default::default();
+        f.c.pos = v3(q.x, f.c.pos.y, q.z);
+        if (q - self.men[0].pos).flat() < 30.0 {
+            self.snd("door", Some(q), 0.5);
+        }
     }
     /// Goes to a door and through it. In the rain one does not stroll.
     pub(super) fn homeward(&mut self, i: usize, dt: f32) -> Option<(f32, f32)> {
@@ -168,8 +172,8 @@ impl Play {
             let r = self.rng.f();
             let t = self.pick(&WET);
             let f = &mut self.folk[i];
+            f.drop_all();
             f.porch = Some(to);
-            f.plan = None;
             f.stop();
             if wet && r < 0.25 {
                 f.say(t, 2.6);
@@ -177,13 +181,7 @@ impl Play {
         }
         let q = self.folk[i].porch?;
         if (q - p).flat() < 1.25 {
-            let f = &mut self.folk[i];
-            f.indoors = true;
-            f.shelter = Shelter { wait: 5.0, scared: false };
-            f.c.pos = v3(q.x, p.y, q.z);
-            if (p - self.men[0].pos).flat() < 30.0 {
-                self.snd("door", Some(p), 0.5);
-            }
+            self.goes_in(i, q, 5.0);
             return Some((0.0, self.folk[i].c.yaw));
         }
         let own = 0.9 + (self.folk[i].c.id as f32 * 1.7).sin().abs() * 0.25;
@@ -252,74 +250,6 @@ impl Play {
             }
         }
         (5.6, y)
-    }
-    /// Keeps to the right when somebody comes the other way, and steps aside for a hero in a hurry.
-    pub(super) fn courteous(&self, i: usize, v: f32, y: f32) -> (f32, f32) {
-        let f = &self.folk[i];
-        let p = f.c.pos;
-        let ahead = Vec3::heading(y);
-        let mut best: Option<(f32, f32)> = None;
-        for o in self.folk.iter().filter(|o| o.c.id != f.c.id && o.c.active && !o.c.dead && !o.hidden()) {
-            let d = v3(o.c.pos.x - p.x, 0., o.c.pos.z - p.z);
-            let l = d.len();
-            if l > 1.9 || l < 0.01 {
-                continue;
-            }
-            let front = d.dot(ahead) / l;
-            if front > 0.45 && best.is_none_or(|b| l < b.0) {
-                // the same way as oneself: a little slower. Towards one: round to the right
-                let with = o.vel.flat() > 0.3 && o.vel.norm().dot(ahead) > 0.5;
-                best = Some((l, if with { 0.0 } else { -0.75 * (1.0 - l / 1.9) - 0.12 }));
-            }
-        }
-        match best {
-            Some((l, t)) if t == 0.0 => (v * (l / 1.6).clamp(0.45, 1.0), y),
-            Some((_, t)) => {
-                let y2 = y + t;
-                let q = p + Vec3::heading(y2) * 0.9;
-                if self.w.solids.blocked(q.x, q.z, 0.3) { (v * 0.8, y - t) } else { (v, y2) }
-            }
-            None => (v, y),
-        }
-    }
-    /// Somebody who has pushed against the same thing for a long while thinks again, or turns up where there is room.
-    pub(super) fn unstick(&mut self, i: usize, wants: bool, dt: f32) {
-        let seen = self.needs_pose(self.folk[i].c.pos, 2.0) && (self.folk[i].c.pos - self.men[0].pos).flat() < 45.0;
-        let f = &mut self.folk[i];
-        if !wants {
-            f.stuck = Stuck { at: f.c.pos, ..Default::default() };
-            return;
-        }
-        f.stuck.t += dt;
-        if f.stuck.t < 2.4 {
-            return;
-        }
-        let moved = (f.c.pos - f.stuck.at).flat();
-        f.stuck = Stuck { at: f.c.pos, t: 0.0, n: if moved < 0.5 { f.stuck.n + 1 } else { 0 } };
-        if f.stuck.n == 0 {
-            return;
-        }
-        // another way, another errand, another door
-        f.plan = None;
-        f.porch = None;
-        if f.state == Calm::Calm && !f.d.walk.is_empty() {
-            let n = NETS[f.net].at;
-            let links = n[f.at].3;
-            f.next = links[f.stuck.n as usize % links.len()];
-        }
-        if f.stuck.n >= 3 && !seen {
-            let p = f.c.pos;
-            let to = if f.d.walk.is_empty() { f.c.home } else {
-                let n = NETS[f.net].at;
-                let b = (0..n.len()).min_by(|a, b| (n[*a].1 - p.x).hypot(n[*a].2 - p.z).total_cmp(&(n[*b].1 - p.x).hypot(n[*b].2 - p.z))).unwrap_or(0);
-                (f.at, f.next) = (b, n[b].3[0]);
-                v3(n[b].1, p.y, n[b].2)
-            };
-            let q = self.free_place(to, 0.38);
-            let f = &mut self.folk[i];
-            f.c.pos = q;
-            f.stuck = Stuck { at: q, ..Default::default() };
-        }
     }
 }
 

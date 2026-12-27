@@ -23,7 +23,7 @@ use super::depths::number;
 use super::fighter::*;
 use super::foes::*;
 use super::*;
-use crate::actors::clips::*;
+use crate::actors::{clips::*, gestures::*};
 use std::collections::{BTreeMap, HashSet};
 use std::time::Instant;
 use wire::{aim, doing, link::*, Hear, Say};
@@ -38,7 +38,7 @@ const SIGHT: f32 = 300.0;
 const CLOSE: f32 = 120.0;
 
 /// Movements by number. New ones go last, so that both sides mean the same.
-static CLIPS: [&Clip; 69] = [&SLASH1, &SLASH2, &SLASH3, &LUNGE, &SPIN, &PARRY, &SKYFALL, &HEAVY1, &HEAVY2, &BASH, &CHARGE, &ROAR, &DRAW, &LOOSE, &BOLT1, &BOLT2, &RAISE, &SLAM, &CHANNEL, &THROW, &DROP, &CLAP, &EAT, &DRINK, &CHOPWOOD, &SAWING, &MINE, &PICK, &GATHER, &CAST, &ANGLE, &REEL, &BUTCHER, &ROLL, &HURT, &STUN, &DIE, &CHOP, &SWEEP, &STAB, &HURL, &LEAPSLAM, &RISING, &SHOOTBOW, &FLIP, &LAND, &RIDE, &WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &TWIRL, &INSPECT, &COWER, &SMITH, &STIR, &WRITE, &WIPE, &CHEER, &CLAPPING, &LAUGH, &SITCHAIR, &TOAST, &LUTE, &DIE2, &SIT];
+static CLIPS: [&Clip; 77] = [&SLASH1, &SLASH2, &SLASH3, &LUNGE, &SPIN, &PARRY, &SKYFALL, &HEAVY1, &HEAVY2, &BASH, &CHARGE, &ROAR, &DRAW, &LOOSE, &BOLT1, &BOLT2, &RAISE, &SLAM, &CHANNEL, &THROW, &DROP, &CLAP, &EAT, &DRINK, &CHOPWOOD, &SAWING, &MINE, &PICK, &GATHER, &CAST, &ANGLE, &REEL, &BUTCHER, &ROLL, &HURT, &STUN, &DIE, &CHOP, &SWEEP, &STAB, &HURL, &LEAPSLAM, &RISING, &SHOOTBOW, &FLIP, &LAND, &RIDE, &WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &TWIRL, &INSPECT, &COWER, &SMITH, &STIR, &WRITE, &WIPE, &CHEER, &CLAPPING, &LAUGH, &SITCHAIR, &TOAST, &LUTE, &DIE2, &SIT, &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP];
 const STOP: u8 = 255;
 fn clip_no(c: &'static Clip) -> Option<u8> {
     CLIPS.iter().position(|k| std::ptr::eq(*k, c)).map(|i| i as u8)

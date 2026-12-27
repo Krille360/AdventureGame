@@ -9,34 +9,113 @@ const COMMON: &str = include_str!("shaders/common.glsl");
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Graphics {
     pub aa: u8,
+    /// How near houses, people and trees have to be to be drawn with all their detail.
     pub lod: u8,
+    pub people: u8,
+    pub trees: u8,
+    /// How far away grass grows, and how close it stands.
+    pub grass: u8,
+    pub density: u8,
+    /// How far one sees.
+    pub view: u8,
     pub lighting: u8,
+    /// How soft the edges of shadows are, how finely they are drawn, and how far from the hero they fall.
     pub shadows: u8,
+    pub shadow_map: u8,
+    pub shadow_far: u8,
     pub particles: u8,
+    /// Rain and snow.
+    pub weather: u8,
     pub water: u8,
     pub surfaces: u8,
     pub occlusion: u8,
     pub contact: u8,
     pub bloom: u8,
+    pub shafts: u8,
+    /// What wet stones and, at the highest, metal show of what is around them.
+    pub mirrors: u8,
 }
+pub const SHADOW_MAPS: [u32; 6] = [1024, 1536, 2048, 3072, 4096, 6144];
+pub const SHADOW_FAR: [f32; 5] = [30., 45., 58., 80., 110.];
 impl Graphics {
+    /// From 0, for a computer that has a hard time, to 5.
     pub fn preset(level: u8) -> Self {
-        let level = level.min(4);
+        let Some(level) = level.min(5).checked_sub(1) else {
+            return Self {
+                aa: 1, lod: 0, people: 0, trees: 0, grass: 0, density: 1, view: 0, lighting: 0,
+                shadows: 0, shadow_map: 0, shadow_far: 0, particles: 0, weather: 0, water: 0,
+                surfaces: 1, occlusion: 0, contact: 0, bloom: 0, shafts: 0, mirrors: 0,
+            };
+        };
         let q = (level + 2).min(3);
         Self {
             aa: if level < 2 { 2 } else { 3 },
-            lod: q, lighting: q, shadows: q, particles: q, water: q,
+            lod: q, people: q, trees: q, grass: q, density: if level < 4 { 2 } else { 3 }, view: 2,
+            lighting: q, shadows: q, shadow_map: q + 1, shadow_far: 2, particles: q, weather: q, water: q,
             surfaces: level + 2, occlusion: q,
             contact: level.saturating_sub(2),
             bloom: level.saturating_sub(2),
+            shafts: (q == 3) as u8,
+            mirrors: level.saturating_sub(1),
         }
     }
     fn shadow_size(self) -> u32 {
-        [1, 1536, 3072, 4096][self.shadows.min(3) as usize]
+        if self.shadows == 0 { 1 } else { SHADOW_MAPS[self.shadow_map.min(5) as usize] }
+    }
+    fn shadow_reach(self) -> f32 {
+        SHADOW_FAR[self.shadow_far.min(4) as usize]
+    }
+    /// How many tiles of ground there are in every direction. Everything else that is far away ends where they do, and
+    /// the haze is thick enough there to hide it.
+    pub fn tiles(self) -> i32 {
+        [7, 10, 13, 18][self.view.min(3) as usize]
+    }
+    pub fn horizon(self) -> f32 {
+        [460., 660., 900., 1250.][self.view.min(3) as usize]
+    }
+    pub fn woods(self) -> f32 {
+        [160., 230., 300., 420.][self.view.min(3) as usize]
+    }
+    pub fn haze(self) -> f32 {
+        [1.9, 1.32, 1., 0.74][self.view.min(3) as usize]
     }
 }
 impl Default for Graphics {
-    fn default() -> Self { Self::preset(0) }
+    fn default() -> Self { Self::preset(1) }
+}
+/// What is done to the finished picture, for a screen that is too dark or eyes that want it calmer. All from 0 to 1.
+/// Pictures that are kept, such as portraits, stay as they are.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Picture {
+    pub brightness: f32,
+    pub contrast: f32,
+    pub colour: f32,
+    pub sharpness: f32,
+    pub vignette: f32,
+}
+impl Default for Picture {
+    fn default() -> Self { Self { brightness: 0.5, contrast: 0.5, colour: 0.5, sharpness: 0., vignette: 1. } }
+}
+impl Picture {
+    /// The exponent, how much further from grey, how much colour, and how much sharper. The first three are 1 in the middle.
+    fn grade(self) -> [f32; 4] {
+        [((0.5 - self.brightness) * 1.2).exp2(), 0.75 + self.contrast * 0.5, self.colour * 2., self.sharpness]
+    }
+}
+#[test]
+fn an_untouched_picture_is_left_alone() {
+    assert_eq!(Picture::default().grade(), [1., 1., 1., 0.]);
+}
+#[test]
+fn every_choice_has_a_shadow_map_and_a_horizon_inside_the_view() {
+    for level in 0..=5 {
+        let mut g = Graphics::preset(level);
+        assert_eq!(g.shadow_size() == 1, g.shadows == 0);
+        for view in 0..4 {
+            g.view = view;
+            assert!(g.woods() < g.horizon() && g.horizon() < FAR && g.tiles() as f32 * 64. <= g.horizon());
+        }
+    }
 }
 const NEAR: f32 = 0.12;
 const FAR: f32 = 1400.0;
@@ -162,6 +241,7 @@ pub struct Renderer {
     smooth: Program,
     shadow: Target,
     graphics: Graphics,
+    pub picture: Picture,
     visible: std::cell::RefCell<Vec<Inst>>,
     scene: Target,
     mid: Target,
@@ -219,9 +299,8 @@ fn runes() -> Texture {
 }
 #[derive(Clone, Copy)]
 pub struct Frustum([[f32; 4]; 6]);
-fn shadow_view(sun: Vec3, focus: Vec3, size: u32) -> Mat4 {
+fn shadow_view(sun: Vec3, focus: Vec3, size: u32, r: f32) -> Mat4 {
     // shadows follow in whole steps so that their edges do not crawl
-    let r = 58.0;
     let mut turn = Mat4::look(sun, Vec3::ZERO);
     (turn.0[12], turn.0[13], turn.0[14]) = (0.0, 0.0, 0.0);
     let mut c = turn.dir(focus);
@@ -231,7 +310,7 @@ fn shadow_view(sun: Vec3, focus: Vec3, size: u32) -> Mat4 {
 }
 impl Frustum {
     pub fn light(sun: Vec3, focus: Vec3, graphics: Graphics) -> Self {
-        Self(planes(&shadow_view(sun,focus,graphics.shadow_size())))
+        Self(planes(&shadow_view(sun, focus, graphics.shadow_size(), graphics.shadow_reach())))
     }
     pub fn camera(cam: &Camera, aspect: f32) -> Self {
         Self(planes(&(Mat4::perspective(cam.fov, aspect, NEAR, FAR) * Mat4::look(cam.eye, cam.to))))
@@ -303,6 +382,7 @@ impl Renderer {
             post: Program::new("post", full, &format!("{COMMON}{}", include_str!("shaders/post.frag"))),
             smooth: Program::new("smooth", full, include_str!("shaders/smooth.frag")),
             graphics: Graphics::default(),
+            picture: Picture::default(),
             visible: Default::default(),
             shadow: Self::shadow_map(Graphics::default().shadow_size()),
             scene,
@@ -443,7 +523,7 @@ impl Renderer {
             }
         }
         figure.bind().mat("uView", view);
-        for f in s.figures.iter().filter(|f| seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < 30.0)) {
+        for f in s.figures.iter().filter(|f| seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < self.graphics.shadow_reach() * 0.52)) {
             figure.mats("uBones", &f.bones);
             figure.vec4s("uContact", &f.contact);
             if !shadow {
@@ -463,7 +543,8 @@ impl Renderer {
         let (w, h) = (self.scene.w, self.scene.h);
         let view = Mat4::perspective(cam.fov, w as f32 / h as f32, NEAR, FAR) * Mat4::look(cam.eye, cam.to);
         self.view = view;
-        let sv = shadow_view(e.sun, s.focus, self.shadow.w);
+        let reach = self.graphics.shadow_reach();
+        let sv = shadow_view(e.sun, s.focus, self.shadow.w, reach);
         gl::enable(gl::DEPTH_TEST);
         gl::depth_func(0x0203);
         gl::depth_mask(1);
@@ -486,7 +567,9 @@ impl Renderer {
         self.shadow.depth.as_ref().unwrap().bind(0);
         for p in [&self.fixed, &self.figure, &self.crowd] {
             Self::light(p, e, cam.eye);
-            p.float("uShadows", shadows as f32);
+            // points of a shadow that are larger than usual need more room before they fall on what throws them
+            p.float("uShadows", shadows as f32).float("uGrain", (2. * reach / self.shadow.w as f32 / 0.0755).clamp(1., 2.5));
+            p.float("uMirror", if gfx.mirrors > 2 { 1. } else { 0. });
             if std::ptr::eq(p, &self.figure) {
                 p.float("uSurfaces", gfx.surfaces as f32);
             }
@@ -546,16 +629,17 @@ impl Renderer {
         self.scene.depth.as_ref().unwrap().bind(2);
         self.post.bind().int("uCol", 0).int("uNorm", 1).int("uDepth", 2).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
         let (sx, sy, front) = view.project(cam.eye + e.sun * 100.);
-        let shafts = if gfx.lighting == 3 && self.out.is_none() && front > 0. && sx.abs() < 1. && sy.abs() < 1. {
+        let shafts = if gfx.shafts > 0 && self.out.is_none() && front > 0. && sx.abs() < 1. && sy.abs() < 1. {
             let fade = 1. - ease(0.75, 1., sx.abs().max(sy.abs()));
-            [sx * 0.5 + 0.5, sy * 0.5 + 0.5, fade * (1. - e.night) * (1. - e.cloud), 0.]
+            [sx * 0.5 + 0.5, sy * 0.5 + 0.5, fade * (1. - e.night) * (1. - e.cloud) * if gfx.shafts > 1 { 2. } else { 1. }, 0.]
         } else { [0.; 4] };
         self.post.mat("uView", &view).mat("uInvView", &view.inverse()).vec3("uEye", cam.eye)
-            .float("uReflection", gfx.surfaces as f32).float("uWet", e.wet).vec3("uSun", e.sun)
+            .float("uReflection", 3. + gfx.mirrors as f32).float("uWet", e.wet).vec3("uSun", e.sun)
             .float("uContactRays", gfx.contact as f32)
             .float("uDay", (1. - e.night) * (1. - e.cloud))
             .float("uBloom", gfx.bloom as f32);
-        self.post.vec4("uShafts", shafts).vec3("uSunCol", e.sun_col);
+        let picture = if self.out.is_some() { Picture::default() } else { self.picture };
+        self.post.vec4("uShafts", shafts).vec3("uSunCol", e.sun_col).float("uVignette", picture.vignette);
         self.post.float("uPreview", if s.preview { 1.0 } else { 0.0 }).float("uAO", gfx.occlusion as f32).float("uNear", NEAR).float("uFar", FAR).float("uInk", e.ink * (h as f32 / 1000.0).max(0.8)).float("uHurt", e.hurt).float("uSpeed", e.speed).float("uDim", e.dim).float("uTime", e.time);
         self.full();
         match &self.out {
@@ -566,7 +650,7 @@ impl Renderer {
             },
         }
         self.mid.colour[0].bind(0);
-        self.smooth.bind().float("uAA", gfx.aa as f32).int("uCol", 0).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
+        self.smooth.bind().vec4("uGrade", picture.grade()).float("uAA", gfx.aa as f32).int("uCol", 0).vec2("uPx", 1.0 / w as f32, 1.0 / h as f32);
         self.full();
     }
     /// Whatever is drawn next goes straight to the window.

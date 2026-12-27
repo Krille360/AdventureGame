@@ -1,13 +1,20 @@
-//! Machine preferences and the pause overlay. Both the title and game use this panel.
+//! Machine preferences and the menu in the game. Both the title and the game use the page with the settings.
 use super::*;
 use crate::input::{Bindings, ACTIONS};
-use lobby::{INK, PAPER, PAPER2, RED};
+use lobby::{gem, press, GOLD, LEFT, PAPER};
+use std::time::{Duration, Instant};
 
-const LEVELS: [&str; 5] = ["Low", "Medium", "High", "Ultra", "Extreme"];
+const PRESETS: [&str; 6] = ["Fastest", "Low", "Medium", "High", "Ultra", "Extreme"];
+/// How finely each of them draws. See `scale`.
+pub(super) const FINE: [f32; 6] = [0.35, 0.5, 0.75, 1., 1., 1.];
 const DETAIL: [&str; 4] = ["Low", "Medium", "High", "Ultra"];
-pub(super) const FINE: [f32; 5] = [0.5, 0.75, 1., 1., 1.];
-const GOLD: u32 = 0xe9be79;
-const MUTED: u32 = 0x726474;
+const TABS: [&str; 6] = ["Display", "Graphics", "Effects", "Picture", "Audio", "Controls"];
+/// The most pictures in a second, with nought for as many as there can be.
+const LIMITS: [u16; 7] = [0, 30, 60, 90, 120, 144, 240];
+/// How far down dynamic resolution may go.
+const FLOORS: [f32; 4] = [0.5, 0.6, 0.7, 0.8];
+/// How wide one sees in third person on a wide screen, in degrees from side to side: the least, the usual and the most.
+const LENS: [f32; 3] = [70., 87., 110.];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) struct Settings {
@@ -17,11 +24,18 @@ pub(super) struct Settings {
     pub interface: f32,
     pub fine: f32,
     pub adaptive: u8,
+    /// Which of `FLOORS`.
+    pub floor: u8,
+    pub limit: u16,
     pub fps: u8,
     pub vsync: bool,
     pub ink: f32,
     pub full: bool,
     pub graphics: Graphics,
+    pub picture: Picture,
+    pub lens: f32,
+    pub shake: f32,
+    pub rush: bool,
     pub sensitivity: Option<f32>,
     pub invert: bool,
     pub bindings: Bindings,
@@ -30,7 +44,8 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             volume: 0.8, music: 0.6, effects: 1., interface: 1.,
-            fine: 0.5, adaptive: 0, fps: 0, vsync: false, ink: 0.5, full: false, graphics: Graphics::default(),
+            fine: 0.5, adaptive: 0, floor: 2, limit: 0, fps: 0, vsync: false, ink: 0.5, full: false,
+            graphics: Graphics::default(), picture: Picture::default(), lens: LENS[1], shake: 1., rush: true,
             sensitivity: None, invert: false, bindings: Bindings::default(),
         }
     }
@@ -47,10 +62,12 @@ impl Settings {
             let Some(v) = raw.parse::<f32>().ok().filter(|x| x.is_finite()) else { continue };
             let unit = v.clamp(0., 1.);
             let quality = v.clamp(0., 3.) as u8;
+            let up_to = |most: f32| v.clamp(0., most) as u8;
             if let Some(i) = key.strip_prefix("bind.").and_then(|n| n.parse::<usize>().ok()) {
                 s.bindings.assign(i, v as u16);
                 continue;
             }
+            let g = &mut s.graphics;
             match key {
                 "volume" => s.volume = unit,
                 "music" => s.music = unit,
@@ -59,21 +76,46 @@ impl Settings {
                 "ink" => s.ink = unit,
                 "fine" => s.fine = unit,
                 "vsync" => s.vsync = unit > 0.5,
-                "fps" => s.fps = v.clamp(0., 4.) as u8,
-                "adaptive" => s.adaptive = quality,
+                "fps" => s.fps = up_to(4.),
+                "adaptive" => s.adaptive = up_to(4.),
+                "floor" => s.floor = quality,
+                "limit" => s.limit = LIMITS.into_iter().find(|l| *l as f32 == v).unwrap_or(0),
                 "full" => s.full = unit > 0.5,
                 "invert" => s.invert = unit > 0.5,
                 "sens" => s.sensitivity = Some(v.clamp(0.2, 2.5)),
-                "aa" => s.graphics.aa = quality,
-                "lod" => s.graphics.lod = quality,
-                "lighting" => s.graphics.lighting = quality,
-                "shadows" => s.graphics.shadows = quality,
-                "particles" => s.graphics.particles = quality,
-                "water" => s.graphics.water = quality,
-                "surfaces" => s.graphics.surfaces = v.clamp(0., 6.) as u8,
-                "contact" => s.graphics.contact = quality.min(2),
-                "bloom" => s.graphics.bloom = quality.min(2),
-                "occlusion" => s.graphics.occlusion = quality,
+                "lens" => s.lens = v.clamp(LENS[0], LENS[2]),
+                "shake" => s.shake = unit,
+                "rush" => s.rush = unit > 0.5,
+                "brightness" => s.picture.brightness = unit,
+                "contrast" => s.picture.contrast = unit,
+                "colour" => s.picture.colour = unit,
+                "sharpness" => s.picture.sharpness = unit,
+                "vignette" => s.picture.vignette = unit,
+                "aa" => g.aa = quality,
+                // One choice used to stand for several. A file from then says nothing of the others, and what it says
+                // counts for them too, so that everything looks as it did. They come after it in a newer file.
+                "lod" => (g.lod, g.people, g.trees, g.grass) = (quality, quality, quality, quality),
+                "lighting" => (g.lighting, g.shafts) = (quality, (quality == 3) as u8),
+                "shadows" => (g.shadows, g.shadow_map) = (quality, [3, 1, 3, 4][quality as usize]),
+                "particles" => (g.particles, g.weather) = (quality, quality),
+                "surfaces" => {
+                    g.surfaces = up_to(6.);
+                    (g.mirrors, g.density) = (g.surfaces.saturating_sub(3), if g.surfaces == 6 { 3 } else { 2 });
+                }
+                "water" => g.water = quality,
+                "contact" => g.contact = up_to(2.),
+                "bloom" => g.bloom = up_to(2.),
+                "occlusion" => g.occlusion = quality,
+                "people" => g.people = quality,
+                "trees" => g.trees = quality,
+                "grass" => g.grass = up_to(4.),
+                "density" => g.density = up_to(4.),
+                "view" => g.view = quality,
+                "shadow_map" => g.shadow_map = up_to(5.),
+                "shadow_far" => g.shadow_far = up_to(4.),
+                "weather" => g.weather = quality,
+                "shafts" => g.shafts = up_to(2.),
+                "mirrors" => g.mirrors = quality,
                 _ => {}
             }
         }
@@ -86,12 +128,17 @@ impl Settings {
         s
     }
     fn text(&self) -> String {
-        let g = self.graphics;
+        let (g, p) = (self.graphics, self.picture);
         let mut out = format!(concat!(
             "volume {}\nmusic {}\neffects {}\ninterface {}\nfine {}\nadaptive {}\nfps {}\nvsync {}\nink {}\nfull {}\ninvert {}\n",
             "aa {}\nlod {}\nlighting {}\nshadows {}\nparticles {}\nwater {}\nsurfaces {}\nocclusion {}\ncontact {}\nbloom {}\n"),
             self.volume, self.music, self.effects, self.interface, self.fine, self.adaptive, self.fps, self.vsync as u8, self.ink, self.full as u8, self.invert as u8,
             g.aa, g.lod, g.lighting, g.shadows, g.particles, g.water, g.surfaces, g.occlusion, g.contact, g.bloom);
+        // these have to come after those they were once a part of. See `parse`
+        out += &format!("people {}\ntrees {}\ngrass {}\ndensity {}\nview {}\nshadow_map {}\nshadow_far {}\nweather {}\nshafts {}\nmirrors {}\n",
+            g.people, g.trees, g.grass, g.density, g.view, g.shadow_map, g.shadow_far, g.weather, g.shafts, g.mirrors);
+        out += &format!("limit {}\nfloor {}\nlens {}\nshake {}\nrush {}\nbrightness {}\ncontrast {}\ncolour {}\nsharpness {}\nvignette {}\n",
+            self.limit, self.floor, self.lens, self.shake, self.rush as u8, p.brightness, p.contrast, p.colour, p.sharpness, p.vignette);
         out.push_str("craft_keys 1\n");
         for (i,k) in self.bindings.0.iter().enumerate() { out.push_str(&format!("bind.{i} {k}\n")); }
         if let Some(v) = self.sensitivity { out.push_str(&format!("sens {v}\n")); }
@@ -102,50 +149,103 @@ impl Settings {
         let _ = std::fs::write(Self::file(), self.text());
     }
     fn preset(&self) -> Option<u8> {
-        (0u8..5).find(|&q| self.graphics == Graphics::preset(q) && self.fine == FINE[q as usize])
+        (0u8..6).find(|&q| self.graphics == Graphics::preset(q) && self.fine == FINE[q as usize])
+    }
+    pub(super) fn choose(&mut self, preset: u8) {
+        (self.graphics, self.fine) = (Graphics::preset(preset), FINE[preset.min(5) as usize]);
+    }
+    /// The same with one line of the file changed, for scripts that try things out.
+    pub(super) fn with(&self, line: &str) -> Self {
+        Self::parse(&format!("{}{line}\n", self.text()))
+    }
+    pub(super) fn comfort(&self) -> Comfort {
+        let half = |deg: f32| (deg * 0.5).to_radians().tan();
+        Comfort { lens: half(self.lens) / half(LENS[1]), shake: self.shake, rush: self.rush }
+    }
+    pub(super) fn goal(&self) -> Goal {
+        // between two pictures there may be no more time than this, however quick the computer is
+        let least = if self.limit > 0 { 1. / self.limit as f32 } else { 0. };
+        Goal { target: self.adaptive, ceiling: scale(self.fine), floor: FLOORS[self.floor.min(3) as usize], least, vsync: self.vsync }
     }
 }
 
 pub(super) fn label(ui: &mut Ui, x: f32, y: f32, t: &str, col: u32) {
     ui.text(x, y, BOLD, 15., Align::Left, tint(col, 1.), t);
 }
-pub(super) fn button(ui: &mut Ui, r: Rect, name: &str, selected: bool, primary: bool) -> bool {
+/// One of several things to choose from.
+fn cell(ui: &mut Ui, r: Rect, name: &str, on: bool) -> bool {
     let over = ui.over(r);
-    let bg = if primary { if over { 0x852838 } else { RED } } else if selected { INK } else if over { 0xf9dca4 } else { PAPER2 };
-    let fg = if selected || primary { PAPER } else { INK };
-    ui.plate(r, 5. / r.w, tint(bg, 1.));
-    let size = if r.h > 48. { 19. } else { 15. };
-    ui.text(r.x + r.w * 0.5, r.y + r.h * 0.5 + size * 0.36, BOLD, size, Align::Mid, tint(fg, 1.), name);
+    let cut = 5. / r.w;
+    ui.plate(r, cut, tint(if on { 0x4a4794 } else if over { 0x43427a } else { 0x232247 }, 0.97));
+    ui.plate_frame(r, cut, 1.5, tint(GOLD, if on { 0.95 } else if over { 0.5 } else { 0.16 }));
+    // a narrow window has less room for the words
+    let size = (14. * (r.w - 14.) / ui.width(BOLD, 14., name).max(1.)).clamp(10., 14.);
+    ui.text(r.x + r.w * 0.5, r.y + r.h * 0.5 + size * 0.36, BOLD, size, Align::Mid, tint(if on { 0xffffff } else { PAPER }, if on || over { 1. } else { 0.8 }), name);
     ui.pressed(r)
 }
-fn choices(ui: &mut Ui, r: Rect, options: &[&str], current: u8) -> Option<u8> {
+fn choices(ui: &mut Ui, r: Rect, options: &[&str], current: usize) -> Option<usize> {
     let step = (r.w + 5.) / options.len() as f32;
     let mut pick = None;
     for (i, name) in options.iter().enumerate() {
-        let at = rect(r.x + i as f32 * step, r.y, step - 5., r.h);
-        if button(ui, at, name, current == i as u8, false) { pick = Some(i as u8); }
+        if cell(ui, rect(r.x + i as f32 * step, r.y, step - 5., r.h), name, current == i) { pick = Some(i); }
     }
     pick
 }
-fn adjust(ui: &mut Ui, r: Rect, id: u64, title: &str, v: &mut f32, value: &str) -> bool {
-    label(ui, r.x, r.y + 23., title, INK);
-    ui.text(r.x + r.w, r.y + 23., BOLD, 14., Align::Right, tint(MUTED, 1.), value);
-    ui.slider(id, rect(r.x + 201., r.y + 8., r.w - 278., 20.), v, tint(RED, 1.), tint(0xcbbd9f, 1.))
-}
-pub(super) fn panel(ui: &mut Ui, w: f32, h: f32, title: &str) -> Rect {
-    ui.fill(rect(0., 0., ui.w, ui.h), tint(0x161426, 0.56));
-    let r = rect((ui.w - w) * 0.5, (ui.h - h) * 0.5, w, h);
-    sheet(ui, r, title);
-    cover::crest(ui, rect(r.x + w - 86., r.y + 7., 62., 62.));
-    r.inset(30.)
-}
-fn sheet(ui: &mut Ui, r: Rect, title: &str) {
-    card(ui, r);
-    ui.fill(rect(r.x + 2., r.y + 2., r.w - 4., 73.), tint(INK, 1.));
-    ui.fill(rect(r.x + 3., r.y + 75., r.w - 6., 3.), tint(GOLD, 1.));
-    ui.text(r.x + 30., r.y + 50., HEAD_F, 30., Align::Left, tint(PAPER, 1.), title);
-}
 fn pct(v: f32) -> String { format!("{:.0} %", v * 100.) }
+
+/// One line after another: what it is about to the left, and what one can choose to the right.
+struct Form<'a> {
+    ui: &'a mut Ui,
+    r: Rect,
+    y: f32,
+    step: f32,
+    /// What there is to know about the line the pointer is on.
+    hint: &'static str,
+}
+impl Form<'_> {
+    /// A name for the lines that follow.
+    fn head(&mut self, t: &str) {
+        let (x, y) = (self.r.x, self.y + 17.);
+        let w = self.ui.text(x, y, HEAD_F, 14., Align::Left, tint(GOLD, 0.95), t);
+        self.ui.sideways(rect(x + w + 12., y - 5., self.r.w - w - 12., 1.), tint(GOLD, 0.45), tint(GOLD, 0.05));
+        self.y += 24.;
+    }
+    fn row(&mut self, name: &str, hint: &'static str) -> Rect {
+        let q = rect(self.r.x - 12., self.y, self.r.w + 24., self.step);
+        if q.has(self.ui.mouse.pos) {
+            self.ui.sideways(q, tint(0x43427a, 0.55), tint(0x43427a, 0.1));
+            self.hint = hint;
+        }
+        let side = if self.r.w < 640. { 172. } else { 214. };
+        label(self.ui, self.r.x, self.y + self.step * 0.5 + 5.4, name, PAPER);
+        self.y += self.step;
+        rect(self.r.x + side, q.y + (self.step - 30.) * 0.5, self.r.w - side, 30.)
+    }
+    fn pick(&mut self, name: &str, hint: &'static str, options: &[&str], v: &mut u8) -> bool {
+        let at = self.row(name, hint);
+        let new = choices(self.ui, at, options, *v as usize);
+        if let Some(i) = new { *v = i as u8; }
+        new.is_some()
+    }
+    fn flag(&mut self, name: &str, hint: &'static str, options: [&str; 2], v: &mut bool) {
+        let mut i = *v as u8;
+        self.pick(name, hint, &options, &mut i);
+        *v = i != 0;
+    }
+    /// A slider from 0 to 1, with what it comes to beside it.
+    fn slide(&mut self, id: u64, name: &str, hint: &'static str, v: &mut f32, say: impl Fn(f32) -> String) -> bool {
+        let at = self.row(name, hint);
+        self.ui.text(at.x + at.w, at.y + 20.4, BOLD, 14., Align::Right, tint(GOLD, 1.), &say(*v));
+        self.ui.slider(id, rect(at.x + 8., at.y + 5., at.w - 86., 20.), v, tint(GOLD, 1.), tint(0x4a4560, 0.9))
+    }
+    /// One with a middle that is easy to find again.
+    fn mid(&mut self, id: u64, name: &str, hint: &'static str, v: &mut f32, say: impl Fn(f32) -> String) {
+        if self.slide(id, name, hint, v, say) {
+            *v = (*v * 50.).round() / 50.;
+            if (*v - 0.5).abs() < 0.03 { *v = 0.5; }
+        }
+    }
+}
 
 impl App {
     pub(super) fn save_game(p: &mut Play) -> bool {
@@ -157,42 +257,57 @@ impl App {
         p.s.write()
     }
 
+    /// The menu in the game, and the pages behind it.
     pub(super) fn pause(&mut self, p: &mut Play, input: &Input, fresh: bool) {
         if p.open == Page::Settings {
             if self.preferences(input, Some(p)) { p.back(); }
             return;
         }
-        let cancel = !fresh && (input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE));
-        let ui = &mut self.ui;
-        if p.open == Page::Exit {
-            let r = panel(ui, 490., 310., "Exit game?");
-            label(ui, r.x, r.y + 86., "Leave the server and close Eldoria?", INK);
-            label(ui, r.x, r.y + 116., self.save_note, RED);
-            if button(ui, rect(r.x, r.y + 140., r.w, 48.), "Exit", false, true) {
-                if Self::save_game(p) { self.quit = true; } else { self.save_note = "Unable to exit safely. Try again."; }
+        let server = p.net.as_ref().map(|n| n.server.clone());
+        if matches!(p.open, Page::Leave | Page::Exit) {
+            let leaving = p.open == Page::Leave;
+            let there = server.as_deref().unwrap_or("the server");
+            let (title, what, yes) = if leaving {
+                ("Leave server?", format!("{} is saved on {there}, and you go back to the list of servers.", p.s.name), "Leave server")
+            } else {
+                ("Exit to desktop?", format!("{} is saved on {there}, and Eldoria closes.", p.s.name), "Exit to desktop")
+            };
+            match cover::sure(&mut self.ui, input, title, &what, yes, self.save_note, self.time) {
+                Some(true) if !Self::save_game(p) => self.save_note = "That is not safe right now. Try again.",
+                // the server is told, and has the hero, before anything else is done
+                Some(true) if leaving => (self.leaving, p.quit) = (true, true),
+                Some(true) => self.quit = true,
+                Some(false) => {
+                    self.save_note = "";
+                    p.back();
+                }
+                None => {}
             }
-            if cancel || button(ui, rect(r.x, r.y + 200., r.w, 44.), "Cancel", true, false) { p.back(); }
             return;
         }
-        let r = panel(ui, 438., 486., "Menu");
-        ui.text(r.x, r.y + 87., HEAD_F, 20., Align::Left, tint(INK, 1.), &p.s.name);
-        ui.text(r.x + r.w, r.y + 85., BOLD, 14., Align::Right, tint(MUTED, 1.), &format!("Level {}", p.s.level()));
-        let row = |i: f32| rect(r.x, r.y + 111. + i * 64., r.w, 54.);
-        if cancel || button(ui, row(0.), "Return", false, true) { p.close(); }
-        if button(ui, row(1.), "Settings", false, false) { p.go(Page::Settings); }
-        if button(ui, row(2.), "Exit", true, false) {
-            self.save_note = "";
-            p.go(Page::Exit);
+        let who = format!("{}  ·  Level {}{}", p.s.name, p.s.level(), server.map_or(String::new(), |s| format!("  ·  {s}")));
+        let cancel = !fresh && (input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE));
+        if fresh { self.rung = 0; }
+        let quiet = Input::default();
+        // whatever opened the page is not an answer to it
+        let wish = cover::rest_page(&mut self.ui, if fresh { &quiet } else { input }, &mut self.rung, &who, self.save_note, self.time);
+        if cancel { return p.close(); }
+        let Some(wish) = wish else { return };
+        self.save_note = "";
+        match wish {
+            cover::Rest::Return => p.close(),
+            cover::Rest::Settings => p.go(Page::Settings),
+            cover::Rest::Heroes => {
+                if Self::save_game(p) { p.quit = true; } else { self.save_note = "You cannot change heroes right now."; }
+            }
+            cover::Rest::Leave => p.go(Page::Leave),
+            cover::Rest::Exit => p.go(Page::Exit),
+            cover::Rest::Retire => p.go(Page::Retire),
         }
-        let half = (r.w - 8.) * 0.5;
-        if button(ui, rect(r.x, r.y + 318., half, 40.), "Change hero", false, false) {
-            if Self::save_game(p) { p.quit = true; } else { self.save_note = "Unable to switch heroes right now"; }
-        }
-        if button(ui, rect(r.x + half + 8., r.y + 318., half, 40.), "Retire hero", false, false) { p.go(Page::Retire); }
-        let note = if self.save_note.is_empty() { "The world goes on while you are here" } else { self.save_note };
-        ui.text(r.x + r.w * 0.5, r.y + 402., BOLD, 15., Align::Mid, tint(MUTED, 1.), note);
     }
-pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>) -> bool {
+    /// The page with the settings. It stands to the left, so that one sees what becomes of the world while one chooses.
+    /// Gives whether one is done with it.
+    pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>) -> bool {
         let ui = &mut self.ui;
         let capturing = self.rebind.is_some();
         if let Some(i) = self.rebind {
@@ -204,119 +319,160 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
                 self.rebind = None;
             }
         }
-        let width = (ui.w - 36.).clamp(636., 818.);
-        let r = panel(ui, width, [814., 470., 680.][self.tab as usize], "Settings");
-        let spacing = if self.tab == 0 { 33.5 } else { 44. };
-        let row = |i: f32| rect(r.x, r.y + 130. + i * spacing, r.w, 31.);
-        let pick = |i: f32| rect(r.x + 201., row(i).y, r.w - 201., 31.);
-        let tabs = rect(r.x, r.y + 66., r.w, 42.);
-        if !capturing { if let Some(tab) = choices(ui, tabs, &["Graphics", "Audio", "Controls"], self.tab) {
-            self.tab = tab;
-            return false;
+        if play.is_some() { cover::dusk(ui); }
+        let left = (ui.w * LEFT).min(40.0_f32.max(ui.w * 0.03));
+        let r = lobby::page(ui, rect(left, 38., (ui.w - 2. * left).min(858.), 824.), "Settings", "");
+        cover::crest(ui, rect(r.x + r.w - 54., r.y - 78., 58., 58.));
+        if !capturing {
+            let next = input.hit.contains(&key::TAB).then_some((self.tab as usize + 1) % TABS.len());
+            if let Some(tab) = choices(ui, rect(r.x, r.y, r.w, 38.), &TABS, self.tab as usize).or(next) {
+                self.tab = tab as u8;
+                return false;
+            }
         }
-        }
+        let at = self.tab as f32 + 0.5;
+        gem(ui, r.x + (r.w + 5.) * at / TABS.len() as f32 - 2.5, r.y + 38., 6., 1.);
         let old = self.set;
         let s = &mut self.set;
+        let mut f = Form { ui, r, y: r.y + 54., step: 44., hint: "" };
+        let foot = r.y + r.h - 48.;
+        // the same on two of the pages, since it counts for both
+        let preset = |f: &mut Form, s: &mut Settings| {
+            let now = s.preset();
+            let mut i = now.unwrap_or(u8::MAX);
+            if f.pick(if now.is_some() { "Preset" } else { "Preset  ·  Custom" }, "Sets everything here, under Effects, and the render scale at once.", &PRESETS, &mut i) { s.choose(i); }
+        };
         match self.tab {
             0 => {
-                let active = s.preset();
-                label(ui, r.x, row(0.).y + 23., if active.is_some() { "Graphics preset" } else { "Preset · Custom" }, RED);
-                if let Some(level) = choices(ui, pick(0.), &LEVELS, active.unwrap_or(u8::MAX)) {
-                    s.graphics = Graphics::preset(level);
-                    s.fine = FINE[level as usize];
+                f.flag("Window", "F11 changes between them at any time.", ["Windowed", "Fullscreen"], &mut s.full);
+                if self.sync_available {
+                    f.flag("VSync", "Waits for the screen, so that pictures never tear. The hands feel a little slower.", ["Off", "On"], &mut s.vsync);
+                } else {
+                    let q = f.row("VSync", "The graphics driver decides about this one.");
+                    f.ui.text(q.x + 8., q.y + 20.4, BODY, 15., Align::Left, tint(PAPER, 0.7), "Controlled by the graphics driver");
                 }
-                let g = &mut s.graphics;
-                let rows: [(&str, &mut u8, &[&str]); 10] = [
-                    ("Anti-aliasing", &mut g.aa, &["Off", "FXAA", "Crisp FXAA", "Ultra AA"]),
-                    ("Level of detail (LOD)", &mut g.lod, &DETAIL),
-                    ("Lighting", &mut g.lighting, &["Basic", "Cel", "Soft", "Rich"]),
-                    ("Shadows", &mut g.shadows, &["Off", "Hard", "Soft", "Ultra"]),
-                    ("Ambient occlusion", &mut g.occlusion, &["Off", "Low", "High", "Ultra"]),
-                    ("Particles", &mut g.particles, &DETAIL),
-                    ("Water", &mut g.water, &DETAIL),
-                    ("Surface detail", &mut g.surfaces, &["Basic", "Low", "Med", "High", "Ultra", "Ultra+", "Max"]),
-                    ("Contact rays (screen)", &mut g.contact, &["Off", "8 steps", "16 steps"]),
-                    ("Bloom", &mut g.bloom, &["Off", "Soft", "Wide"]),
-                ];
-                for (i, (name, value, names)) in rows.into_iter().enumerate() {
-                    let i = i as f32 + 1.;
-                    label(ui, r.x, row(i).y + 23., name, INK);
-                    if let Some(v) = choices(ui, pick(i), names, *value) { *value = v; }
-                }
-                let value = pct(scale(s.fine));
-                if adjust(ui, row(11.), 702, "Render scale", &mut s.fine, &value) {
+                let mut i = LIMITS.iter().position(|l| *l == s.limit).unwrap_or(0) as u8;
+                if f.pick("Frame limit", "The most pictures in a second. A limit keeps the computer cooler and quieter.", &["None", "30", "60", "90", "120", "144", "240"], &mut i) { s.limit = LIMITS[i as usize]; }
+                if f.slide(702, "Render scale", "How finely the world is drawn. Lower is much faster, above 100 % is smoother. Words stay sharp.", &mut s.fine, |v| pct(scale(v))) {
                     s.fine = (s.fine * 40.).round() / 40.;
                     if (s.fine - 0.5).abs() < 0.03 { s.fine = 0.5; }
                 }
-                let value = pct(s.ink * 2.);
-                adjust(ui, row(12.), 703, "Ink outlines", &mut s.ink, &value);
-                label(ui, r.x, row(13.).y + 23., "Display", INK);
-                if let Some(mode) = choices(ui, pick(13.), &["Windowed", "Fullscreen"], s.full as u8) {
-                    s.full = mode != 0;
+                f.pick("Dynamic resolution", "Draws the world less finely while that is needed to reach this many pictures in a second.", &["Off", "30 FPS", "60 FPS", "90 FPS", "120 FPS"], &mut s.adaptive);
+                f.pick("Lowest resolution", "How far down dynamic resolution may go.", &["50 %", "60 %", "70 %", "80 %"], &mut s.floor);
+                let mut v = (s.lens - LENS[0]) / (LENS[2] - LENS[0]);
+                if f.slide(704, "Field of view", "How wide one sees in third person. First person follows along. Wider draws more of the world.", &mut v, |v| format!("{:.0}°", LENS[0] + v * (LENS[2] - LENS[0]))) {
+                    s.lens = (LENS[0] + v * (LENS[2] - LENS[0])).round();
+                    if (s.lens - LENS[1]).abs() < 1.5 { s.lens = LENS[1]; }
                 }
-                label(ui, r.x, row(14.).y + 23., "Dynamic resolution", INK);
-                if let Some(target) = choices(ui, pick(14.), &["Off", "30 FPS", "60 FPS", "90 FPS"], s.adaptive) {
-                    s.adaptive = target;
-                }
-                label(ui, r.x, row(15.).y + 23., "FPS counter", INK);
-                if let Some(corner) = choices(ui, pick(15.), &["Off", "Top L", "Top R", "Bottom L", "Bottom R"], s.fps) {
-                    s.fps = corner;
-                }
-                label(ui, r.x, row(16.).y + 23., "VSync", INK);
-                if self.sync_available {
-                    if let Some(mode) = choices(ui, pick(16.), &["Off (uncapped)", "On"], s.vsync as u8) {
-                        s.vsync = mode == 1;
-                    }
-                } else {
-                    label(ui, pick(16.).x, row(16.).y + 23., "Controlled by graphics driver", MUTED);
-                }
+                f.pick("FPS counter", "Shows how many pictures there are in a second.", &["Off", "Top L", "Top R", "Bottom L", "Bottom R"], &mut s.fps);
             }
             1 => {
-                for (i, (name, v)) in [("Master volume", &mut s.volume), ("Music", &mut s.music), ("Effects & voices", &mut s.effects), ("Interface", &mut s.interface)].into_iter().enumerate() {
-                    let value = pct(*v);
-                    adjust(ui, row(i as f32 * 1.15), 710 + i as u64, name, v, &value);
+                f.step = 36.;
+                preset(&mut f, s);
+                let g = &mut s.graphics;
+                f.head("Materials");
+                f.pick("Anti-aliasing", "Smooths jagged edges.", &["Off", "FXAA", "Crisp FXAA", "Ultra AA"], &mut g.aa);
+                f.pick("Surface detail", "Grain in wood, stone and cloth, and finer shapes close by from Ultra and up.", &["Basic", "Low", "Medium", "High", "Ultra", "Ultra+", "Max"], &mut g.surfaces);
+                f.pick("Lighting", "From flat colours to light that bounces, glows through leaves and hangs in the air.", &["Basic", "Cel", "Soft", "Rich"], &mut g.lighting);
+                f.pick("Water", "Waves, light on the bottom and foam.", &DETAIL, &mut g.water);
+                f.head("World");
+                f.pick("View distance", "How far away hills, houses and forests can be seen. Haze hides the rest.", &["Near", "Medium", "Far", "Very far"], &mut g.view);
+                f.pick("Buildings", "How near a house has to be to show every beam and roof tile.", &DETAIL, &mut g.lod);
+                f.pick("People & creatures", "How near they have to be to show every fold and strand of hair.", &DETAIL, &mut g.people);
+                f.pick("Trees", "How near a tree has to be to show all its leaves.", &DETAIL, &mut g.trees);
+                f.pick("Grass distance", "How far away grass and flowers grow.", &["24 m", "32 m", "40 m", "56 m", "80 m"], &mut g.grass);
+                f.pick("Grass density", "How close grass and flowers stand.", &["Off", "Sparse", "Normal", "Lush", "Dense"], &mut g.density);
+                f.head("Shadows");
+                f.pick("Shadow edges", "How soft the edges are. Without shadows the game runs much faster.", &["No shadows", "Hard", "Soft", "Ultra soft"], &mut g.shadows);
+                f.pick("Shadow resolution", "How finely shadows are drawn. The highest needs a graphics card with room to spare.", &["1024", "1536", "2048", "3072", "4096", "6144"], &mut g.shadow_map);
+                f.pick("Shadow distance", "How far from the hero shadows fall. The same resolution has to last for all of it.", &["30 m", "45 m", "58 m", "80 m", "110 m"], &mut g.shadow_far);
+            }
+            2 => {
+                preset(&mut f, s);
+                let g = &mut s.graphics;
+                f.pick("Ambient occlusion", "Soft shade in corners and where things meet.", &["Off", "Low", "High", "Ultra"], &mut g.occlusion);
+                f.pick("Contact shadows", "Small shadows right where something stands, too small for the others.", &["Off", "8 steps", "16 steps"], &mut g.contact);
+                f.pick("Bloom", "A glow around lamps, magic and other bright things.", &["Off", "Soft", "Wide"], &mut g.bloom);
+                f.pick("Sun rays", "Light that falls in between houses and branches when one looks towards the sun.", &["Off", "Soft", "Strong"], &mut g.shafts);
+                f.pick("Reflections", "What wet streets show of what is around them. Ultra has them in metal too.", &["Off", "Low", "High", "Ultra"], &mut g.mirrors);
+                f.pick("Particles", "Sparks, smoke, leaves and magic. Warnings on the ground are always shown.", &DETAIL, &mut g.particles);
+                f.pick("Rain and snow", "How many drops and flakes there are around the camera.", &DETAIL, &mut g.weather);
+            }
+            3 => {
+                let p = &mut s.picture;
+                f.mid(730, "Brightness", "Lifts what is dark without burning out what is bright.", &mut p.brightness, |v| pct(0.5 + v));
+                f.mid(731, "Contrast", "How far apart dark and bright are.", &mut p.contrast, |v| pct(0.75 + v * 0.5));
+                f.mid(732, "Colour", "From black and white to very colourful.", &mut p.colour, |v| pct(v * 2.));
+                f.slide(733, "Sharpness", "Brings out edges. Good together with a lower render scale.", &mut p.sharpness, pct);
+                f.slide(734, "Dark corners", "How much darker the picture is towards its corners.", &mut p.vignette, pct);
+                f.mid(703, "Ink outlines", "How thick the drawn lines around everything are. At 0 % there are none.", &mut s.ink, |v| pct(v * 2.));
+                f.y += 8.;
+                f.head("Motion");
+                f.slide(735, "Camera shake", "How much blows, landings and dragons shake the camera.", &mut s.shake, pct);
+                f.flag("Speed effects", "Lines along the edges and a wider view at great speed.", ["Off", "On"], &mut s.rush);
+                if press(f.ui, rect(r.x + r.w - 312., foot, 158., 48.), "Reset picture", false) {
+                    let d = Settings::default();
+                    (s.picture, s.ink, s.shake, s.rush) = (d.picture, d.ink, d.shake, d.rush);
+                }
+            }
+            4 => {
+                for (i, (name, hint, v)) in [
+                    ("Master volume", "Everything at once.", &mut s.volume),
+                    ("Music", "", &mut s.music),
+                    ("Effects & voices", "Blows, steps, weather, and what people say.", &mut s.effects),
+                    ("Interface", "Buttons and pages.", &mut s.interface),
+                ].into_iter().enumerate() {
+                    f.slide(710 + i as u64, name, hint, v, pct);
                 }
             }
             _ => {
+                f.step = 38.;
                 let speed = s.sensitivity.unwrap_or_else(|| play.as_ref().map_or(1., |p| p.s.f("sens")));
                 let mut value = ((speed - 0.2) / 2.3).clamp(0., 1.);
-                if adjust(ui, row(0.), 720, "Mouse sensitivity", &mut value, &pct(speed)) {
+                if f.slide(720, "Mouse sensitivity", "", &mut value, |v| pct(0.2 + v * 2.3)) {
                     let speed = 0.2 + value * 2.3;
                     s.sensitivity = Some(speed);
                     if let Some(p) = play.as_mut() { p.s.set("sens", speed as f64); }
                 }
-                label(ui, r.x, row(1.).y + 23., "Invert vertical look", INK);
-                if let Some(v) = choices(ui, pick(1.), &["Off", "On"], s.invert as u8) { s.invert = v != 0; }
+                f.flag("Invert vertical look", "", ["Off", "On"], &mut s.invert);
                 if let Some(p) = play.as_mut() {
-                    label(ui, r.x, row(2.).y + 23., "Camera", INK);
-                    if let Some(v) = choices(ui, pick(2.), &["Third person", "First person"], p.first as u8) { p.first = v != 0; }
+                    f.flag("Camera", "U changes between them at any time.", ["Third person", "First person"], &mut p.first);
                 }
+                f.y += 8.;
+                let at = rect(r.x, f.y, r.w, 32.);
                 if !capturing {
-                    if let Some(v)=choices(ui,row(3.),&["Actions","Items & menus","Movement & knife"],self.key_group) { self.key_group=v; }
-                } else { label(ui,r.x,row(3.).y+23.,"Press a key or mouse button · Esc cancels",RED); }
-                let start=self.key_group as usize*18;
-                for (j,&(_,key,action)) in ACTIONS.iter().skip(start).take(18).enumerate() {
-                    let i=start+j;
-                    let cw=r.w*0.5;
-                    let x=r.x+(j%2) as f32*cw;
-                    let y=row(4.).y - 4. + (j/2) as f32*29.5;
-                    label(ui,x,y+20.,action,INK);
-                    let active=self.rebind==Some(i);
-                    let caption=if active { "...".into() } else { s.bindings.label(key) };
-                    if button(ui,rect(x+cw-103.,y,94.,27.),&caption,active,false) && !capturing { self.rebind=Some(i); }
+                    if let Some(v) = choices(f.ui, at, &["Actions", "Items & menus", "Movement & knife"], self.key_group as usize) { self.key_group = v as u8; }
+                } else {
+                    label(f.ui, r.x, f.y + 22., "Press a key or mouse button  ·  Esc cancels", GOLD);
                 }
-                if !capturing && button(ui,rect(r.x+r.w-305.,r.y+r.h-44.,150.,44.),"Reset keys",false,false) {s.bindings=Bindings::default();}
+                let start = self.key_group as usize * 18;
+                for (j, &(_, key, action)) in ACTIONS.iter().skip(start).take(18).enumerate() {
+                    let i = start + j;
+                    let cw = r.w * 0.5;
+                    let (x, y) = (r.x + (j % 2) as f32 * (cw + 10.), f.y + 46. + (j / 2) as f32 * 36.);
+                    label(f.ui, x, y + 20., action, PAPER);
+                    let active = self.rebind == Some(i);
+                    let caption = if active { "...".into() } else { s.bindings.label(key) };
+                    if cell(f.ui, rect(x + cw - 120., y, 110., 29.), &caption, active) && !capturing { self.rebind = Some(i); }
+                }
+                if !capturing && press(f.ui, rect(r.x + r.w - 312., foot, 158., 48.), "Reset keys", false) { s.bindings = Bindings::default(); }
             }
         }
         if capturing { return false; }
-        let back = button(ui, rect(r.x + r.w - 142., r.y + r.h - 44., 142., 44.), "Back", false, true)
+        let hint = f.hint;
+        let back = press(ui, rect(r.x + r.w - 142., foot, 142., 48.), "Back", true)
             || input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE);
-        if self.tab == 0 {
-            let (w, h) = self.size;
-            let k = self.r.scale;
-            label(ui, r.x, r.y + r.h - 16., &format!("3D   {} × {}   /   UI   {w} × {h}", (w as f32 * k) as u32, (h as f32 * k) as u32), MUTED);
-        } else {
-            label(ui, r.x, r.y + r.h - 16., "Changes apply immediately", MUTED);
+        let room = r.w - if matches!(self.tab, 3 | 5) { 336. } else { 166. };
+        let (w, h) = self.size;
+        let k = self.r.scale;
+        let says = match (hint, self.tab) {
+            ("", 0..=2) => format!("The world is drawn at {} × {} and the words at {w} × {h}.", (w as f32 * k) as u32, (h as f32 * k) as u32),
+            ("", _) => "Changes count at once.".into(),
+            (t, _) => t.into(),
+        };
+        let lines = ui.wrap(BODY, 14.5, room, &says);
+        for (i, l) in lines.iter().take(2).enumerate() {
+            ui.text(r.x, foot + 20. + (i as f32 - (lines.len().min(2) as f32 - 1.) * 0.5) * 19. + 9., BODY, 14.5, Align::Left, tint(PAPER, 0.85), l);
         }
         if old.full != s.full { self.win.fullscreen(); }
         if old.vsync != s.vsync || old.full != s.full {
@@ -328,24 +484,69 @@ pub(super) fn preferences(&mut self, input: &Input, mut play: Option<&mut Play>)
     }
 }
 
+/// Holds pictures back so that there are no more of them in a second than one wants.
+#[derive(Default)]
+pub(super) struct Pace {
+    last: Option<Instant>,
+}
+impl Pace {
+    /// When the next one is due. After a longer stop there is nothing to catch up with.
+    fn due(last: Instant, now: Instant, gap: Duration) -> Instant {
+        if now > last + gap * 2 { now } else { last + gap }
+    }
+    pub(super) fn hold(&mut self, limit: u16) {
+        let now = Instant::now();
+        let Some(last) = self.last.filter(|_| limit > 0) else {
+            self.last = Some(now);
+            return;
+        };
+        let due = Self::due(last, now, Duration::from_secs_f64(1. / limit as f64));
+        // systems wake one a little late: the last bit is waited out awake
+        if let Some(rest) = due.saturating_duration_since(now).checked_sub(Duration::from_micros(1500)) {
+            std::thread::sleep(rest);
+        }
+        while Instant::now() < due {
+            std::thread::yield_now();
+        }
+        self.last = Some(due);
+    }
+}
+
+/// What dynamic resolution goes by.
+#[derive(Clone, Copy, PartialEq, Default)]
+pub(super) struct Goal {
+    /// Thirty pictures in a second for each. None is for a scale that stays.
+    pub target: u8,
+    pub ceiling: f32,
+    pub floor: f32,
+    /// The least time there is between two pictures, and whether the screen has a say in that as well.
+    pub least: f32,
+    pub vsync: bool,
+}
 /// Only change the size of the 3D buffers after sustained pressure or headroom.
 /// Pausing suspends measurement, while leaving gameplay restores the requested scale.
 #[derive(Default)]
 pub(super) struct Resolution {
-    target: u8,
-    ceiling: f32,
+    goal: Goal,
     current: f32,
     elapsed: f32,
     frames: u32,
     fast: u32,
+    /// When pictures are held back, nobody can see how much quicker they could have been. A larger size is tried now and
+    /// then instead, and less often each time it was too much.
+    calm: u32,
+    trying: bool,
+    patience: u32,
 }
 impl Resolution {
-    pub(super) fn sample(&mut self, dt: f32, target: u8, ceiling: f32, running: bool) -> f32 {
-        if self.target != target || self.ceiling != ceiling {
-            *self = Self { target, ceiling, current: ceiling, ..Self::default() };
+    pub(super) fn sample(&mut self, dt: f32, goal: Goal, running: bool) -> f32 {
+        if self.goal != goal {
+            *self = Self { goal, current: goal.ceiling, patience: 4, ..Self::default() };
         }
-        if target == 0 || !running { return self.current; }
-        let budget = 1. / (30. * target as f32);
+        if goal.target == 0 || !running { return self.current; }
+        let want = 1. / (30. * goal.target as f32);
+        let budget = want.max(goal.least);
+        let held = goal.vsync || goal.least >= want * 0.88;
         self.elapsed += dt.min(3. * budget);
         self.frames += 1;
         if self.elapsed >= 0.9 && self.frames >= 18 {
@@ -353,12 +554,17 @@ impl Resolution {
             self.elapsed = 0.;
             self.frames = 0;
             self.fast = if cost < 0.88 { self.fast + 1 } else { 0 };
+            self.calm = if held && cost < 1.04 { self.calm + 1 } else { 0 };
             if cost > 1.10 {
                 let step = if cost > 1.4 { 0.15 } else { 0.075 };
-                self.current = (self.current - step).max(0.7_f32.min(ceiling));
-            } else if self.fast >= 2 {
-                self.current = (self.current + 0.075).min(ceiling);
-                self.fast = 0;
+                self.current = (self.current - step).max(goal.floor.min(goal.ceiling));
+                if std::mem::take(&mut self.trying) { self.patience = (self.patience * 2).min(64); }
+            } else if self.fast >= 2 || self.calm >= self.patience && self.current < goal.ceiling {
+                self.trying = self.fast < 2;
+                self.current = (self.current + 0.075).min(goal.ceiling);
+                (self.fast, self.calm) = (0, 0);
+            } else if self.calm >= 3 {
+                self.trying = false;
             }
         }
         self.current
@@ -378,15 +584,48 @@ mod tests {
     #[test]
     fn resolution_ignores_spikes_pause_and_recovers() {
         let mut r = Resolution::default();
-        for _ in 0..60 { r.sample(1./60., 2, 1.3, true); }
-        assert_eq!(r.sample(0.05, 2, 1.3, true), 1.3);
-        for _ in 0..300 { r.sample(0.05, 2, 1.3, false); }
+        let goal = Goal { target: 2, ceiling: 1.3, floor: 0.7, ..Default::default() };
+        for _ in 0..60 { r.sample(1./60., goal, true); }
+        assert_eq!(r.sample(0.05, goal, true), 1.3);
+        for _ in 0..300 { r.sample(0.05, goal, false); }
         assert_eq!(r.current, 1.3);
-        for _ in 0..300 { r.sample(0.04, 2, 1.3, true); }
+        for _ in 0..300 { r.sample(0.04, goal, true); }
         assert_eq!(r.current, 0.7);
-        for _ in 0..2400 { r.sample(0.01, 2, 1.3, true); }
+        for _ in 0..2400 { r.sample(0.01, goal, true); }
         assert_eq!(r.current, 1.3);
-        assert_eq!(r.sample(0.04, 0, 0.5, true), 0.5);
+        assert_eq!(r.sample(0.04, Goal { target: 0, ceiling: 0.5, ..goal }, true), 0.5);
+    }
+    #[test]
+    fn resolution_recovers_when_pictures_are_held_back_and_learns_what_is_too_much() {
+        // a limit of sixty, and a target that can never be reached because of it
+        let goal = Goal { target: 3, ceiling: 1., floor: 0.5, least: 1./60., vsync: false };
+        let mut r = Resolution::default();
+        for _ in 0..600 { r.sample(1./60., goal, true); }
+        assert_eq!(r.current, 1.);
+        for _ in 0..400 { r.sample(0.03, goal, true); }
+        assert_eq!(r.current, 0.5);
+        for _ in 0..60 * 60 { r.sample(1./60., goal, true); }
+        assert_eq!(r.current, 1.);
+        // a computer that can do four fifths and no more settles there, and seldom tries for more
+        let mut changes = 0;
+        let mut was = r.current;
+        for _ in 0..60 * 300 {
+            let now = r.sample(if was > 0.81 { 0.021 } else { 1./60. }, goal, true);
+            changes += (now != was) as u32;
+            was = now;
+        }
+        assert!(changes < 24 && (0.7..0.9).contains(&was), "{changes} {was}");
+    }
+    #[test]
+    fn a_limit_holds_pictures_back_and_never_hurries_after_a_stop() {
+        let (t, gap) = (Instant::now(), Duration::from_millis(20));
+        assert_eq!(Pace::due(t, t + gap / 2, gap), t + gap);
+        assert_eq!(Pace::due(t, t + gap * 3 / 2, gap), t + gap);
+        assert_eq!(Pace::due(t, t + gap * 9, gap), t + gap * 9);
+        let mut p = Pace::default();
+        let start = Instant::now();
+        for _ in 0..11 { p.hold(100); }
+        assert!((0.099..0.4).contains(&start.elapsed().as_secs_f32()));
     }
     #[test]
     fn vsync_defaults_off_and_is_independent_of_dynamic_resolution() {
@@ -404,10 +643,12 @@ mod tests {
     fn quality_settings_round_trip_and_accept_old_files() {
         let old = Settings::parse("volume 0\nfine 0.5\nink 0.25\nfull 1\nsens NaN\n");
         assert_eq!((old.volume, old.ink, old.full, old.sensitivity), (0., 0.25, true, None));
-        assert_eq!(old.preset(), Some(0));
+        assert_eq!(old.preset(), Some(1));
         assert_eq!(old.adaptive, 0);
-        for q in 0..5 {
-            let mut s = Settings { fps: q, adaptive: q.min(3), graphics: Graphics::preset(q), fine: FINE[q as usize], sensitivity: Some(1.42), invert: true, ..old };
+        for q in 0..6 {
+            let picture = Picture { brightness: 0.62, contrast: 0.4, colour: 0.7, sharpness: 0.25, vignette: 0. };
+            let mut s = Settings { fps: q.min(4), adaptive: q.min(4), limit: LIMITS[q as usize], floor: q.min(3), lens: 95., shake: 0.3, rush: false, picture, sensitivity: Some(1.42), invert: true, ..old };
+            s.choose(q);
             assert_eq!(s.preset(), Some(q));
             assert_eq!(Settings::parse(&s.text()).preset(), Some(q));
             s.bindings.assign(0, key::B);
@@ -418,5 +659,24 @@ mod tests {
         }
         let bad = Settings::parse("lod 700\naa 3\nfine NaN\nshadows -1\n");
         assert_eq!((bad.graphics.lod, bad.graphics.aa, bad.fine, bad.graphics.shadows), (3, 3, 0.5, 0));
+        let bad = Settings::parse("limit 61\nlens 400\ndensity 9\nshadow_map 40\nbrightness -3\n");
+        assert_eq!((bad.limit, bad.lens, bad.graphics.density, bad.graphics.shadow_map, bad.picture.brightness), (0, 110., 4, 5, 0.));
+    }
+    #[test]
+    fn a_file_from_before_the_choices_were_split_looks_the_same() {
+        // what 0.11.5 wrote for its five presets, which have the same names now
+        for (q, [aa, rest, surfaces, two]) in [[2, 2, 2, 0], [2, 3, 3, 0], [3, 3, 4, 0], [3, 3, 5, 1], [3, 3, 6, 2]].into_iter().enumerate() {
+            let text = format!("fine {}\naa {aa}\nlod {rest}\nlighting {rest}\nshadows {rest}\nparticles {rest}\nwater {rest}\nsurfaces {surfaces}\nocclusion {rest}\ncontact {two}\nbloom {two}\n", FINE[q + 1]);
+            assert_eq!(Settings::parse(&text).preset(), Some(q as u8 + 1));
+        }
+        let low = Settings::parse("lod 0\nlighting 1\nshadows 1\nparticles 0\nsurfaces 1\n").graphics;
+        assert_eq!([low.people, low.trees, low.grass, low.weather, low.shafts, low.mirrors, low.shadow_map], [0, 0, 0, 0, 0, 0, 1]);
+    }
+    #[test]
+    fn the_usual_field_of_view_is_the_one_there_always_was() {
+        let mut s = Settings::default();
+        assert_eq!(s.comfort().lens, 1.);
+        s.lens = LENS[2];
+        assert!(s.comfort().lens > 1.4);
     }
 }

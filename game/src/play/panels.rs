@@ -189,7 +189,7 @@ impl Play {
             Page::Party => self.party_page(),
             Page::Player(id) => self.player_page(id)?,
             Page::Map => self.map_page(),
-            Page::Menu | Page::Settings | Page::Exit => return None,
+            Page::Menu | Page::Settings | Page::Leave | Page::Exit => return None,
             Page::Retire => Sheet::new("Retire this hero?", vec![Block::P("The hero hangs up the sword for good and leaves your list. A class and a life are chosen once. You will start over with somebody new.".into())], vec![button("Keep playing", |p| p.back()), button("Retire for good", |p| {
                 p.s.bury("a quiet retirement");
                 p.retired = true;

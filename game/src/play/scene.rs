@@ -31,7 +31,8 @@ impl World {
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, time: f32, night: f32, deep: bool) {
         let b = &self.built;
         let mut upload = true;
-        b.still.iter().for_each(|q| q.draw(s, eye, 900.0, &mut upload));
+        let horizon = s.graphics.horizon();
+        b.still.iter().for_each(|q| q.draw(s, eye, horizon, &mut upload));
         let mut sheet = |mesh, p: Vec3, q: Quat, far: f32| {
             if s.sees(p, 7.) && (p - eye).flat() < far {
                 s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
@@ -55,10 +56,10 @@ impl World {
         }
         self.ground.draw(s);
         self.flora.draw(s);
-        for p in b.mills.iter().filter(|p| (**p - eye).flat() < 560.0) {
+        for p in b.mills.iter().filter(|p| (**p - eye).flat() < horizon.min(560.0)) {
             s.fixed.push(still(&b.sails, Mat4::trs(*p, Quat::axis(v3(0., 0., 1.), time * 0.5), Vec3::ONE), *p, 7.0));
         }
-        if night > 0.15 && (b.beam - eye).flat() < 700.0 {
+        if night > 0.15 && (b.beam - eye).flat() < horizon.min(700.0) {
             for k in [0.0, PI] {
                 s.glass.push(Fixed { flash: [1.0, 0.93, 0.72, -(0.05 + night * 0.16)], ..still(&b.ray, Mat4::trs(b.beam, Quat::axis(Vec3::Y, time * 0.5 + k), Vec3::ONE), b.beam, 200.0) });
             }
@@ -67,7 +68,7 @@ impl World {
 }
 
 // Bind collision volumes to the same transforms used for visible props.
-fn contact(s: &mut Scene, pose: Mat4, left: bool, radius: f32) {
+pub fn contact(s: &mut Scene, pose: Mat4, left: bool, radius: f32) {
     if let Some(f) = s.figures.last_mut() {
         let i = if left { 2 } else { 0 };
         let c = pose.pos();
@@ -211,7 +212,7 @@ impl Play {
             e.shade = e.shade.lerp(v3(0.28, 0.36, 0.57), storm * 0.82);
             e.sun_col = e.sun_col * (1. - storm * 0.52);
             e.night = e.night.max(storm * 0.68);
-            e.fog += r * 0.0042;
+            e.fog = e.fog * self.graphics.haze() + r * 0.0042;
             e.wet = if inside { 0.0 } else { self.sky.surface.wet };
             e.rain = if inside || self.sky.snow { 0. } else { r };
             e.waves = self.sky.surface.waves;
@@ -264,7 +265,7 @@ impl Play {
         let h = &self.men[0];
         let low = if h.alive && h.life < h.max * 0.25 { 0.5 + (self.time * 5.0).sin() * 0.15 } else { 0.0 };
         e.hurt = self.pain.max(low).min(1.0).max(if self.fallen > 0.0 { 1.0 } else { 0.0 });
-        e.speed = self.fx.speed;
+        e.speed = if self.comfort.rush { self.fx.speed } else { 0.0 };
         e.dim = (self.dim * 2.0).min(1.0);
         if let Some(q) = &self.showing {
             e.cut = q.cut;
@@ -319,9 +320,21 @@ impl Play {
                 p.draw(&mut s, self.time, eye);
                 if f.role == Role::Guard {
                     s.fixed.push(still(self.a.mesh("spear", 0), p.hold(WEAPON), p.pos, 2.5));
+                } else {
+                    let cls = match f.d.stance { "sword" => "swordsman", "bow" => "hunter", "staff" => "mage", "hammer" if f.prop().is_empty() => "smith", _ => "" };
+                    if !cls.is_empty() {
+                        arms(&self.a, &mut s, p, cls, 4, Arms { out: false, ready: false, held: cls == "mage" });
+                    }
+                    match f.prop() {
+                        "" => {}
+                        "mug" => if let Some(m) = self.a.meal("mug", self.graphics.surfaces > 4) {
+                            props::put(&mut s, p, "mug", &m.mesh);
+                        },
+                        name => props::put(&mut s, p, name, self.a.mesh(name, 0)),
+                    }
                 }
-                if let Some(u) = f.umbrella {
-                    self.parasol(&mut s, p, u, 1.0);
+                if let Some(u) = f.umbrella.filter(|_| p.anim.carry > 0.3) {
+                    self.parasol(&mut s, p, u, p.anim.carry);
                 }
             }
         }
@@ -399,7 +412,7 @@ impl Play {
         if glass {
             return;
         }
-        if let Some(u) = f.umbrella {
+        if let Some(u) = f.umbrella.filter(|_| p.anim.carry > 0.3) {
             self.parasol(s, p, u, p.anim.carry);
         }
         if !f.tool.is_empty() || !f.eats.is_empty() {
@@ -422,19 +435,17 @@ impl Play {
         let busy = !f.tool.is_empty() || !f.eats.is_empty();
         arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: !busy && !riding && (f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0), held: !riding && !busy });
     }
-    /// An umbrella in the left hand, upright and leaning a little into the wind.
+    /// An umbrella in the left hand: the shaft goes through the fist, and leans a little into the wind with it.
     fn parasol<'a>(&'a self, s: &mut Scene<'a>, p: &Person, id: &'static str, open: f32) {
         let Some(m) = self.a.parasols.get(id) else { return };
-        let l = self.wind.flat();
-        let lean = (l / 18.0).min(0.3);
-        let up = (v3(0., 1., 0.) - self.wind * (lean / l.max(0.1))).norm();
-        let hand = p.hold(HAND_L).point(p.socket(true));
+        let (hand, up) = p.grasp();
+        let lean = up.flat();
         let q = Quat::between(Vec3::Y, up);
         contact(s, Mat4::trs(hand,q,Vec3::ONE*p.scale),true,0.012);
-        let k = open.max(0.15);
+        let k = ease(0.35, 1.0, open).max(0.12);
         // Fit to the animated crown, including the low rim on the windward side.
         let crown = p.at(HEAD, v3(0., 0.34, 0.));
-        let height = ((crown.y - hand.y + p.scale * (0.095 + 0.74 * lean)) / up.y).max(0.65 * p.scale);
+        let height = ((crown.y - hand.y + p.scale * (0.095 + 0.60 * lean)) / up.y.max(0.5)).clamp(0.65 * p.scale, 1.25 * p.scale);
         let shaft = (height + 0.27 * p.scale) / 0.92;
         s.fixed.push(still(&m.0, Mat4::trs(hand, q, v3(p.scale, shaft, p.scale)), hand, 2.0));
         s.fixed.push(still(&m.1, Mat4::trs(hand + up * height, q, v3(k, 2.4 - 1.4 * k, k) * p.scale), hand, 1.5));
@@ -576,7 +587,7 @@ impl Play {
     /// Rain and snow in a box that follows the camera.
     fn falling(&self, s: &mut Scene, eye: Vec3) {
         let k = self.sky.rain;
-        let density = [0.25, 0.6, 1., 1.65][self.graphics.particles.min(3) as usize];
+        let density = [0.25, 0.6, 1., 1.65][self.graphics.weather.min(3) as usize];
         if k < 0.03 || self.sky.inside {
             return;
         }

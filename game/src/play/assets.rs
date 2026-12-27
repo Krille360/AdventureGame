@@ -664,6 +664,7 @@ impl Assets {
         }
         let mesh = match name.strip_prefix("hammer").and_then(|n| n.parse::<usize>().ok()) {
             Some(tier) => Rc::new(super::forge::hammer(tier).upload()),
+            None if name.starts_with("hand.") => Rc::new(super::props::make(&name[5..]).upload()),
             None => self.models.get(name).still(colour),
         };
         let m: &'static Rc<gl::Mesh> = Box::leak(Box::new(mesh));

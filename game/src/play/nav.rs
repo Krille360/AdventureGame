@@ -35,10 +35,31 @@ pub struct Nav {
     at: Option<Vec3>,
     to: Vec3,
     goal: Option<Vec3>,
+    /// Where the way leads that was found last.
+    sought: Option<Vec3>,
     path: Vec<Vec3>,
     i: usize,
+    /// Somebody of ordinary width, who gets through where the map is only nearly shut.
+    pub slim: bool,
+    /// There is no way all the way there: this goes as near as one gets.
+    pub lost: bool,
+    /// Something is in the way and nobody has had time to look for a way round it yet. It is better to wait than to push.
+    pub hold: bool,
 }
 impl Nav {
+    pub fn slim() -> Nav {
+        Nav { slim: true, ..Default::default() }
+    }
+    /// The way that was found is not good enough: another one, please.
+    pub fn again(&mut self) {
+        self.t = 0.0;
+        self.stuck = self.stuck.max(1);
+        self.path.clear();
+    }
+    /// At the end of a way that does not lead all the way there.
+    pub fn no_nearer(&self, p: Vec3) -> bool {
+        self.lost && self.path.last().is_none_or(|q| (*q - p).flat() < 1.0)
+    }
     /// Something is in the way of a straight line just now.
     pub fn detour(&self) -> bool {
         !self.path.is_empty()
@@ -89,7 +110,7 @@ impl Ways {
     }
     /// Few searches a frame. The others wait a little.
     pub fn refresh(&mut self) {
-        self.budget = 2;
+        self.budget = 3;
     }
     /// Something new stands somewhere.
     pub fn forget(&mut self) {
@@ -137,7 +158,35 @@ impl Ways {
             self.at(s, p.x, p.z) & bit == 0
         })
     }
-    fn path(&mut self, s: &Solids, a: Vec3, b: Vec3) -> Vec<Vec3> {
+    /// What one step onto a square costs. Beside a wall it is dear, so that people keep to the middle of an alley, and use a
+    /// narrow door only when it is worth it.
+    fn toll(&mut self, s: &Solids, x: f32, z: f32, slim: bool) -> f32 {
+        if self.at(s, x, z) & WALK == 0 {
+            1.0
+        } else if slim && !s.blocked(x, z, 0.27) {
+            3.6
+        } else {
+            f32::INFINITY
+        }
+    }
+    /// The nearest place to this where one can stand, so that nobody searches the whole town for a way into a wall.
+    fn footing(&mut self, s: &Solids, p: Vec3, slim: bool) -> Vec3 {
+        if self.toll(s, p.x.floor() + 0.5, p.z.floor() + 0.5, slim).is_finite() {
+            return p;
+        }
+        for k in 1..60 {
+            let t = k as f32;
+            let q = p + Vec3::heading(t * 2.39996) * (0.55 * t.sqrt());
+            if self.toll(s, q.x.floor() + 0.5, q.z.floor() + 0.5, slim).is_finite() {
+                return q;
+            }
+        }
+        p
+    }
+    /// The way from one place to another, and whether it gets there.
+    fn path(&mut self, s: &Solids, a: Vec3, b: Vec3, slim: bool) -> (Vec<Vec3>, bool) {
+        let want = b;
+        let b = self.footing(s, b, slim);
         let d = v3(b.x - a.x, 0., b.z - a.z);
         let l = d.len();
         let g = if l > 58.0 { a + d * (58.0 / l) } else { b };
@@ -150,6 +199,7 @@ impl Ways {
         };
         let mut cost = vec![1e9f32; (W * W) as usize];
         let mut from = vec![usize::MAX; (W * W) as usize];
+        let mut tolls = vec![0.0f32; (W * W) as usize];
         let start = (st.1 * W + st.0) as usize;
         cost[start] = 0.0;
         let mut heap = BinaryHeap::from([Node(h(st.0, st.1), start)]);
@@ -170,9 +220,16 @@ impl Ways {
                     continue;
                 }
                 let q = (v * W + u) as usize;
-                let g = cost[c] + w;
-                let mut shut = |x: i32, z: i32| self.at(s, (o[0] + x) as f32 + 0.5, (o[1] + z) as f32 + 0.5) & WALK > 0;
-                if g >= cost[q] - 1e-4 || shut(u, v) || dx != 0 && dz != 0 && (shut(x + dx, z) || shut(x, z + dz)) {
+                let mut toll = |x: i32, z: i32| {
+                    let t = &mut tolls[(z * W + x) as usize];
+                    if *t == 0.0 {
+                        *t = self.toll(s, (o[0] + x) as f32 + 0.5, (o[1] + z) as f32 + 0.5, slim);
+                    }
+                    *t
+                };
+                let step = if dx != 0 && dz != 0 { toll(u, v).max(toll(x + dx, z)).max(toll(x, z + dz)) } else { toll(u, v) };
+                let g = cost[c] + w * step;
+                if !step.is_finite() || g >= cost[q] - 1e-4 {
                     continue;
                 }
                 cost[q] = g;
@@ -197,7 +254,7 @@ impl Ways {
             out.push(p[j]);
             i = j;
         }
-        out
+        (out, near < 1.6 && (b - want).flat() < 0.8)
     }
     /// The next stop if a wall lies between, otherwise the goal itself.
     fn gateway(&self, a: Vec3, b: Vec3) -> Vec3 {
@@ -244,24 +301,37 @@ impl Ways {
             let goal = self.gateway(p, to);
             n.goal = Some(goal);
             n.to = to;
+            let same = n.sought.is_some_and(|q| (q - goal).flat() < 0.6);
+            n.hold = false;
             if n.stuck == 0 && self.clear(s, p, goal, false) {
                 n.path.clear();
+                n.lost = false;
                 n.t = 0.22 + self.r() * 0.16;
+            } else if n.stuck == 0 && same && n.slim && n.path.get(n.i).is_some_and(|q| self.clear(s, p, *q, false)) {
+                // still on a good way
+                n.t = 0.9 + self.r() * 0.6;
             } else if self.budget > 0 {
                 self.budget -= 1;
-                n.path = self.path(s, p, goal);
+                let (path, there) = self.path(s, p, goal, n.slim);
+                (n.path, n.lost, n.sought) = (path, !there, Some(goal));
                 n.i = 0;
                 n.t = 0.9 + self.r() * 0.6;
             } else {
+                n.hold = n.path.is_empty();
                 n.t = 0.05;
             }
         }
         if !n.path.is_empty() {
-            while n.i + 1 < n.path.len() && (n.path[n.i] - p).flat() < 0.8 {
+            // corners are taken close only where there is no room to swing wide
+            while n.i + 1 < n.path.len() && (n.path[n.i] - p).flat() < if n.slim { 0.55 } else { 0.8 } {
                 n.i += 1;
             }
             let q = n.path[n.i];
             if n.i + 1 == n.path.len() && (q - p).flat() < 0.8 {
+                if n.lost && n.slim {
+                    // this is as near as one gets
+                    return (to - p).yaw();
+                }
                 n.path.clear();
                 n.t = 0.0;
             } else {
@@ -285,4 +355,51 @@ impl Ways {
 /// The gate of a camp looks towards the nearest road.
 pub fn camp_gate(c: &Camp) -> f32 {
     (0..24).map(|i| i as f32 / 24.0 * TAU).map(|a| (a, road(c.x + a.sin() as f64 * (c.r + 14.0), c.z + a.cos() as f64 * (c.r + 14.0)))).min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0.0, |a| a.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn wall(s: &mut Solids, x: f32, z: f32, a: f32, b: f32) {
+        s.block(Block { x, z, a, b, h: 3.0, round: false });
+    }
+    /// Walks as people do, with their width, and gives where that ends and how long it took.
+    fn walk(s: &Solids, from: Vec3, to: Vec3, slim: bool) -> (Vec3, f32) {
+        let mut w = Ways { budget: 3, rng: 7, ..Default::default() };
+        let mut n = Nav { slim, ..Default::default() };
+        let (mut p, mut t) = (from, 0.0);
+        while t < 60.0 && (p - to).flat() > 0.6 && !n.no_nearer(p) {
+            w.refresh();
+            let y = w.steer(s, &mut n, p, to, 1.0 / 30.0);
+            if !n.hold {
+                let d = Vec3::heading(y) * (1.6 / 30.0);
+                s.walk(&mut p, d.x, d.z, 0.294);
+            }
+            t += 1.0 / 30.0;
+        }
+        (p, t)
+    }
+    #[test]
+    fn a_narrow_door_is_found_and_walked_through() {
+        let mut s = Solids::default();
+        // a long wall with a gap of eighty centimetres, which the map of whole metres calls shut
+        wall(&mut s, 210.0, 200.3, 9.6, 0.3);
+        wall(&mut s, 230.0, 200.3, 9.6, 0.3);
+        let (a, b) = (v3(212.0, 0., 194.0), v3(212.0, 0., 206.0));
+        let (p, t) = walk(&s, a, b, true);
+        assert!((p - b).flat() < 0.7 && t < 25.0, "{p:?} after {t}");
+    }
+    #[test]
+    fn a_goal_inside_a_wall_ends_beside_it_and_a_shut_yard_is_given_up() {
+        let mut s = Solids::default();
+        wall(&mut s, 200.0, 200.0, 3.0, 3.0);
+        let (p, t) = walk(&s, v3(190.0, 0., 200.0), v3(200.0, 0., 200.0), true);
+        assert!((p - v3(200.0, 0., 200.0)).flat() < 5.2 && t < 12.0, "{p:?} after {t}");
+        let mut s = Solids::default();
+        for (x, z, a, b) in [(200.0, 194.0, 6.0, 0.4), (200.0, 206.0, 6.0, 0.4), (194.0, 200.0, 0.4, 6.0), (206.0, 200.0, 0.4, 6.0)] {
+            wall(&mut s, x, z, a, b);
+        }
+        let (p, t) = walk(&s, v3(180.0, 0., 200.0), v3(200.0, 0., 200.0), true);
+        assert!(t < 30.0 && (p - v3(200.0, 0., 200.0)).flat() > 5.0, "{p:?} after {t}");
+    }
 }

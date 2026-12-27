@@ -96,13 +96,17 @@ pub(super) enum First {
     Quit,
     LogOut,
 }
-/// The first page: the crest, the name, and three things to do. `pick` is the one that is chosen with the keys.
-pub(super) fn first_page(ui: &mut Ui, input: &Input, pick: &mut usize, tag: Option<&str>, news: &str, time: f32) -> Option<First> {
-    const ALL: [(First, &str); 3] = [(First::Play, "Play"), (First::Settings, "Settings"), (First::Quit, "Quit")];
-    let w = 440.;
-    let x = ui.w * LEFT + 10.;
-    let mid = x + w * 0.5;
-    // the light from the gem falls on the wet stones behind it
+/// Where the first page and the menu in the game stand: the left edge and the width of what one presses, and how far down
+/// it begins.
+const WIDE: f32 = 440.;
+const DOWN: f32 = 462.;
+fn column(ui: &Ui) -> f32 {
+    ui.w * LEFT + 10.
+}
+/// The crest over the name, as large as they get.
+fn masthead(ui: &mut Ui, time: f32) {
+    let mid = column(ui) + WIDE * 0.5;
+    // the light from the gem falls on whatever is behind it
     ui.glow(rect(mid - 60., 90., 120., 120.), 60., 190., tint(GEM, 0.13 + 0.03 * (time * 1.7).sin()));
     crest(ui, rect(mid - 128., 22., 256., 256.));
     name(ui, mid, 372., 122., Align::Mid);
@@ -113,7 +117,46 @@ pub(super) fn first_page(ui: &mut Ui, input: &Input, pick: &mut usize, tag: Opti
         ui.sideways(rect(a, 406., b - a, 1.5), if left { out } else { near }, if left { near } else { out });
         gem(ui, if left { b } else { a }, 406.7, 6., 1.);
     }
-    let mut y = 462.;
+}
+/// Things to do, one under the other. The first is what most people want. `pick` is the one that is chosen with the keys,
+/// and `y` comes out below the last of them.
+fn ladder<T: Copy>(ui: &mut Ui, input: &Input, pick: &mut usize, all: &[(T, &str)], y: &mut f32, gap: f32, time: f32) -> Option<T> {
+    let (x, n) = (column(ui), all.len());
+    let mut done = None;
+    let step = input.hit.contains(&key::DOWN) as usize + input.hit.contains(&key::UP) as usize * (n - 1);
+    *pick = (*pick + step) % n;
+    for (i, (what, t)) in all.iter().enumerate() {
+        let r = rect(x, *y, WIDE, if i == 0 { 78. } else { 58. });
+        *y += r.h + gap;
+        if ui.over(r) && input.drag != [0.; 2] {
+            *pick = i;
+        }
+        if press(ui, r, t, i == 0) {
+            done = Some(*what);
+        }
+        if *pick == i {
+            let sway = (time * 3.).sin() * 2.5;
+            gem(ui, r.x - 4. - sway, r.y + r.h * 0.5, 11., 1.);
+            gem(ui, r.x + r.w + 4. + sway, r.y + r.h * 0.5, 11., 1.);
+        }
+    }
+    if input.hit.contains(&key::ENTER) {
+        done = Some(all[*pick].0);
+    }
+    done
+}
+/// Who one is, and something seldom wanted beside it. Gives whether that was pressed.
+fn footnote(ui: &mut Ui, y: f32, t: &str, other: &str) -> bool {
+    let (a, b) = (ui.width(BODY, 15., t), ui.width(BOLD, 14., other));
+    let from = column(ui) + (WIDE - a - b - 18.) * 0.5;
+    ui.label(from, y, BODY, 15., Align::Left, tint(PAPER, 0.9), t);
+    lobby::link(ui, from + a + 18. + b, y, other, GOLD)
+}
+/// The first page: the crest, the name, and three things to do. `pick` is the one that is chosen with the keys.
+pub(super) fn first_page(ui: &mut Ui, input: &Input, pick: &mut usize, tag: Option<&str>, news: &str, time: f32) -> Option<First> {
+    masthead(ui, time);
+    let (x, w) = (column(ui), WIDE);
+    let mut y = DOWN;
     if !news.is_empty() {
         let l: Vec<String> = ui.wrap(BOLD, 15., w - 40., news).into_iter().take(4).map(String::from).collect();
         let r = rect(x, y - 14., w, l.len() as f32 * 21. + 24.);
@@ -124,37 +167,57 @@ pub(super) fn first_page(ui: &mut Ui, input: &Input, pick: &mut usize, tag: Opti
         }
         y += r.h + 8.;
     }
-    let mut done = None;
-    let step = input.hit.contains(&key::DOWN) as usize + input.hit.contains(&key::UP) as usize * (ALL.len() - 1);
-    *pick = (*pick + step) % ALL.len();
-    for (i, (what, t)) in ALL.into_iter().enumerate() {
-        let r = rect(x, y, w, if i == 0 { 78. } else { 58. });
-        y += r.h + 14.;
-        if ui.over(r) && input.drag != [0.; 2] {
-            *pick = i;
-        }
-        if press(ui, r, t, i == 0) {
-            done = Some(what);
-        }
-        if *pick == i {
-            let sway = (time * 3.).sin() * 2.5;
-            gem(ui, r.x - 4. - sway, r.y + r.h * 0.5, 11., 1.);
-            gem(ui, r.x + r.w + 4. + sway, r.y + r.h * 0.5, 11., 1.);
-        }
-    }
-    if input.hit.contains(&key::ENTER) {
-        done = Some(ALL[*pick].0);
-    }
-    if let Some(tag) = tag {
-        let t = format!("Logged in as {tag}");
-        let (a, b) = (ui.width(BODY, 15., &t), ui.width(BOLD, 14., "Log out"));
-        let from = mid - (a + b + 18.) * 0.5;
-        ui.label(from, y + 22., BODY, 15., Align::Left, tint(PAPER, 0.9), &t);
-        if lobby::link(ui, from + a + 18. + b, y + 22., "Log out", GOLD) {
-            done = Some(First::LogOut);
-        }
+    let done = ladder(ui, input, pick, &[(First::Play, "Play"), (First::Settings, "Settings"), (First::Quit, "Quit")], &mut y, 14., time);
+    if tag.is_some_and(|tag| footnote(ui, y + 22., &format!("Logged in as {tag}"), "Log out")) {
+        return Some(First::LogOut);
     }
     done
+}
+/// What one wants when one has stopped in the middle of the game.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Rest {
+    Return,
+    Settings,
+    Heroes,
+    Leave,
+    Exit,
+    Retire,
+}
+/// Evening falls over the left half of the world, so that one can read what stands there. The rest is seen as it is.
+pub(super) fn dusk(ui: &mut Ui) {
+    let (w, h) = (ui.w, ui.h);
+    ui.fill(rect(0., 0., w, h), tint(0x0d0f24, 0.22));
+    ui.sideways(rect(0., 0., w * 0.66, h), tint(0x0d0f24, 0.88), tint(0x0d0f24, 0.));
+}
+/// The first page once more, with the world behind it instead of the painting. `who` is the hero, and `news` what went
+/// wrong, if anything did.
+pub(super) fn rest_page(ui: &mut Ui, input: &Input, pick: &mut usize, who: &str, news: &str, time: f32) -> Option<Rest> {
+    const ALL: [(Rest, &str); 5] = [(Rest::Return, "Return to game"), (Rest::Settings, "Settings"), (Rest::Heroes, "Change hero"), (Rest::Leave, "Leave server"), (Rest::Exit, "Exit to desktop")];
+    dusk(ui);
+    masthead(ui, time);
+    let mut y = DOWN;
+    let done = ladder(ui, input, pick, &ALL, &mut y, 11., time);
+    let retire = footnote(ui, y + 20., who, "Retire hero");
+    if !news.is_empty() {
+        ui.label(column(ui) + WIDE * 0.5, y + 46., BOLD, 15., Align::Mid, tint(BAD, 1.), news);
+    }
+    let (w, h) = (ui.w, ui.h);
+    ui.shaded(rect(0., h - 90., w, 90.), 0., tint(0x0d0f24, 0.), tint(0x0d0f24, 0.6));
+    ui.label(w - 22., h - 18., BODY, 14., Align::Right, tint(PAPER, 0.95), "The world goes on while you are here");
+    if retire { Some(Rest::Retire) } else { done }
+}
+/// Asks once more. Gives yes or no when one has answered.
+pub(super) fn sure(ui: &mut Ui, input: &Input, title: &str, what: &str, yes: &str, news: &str, time: f32) -> Option<bool> {
+    dusk(ui);
+    masthead(ui, time);
+    let r = lobby::page(ui, rect(column(ui), DOWN, WIDE, 262.), title, "");
+    ui.paragraph(r.x, r.y + 4., r.w, BODY, 16., 1.4, tint(PAPER, 0.95), what);
+    ui.text(r.x, r.y + 82., BOLD, 14., Align::Left, tint(BAD, 1.), news);
+    let foot = r.y + r.h - 50.;
+    if press(ui, rect(r.x, foot, 120., 50.), "Cancel", false) || input.hit.contains(&key::ESC) || input.hit.contains(&key::BACKSPACE) {
+        return Some(false);
+    }
+    (press(ui, rect(r.x + 134., foot, r.w - 134., 50.), yes, true) || input.hit.contains(&key::ENTER)).then_some(true)
 }
 /// The page one waits on. `time` is for what moves.
 fn page(ui: &mut Ui, m: &Wait, k: f32, tip: usize, time: f32) {

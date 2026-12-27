@@ -60,6 +60,54 @@ pub struct Tag {
     pub rest: bool,
     pub speed: f32,
     pub idle: f32,
+    /// Which place beside the leader is theirs, and which way they were going last.
+    place: usize,
+    way: f32,
+}
+impl Tag {
+    /// Comes round in a curve, and slows down for it.
+    fn bend(&mut self, ease: f32, y: f32, dt: f32) -> (f32, f32) {
+        self.way += turn(self.way, y).clamp(-6.5 * dt, 6.5 * dt);
+        (ease * (1.0 - 0.7 * (turn(self.way, y).abs() / 1.6).min(1.0)), self.way)
+    }
+}
+/// To the right and behind, for one companion after another.
+const PLACES: [(f32, f32); 5] = [(1.25, 1.75), (-1.30, 1.95), (0.15, 3.3), (1.9, 3.5), (-1.9, 3.6)];
+/// Who takes which place, so that they have as little as possible to walk and nobody crosses in front of another. `now` is
+/// the places they have already: they only change when it is worth it.
+fn settle(l: &[(f32, f32)], now: &[usize]) -> Vec<usize> {
+    fn go(l: &[(f32, f32)], now: &[usize], used: &mut Vec<usize>, sum: f32, best: &mut (f32, Vec<usize>)) {
+        let i = used.len();
+        if sum >= best.0 {
+            return;
+        }
+        if i == l.len() {
+            *best = (sum, used.clone());
+            return;
+        }
+        for k in 0..l.len() {
+            if used.contains(&k) {
+                continue;
+            }
+            let (x, z) = PLACES[k];
+            let d = (l[i].0 - x).hypot(l[i].1 + z);
+            used.push(k);
+            go(l, now, used, sum + d * d + if now[i] == k { 0.0 } else { 1.8 }, best);
+            used.pop();
+        }
+    }
+    let mut best = (f32::MAX, (0..l.len()).collect());
+    go(l, now, &mut Vec::new(), 0.0, &mut best);
+    best.1
+}
+#[test]
+fn companions_keep_their_side_when_the_leader_turns() {
+    // both stand where they belong
+    assert_eq!(settle(&[(1.2, -1.8), (-1.3, -1.9)], &[0, 1]), [0, 1]);
+    // the leader has turned right round: right is left now, and they trade places instead of crossing
+    assert_eq!(settle(&[(-1.2, 1.8), (1.3, 1.9)], &[0, 1]), [1, 0]);
+    // almost the same either way: nobody changes
+    assert_eq!(settle(&[(0.1, -2.0), (0.0, -2.1)], &[1, 0]), [1, 0]);
 }
 const FED: [&str; 6] = ["That will keep until morning.", "Nothing goes to waste.", "Good hide. Bad attitude.", "The Guild pays by the claw.", "Hold still. Ah. You are.", "Dinner, and a new pair of boots."];
 const PITCHED: [&str; 5] = ["This will do for tonight.", "Dry ground. I will take it.", "Four pegs. I packed three.", "Fire first. Then feelings.", "If it rains, I was never here."];
@@ -77,15 +125,21 @@ impl Play {
     /// A companion with nothing to fight: a couple of steps behind and to the side, at the leader's own pace,
     /// out of the way when the leader turns, and standing still when nobody is going anywhere.
     pub fn tag_along(&mut self, id: u32, dt: f32) -> Option<Vec3> {
-        let place = self.men.iter().filter(|m| m.id > 0 && m.helper.is_none() && m.rogue == Who::None && self.buddy != Some(m.id) && (m.mate.is_some() || m.follow > self.time)).position(|m| m.id == id).unwrap_or(0);
         let hero = &self.men[0];
         let (lead, hs, ride) = (hero.pos, hero.vel.flat(), hero.mount.is_some());
         let h = self.trailing;
         let (fw, right) = (Vec3::heading(h), v3(-h.cos(), 0., h.sin()));
-        let (ox, oz) = [(1.25, 1.75), (-1.30, 1.95), (0.15, 3.3), (1.9, 3.5), (-1.9, 3.6)][place.min(4)];
+        let l: Vec<&Fighter> = self.men.iter().filter(|m| m.id > 0 && m.helper.is_none() && m.rogue == Who::None && self.buddy != Some(m.id) && (m.mate.is_some() || m.follow > self.time)).take(PLACES.len()).collect();
+        let n = l.iter().position(|m| m.id == id).unwrap_or(0);
+        let place = if l.len() < 2 { n } else {
+            let at: Vec<(f32, f32)> = l.iter().map(|m| m.pos - lead).map(|d| (d.dot(right), d.dot(fw))).collect();
+            settle(&at, &l.iter().map(|m| m.tag.place.min(l.len() - 1)).collect::<Vec<_>>())[n]
+        };
+        let (ox, oz) = PLACES[place.min(4)];
         let (ox, oz) = if ride { (ox * 1.7, oz * 2.0) } else { (ox, oz) };
         let f = self.m(id);
         let (p, top, mut tag) = (f.pos, f.cls.speed, f.tag);
+        tag.place = place;
         // the place beside the leader, or right behind where there is no room beside
         let free = |s: &Play, q: Vec3| !s.w.solids.blocked(q.x, q.z, 0.35);
         let slot = [lead + right * ox - fw * oz, lead + right * (ox * 0.35) - fw * oz, lead - fw * (oz + 0.6)].into_iter().find(|q| free(self, *q)).unwrap_or(lead);
@@ -130,6 +184,7 @@ impl Play {
                     f.play([&LOOK, &STRETCH, &NOD, &INSPECT][(r[1] * 4.0) as usize % 4], 1.0);
                 }
             }
+            tag.way = f.yaw;
             (f.tag, f.hurry) = (tag, false);
             return None;
         }
@@ -142,9 +197,12 @@ impl Play {
         } else {
             (slot - p).yaw()
         };
+        // not through people, and not from side to side
+        let (ease, y) = self.wend(Who::Man(id), p, tag.speed, y, Who::Man(0));
+        let (ease, y) = tag.bend(ease, y, dt);
         let f = self.mm(id);
         (f.tag, f.hurry) = (tag, hurry);
-        Some(Vec3::heading(y) * (tag.speed / base(hurry)).min(1.0))
+        Some(Vec3::heading(y) * (tag.speed / base(hurry)).min(1.0) * ease)
     }
     /// An adventurer on their own business. They walk in towns, stride along the roads and only run from a fight.
     pub fn amble(&mut self, id: u32, dt: f32) -> Option<Vec3> {
@@ -160,6 +218,8 @@ impl Play {
         self.mm(id).tag = tag;
         self.mm(id).hurry = false;
         if tag.speed < 0.2 || gap < 0.2 {
+            let f = self.mm(id);
+            f.tag.way = f.yaw;
             return None;
         }
         let y = if gap > 1.5 {
@@ -170,7 +230,9 @@ impl Play {
         } else {
             d.yaw()
         };
-        Some(Vec3::heading(y) * (tag.speed / (PACE * top)).min(1.0))
+        let (ease, y) = self.wend(Who::Man(id), p, tag.speed, y, Who::None);
+        let (ease, y) = self.mm(id).tag.bend(ease, y, dt);
+        Some(Vec3::heading(y) * (tag.speed / (PACE * top)).min(1.0) * ease)
     }
 
     // ---------- the knife ----------

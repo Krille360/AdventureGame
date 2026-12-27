@@ -559,15 +559,22 @@ impl App {
         }
         h.link = Some(link);
     }
-    /// Where one comes out of the game: among one's heroes on the server, or on the first page if there is no server any more.
+    /// Where one comes out of the game: among one's heroes on the server, at the list of servers if one wanted to leave
+    /// this one, or on the first page if there is no server any more or something is wrong.
     pub(super) fn come_back(&mut self) {
         let why = std::mem::take(&mut self.farewell);
+        let leaving = std::mem::take(&mut self.leaving);
         match self.host.take() {
-            Some(Host { link: Some(link), w, .. }) => {
+            Some(Host { link: Some(link), w, .. }) if !leaving => {
                 self.arrive_at(link, w);
                 self.lobby.note = why;
             }
-            _ => self.go_home(why),
+            _ => {
+                self.go_home(why);
+                if leaving && self.lobby.note.is_empty() {
+                    self.join = Some(Join::new(&self.purse));
+                }
+            }
         }
     }
     /// Logs in, makes a hero if there is none by that name, and enters, all at once. For testing.

@@ -325,6 +325,22 @@ pub struct Person {
     pub scale: f32,
     /// What is within an arm's length. Hands, elbows and blades are kept out of it.
     pub walls: Beside,
+    /// How far the arms are turned aside just now, to clear the body and what stands beside it.
+    aside: [Turns; 2],
+    /// Which way the shaft of an umbrella points.
+    mast: Vec3,
+    /// How far the bow is up, from 0 to 1.
+    held: f32,
+}
+const ARMS: [usize; 6] = [ARM_L, FORE_L, HAND_L, ARM_R, FORE_R, HAND_R];
+/// Turns for the bones in `ARMS`.
+type Turns = [Quat; 6];
+/// What clears an obstacle comes and goes by degrees. A hand that is moved out of a wall in one go looks like a mistake.
+fn soften(held: &mut Turns, before: &[Quat; LOOSE], pose: &mut [Quat; LOOSE], k: f32) {
+    for (h, b) in held.iter_mut().zip(ARMS) {
+        *h = h.slerp(pose[b] * before[b].inv(), k);
+        pose[b] = *h * before[b];
+    }
 }
 /// Analytic two-link reach in unscaled world space. Keep the elbow on the
 /// selected side of the reach plane and solve the palm orientation last.
@@ -360,7 +376,7 @@ impl Person {
             let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
             anim.spread = ((there + 0.064 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
         }
-        Person { anim, springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], cast }
+        Person { anim, springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, held: 0.0, cast }
     }
     // hold() already applies the global race/height scale. Account only for
     // extra leg length here so small characters are not scaled twice.
@@ -374,6 +390,9 @@ impl Person {
     }
     /// `near` people have cloth and hair that move for real, the others keep theirs still.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait, wind: Vec3, near: bool) {
+        // an umbrella leans into the wind
+        let gust = wind.flat();
+        let lean = wind.scale(v3(1., 0., 1.)) * ((gust / 18.0).min(0.3) / gust.max(0.1));
         let wind = wind * (0.72 / (1.0 + wind.len() * 0.092));
         let wind = wind + Vec3::Y * (wind.flat() * 0.36 * (0.7 + 0.3 * (time * 2.1).sin()));
         let (mut pose, shift, whole) = self.anim.update(dt, time, g);
@@ -396,6 +415,8 @@ impl Person {
         let rig = &self.cast.rig;
         let root = place * turn;
         let mut m = rig.solve(&pose, shift, root);
+        let calm = 1.0 - (-15.0 * dt).exp();
+        let before = pose;
         // Keep the elbows and free wrists outside the torso capsule. Rotate
         // the shoulder in its parent's space so the hand remains on the arm.
         for _ in 0..2 {
@@ -419,10 +440,31 @@ impl Person {
                 }
             }
         }
+        soften(&mut self.aside[0], &before, &mut pose, calm);
+        m = rig.solve(&pose, shift, root);
         let seated=self.anim.dining && self.anim.playing(&super::clips::SITCHAIR);
         let eat=self.anim.playing(&super::clips::EAT) || seated && (1.1..4.1).contains(&self.anim.t);
         let drink=self.anim.playing(&super::clips::DRINK) || seated && (4.6..7.8).contains(&self.anim.t);
-        if self.anim.bow || eat || drink {
+        if self.anim.carry > 0.01 && !self.anim.bow {
+            let world = Quat::axis(Vec3::Y, self.yaw) * whole;
+            let k = (rig.at.upper + rig.at.fore) / 0.53;
+            // The fist is held in front of the shoulder, about as high as the heart, with the elbow close to the ribs.
+            let joint = m[ARM_L].pos();
+            let fist = joint + world.rot(v3(0.012, -0.165, 0.240)) * k;
+            // from there the shaft leans back a little, so that one stands in the middle of the dry
+            let over = m[HEAD].point(v3(0., 0.62, 0.)) - fist;
+            let to = (over.norm() * 0.62 + Vec3::Y * 0.38 - lean).norm();
+            self.mast = self.mast.lerp(to, if self.mast.dot(to) < 0.5 { 1.0 } else { 1.0 - (-7.0 * dt).exp() }).norm();
+            // the thumb is up along the shaft and the knuckles point ahead, turned in as far as the forearm is
+            let wrist = Quat::between(Vec3::Y, self.mast) * world * Quat::axis(Vec3::Y, -0.30) * Quat::axis(v3(1., 0., 0.), -PI * 0.5);
+            let target = fist - wrist.rot(self.socket(true)) - joint;
+            let chest = world * pose[HIPS] * pose[CHEST];
+            reach(&mut pose, ARM_L, chest, [rig.at.upper, rig.at.fore], target, world.rot(v3(0.42, -1.0, -0.22)), wrist, ease(0., 1., self.anim.carry));
+            m = rig.solve(&pose, shift, root);
+        }
+        // the bow arm comes up and goes down again, however suddenly the bow is put away
+        self.held = if near { damp(self.held, self.anim.bow as u8 as f32, 13.0, dt) } else { self.anim.bow as u8 as f32 };
+        if self.held > 0.02 || eat || drink {
             let world=Quat::axis(Vec3::Y,self.yaw)*whole;
             let chest=world*pose[HIPS]*pose[CHEST];
             let lengths=[rig.at.upper,rig.at.fore];
@@ -452,7 +494,7 @@ impl Person {
                 reach(&mut pose,ARM_R,chest,lengths,target,world.rot(v3(-0.62,-1.,0.10)),wrist,lift);
                 if eat && up>0.8 { self.anim.talking=0.16; }
             } else {
-                let (raise,draw,kick)=self.anim.archery();
+                let (raise,draw,kick)=if self.anim.bow {self.anim.archery()} else {(0.,0.,0.)};
                 let pitch=self.anim.pitch*raise;
                 let aim=world*Quat::axis(x,-pitch);
                 let shoulder=m[ARM_L].pos();
@@ -461,9 +503,9 @@ impl Person {
                 let high=shoulder+aim.rot(v3(-side-0.058,0.10+0.025*kick,(lengths[0]+lengths[1])*0.90+0.045));
                 let grip=rest.lerp(high,raise);
                 let wrist=world*Quat::axis(x,-0.49-raise*(PI*0.5-0.49)-pitch);
-                reach(&mut pose,ARM_L,chest,lengths,grip-wrist.rot(self.socket(true))-shoulder,world.rot(v3(1.,-0.8,0.)),wrist,1.);
+                reach(&mut pose,ARM_L,chest,lengths,grip-wrist.rot(self.socket(true))-shoulder,world.rot(v3(1.,-0.8,0.)),wrist,ease(0.,1.,self.held));
                 let drawing = self.anim.playing(&super::clips::DRAW);
-                if drawing || raise>0. {
+                if self.anim.bow && (drawing || raise>0.) {
                     let wrist=world*Quat::axis(x,-1.34-pitch);
                     let size=self.bow_ratio();
                     let nock=high+aim.rot(v3(-0.021*size-0.09*kick,0.028*size,
@@ -483,6 +525,7 @@ impl Person {
             }
             m=rig.solve(&pose,shift,root);
         }
+        let before = pose;
         if self.anim.sheath && !self.anim.left_grip {
             self.clear_sheath(&mut pose, &mut m, shift, root);
         }
@@ -490,6 +533,8 @@ impl Person {
             let chest=Quat::axis(Vec3::Y,self.yaw)*whole*pose[HIPS]*pose[CHEST];
             self.fold(&mut pose, &mut m, chest, shift, root);
         }
+        soften(&mut self.aside[1], &before, &mut pose, calm);
+        m = rig.solve(&pose, shift, root);
         // the lower foot stands on the ground
         if !g.air && !fallen && whole.w.abs() > 0.999 {
             // heel and ball of each foot: whichever is lowest stands on the ground
@@ -687,6 +732,11 @@ impl Person {
         let r = if left { 0.016 } else { self.anim.handle };
         v3((0.020 * scale + r) * if left { -1. } else { 1. }, -0.076 * scale, 0.)
     }
+    /// Where the left hand holds a shaft, and which way that points: it goes through the fist whatever the arm does.
+    pub fn grasp(&self) -> (Vec3, Vec3) {
+        let h = self.hold(HAND_L);
+        (h.point(self.socket(true)), h.dir(v3(0., 0., 1.)).norm())
+    }
     pub fn hold(&self, bone: usize) -> Mat4 {
         Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale) * self.m[bone]
     }
@@ -698,7 +748,7 @@ impl Person {
         bones.resize(BONES, Mat4::ID);
         let centre = self.pos + v3(0., 1.0, 0.);
         let distance = (centre - eye).len() / self.scale.max(0.1);
-        let lod = s.graphics.lod.min(3) as usize + s.graphics.surfaces.saturating_sub(4).min(2) as usize;
+        let lod = s.graphics.people.min(3) as usize + s.graphics.surfaces.saturating_sub(4).min(2) as usize;
         let mesh = if s.preview {
             &self.cast.mesh
         } else if distance > [8., 11., 14., 19., 21., 24.][lod] {

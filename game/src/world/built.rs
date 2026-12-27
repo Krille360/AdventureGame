@@ -887,6 +887,15 @@ fn clear_doorways(h: &mut Heap, solids: &mut Solids, lamps: &mut [Lamp], porches
     if let Some(s) = spots.get_mut("inn.seats.1") {
         s.pos += by;
     }
+    // there are four stools round each table, and one sits on them and not beside them
+    let tables: Vec<Vec3> = (0..3).filter_map(|i| spots.get(&format!("inn.seats.{i}"))).map(|s| s.pos + v3(1.5, 0., 0.4)).collect();
+    for k in 0..4 {
+        for (i, t) in tables.iter().enumerate() {
+            let a = [1, 0, 2, 3][k] as f32 * PI * 0.5 + 0.4;
+            let d = v3(a.sin(), 0., a.cos());
+            spots.insert(format!("inn.seats.{}", k * 3 + i), Spot { pos: *t - d * (1.55 * if i == 1 { 0.9 } else { 1.0 }), yaw: d.yaw(), r: 0.0 });
+        }
+    }
 }
 /// The markets: where the middle of each table stands, and what is sold there.
 pub const STALLS: [(f32, f32, Trade); 14] = [

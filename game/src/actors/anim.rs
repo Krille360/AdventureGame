@@ -105,10 +105,35 @@ fn round(k: &[(f32, f32)], u: f32) -> f32 {
     let (t2, t3) = (t * t, t * t * t);
     b.1 * (2.0 * t3 - 3.0 * t2 + 1.0) + m0 * (t3 - 2.0 * t2 + t) + c.1 * (3.0 * t2 - 2.0 * t3) + m1 * (t3 - t2)
 }
+/// Moves something towards where it should be the way a body does: it gathers speed, and brakes before it is there. `w` is
+/// how quick that goes. It is exact for any length of time, so that a slow computer sees the same movement.
+fn spring(x: &mut f32, v: &mut f32, to: f32, w: f32, dt: f32) {
+    let d = *x - to;
+    let k = (*v + w * d) * dt;
+    let e = (-w * dt).exp();
+    *x = to + (d + k) * e;
+    *v = (*v - w * k) * e;
+}
+impl Clip {
+    /// A blow, a leap or a fall, where being late would be seen. Everything else is somebody who moves at their ease.
+    fn sharp(&self) -> bool {
+        self.trail[1] > 0.0 || self.flip != 0.0 || self.fall != 0.0 || self.spin[2] != 0.0 || self.hit > 0.0 && !self.repeat
+    }
+}
 pub struct Anim {
     pub female: bool,
     pub stance: Stance,
     cur: Pose,
+    /// How fast each of them is turning.
+    vel: Pose,
+    vfree: [f32; LOOSE],
+    vdrop: f32,
+    /// How long ago what one does now began, or what one did ended.
+    since: f32,
+    busy: bool,
+    calm: bool,
+    /// Begins again when it is over, for as long as somebody keeps at it.
+    pub again: bool,
     phase: f32,
     /// The speed the legs keep up with, which follows the true one closely.
     pace: f32,
@@ -162,7 +187,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         if std::ptr::eq(c,&super::clips::LOOSE) {
@@ -171,6 +196,15 @@ impl Anim {
         self.clip = Some(c);
         self.t = 0.0;
         self.rate = rate;
+        self.since = 0.0;
+        self.again = false;
+    }
+    /// Does something over and over, without letting the arms fall in between.
+    pub fn keep_at(&mut self, c: &'static Clip) {
+        if !self.playing(c) {
+            self.play(c, 1.0);
+        }
+        self.again = true;
     }
     pub fn playing(&self, c: &'static Clip) -> bool {
         self.clip.is_some_and(|k| std::ptr::eq(k, c))
@@ -183,6 +217,14 @@ impl Anim {
         } else if self.playing(&clips::LOOSE) {
             (1.-ease(0.12,0.40,self.t),self.release_pull*(1.-ease(0.,0.065,self.t)),self.release_pull*ease(0.,0.08,self.t))
         } else { (0.,0.,0.) }
+    }
+    /// How long they have been at what they do.
+    pub fn since(&self) -> f32 {
+        self.since
+    }
+    /// The speed the legs go at.
+    pub fn pace(&self) -> f32 {
+        self.pace
     }
     /// The blade leaves a streak just now.
     pub fn trailing(&self) -> bool {
@@ -341,10 +383,20 @@ impl Anim {
         }
         let hands = t;
         let mut show = [1.0f32; LOOSE];
-        let (mut rate, mut spin, mut flip, mut fall) = (15.0, 0.0, 0.0, 0.0f32);
+        // at ease a body has weight. Only blows go as fast as they are drawn
+        let (mut ease_w, mut sharp) = (16.0, false);
+        self.since += dt;
+        if self.clip.is_some() {
+            self.busy = self.clip.is_some_and(|c| !c.sharp());
+        } else if std::mem::take(&mut self.busy) {
+            // whatever the arms were up to, they come down in their own time
+            self.since = 0.0;
+            self.calm = true;
+        }
+        let (mut spin, mut flip, mut fall) = (0.0, 0.0, 0.0f32);
         if let Some(k) = self.clip {
             self.t += dt * self.rate;
-            if self.t >= k.dur && k.repeat {
+            if self.t >= k.dur && (k.repeat || self.again && !k.hold) {
                 self.t %= k.dur;
             }
             if self.t >= k.dur && !k.hold {
@@ -377,7 +429,10 @@ impl Anim {
                         t[bone][j] = lerp(base[bone][j], lerp(p[j], q[j], u), w);
                     }
                 }
-                rate = 34.0;
+                sharp = k.sharp();
+                // the first movement towards a craft is no part of it yet
+                ease_w = if k.hit > 0.0 { lerp(10.0, 30.0, ease(0.15, 0.7, self.since)) } else { lerp(11.0, 17.0, ease(0.1, 0.5, self.since)) };
+                self.calm = false;
                 if k.spin[2] != 0.0 {
                     spin = ease(k.spin[0], k.spin[1], self.t) * TAU * k.spin[2];
                 }
@@ -398,10 +453,14 @@ impl Anim {
                 }
             }
         }
+        if self.calm && !g.ready && !g.air {
+            ease_w = lerp(9.0, 16.0, ease(0.2, 0.8, self.since));
+        }
         t[HIPS][2] += self.lean;
         if self.carry > 0.01 {
             let k = self.carry;
-            for (b, v) in [(ARM_L, [-0.62, -0.25, 0.10]), (FORE_L, [-1.75, 0.0, 0.0]), (HAND_L, [0.25, 0.0, 0.0]), (HAND_L + 1, [0.0, 0.0, -1.25]), (HAND_L + 2, [0.0, 0.0, -1.35]), (HAND_L + 3, [0.10, 0.35, -0.55])] {
+            // roughly where the arm goes, and a closed fist. The shaft itself is taken hold of in `Person::update`
+            for (b, v) in [(ARM_L, [-0.35, 0.0, 0.10]), (FORE_L, [-1.75, 0.0, 0.0]), (HAND_L, [0.0, 0.0, 0.0]), (HAND_L + 1, [0.0, 0.0, -1.25]), (HAND_L + 2, [0.0, 0.0, -1.48]), (HAND_L + 3, [0.10, 0.35, -0.55])] {
                 for j in 0..3 {
                     t[b][j] = lerp(t[b][j], v[j], k);
                 }
@@ -435,16 +494,31 @@ impl Anim {
         let mut q = [Quat::ID; LOOSE];
         for b in 0..LOOSE {
             for j in 0..3 {
-                self.cur[b][j] = damp(self.cur[b][j], t[b][j], rate, dt);
+                if sharp {
+                    let was = self.cur[b][j];
+                    self.cur[b][j] = damp(was, t[b][j], 34.0, dt);
+                    // what is left of the swing when the blow is over
+                    self.vel[b][j] = ((self.cur[b][j] - was) / dt.max(1e-3)).clamp(-9.0, 9.0) * 0.5;
+                } else {
+                    spring(&mut self.cur[b][j], &mut self.vel[b][j], t[b][j], ease_w, dt);
+                }
             }
-            self.free[b] = damp(self.free[b], show[b], rate, dt);
+            if sharp {
+                (self.free[b], self.vfree[b]) = (damp(self.free[b], show[b], 34.0, dt), 0.0);
+            } else {
+                spring(&mut self.free[b], &mut self.vfree[b], show[b], ease_w, dt);
+            }
             let k = self.free[b] * (1.0 - self.aloft);
             let (c, w) = (self.cur[b], stride[b]);
             q[b] = Quat::euler(v3(c[0] + w[0] * k, c[1] + w[1] * k, c[2] + w[2] * k));
         }
         let k = self.free[LEG_L].min(self.free[LEG_R]) * (1.0 - self.aloft);
         self.hop = bob[2] * k;
-        self.drop = damp(self.drop, y, rate, dt);
+        if sharp {
+            (self.drop, self.vdrop) = (damp(self.drop, y, 34.0, dt), 0.0);
+        } else {
+            spring(&mut self.drop, &mut self.vdrop, y, ease_w.min(16.0), dt);
+        }
         self.sway = damp(self.sway, sway, 9.0, dt);
         let whole = Quat::axis(Vec3::Y, spin) * Quat::axis(v3(1., 0., 0.), flip - fall * 1.48);
         (q, v3(self.sway + bob[0] * k, self.drop + bob[1] * k, 0.0), whole)

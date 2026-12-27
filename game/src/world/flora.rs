@@ -431,13 +431,20 @@ pub struct Flora {
     batches: Vec<[Vec<Inst>; 3]>,
     blades: [Vec<Inst>; 3],
     patches: [Vec<Cluster>; 3],
-    prepared: Option<(Vec3, [u8; 2], f32)>,
+    prepared: Option<(Vec3, [u8; 4], f32)>,
     city: Vec<[f32; 2]>,
     pub reach: f32,
+    /// How near a tree is drawn with all its leaves.
     pub lod: u8,
+    /// How far away grass grows, and how close it stands.
+    pub spread: u8,
+    pub density: u8,
     /// How closely surfaces are looked at: at the two highest settings the nearest trees are made with more care.
     pub quality: u8,
-    dense: bool,
+    /// How close and how far the grass that stands there was sown, and whether that has just been changed: then whoever
+    /// did it looks at the ground and waits.
+    sown: [u8; 2],
+    anew: bool,
     streaming: bool,
     ring: Vec<(i32, i32)>,
     /// The day it is, for what grows back.
@@ -481,7 +488,8 @@ impl Flora {
             city,
             reach: 300.0,
             lod: 2,
-            quality: 3, dense: false, streaming: false, ring: Vec::new(),
+            spread: 2, density: 2, sown: [2; 2], anew: false,
+            quality: 3, streaming: false, ring: Vec::new(),
             today: 0.0,
             marks: HashMap::new(),
         }
@@ -597,14 +605,14 @@ impl Flora {
         }
         o
     }
-    fn lawn(quality: u8, i: i32, j: i32, solids: &Solids) -> [Vec<Inst>; 3] {
+    fn lawn(density: u8, i: i32, j: i32, solids: &Solids) -> [Vec<Inst>; 3] {
         let mut r = Rng::new((i as u32).wrapping_mul(73_856_093) ^ (j as u32).wrapping_mul(19_349_663));
         let mut o: [Vec<Inst>; 3] = Default::default();
         // Decorative shingle has its own random stream and never changes
         // harvest indices or the distribution of flowers.
         let mut shingle = r.clone();
         let coast = (i as f32 * PATCH).hypot(j as f32 * PATCH) > 1480.;
-        for n in 0..if quality >= 6 { 148 } else { 110 } {
+        for n in 0..[0, 45, 110, 148, 210][density.min(4) as usize] {
             let (x, z) = ((i as f32 + r.f()) * PATCH, (j as f32 + r.f()) * PATCH);
             let (dx, dz) = (x as f64, z as f64);
             let h = soil64(dx, dz);
@@ -664,13 +672,16 @@ impl Flora {
         // outstanding streaming work, a graphics change or a felled tree.
         let reuse = self.prepared.is_some_and(|(at, lod, reach)| {
             let d = p - at;
-            lod == [self.lod, self.quality] && reach == self.reach && d.x*d.x + d.z*d.z < 2.25
+            lod == [self.lod, self.quality, self.spread, self.density] && reach == self.reach && d.x*d.x + d.z*d.z < 2.25
         });
         if reuse && !self.streaming { return; }
         let mut made = 0;
-        if self.dense != (self.quality >= 6) {
-            self.dense = !self.dense;
-            self.lawn.clear();
+        if self.sown != [self.density, self.spread] {
+            if self.sown[0] != self.density {
+                self.lawn.clear();
+            }
+            self.sown = [self.density, self.spread];
+            self.anew = true;
         }
         if self.ring.len() != ((2*n+1) as usize).pow(2) {
             self.ring = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).collect();
@@ -692,10 +703,10 @@ impl Flora {
         let lod = self.lod.min(3) as usize;
         self.streaming = made == budget;
         let f = |v: f32| (v / PATCH).floor() as i32;
-        let r = [3, 4, 5, 7][lod];
+        let r = [3, 4, 5, 7, 10][self.spread.min(4) as usize];
         // Crossing a patch boundary exposes an entire strip at once. Spread
         // new grass across frames while the old strip is still fading out.
-        let mut left = if budget > 1 { usize::MAX } else { 1 };
+        let mut left = if budget > 1 { usize::MAX } else if self.anew { 24 } else { 1 };
         for i in f(p.x) - r..=f(p.x) + r {
             for j in f(p.z) - r..=f(p.z) + r {
                 if !self.lawn.contains_key(&(i, j)) {
@@ -704,15 +715,16 @@ impl Flora {
                         continue;
                     }
                     left -= 1;
-                    let g = Self::lawn(self.quality, i, j, solids);
+                    let g = Self::lawn(self.density, i, j, solids);
                     self.lawn.insert((i, j), g);
                 }
             }
         }
+        self.anew &= self.streaming;
         // Streaming a distant strip need not repack every visible blade each frame.
         // Refresh when the queue drains, after movement or on a local change.
         if reuse && self.streaming && self.prepared.is_some() { return; }
-        self.prepared = Some((p, [self.lod, self.quality], self.reach));
+        self.prepared = Some((p, [self.lod, self.quality, self.spread, self.density], self.reach));
         let close = match self.quality { 0..=4 => 0.0, 5 => 13.0, _ => 24.0 };
         if close > 0.0 && self.close.is_empty() {
             self.close = KINDS.iter().map(|k| shape(*k, 2).upload().instanced::<Inst>(&INSTANCE)).collect();
@@ -738,7 +750,7 @@ impl Flora {
             }
         }
         if self.lawn.len() > 900 {
-            self.lawn.retain(|k, _| (k.0 - f(p.x)).abs() < 9 && (k.1 - f(p.z)).abs() < 9);
+            self.lawn.retain(|k, _| (k.0 - f(p.x)).abs() < r + 2 && (k.1 - f(p.z)).abs() < r + 2);
         }
         // blades shrink towards the edge, so that the lawn has no border
         for q in l.iter_mut().flatten() {
@@ -897,10 +909,11 @@ impl Flora {
 }
 
 #[test]
-fn beach_flint_follows_the_sand_at_every_preset() {
+fn beach_flint_follows_the_sand_at_every_density() {
     let solids = Solids::default();
-    for quality in 2..=6 {
-        let [_, _, stones] = Flora::lawn(quality, 215, 0, &solids);
+    assert!(Flora::lawn(0, 215, 0, &solids).iter().all(Vec::is_empty));
+    for density in 1..=4 {
+        let [_, _, stones] = Flora::lawn(density, 215, 0, &solids);
         assert!(!stones.is_empty());
         for stone in stones {
             assert_eq!(stone.pos.y, soil(stone.pos.x, stone.pos.z));

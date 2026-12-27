@@ -4,10 +4,12 @@ use super::combat::*;
 use super::fighter::*;
 use super::kinds::*;
 use super::minds::*;
+use super::life::{Kind, Life};
 use super::nav::Nav;
 use super::people::*;
+use super::steps::{Go, Steps};
 use super::*;
-use crate::actors::clips::*;
+use crate::actors::{clips::*, gestures::*};
 use crate::actors::face;
 
 /// Someone as they are written down in `people`.
@@ -96,16 +98,6 @@ pub enum Calm {
     Flee,
     Cower,
 }
-/// Something someone has set their mind on.
-#[derive(Clone)]
-pub(super) struct Plan {
-    shop: Option<u32>,
-    at: Vec3,
-    face: Vec3,
-    t: f32,
-    here: bool,
-    asked: bool,
-}
 pub struct Folk {
     pub c: Creature,
     pub vel: Vec3,
@@ -124,7 +116,7 @@ pub struct Folk {
     pub(super) net: usize,
     pub(super) at: usize,
     pub(super) next: usize,
-    side: f32,
+    pub(super) side: f32,
     pub(super) pause: f32,
     talk_t: f32,
     eye_t: f32,
@@ -132,14 +124,15 @@ pub struct Folk {
     pub line: Option<(&'static str, f32)>,
     /// What to answer in a moment, and whether angrily.
     pub reply: Option<(f32, &'static str, bool)>,
-    met: bool,
+    pub(super) met: bool,
     pub(super) told: bool,
     pub(super) owl: bool,
     pub(super) indoors: bool,
     pub(super) porch: Option<Vec3>,
-    pub(super) plan: Option<Plan>,
     pub(super) shelter: super::town::Shelter,
-    pub(super) stuck: super::town::Stuck,
+    /// How they walk, and what they do all day.
+    pub(super) steps: Steps,
+    pub(super) life: Life,
     /// Until the next look around.
     pub(super) sense: f32,
     saw: u32,
@@ -148,14 +141,13 @@ pub struct Folk {
     shouted: bool,
     atk: Option<(f32, &'static Clip, bool)>,
     sore: f32,
-    nav: Nav,
-    beat: f32,
+    pub(super) nav: Nav,
     pub gone: bool,
     pub umbrella: Option<&'static str>,
     /// Turned towards the hero in a conversation.
     pub heed: bool,
     /// Has left the place where they usually stand.
-    away: bool,
+    pub(super) away: bool,
     /// Another player's program moves them. This is what was heard last.
     pub ghost: Option<Box<online::Ghost>>,
     /// And this is what others were told last.
@@ -164,19 +156,12 @@ pub struct Folk {
 impl Folk {
     /// What was on their mind is somebody else's business now.
     pub fn forget_plans(&mut self) {
-        (self.plan, self.reply, self.atk, self.foe) = (None, None, None, Who::None);
-        self.porch = None;
+        (self.reply, self.atk, self.foe) = (None, None, Who::None);
+        self.drop_all();
     }
     /// Behind a door, or out in the street again.
     pub fn within(&mut self, on: bool) {
         self.indoors = on;
-    }
-    /// What their hands do all day.
-    pub fn craft(&self) -> Option<&'static Clip> {
-        job(self.d.job)
-    }
-    pub fn idles(&self) -> bool {
-        self.still()
     }
     /// A guard lifts the halberd.
     pub fn strikes(&mut self, sweep: bool) {
@@ -204,10 +189,10 @@ impl Folk {
             p.anim.play(c, rate);
         }
     }
-    fn playing(&self, c: &'static Clip) -> bool {
+    pub(super) fn playing(&self, c: &'static Clip) -> bool {
         matches!(&self.form, Form::Person(p) if p.anim.playing(c))
     }
-    fn still(&self) -> bool {
+    pub(super) fn still(&self) -> bool {
         matches!(&self.form, Form::Person(p) if p.anim.clip.is_none())
     }
     pub(super) fn stop(&mut self) {
@@ -228,18 +213,18 @@ impl Folk {
         }
     }
 }
-fn job(n: &str) -> Option<&'static Clip> {
+pub(super) fn job(n: &str) -> Option<&'static Clip> {
     Some(match n {
-        "wipe" => &WIPE,
-        "write" => &WRITE,
+        "wipe" => &SCRUB,
+        "write" => &PEN,
         "clapping" => &CLAPPING,
         "sitchair" => &SITCHAIR,
         "talk1" => &TALK1,
         "toast" => &TOAST,
-        "lute" => &LUTE,
+        "lute" => &STRUM,
         "cheer" => &CHEER,
         "stir" => &STIR,
-        "smith" => &SMITH,
+        "smith" => &FORGE,
         _ => return None,
     })
 }
@@ -299,7 +284,17 @@ impl Play {
         let p = if !bound && crowd || self.w.solids.blocked(p.x, p.z, if bound { 0.0 } else { 0.36 }) && p.x < DEPTH { self.free_place(p, if bound { 0.2 } else { 0.38 }) } else { p };
         let mut c = Creature::new(id, &name, p, if guard { 900.0 } else { 160.0 });
         c.r = 0.42;
-        c.yaw = d.yaw;
+        let mut front = d.yaw;
+        if d.sit && indoors(d.x, d.z).is_some() {
+            // on the stool, not beside it
+            let seat = self.w.built.row("inn.seats").into_iter().filter(|s| (s.pos - p).flat() < 3.0 && !self.folk.iter().any(|f| (f.c.pos - s.pos).flat() < 0.6)).min_by(|a, b| (a.pos - p).flat().total_cmp(&(b.pos - p).flat()));
+            if let Some(s) = seat {
+                (c.pos.x, c.pos.z, front) = (s.pos.x, s.pos.z, s.yaw);
+                c.home = c.pos;
+            }
+        }
+        c.yaw = front;
+        let bench = self.w.solids.bench(c.pos, front);
         c.height = 1.9 * look.scale();
         c.weight = if guard { 2.2 } else { 1.0 };
         let kin = match l.race {
@@ -315,13 +310,14 @@ impl Play {
             m.first = name.clone();
         }
         let ghost = self.stranger(i, &c);
+        let life = Life::new(d, bench, &m, &mut self.rng, front);
         let net = NETS.iter().position(|n| n.id == d.net).unwrap_or(0);
         let at = NETS[net].at.iter().position(|q| q.0 == d.walk).unwrap_or(0);
         let r = &mut self.rng;
         let links = NETS[net].at[at].3;
         self.folk.push(Folk {
             c, vel: Vec3::ZERO, i, d, mind: m, look, form: Form::None, role: if guard { Role::Guard } else { Role::Plain }, realm: d.realm, hollow: d.hollow, state: Calm::Calm, t: r.range(0.0, 5.0), foe: Who::None, threat: Who::None, net, at, next: links[r.below(links.len())], side: r.range(-2.2, 2.2), pause: 0.0, talk_t: r.range(5.0, 40.0), eye_t: r.f(), fright: 0.0,
-            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, plan: None, shelter: Default::default(), stuck: Default::default(), sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::default(), beat: 0.0, gone: false, umbrella: None, heed: false, away: false, ghost, sent: Default::default(),
+            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, ghost, sent: Default::default(),
         });
         let _ = net;
         // in the middle of a downpour or a night they are at home already
@@ -361,6 +357,7 @@ impl Play {
                 self.appear(i);
             }
         }
+        self.talks_update(dt);
         for i in 0..self.folk.len() {
             self.person(i, dt);
         }
@@ -368,18 +365,25 @@ impl Play {
     pub(super) fn walks(&mut self, i: usize, to: Vec3, dt: f32) -> f32 {
         let mut n = std::mem::take(&mut self.folk[i].nav);
         let y = self.w.ways.steer(&self.w.solids, &mut n, self.folk[i].c.pos, to, dt);
-        self.folk[i].nav = n;
+        let f = &mut self.folk[i];
+        f.steps.held = n.hold;
+        f.nav = n;
         y
     }
     fn person(&mut self, i: usize, dt: f32) {
         let hero = self.men[0].pos;
+        // as long as somebody talks with them they stay
+        let host = self.open != Page::None && self.host == Some(self.folk[i].c.id);
         let f = &mut self.folk[i];
+        f.heed |= host;
+        f.steps.held = false;
         let d = (f.c.pos - hero).flat();
         if f.c.dead {
             f.c.dead_t += dt;
             f.c.flash = (f.c.flash - dt * 8.0).max(0.0);
             f.c.active = d < 80.0 && f.c.dead_t < 150.0;
-            return self.stand_up(i, dt, 0.0);
+            f.steps = Steps::default();
+            return self.stand_up(i, dt);
         }
         if f.ghost.is_some() {
             return self.shade(i, dt);
@@ -418,7 +422,9 @@ impl Play {
                 f.reply = None;
                 if f.state == Calm::Calm {
                     f.say(l, 3.6);
-                    f.play(if a { &TALK2 } else { &NOD }, 1.0);
+                    if !f.d.sit {
+                        f.play(if a { &TALK2 } else { &NOD }, 1.0);
+                    }
                     f.express(if a { face::ANGRY } else { face::GLAD }, 2.0);
                 }
             }
@@ -432,7 +438,7 @@ impl Play {
             self.dread(i, d);
         }
         let f = &self.folk[i];
-        let (mut v, mut y) = (0.0, f.c.yaw);
+        let mut way = Go::stand(f.c.yaw);
         if f.d.shop == "inn" && self.inn_walk != 0 && f.state == Calm::Calm {
             // Around the west end of the bar, then back by the same route.
             let route = [(30.96,25.0),(30.96,23.04),(29.62,23.04),(30.96,23.04),(30.96,25.0),(34.5,25.0)];
@@ -459,7 +465,7 @@ impl Play {
                 }
             } else if reached { self.inn_walk = (step + 1) % 7; }
             let f = &mut self.folk[i];
-            if step == 1 && f.playing(&WIPE) { f.stop(); }
+            if f.playing(&SCRUB) { f.stop(); }
             let moving = !waiting && !reached && go > 0.0;
             let speed = if moving { 1.45f32.min(delta.flat() / dt.max(0.001)) } else { 0.0 };
             let facing = if moving { delta.yaw() } else { (hero - f.c.pos).yaw() };
@@ -467,7 +473,9 @@ impl Play {
             f.vel = delta.norm() * speed;
             f.c.physics(dt, f.vel, &self.w.solids);
             f.heed = false;
-            return self.stand_up(i, dt, speed);
+            f.steps.v = speed;
+            f.steps.pace(speed, dt);
+            return self.stand_up(i, dt);
         }
         if go > 0.0 && !f.heed {
             self.wary(i, dt);
@@ -492,11 +500,13 @@ impl Play {
         let panic = f.role != Role::Guard && f.state == Calm::Calm && !f.d.keeper && !f.d.named && !f.d.sit && self.scene.is_some_and(|s| (s.0 - f.c.pos).flat() < 15.0);
         if go == 0.0 {
         } else if f.role == Role::Guard {
-            (v, y) = self.duty(i, dt);
+            way = self.duty(i, dt);
         } else if f.state == Calm::Flee {
-            (v, y) = self.runs(i, dt, hero);
+            let (v, y) = self.runs(i, dt, hero);
+            way = Go::walk(v, y);
         } else if panic {
             let f = &mut self.folk[i];
+            f.drop_all();
             f.state = Calm::Cower;
             f.t = 3.0;
             f.play(&COWER, 1.0);
@@ -508,77 +518,24 @@ impl Play {
                 f.stop();
             }
         } else if f.heed {
-            y = (hero - f.c.pos).yaw();
-            if f.d.sit || f.d.job == "sitchair" {
-                y = f.d.yaw;
-            }
-        } else if let Some(way) = going {
-            (v, y) = way;
-        } else if (f.hollow || f.realm == "dwarf") && !f.d.keeper && !f.d.sit && f.line.is_none() {
-            // Stagger visits to the stalls and the fire. Pause to work or talk at each stop.
-            let phase = self.time + f.i as f32 * 4.73;
-            let route: &[(f32, f32)] = if f.hollow {
-                &[(-436., 107.), (-433., 115.), (-426., 115.), (-424., 109.), (-428., 104.), (-435., 104.)]
-            } else {
-                &[(-1582., 1587.), (-1586., 1577.), (-1586., 1562.), (-1576., 1551.),
-                  (-1563., 1551.), (-1554., 1562.), (-1554., 1577.), (-1558., 1587.), (-1570., 1582.)]
-            };
-            let stop = ((phase / 13.).floor() as usize + f.i) % route.len();
-            let (x, z) = route[stop];
-            let to = v3(x, f.c.pos.y, z);
-            if (to - f.c.pos).flat() > 0.85 && phase.rem_euclid(13.) < 10.5 {
-                if job(f.d.job).is_some_and(|j| f.playing(j)) { self.folk[i].stop(); }
-                let f = &self.folk[i];
-                v = f.d.pace;
-                y = self.walks(i, to, dt);
-            } else {
-                y = self.post(i, dt, d, hero);
-            }
-        } else if !f.d.walk.is_empty() {
-            (v, y) = self.stroll(i, dt, d, hero);
-        } else if (f.c.home - f.c.pos).flat() > if f.away { 0.35 } else { 1.2 } {
-            // back to one's place after having been chased or rained off
-            let (home, gap, seat) = (f.c.home, (f.c.home - f.c.pos).flat(), f.d.sit || f.d.keeper || !f.d.job.is_empty());
-            self.folk[i].away = true;
-            y = self.walks(i, home, dt);
-            v = 1.9f32.min(0.5 + gap * 1.5);
-            if gap < 1.3 && seat {
-                // the last bit lies behind the bench or the counter
+            if !f.d.sit && f.craft().is_none_or(|c| !f.playing(c)) || f.d.keeper {
+                way.y = (hero - f.c.pos).yaw();
                 let f = &mut self.folk[i];
-                f.c.pos.x = damp(f.c.pos.x, home.x, 3.0, dt);
-                f.c.pos.z = damp(f.c.pos.z, home.z, 3.0, dt);
-                (v, y) = (0.0, (home - f.c.pos).yaw());
+                if f.craft().is_some_and(|c| f.playing(c)) {
+                    f.stop();
+                }
             }
+        } else if let Some((v, y)) = going {
+            way = Go::walk(v, y);
         } else {
-            self.folk[i].away = false;
-            y = self.post(i, dt, d, hero);
+            way = self.live(i, dt, d, hero);
         }
-        if v > 0.0 && d < 60.0 {
-            (v, y) = self.courteous(i, v, y);
-        }
-        self.unstick(i, v > 0.4 && go > 0.0, dt);
-        if v > 0.0 && d < 2.1 && self.folk[i].role != Role::Guard {
-            let toward = (hero - self.folk[i].c.pos).yaw();
-            let delta = turn(toward, y);
-            let clearance = (0.87 / d.max(0.87)).asin();
-            if delta.abs() < clearance {
-                y = toward + clearance.copysign(delta);
-            }
-        }
-        self.folk[i].heed = false;
-        let f = &mut self.folk[i];
-        f.c.yaw += turn(f.c.yaw, y) * (1.0 - (-6.0 * dt).exp());
-        let mv = Vec3::heading(f.c.yaw) * v * go;
-        f.vel = mv;
-        if v > 0.0 || f.c.push.len() > 0.1 || f.c.air > 0.0 {
-            let up = f.d.y;
-            f.c.physics(dt, mv, &self.w.solids);
-            f.c.pos.y += up;
-        }
-        self.stand_up(i, dt, v * go);
+        self.folk[i].heed = host;
+        self.tread(i, way, go, dt);
+        self.stand_up(i, dt);
         let casts = self.men[0].casts;
         let f = &mut self.folk[i];
-        if f.line.is_none() && f.state == Calm::Calm && d < 5.5 {
+        if f.line.is_none() && f.state == Calm::Calm && d < 5.5 && f.life.talk.is_none() {
             f.talk_t -= dt;
             if f.talk_t < 0.0 {
                 let r = [self.rng.f(), self.rng.f(), self.rng.range(16.0, 45.0)];
@@ -606,9 +563,11 @@ impl Play {
         }
     }
     /// The figure follows.
-    pub(super) fn stand_up(&mut self, i: usize, dt: f32, speed: f32) {
+    pub(super) fn stand_up(&mut self, i: usize, dt: f32) {
+        let speed = self.folk[i].steps.legs;
         let actor = &self.folk[i];
         if !self.needs_pose(actor.c.pos, 2.5) && actor.foe == Who::None { return; }
+        self.looks_about(i, dt);
         let (time, wind, eye) = (self.time, self.wind, self.fx.eye);
         let a = self.a.clone();
         let at = self.folk[i].c.pos;
@@ -620,12 +579,15 @@ impl Play {
         if let Form::None = f.form { // Defer model creation until visible.
             let care = (f.d.named || f.d.keeper) as u8;
             let Some(c) = a.cast(&f.look, care) else { return };
-            let mut p = Person::new(c, stance_of(f.d.stance), f.mind.warm);
+            // whoever has their blade at the belt stands like anybody else
+            let mut p = Person::new(c, stance_of(if matches!(f.d.stance, "spear" | "staff") { f.d.stance } else if f.d.job == "smith" { "hammer" } else { "" }), f.mind.warm);
             p.pos = f.c.pos;
             f.form = Form::Person(Box::new(p));
         }
         let (pos, yaw, tint, guard) = (f.c.pos, f.c.yaw, f.c.tint(), f.role == Role::Guard);
         let angry = f.foe != Who::None;
+        let brolly = f.umbrella.is_some();
+        let prop = f.prop();
         let id = f.c.id;
         let mut blade = None;
         if let Form::Person(p) = &mut f.form {
@@ -633,9 +595,14 @@ impl Play {
             p.pos = pos;
             p.yaw = yaw;
             p.flash = tint;
-            p.anim.grip = !f.d.stance.is_empty();
-            p.anim.shaft = match f.d.stance { "spear" => [-0.6, 1.8], "" | "bow" => [0.0; 2], _ => [-0.1, 1.1] };
+            // spears and staves are carried, blades and bows are put away, and tools are in the hand all day
+            props::grip(p, prop);
+            if let Some(k) = match f.d.stance { "spear" => Some([-0.6, 1.8]), "staff" => Some([-0.1, 1.1]), _ => None } {
+                (p.anim.grip, p.anim.shaft) = (true, k);
+            }
+            p.anim.sheath = f.d.stance == "sword" && prop.is_empty();
             p.walls = walls;
+            p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 6.0, dt);
             p.update(dt, time, Gait { speed, ready: angry, ..Default::default() }, wind, near);
             if guard && p.anim.trailing() && near {
                 blade = Some((p.at(WEAPON, v3(0., 1.2, 0.)), p.at(WEAPON, v3(0., 1.8, 0.))));
@@ -644,160 +611,6 @@ impl Play {
         if let Some((a, b)) = blade {
             self.fx.blade(id, hex(0xdfe6ea), a, b);
         }
-    }
-    /// Stands in place: a craft, a chat, applause.
-    fn post(&mut self, i: usize, dt: f32, near: f32, hero: Vec3) -> f32 {
-        let (r, like) = ([self.rng.f(), self.rng.f()], self.regard(&self.folk[i]));
-        let f = &mut self.folk[i];
-        let j = job(f.d.job);
-        let busy = j.is_some_and(|j| f.playing(j));
-        if let (Some(j), false) = (j, busy) {
-            if f.still() && (near > 4.0 || f.d.always) {
-                f.play(j, 1.0);
-            }
-        }
-        if busy && f.d.job == "smith" {
-            f.beat += dt;
-            if f.beat > SMITH.dur {
-                f.beat = 0.0;
-                let p = f.c.pos + Vec3::heading(f.c.yaw) * 0.8 + v3(0., 1.0, 0.);
-                self.snd("anvil", Some(p), 0.5);
-                self.fx.spark(p, 0xffd27a, 9, 4.0, 0.04, 0.3, None);
-                return self.folk[i].d.yaw;
-            }
-        }
-        let f = &mut self.folk[i];
-        if near < 5.0 && !f.d.sit && !f.d.always {
-            if busy {
-                f.stop();
-            }
-            let y = (hero - f.c.pos).yaw();
-            if !f.met {
-                f.met = true;
-                if like > -20.0 || f.d.keeper {
-                    f.play(if r[0] < 0.5 { &WAVE } else { &NOD }, 1.0);
-                }
-            } else if f.still() && r[0] < dt * 0.22 {
-                f.play([&TALK1, &TALK2, &NOD][(r[1] * 3.0) as usize % 3], 1.0);
-            }
-            return y;
-        }
-        if near > 14.0 {
-            f.met = false;
-        }
-        f.d.yaw
-    }
-    /// Wants something: to shop, to meet people on the square.
-    fn think(&mut self, i: usize) {
-        let f = &self.folk[i];
-        let (p, m, realm) = (f.c.pos, &f.mind, f.realm);
-        let shops: Vec<(u32, Vec3, f32)> = self.folk.iter().filter(|k| k.d.keeper && k.c.active && !k.c.dead && matches!(k.d.shop, "tomes" | "potions" | "weapons" | "armour" | "inn") && (k.c.pos - p).flat() < 48.0).filter(|k| self.folk.iter().filter(|o| o.plan.as_ref().is_some_and(|q| q.shop == Some(k.c.id))).count() < 2).map(|k| (k.c.id, k.c.home, k.d.yaw)).collect();
-        let mid = SEATS.iter().find(|c| (c.x as f32 - p.x).hypot(c.z as f32 - p.z) < c.r as f32 + 10.0).map(|c| (v3(c.x as f32, p.y, c.z as f32), c.core as f32)).or((realm == "empire" && in_city(p.x, p.z, 0.0)).then_some((v3(0., p.y, 10.), 9.0)));
-        let r = [self.rng.f(), self.rng.f(), self.rng.f()];
-        if !shops.is_empty() && r[0] < 0.5 + m.greed * 0.2 {
-            let (id, at, yaw) = shops[(r[1] * shops.len() as f32) as usize % shops.len()];
-            self.folk[i].plan = Some(Plan { shop: Some(id), at: at + Vec3::heading(yaw + r[2] * 0.9 - 0.45) * 4.0, face: at, t: 70.0, here: false, asked: false });
-        } else if let Some((c, core)) = mid {
-            self.folk[i].plan = Some(Plan { shop: None, at: c + Vec3::heading(r[1] * TAU) * (core * (0.55 + 0.3 * r[2])), face: c, t: 70.0, here: false, asked: false });
-        }
-    }
-    fn errand(&mut self, i: usize, dt: f32) -> (f32, f32) {
-        let r = [self.rng.f(), self.rng.range(8.0, 20.0)];
-        let f = &mut self.folk[i];
-        let p = f.c.pos;
-        let mut q = f.plan.clone().unwrap();
-        q.t -= dt;
-        if q.t < 0.0 {
-            f.plan = None;
-            let n = NETS[f.net].at;
-            let b = (0..n.len()).min_by(|a, b| (n[*a].1 - p.x).hypot(n[*a].2 - p.z).total_cmp(&(n[*b].1 - p.x).hypot(n[*b].2 - p.z))).unwrap();
-            (f.at, f.next) = (b, b);
-            return (0.0, f.c.yaw);
-        }
-        if !q.here {
-            if (q.at - p).flat() > 1.3 {
-                let (at, pace) = (q.at, f.d.pace);
-                f.plan = Some(q);
-                return (pace, self.walks(i, at, dt));
-            }
-            q.here = true;
-            q.t = r[1];
-        }
-        let y = (q.face - p).yaw();
-        if let (Some(k), false) = (q.shop, q.asked) {
-            q.asked = true;
-            let a = self.pick(&["The usual, please.", "How much? For THAT?", "Do you have it in brown?", "My husband sent me. I do not know what it is called.", "Is it fresh? Is it supposed to move?", "I will take two. No. One. No. Two."]);
-            let b = self.pick(&["Coming right up.", "For you? Same price as everyone.", "Mind the wet floor.", "You said that last week.", "No refunds. Not after last time."]);
-            self.folk[i].say(a, 3.4);
-            self.folk[i].play(&TALK2, 1.0);
-            if let Some(k) = self.folk.iter_mut().find(|f| f.c.id == k) {
-                k.reply = Some((2.8, b, false));
-            }
-        } else if self.folk[i].still() && r[0] < dt * 0.3 {
-            let l: [&'static Clip; 4] = if q.shop.is_none() { [&STRETCH, &LOOK, &LAUGH, &TALK1] } else { [&LOOK, &NOD, &TALK2, &LOOK] };
-            let c = l[self.rng.below(4)];
-            self.folk[i].play(c, 1.0);
-        }
-        self.folk[i].plan = Some(q);
-        (0.0, y)
-    }
-    fn stride(&mut self, i: usize, v: f32, dt: f32) -> (f32, f32) {
-        let r = [self.rng.f(), self.rng.range(2.0, 7.0), self.rng.f()];
-        let f = &mut self.folk[i];
-        let n = NETS[f.net].at;
-        let g = n[f.next];
-        let p = f.c.pos;
-        let a = (g.1 - p.x).atan2(g.2 - p.z);
-        let to = v3(g.1 + a.cos() * f.side, p.y, g.2 - a.sin() * f.side);
-        if (to - p).flat() < 1.4 + v * dt {
-            let l: Vec<usize> = g.3.iter().copied().filter(|n| *n != f.at).collect();
-            f.at = f.next;
-            f.next = if l.is_empty() { g.3[0] } else { l[(r[0] * l.len() as f32) as usize % l.len()] };
-            if r[2] < 0.3 {
-                f.pause = r[1];
-            }
-        }
-        (v, self.walks(i, to, dt))
-    }
-    fn stroll(&mut self, i: usize, dt: f32, near: f32, hero: Vec3) -> (f32, f32) {
-        let r = [self.rng.f(), self.rng.f(), self.rng.range(4.0, 9.0)];
-        let f = &mut self.folk[i];
-        let p = f.c.pos;
-        let to = (hero - p).yaw();
-        f.pause -= dt;
-        if f.pause > 0.0 {
-            if f.still() && r[0] < dt * 0.4 {
-                f.play([&LOOK, &STRETCH, &TALK1, &NOD][(r[1] * 4.0) as usize % 4], 1.0);
-            }
-            return (0.0, if near < 4.0 { to } else { f.c.yaw });
-        }
-        if near < 7.0 && r[0] < dt * 0.4 && self.regard(&self.folk[i]) < -50.0 {
-            let t = self.remark(i);
-            let f = &mut self.folk[i];
-            f.say(t, 2.6);
-            f.next = f.at;
-        }
-        // two who meet sometimes stop and talk
-        if near > 3.0 && r[1] < dt * 0.25 {
-            let id = self.folk[i].c.id;
-            if let Some(j) = self.folk.iter().position(|q| q.c.id != id && !q.d.walk.is_empty() && !q.c.dead && q.role != Role::Guard && q.pause <= 0.0 && q.c.active && (q.c.pos - p).flat() < 2.6) {
-                let t = if near < 26.0 { self.banter(i, j).max(r[2]) } else { r[2] };
-                let y = (self.folk[j].c.pos - p).yaw();
-                self.folk[i].pause = t;
-                self.folk[j].pause = t;
-                self.folk[i].c.yaw = y;
-                self.folk[j].c.yaw = y + PI;
-                return (0.0, y);
-            }
-        }
-        if self.folk[i].plan.is_some() {
-            return self.errand(i, dt);
-        }
-        if self.rng.f() < dt * 0.045 && near < 80.0 && self.sky.rain < 0.3 {
-            self.think(i);
-        }
-        let pace = self.folk[i].d.pace;
-        self.stride(i, pace, dt)
     }
 
     // ---------- the work of the guards ----------
@@ -838,7 +651,7 @@ impl Play {
         self.folk[i].atk = (t <= c.dur / 0.85).then_some((t, c, done));
         Some((t, hit, m))
     }
-    fn duty(&mut self, i: usize, dt: f32) -> (f32, f32) {
+    fn duty(&mut self, i: usize, dt: f32) -> Go {
         let level = self.s.level() as f32;
         let r = [self.rng.f(), self.rng.f(), self.rng.range(0.5, 1.2)];
         let f = &mut self.folk[i];
@@ -851,13 +664,13 @@ impl Play {
         f.scan -= dt;
         let (p, realm, home) = (f.c.pos, f.realm, f.c.home);
         if f.atk.is_some() {
-            let Some((t, hit, m)) = self.guard_swings(i, dt) else { return (0.0, self.folk[i].c.yaw) };
+            let Some((t, hit, m)) = self.guard_swings(i, dt) else { return Go::stand(self.folk[i].c.yaw) };
             let y = if t < hit - 0.1 { (m.pos - p).yaw() } else { self.folk[i].c.yaw };
             let far = (m.pos - p).flat() > 2.4;
             if self.folk[i].atk.is_none() {
                 self.folk[i].wait = r[2];
             }
-            return (if t < hit && far { 3.0 } else { 0.0 }, y);
+            return Go { snug: true, ..Go::walk(if t < hit && far { 3.0 } else { 0.0 }, y) };
         }
         if self.folk[i].scan < 0.0 {
             self.folk[i].scan = 0.3;
@@ -873,6 +686,10 @@ impl Play {
             l.extend(self.men.iter().filter(|q| q.outlaw == Some(realm) && q.alive && q.hidden <= 0.0 && (q.pos - p).flat() < 62.0 && (city_at(q.pos.x, q.pos.z, 26.0) == Some(realm) || (q.pos - home).flat() < 45.0)).filter_map(|q| self.mark(q.who())));
             let crook = !l.is_empty();
             l.extend(self.foes.iter().filter(|e| !e.c.dead && e.c.active && e.kind().is_some() && (e.c.pos - p).flat() < if e.state == foes::State::Fight { 30.0 } else { 15.0 }).filter_map(|e| self.mark(e.who())));
+            // somebody runs from something: that is what they are for
+            for f in self.folk.iter().filter(|f| f.state == Calm::Flee && matches!(f.threat, Who::Foe(_)) && !f.c.dead && !f.hidden() && (f.c.pos - p).flat() < 42.0) {
+                l.extend(self.mark(f.threat).filter(|m| (m.pos - p).flat() < 48.0 && (m.pos - home).flat() < 70.0));
+            }
             let foe = l.into_iter().min_by(|a, b| (a.pos - p).flat().total_cmp(&(b.pos - p).flat())).map_or(Who::None, |m| m.who);
             self.folk[i].foe = foe;
             if foe == Who::None {
@@ -887,44 +704,64 @@ impl Play {
         }
         if let Some(m) = self.mark(self.folk[i].foe) {
             let d = (m.pos - p).flat() - m.r;
-            let y = self.walks(i, m.pos, dt);
+            // each has a side of their own to come from, so that they close in instead of running in a line
+            let mut l: Vec<u32> = self.folk.iter().filter(|o| o.role == Role::Guard && o.foe == m.who && !o.c.dead && (o.c.pos - m.pos).flat() < 16.0).map(|o| o.c.id).collect();
+            l.sort_unstable();
+            let (n, k) = (l.len().max(1), l.iter().position(|w| *w == self.folk[i].c.id).unwrap_or(0));
+            let from = (home - m.pos).yaw() + if n > 1 { (k as f32 / (n - 1) as f32 - 0.5) * (n as f32 * 0.8).min(4.2) } else { 0.0 };
+            let slot = m.pos + Vec3::heading(from) * (m.r + 1.9);
+            let slot = if d > 3.0 && !self.w.solids.blocked(slot.x, slot.z, 0.4) { slot } else { m.pos };
+            // where they will be, not where they were
+            let slot = slot + m.vel * (d / 9.0).clamp(0.0, 0.9);
+            let y = self.walks(i, slot, dt);
             let open = !self.folk[i].nav.detour();
             if d < 2.9 && open && self.folk[i].wait < 0.0 {
                 let sweep = r[0] >= 0.66;
                 self.folk[i].strikes(sweep);
                 self.show_guard(i, sweep);
                 self.voice("human", "attack", p, 1.0);
-                return (0.0, y);
+                return Go::stand((m.pos - p).yaw());
             }
-            let id = self.folk[i].c.id;
-            let crowd = self.folk.iter().any(|o| o.c.id != id && o.role == Role::Guard && !o.c.dead && (o.c.pos - p).flat() < 1.3);
-            // they spread out and cut off the way instead of running in a line
-            let lead = if open && d > 5.0 { (m.pos + m.vel * 0.55 - p).yaw() + (home.x * 3.0 + home.z).sin() * 0.5 * ((d - 5.0) / 8.0).min(1.0) } else { y };
-            return (if d > 2.3 { 8.1 } else { 0.0 }, lead + if crowd && open { home.x.sin() * 0.7 } else { 0.0 });
-        }
-        let f = &mut self.folk[i];
-        if !f.d.walk.is_empty() {
-            f.pause -= dt;
-            if f.pause > 0.0 {
-                if f.still() && r[0] < dt * 0.5 {
-                    f.play(&LOOK, 1.0);
-                }
-                return (0.0, f.c.yaw);
+            if d < 2.3 {
+                return Go::stand((m.pos - p).yaw());
             }
-            return self.stride(i, 2.0, dt);
-        }
-        let d = (p - home).flat();
-        if d > 1.0 {
-            return ((if d > 12.0 { 5.2f32 } else { 3.4 }).min(d * 2.0), self.walks(i, home, dt));
+            return Go { snug: true, ..Go::walk(8.1f32.min(2.0 + d * 2.0), y) };
         }
         let near = (self.men[0].pos - p).flat();
-        if near < 4.0 && !f.met {
+        let f = &mut self.folk[i];
+        if near < 4.0 && !f.met && f.still() {
             f.met = true;
             f.play(&SALUTE, 1.0);
         } else if near > 14.0 {
             f.met = false;
         }
-        (0.0, f.d.yaw + (self.time * 0.3 + home.x).sin() * 0.35)
+        if f.kind() == Kind::Walker {
+            f.pause -= dt;
+            if f.pause > 0.0 {
+                if f.still() && r[0] < dt * 0.3 {
+                    f.play(if r[1] < 0.75 { &LOOK } else { &STRETCH }, 1.0);
+                }
+                return Go::stand(f.life.facing);
+            }
+            return self.stride(i, 1.8, dt);
+        }
+        let d = (p - home).flat();
+        if d > if f.away { 0.15 } else { 0.9 } {
+            f.away = true;
+            let v = if d > 12.0 { 5.2f32 } else { 2.6 }.min(0.4 + d * 1.6);
+            return Go { snug: d < 2.0, near: d < 0.7, ..Go::walk(v, self.walks(i, home, dt)) };
+        }
+        f.away = false;
+        // stands the way they were told to and lets the eyes do the walking. Now and then a stiff leg wants something else
+        f.pause -= dt;
+        if f.pause < 0.0 {
+            f.pause = 9.0 + r[1] * 26.0;
+            f.life.facing = f.life.front + (r[2] - 0.85) * 0.7;
+            if f.still() && r[0] < 0.4 {
+                f.play(if r[1] < 0.6 { &LOOK } else { &STRETCH }, 1.0);
+            }
+        }
+        Go::stand(f.life.facing)
     }
 
     // ---------- crime ----------

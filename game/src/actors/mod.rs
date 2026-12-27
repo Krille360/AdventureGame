@@ -10,6 +10,7 @@ pub mod fauna;
 pub mod figure;
 mod finery;
 pub mod gear;
+pub mod gestures;
 pub mod hair;
 pub mod models;
 pub mod monsters;

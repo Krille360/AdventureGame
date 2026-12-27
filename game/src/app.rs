@@ -1,7 +1,7 @@
 //! The program around the game: window, title, pages, pictures and sound.
 
 use crate::input::Input;
-use crate::lobby::{self, card, Lobby, Wish};
+use crate::lobby::{self, Lobby, Wish};
 use crate::play::assets::Assets;
 use crate::play::atlas::Atlas;
 use crate::play::decor::Decor;
@@ -76,6 +76,10 @@ struct App {
     rebind: Option<usize>,
     key_group: u8,
     save_note: &'static str,
+    pace: settings::Pace,
+    /// Which line of the menu in the game the keys have chosen, and whether one is on the way out to the servers.
+    rung: usize,
+    leaving: bool,
     stage: Stage,
     lobby: Lobby,
     /// Which line on the first page the keys have chosen.
@@ -133,7 +137,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set: Settings::read(), resolution: Default::default(), setting: false, tab: 0, rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Vec::new().into_iter()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town", "wild", "guild", "battle", "night"]);
         if a.set.full {
@@ -202,9 +206,13 @@ impl App {
         self.size = self.win.size();
         let (w, h) = self.size;
         self.r.configure(self.set.graphics);
-        let target = if self.play.is_some() { self.set.adaptive } else { 0 };
+        self.r.picture = self.set.picture;
+        let mut goal = self.set.goal();
+        if self.play.is_none() {
+            goal.target = 0;
+        }
         let playing = !self.blind && self.play.as_ref().is_some_and(|p| p.open == Page::None);
-        let factor = self.resolution.sample(dt, target, scale(self.set.fine), playing);
+        let factor = self.resolution.sample(dt, goal, playing);
         self.r.resize(w, h, factor);
         self.assets.studio.quality(self.set.graphics.surfaces);
         self.assets.studio.update(dt);
@@ -339,8 +347,11 @@ impl App {
         }
         p.bindings = self.set.bindings;
         p.graphics = self.set.graphics;
+        p.comfort = self.set.comfort();
         p.aspect = self.size.0.max(1) as f32 / self.size.1.max(1) as f32 * if p.split && self.decor.is_none() { 0.5 } else { 1. };
-        p.w.flora.lod = p.graphics.lod;
+        p.w.flora.lod = p.graphics.trees;
+        (p.w.flora.spread, p.w.flora.density, p.w.flora.reach) = (p.graphics.grass, p.graphics.density, p.graphics.woods());
+        p.w.ground.far = p.graphics.tiles();
         p.w.flora.quality = p.graphics.surfaces;
         p.w.ground.quality = p.graphics.surfaces;
         let mut adjusted;
@@ -363,7 +374,7 @@ impl App {
         if self.decor.is_none() {
             p.control(&p.bindings.map(input), dt);
         }
-        let halt = matches!(p.open, Page::Menu | Page::Settings | Page::Exit | Page::Retire | Page::Crystal(_) | Page::Legend(_));
+        let halt = matches!(p.open, Page::Menu | Page::Settings | Page::Leave | Page::Exit | Page::Retire | Page::Crystal(_) | Page::Legend(_));
         // nobody can stop the time for everybody else
         if !halt || p.net.is_some() {
             p.update(dt);
@@ -437,7 +448,7 @@ impl App {
             return;
         }
         // A modal gets the pointer before the HUD so clicks cannot activate a quick slot.
-        if matches!(p.open, Page::Menu | Page::Settings | Page::Exit) {
+        if matches!(p.open, Page::Menu | Page::Settings | Page::Leave | Page::Exit) {
             self.free = false;
             let fresh = self.was == Page::None;
             if fresh {
@@ -677,6 +688,7 @@ pub fn run() {
         last = now;
         a.frame(dt, &input);
         a.win.swap();
+        a.pace.hold(a.set.limit);
     }
     a.end();
 }
@@ -703,9 +715,12 @@ pub fn demo(script: &str) {
         let mut fire: Vec<Event> = std::mem::take(&mut held);
         match w[0] {
             "preset" => {
-                let level=(n(1) as u8).min(4);
-                a.set.graphics=Graphics::preset(level);
-                a.set.fine=settings::FINE[level as usize];
+                a.set.choose(n(1) as u8);
+            }
+            "setting" => {
+                // a line as it would stand in settings.txt
+                a.set = a.set.with(&w[1..].join(" "));
+                println!("{} {}", w[1], w[2]);
             }
             "measure" => {
                 if !sample.is_empty() {
@@ -1064,6 +1079,7 @@ pub fn demo(script: &str) {
             }
             "peek" => {
                 // from and to, with heights above the ground there, and perhaps how wide
+                a.play.as_mut().unwrap().studied = w.len() > 6;
                 let p = a.play.as_ref().unwrap();
                 let at = |x: f32, y: f32, z: f32| v3(x, p.w.solids.height(x, z) + y, z);
                 a.peek = (w.len() > 6).then(|| Camera { eye: at(n(1), n(2), n(3)), to: at(n(4), n(5), n(6)), fov: w.get(7).map_or(0.8, |v| v.parse().unwrap()) });
@@ -1071,6 +1087,37 @@ pub fn demo(script: &str) {
             "follow" => {
                 // side, height, ahead, how wide, and how high to look
                 a.beside = Some([n(1), n(2), n(3), n(4), w.get(5).map_or(1.0, |v| v.parse().unwrap())]);
+            }
+            "watch" => {
+                // somebody who is up to something, from so far away, so high, how wide, and from which side
+                a.play.as_mut().unwrap().studied = true;
+                let p = a.play.as_ref().unwrap();
+                let what = w[1].replace('_', " ");
+                let or = |i: usize, d: f32| w.get(i).map_or(d, |v| v.parse().unwrap());
+                let (far, up, fov, side) = (or(2, 4.0), or(3, 1.7), or(4, 0.7), or(5, 0.6));
+                match p.somebody(&what, far, up, side) {
+                    Some((eye, to)) => a.peek = Some(Camera { eye, to, fov }),
+                    None => println!("nobody: {what}, only {}", p.pastimes()),
+                }
+            }
+            "study" => {
+                // so many seconds of the lives of others, and what did not look right in them
+                a.blind = true;
+                let mut s = study::Study::default();
+                a.play.as_mut().unwrap().studied = true;
+                for _ in 0..(n(1) * 30.0) as usize {
+                    input.take(&std::mem::take(&mut fire));
+                    a.frame(1.0 / 30.0, &input);
+                    let p = a.play.as_mut().unwrap();
+                    p.study_folk(&mut s, 1.0 / 30.0);
+                    if p.net.is_some() {
+                        std::thread::sleep(std::time::Duration::from_millis(12));
+                    }
+                }
+                a.play.as_mut().unwrap().studied = false;
+                a.blind = false;
+                println!("{}: {}", w.get(2).unwrap_or(&"study"), s.report());
+                continue;
             }
             "blind" => {
                 // time passes without pictures

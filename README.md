@@ -67,7 +67,7 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 
 New heroes start independent. Speak with Elsie in Lightholm or Rook in Cinderhollow to join either guild or both. The Adventure Guild offers contracts and ranks. The Merchant Guild pays better prices. Both buy a wider range of goods than street vendors.
 
-If the game runs slowly, lower **Sharpness** in the menu: it draws the picture in fewer points. Nothing is lowered by itself.
+If the game runs slowly, press `Esc` and choose **Settings**. The preset **Fastest** or **Low** under **Graphics** changes the most at once, and a lower **Render scale** under **Display** draws the world in fewer points while the words stay sharp. Without shadows, with less grass and with a shorter view distance it gains more. Nothing is lowered by itself unless **Dynamic resolution** is on.
 
 ![The creator](docs/rust-creator.jpg)
 

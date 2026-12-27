@@ -455,6 +455,12 @@ impl Solids {
         }
         out
     }
+    /// Something at the height of the hands right in front of somebody: a counter, a table, an anvil.
+    pub fn bench(&self, p: Vec3, yaw: f32) -> bool {
+        [0.55, 0.8, 1.05, 1.3].iter().map(|k| p + Vec3::heading(yaw) * *k).any(|q| {
+            self.near(q.x, q.z).iter().any(|b| b.contact(q.x, q.z, 0.12).is_some() && (0.55..1.6).contains(&(self.foot(b) + b.h - p.y)))
+        })
+    }
     pub fn blocked(&self, x: f32, z: f32, r: f32) -> bool {
         self.near(x, z).iter().any(|b| b.contact(x, z, r).is_some())
     }

@@ -62,6 +62,8 @@ pub fn run(args: &[String]) {
     let ground = g.upload();
     let e = Env { moon: false, sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: 0., wind: [1., 0.], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2], show: [0.; 4] };
     let yaws: Vec<f32> = get("yaw").map_or(if casts.len() > 1 { vec![0.35] } else { vec![0.0, 0.7, 1.57, PI] }, |v| v.split(',').map(|x| x.parse().unwrap()).collect());
+    let prop = get("prop");
+    let tool = prop.as_ref().map(|k| k.strip_prefix("hand.").map_or_else(|| crate::world::wares::held(k, 2).unwrap().mesh, crate::play::props::make).upload());
     let mut people = Vec::new();
     let gap = num("gap", if view == "face" { 0.42 } else { 0.95 });
     let n = casts.len() * yaws.len();
@@ -74,7 +76,11 @@ pub fn run(args: &[String]) {
                 p.anim.humour = m.parse().unwrap();
             }
             if let Some(c) = get("clip") {
+                use crate::actors::gestures as g;
                 let c = match c.as_str() {
+                    "lute" => &g::STRUM, "smith" => &g::FORGE, "wipe" => &g::SCRUB, "write" => &g::PEN, "stir" => &clips::STIR, "toast" => &clips::TOAST,
+                    "talk1" => &clips::TALK1, "talk2" => &clips::TALK2, "clap" => &clips::CLAPPING, "warm" => &g::WARM, "think" => &g::THINK, "shrug" => &g::SHRUG,
+                    "point" => &g::POINT, "bow" => &g::BOW, "clapped" => &g::CLAPPED, "tend" => &g::TEND, "sup" => &g::SUP, "sit" => &clips::SITCHAIR,
                     "slash1" => &clips::SLASH1,
                     "slash2" => &clips::SLASH2,
                     "slash3" => &clips::SLASH3,
@@ -83,6 +89,12 @@ pub fn run(args: &[String]) {
                     _ => &clips::WAVE,
                 };
                 p.anim.play(c, 1.0);
+            }
+            if let Some(k) = &prop {
+                if k == "hand.hammer" {
+                    p.anim.stance = Stance::Axe;
+                }
+                crate::play::props::grip(&mut p, k);
             }
             people.push(p);
         }
@@ -104,6 +116,9 @@ pub fn run(args: &[String]) {
     let mut s = Scene { fixed: vec![Fixed { mesh: &ground, model: Mat4::ID, centre: Vec3::ZERO, radius: 60., shadow: true, two_sided: false, flash: [0.; 4] }], ..Default::default() };
     for p in &people {
         p.draw(&mut s, time, v3(0., 1., 3.));
+        if let (Some(m), Some(k)) = (&tool, &prop) {
+            crate::play::props::put(&mut s, p, k, m);
+        }
     }
     let b = &casts[0].body;
     let k = casts[0].look.scale();

@@ -5,7 +5,7 @@ uniform vec2 uPx;
 uniform mat4 uView, uInvView;
 uniform float uReflection, uWet;
 uniform float uContactRays, uDay, uBloom;
-uniform float uAO, uPreview;
+uniform float uAO, uPreview, uVignette;
 uniform vec4 uShafts;
 uniform float uNear, uFar, uInk, uHurt, uSpeed, uDim;
 float lin(vec2 p){ float z=texture(uDepth,p).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
@@ -158,7 +158,7 @@ void main(){
       c+=uSunCol*radial*scatter*.026*uShafts.z;
     }
   }
-  vec2 q=vUv-.5; c*=1.-dot(q,q)*.34; c=mix(c,vec3(.55,.05,.06),uHurt*smoothstep(.25,.75,length(q)));
+  vec2 q=vUv-.5; c*=1.-dot(q,q)*.34*uVignette; c=mix(c,vec3(.55,.05,.06),uHurt*smoothstep(.25,.75,length(q)));
   if(uSpeed>.01){ float a=atan(q.y,q.x)*14.; c+=uSpeed*.35*smoothstep(.62,.95,noise(vec2(a,floor(uTime*18.)*7.)))*smoothstep(.28,.62,length(q)); }
   c*=1.-uDim*.55;
   c+=(noise(gl_FragCoord.xy*.7)-.5)*.007;

@@ -155,11 +155,16 @@ impl Play {
         let k = 1.0 - (-9.0 * dt).exp();
         let (yaw, speed) = (g.yaw, if g.age > 1.0 { 0.0 } else { g.vel.flat() });
         f.c.active = near < 88.0 && !f.hidden();
+        let was = f.c.pos;
         f.c.pos = if (to - f.c.pos).flat() > 6.0 { to } else { f.c.pos.lerp(to, k) };
         // whoever is spoken to looks up, whoever moves them
         let y = if f.heed && !f.d.sit { (hero - f.c.pos).yaw() } else { yaw };
-        f.c.yaw += turn(f.c.yaw, y) * (1.0 - (-8.0 * dt).exp());
+        f.c.yaw += (turn(f.c.yaw, y) * (1.0 - (-8.0 * dt).exp())).clamp(-7.0 * dt, 7.0 * dt);
+        let moves = (f.c.pos - was).flat() / dt.max(1e-3);
         f.vel = Vec3::heading(yaw) * speed;
+        // the legs go by the ground, whatever was heard about the speed
+        f.steps.v = speed;
+        f.steps.pace(if speed > 0.1 { moves.min(speed * 1.3) } else { 0.0 }, dt);
         f.c.status(dt);
         if let Some(l) = &mut f.line {
             l.1 -= dt;
@@ -168,14 +173,13 @@ impl Play {
         if !f.c.active {
             return;
         }
-        if f.idles() && speed < 0.1 && (near > 4.0 || f.d.always) {
-            if let Some(c) = f.craft().filter(|_| (f.c.home - f.c.pos).flat() < 1.2) {
-                f.play(c, 1.0);
-            }
+        if speed < 0.1 && f.state == Calm::Calm && (f.c.home - f.c.pos).flat() < 1.2 {
+            self.work(i, dt, false);
         }
+        let f = &self.folk[i];
         let w = f.who();
         self.smoulder(w, dt);
         self.guard_swings(i, dt);
-        self.stand_up(i, dt, speed);
+        self.stand_up(i, dt);
     }
 }

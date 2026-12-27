@@ -1,5 +1,5 @@
 in vec3 vPos, vNorm, vLocal;
-uniform float uShadows; // uLighting, uSurfaces and uWater are constants: each level of quality has shaders of its own
+uniform float uShadows, uGrain, uMirror; // uLighting, uSurfaces and uWater are constants: each level of quality has shaders of its own
 in vec4 vCol;
 in vec2 vUv, vAt;
 flat in float vMat, vPart;
@@ -18,11 +18,11 @@ uniform vec4 uCutA, uCutB, uShow;
 float lit(vec3 n){
   if(uShadows<.5) return 1.;
   float slope=1.-clamp(dot(n,uSun),0.,1.);
-  vec4 s=uShadowMat*vec4(vPos+n*(.011+.032*slope),1.);
+  vec4 s=uShadowMat*vec4(vPos+n*(.011+.032*slope)*uGrain,1.);
   vec3 q=s.xyz*.5+.5;
   float e=max(abs(s.x),abs(s.y));
   if(e>.98||q.z>1.||q.z<0.) return 1.;
-  q.z-=.00017+.00030*slope;
+  q.z-=(.00017+.00030*slope)*uGrain;
   if(uShadows<1.5) return mix(texture(uShadow,q),1.,smoothstep(.85,.98,e));
   vec2 texel=1./vec2(textureSize(uShadow,0));
   // Hardware bilinear comparison combines four neighbouring depths per tap.
@@ -811,5 +811,5 @@ void main(){
   oCol=vec4(o,uGlass>0.?see*uGlass:1.);
   oNorm=vec4(n*.5+.5,part<0.&&vMat!=8.&&vMat!=7.?0.:vMat==6.?.012:.02+.98*fract(abs(part)*.618+(skin?1.:vMat)*.137));
   // Keep two IDs above all outline groups for the reflection pass.
-  oNorm.a=pavement>.5 && gloss>.045 && n.y>.76 ? 1. : vMat==4. && uSurfaces>5.5 ? .988 : min(.98,oNorm.a);
+  oNorm.a=pavement>.5 && gloss>.045 && n.y>.76 ? 1. : vMat==4. && uMirror>.5 ? .988 : min(.98,oNorm.a);
 }
