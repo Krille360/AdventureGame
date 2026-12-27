@@ -61,13 +61,27 @@ pub struct L {
     pub fine: bool,
     pub beard: bool,
 }
+/// The table knows only whether somebody is fair, sunburnt, brown or dark, and half a city had the very same skin. Everybody
+/// has a tone of their own out of those there are, and always the same one.
+fn complexion(skin: u32, seed: u32) -> u32 {
+    let l: &[u32] = match skin {
+        0xf2c7a0 => &[0xefcab2, 0xf3d6b3, 0xe2b496, 0xf6dccb, 0xe6be95, 0xefcab2],
+        0xe3b088 => &[0xe2b496, 0xe6be95, 0xcf9c7c, 0xd0a077],
+        0xc98f64 => &[0xd0a077, 0xae7d57, 0xcf9c7c, 0x936347],
+        0x9a6844 => &[0x936347, 0x774d38, 0x5d3d2f, 0x774d38],
+        // elves, who used to be as blue as moonlight
+        0xd9d2e0 => &[0xf8e1d3, 0xf3d2be, 0xf8e1d3, 0xe9c2a8],
+        _ => return skin,
+    };
+    *Rng::new(seed ^ 0x5c1f_a3b7).pick(l)
+}
 impl L {
     pub fn look(&self, seed: u32) -> Look {
         // Keep the same proportions for a resident across visits and portraits.
         let mut r = Rng::new(seed);
         let mut l = Look {
             build: Build { bust_width: r.range(0.22, 0.78), projection: r.range(0.24, 0.76), spacing: r.range(0.28, 0.72), drape: r.range(0.18, 0.82), female: self.female, race: self.race, bust: self.bust, hips: self.hips, seat: self.seat, muscle: self.muscle, jaw: if self.female { 0.45 } else { 0.55 }, ..Default::default() },
-            skin: hex(self.skin),
+            skin: hex(complexion(self.skin, seed)),
             hair: hex(self.hair),
             iris: hex(self.iris),
             style: self.style,

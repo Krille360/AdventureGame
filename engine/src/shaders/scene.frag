@@ -757,7 +757,19 @@ void main(){
   float rim=smoothstep(.70,.84,1.-clamp(dot(n,v),0.,1.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:skin?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);
   // the brightest parts bend over instead of burning out
-  o=mix(o,.80+.22*(1.-exp(-(o-.80)/.22)),step(.80,o));
+  vec3 bent=mix(o,.80+.22*(1.-exp(-(o-.80)/.22)),step(.80,o));
+  if(skin){
+    // Skin bends over sooner, and half of the way with all its colour: bent one channel at a time, everybody fair turned
+    // white, and what shows the shape of a face went with it. The whites of the eyes stay as bright as they are.
+    float most=max(o.r,max(o.g,o.b));
+    vec3 kept=most>.68?o*((.68+.31*(1.-exp(-(most-.68)/.31)))/most):o;
+    vec3 each=mix(o,.70+.29*(1.-exp(-(o-.70)/.29)),step(.70,o));
+    kept=mix(kept,each,.5);
+    // what the last pass adds to every colour is too much for a face
+    kept=mix(vec3(dot(kept,vec3(.3,.59,.11))),kept,.90);
+    bent=mix(kept,bent,smoothstep(.55,.95,paint));
+  }
+  o=bent;
   if(vMat==5.){
     vec3 glass=reflect(-v,n);
     float stripe=1.-smoothstep(.0,.11,abs(fract(wall.x*.86+wall.y*.39)-.55));

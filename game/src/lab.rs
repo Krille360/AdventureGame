@@ -29,7 +29,8 @@ pub fn run(args: &[String]) {
     let list = |k: &str| get(k).map(|v| v.split(',').map(|x| x.parse::<usize>().unwrap()).collect::<Vec<_>>());
     let (styles, tops, bottoms, legs, shoes, shows) = (list("hair"), list("top"), list("bottom"), list("legs"), list("shoes"), list("show"));
     let (lingerie, beards) = (list("lingerie"), list("beard"));
-    let many = [&beards, &lingerie, &styles, &tops, &bottoms, &legs, &shoes, &shows].iter().filter_map(|l| l.as_ref().map(|l| l.len())).max().unwrap_or(1).max(all.len());
+    let skins = get("skin").map(|v| v.split(',').map(|x| u32::from_str_radix(x, 16).unwrap()).collect::<Vec<_>>());
+    let many = [&beards, &lingerie, &styles, &tops, &bottoms, &legs, &shoes, &shows].iter().filter_map(|l| l.as_ref().map(|l| l.len())).max().unwrap_or(1).max(all.len()).max(skins.as_ref().map_or(0, |l| l.len()));
     let of = |l: &Option<Vec<usize>>, i: usize, d: usize| l.as_ref().map_or(d, |l| l[i % l.len()]);
     for i in 0..many {
         let o = all[i % all.len()];
@@ -38,6 +39,7 @@ pub fn run(args: &[String]) {
             let race = races[num("race", 0.0) as usize];
             let style = of(&styles, i, if female { i % 5 } else { 5 + i % 3 });
             let skin = match race {
+                _ if skins.is_some() => hex(skins.as_ref().unwrap()[i % skins.as_ref().unwrap().len()]),
                 Race::Orc => hex(0x8fae62),
                 Race::Goblin => hex(0x9cc05a),
                 _ => hex(0xf6d3b8),

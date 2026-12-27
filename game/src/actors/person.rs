@@ -110,7 +110,7 @@ impl Default for Look {
     fn default() -> Self {
         Look {
             build: Build::default(),
-            skin: hex(0xf6d3b8),
+            skin: hex(0xefcab2),
             hair: hex(0x7a4a2c),
             iris: hex(0x3f7fc0),
             style: Style::Long,
@@ -143,9 +143,9 @@ impl Look {
         if self.extra.full && self.extra.kin > 0 {
             self.build.muzzle = true;
             if !self.extra.shaved { self.skin = self.extra.fur; }
-        } else if self.skin.0 > 0xd8 && self.skin.2 > 0x70 {
-            // fair skin is drawn paler and rosier than its swatch
-            self.skin = self.skin.mix(hex(0xfff0ea), 0.50);
+        } else {
+            // fair skin is drawn a little paler and rosier than its swatch, and the more so the fairer it is
+            self.skin = self.skin.mix(hex(0xfff0ea), 0.26 * ease(0.60, 0.90, self.skin.2 as f32 / 255.0));
         }
         let (hold, edge) = super::outfit::hold(&self);
         // whoever wants it another way than the clothes do gets it, but then no edge is pressed into it
@@ -296,7 +296,7 @@ impl Draft {
         let look = look.whole();
         let time = std::time::Instant::now();
         let body = Body::new(look.build);
-        let skin = Skin { fur: look.extra.kin > 0 && look.extra.full && !look.extra.shaved, colour: look.skin, warm: look.skin.mix(hex(0xe06a58), 0.42), beard: (look.bearded(), look.skin.mix(look.hair.mix(hex(0x2a1a28), 0.45), 0.80)) };
+        let skin = Skin { fur: look.extra.kin > 0 && look.extra.full && !look.extra.shaved, colour: look.skin, warm: look.skin.mix(hex(0xe06a58), lerp(0.16, 0.42, face::fairness(look.skin))), beard: (look.bearded(), look.skin.mix(look.hair.mix(hex(0x2a1a28), 0.45), 0.80)) };
         let d = garments(&body, &look);
         let old = how.kept.filter(|k| k.fine == fine).map(|k| {
             let was = Body::new(k.look.build);

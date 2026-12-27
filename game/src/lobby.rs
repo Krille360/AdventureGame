@@ -35,7 +35,10 @@ pub const BAD: u32 = 0xffa08f;
 pub const LEFT: f32 = 0.045;
 pub const TOP: f32 = 188.0;
 
-const SKIN: [u32; 8] = [0xfae0c8, 0xf6d3b8, 0xe8b890, 0xd09a70, 0xa8744c, 0x74503a, 0xdcd4e2, 0xf8dacc];
+/// Skin as people have it: four fair tones, four golden ones and four dark ones, each group from the lightest down.
+const SKIN: [u32; 12] = [0xf6dccb, 0xefcab2, 0xe2b496, 0xcf9c7c, 0xf3d6b3, 0xe6be95, 0xd0a077, 0xae7d57, 0x936347, 0x774d38, 0x5d3d2f, 0x483029];
+/// Elves are mostly fair, the way people are, and one in a while is as pale as the moon.
+const FAIR: [u32; 8] = [0xf8e1d3, 0xf3d2be, 0xe9c2a8, 0xd9ab8e, 0xf3d6b3, 0xcf9c74, 0x774d38, 0xdcd4e2];
 const GREEN: [u32; 8] = [0x7f9a5c, 0x6b8a4f, 0x8fa86a, 0x9aa05c, 0x6f8f7a, 0xa08a62, 0x5f7a6a, 0xb0a070];
 const HELL: [u32; 8] = [0xd8a0a0, 0xb9a2b8, 0xc96a5a, 0x8a5a7a, 0xa9b0d0, 0x7a6a9a, 0xe8d6dc, 0x6a4a5a];
 const HAIR: [u32; 12] = [0x2a2434, 0x5a3a2a, 0x8a4a30, 0xc98a5a, 0xe0bb5c, 0xefe6c8, 0xdfe6ea, 0xb0403d, 0xd98a9b, 0x7a5ac0, 0x4f86b8, 0x4c8f7a];
@@ -74,8 +77,8 @@ pub(super) const PEOPLES: [(&str, Race, &str, &str); 6] = [
     ("demon", Race::Demon, "Demon", "Horns, wings and a very bad reputation. You begin among the outcasts in the wilds: folk fear you, and city guards draw steel on sight."),
     ("dwarf", Race::Dwarf, "Dwarf", "Short, broad-shouldered folk of the mountain halls."),
 ];
-fn skins(p: usize) -> &'static [u32; 8] {
-    [&SKIN, &SKIN, &SKIN, &GREEN, &HELL, &SKIN][p]
+fn skins(p: usize) -> &'static [u32] {
+    [&SKIN[..], &FAIR, &SKIN, &GREEN, &HELL, &SKIN][p]
 }
 /// Coat, cape and scarf as each class wears them.
 fn dyes(cls: &str) -> (u32, Option<u32>, Option<u32>) {
@@ -616,7 +619,8 @@ impl Maker {
         randomize_face(l, r);
         let b = &mut l.build;
         (b.bust, b.seat, b.hips, b.muscle) = (r.f() * 0.9, 0.1 + r.f() * 0.8, 0.2 + r.f() * 0.7, if f { r.f() * 0.6 } else { 0.2 + r.f() * 0.8 });
-        l.skin = hex(skins(p)[r.below(6)]);
+        // green and red skin have two tones at the end that only suit whoever chooses them
+        l.skin = hex(skins(p)[r.below(if p == 0 || p == 2 || p == 5 { SKIN.len() } else { 6 })]);
         l.style = if f { styles(true)[r.below(styles(true).len() - 1)].0 }
             else { *r.pick(&[hair::Style::Short,hair::Style::Swept,hair::Style::Wild,hair::Style::Spiky,hair::Style::Wolf,hair::Style::Bald]) };
         l.hair = hex(*r.pick(&HAIR));

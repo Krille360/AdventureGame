@@ -39,6 +39,10 @@ pub struct Paint {
 }
 const INK: Rgb = hex(0x2a1a28);
 
+/// How fair skin is: 0 for the darkest there is and 1 for everybody pale.
+pub fn fairness(c: Rgb) -> f32 {
+    ease(0.22, 0.62, (0.30 * c.0 as f32 + 0.59 * c.1 as f32 + 0.11 * c.2 as f32) / 255.0)
+}
 /// Scale and offset that pick out one expression.
 pub fn mood(i: usize) -> [f32; 4] {
     [1.0 / 3.0, 0.5, (i % 3) as f32 / 3.0, (i / 3) as f32 * 0.5]
@@ -81,8 +85,10 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
     c.origin = [mid, mid];
     // everything lies on a clear film of skin, so that soft edges do not go dark
     c.px.chunks_mut(4).for_each(|q| q.copy_from_slice(&[p.skin.0, p.skin.1, p.skin.2, 0]));
-    let warm = p.skin.mix(hex(0xf0605a), 0.55);
-    let low = p.skin.mix(hex(0x8a3f48), 0.42);
+    // blood shows through fair skin, and dark skin gets its shape from light and shade of its own colour
+    let fair = fairness(p.skin);
+    let warm = p.skin.mix(hex(0xf0605a), lerp(0.16, 0.55, fair));
+    let low = p.skin.mix(hex(0x8a3f48), 0.42).mix(p.skin.lit(0.66), 1.0 - fair);
     let soft = |x: f32, y: f32, rx: f32, ry: f32, col: Rgb, a: f32| Fill::Radial([x, y], [rx, ry], vec![(0.0, col, a), (0.45, col, a * 0.6), (1.0, col, 0.0)]);
     let lash = p.brow.mix(INK, 0.80);
     let hewn = if p.race != Race::Dwarf { 0.0 } else if f { 0.5 } else { 1.0 };
@@ -158,7 +164,7 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
     let nw = 4.6 + 3.2 * hewn;
     c.fill(&ellipse(0.8, ny, nw, 1.7), soft(0.8, ny, nw, 1.7, low, 0.85));
     // the ridge and the tip catch the light, and what slopes away from them on either side does not. No line anywhere
-    let shine = p.skin.mix(hex(0xffffff), 0.8);
+    let shine = p.skin.mix(hex(0xfff2e6), lerp(0.24, 0.72, fair));
     for s in [-1.0, 1.0] {
         let (x, y) = (s * (6.2 + 2.0 * hewn), ny - 9.0);
         c.fill(&ellipse(x, y, 4.6, 11.0), soft(x, y, 4.6, 11.0, low, if f { 0.42 } else { 0.52 }));
@@ -168,8 +174,8 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
         let x = s * (2.9 + 1.4 * hewn);
         c.fill(&ellipse(x, ny + 0.2, 1.7 + 0.8 * hewn, 0.95), soft(x, ny + 0.2, 1.7 + 0.8 * hewn, 0.95, low.mix(INK, 0.35), 0.75));
     }
-    c.fill(&ellipse(-0.3, ny - 13.0, 1.7, 9.0), soft(-0.3, ny - 13.0, 1.7, 9.0, shine, 0.40));
-    c.fill(&ellipse(-0.4, ny - 5.0, 1.9, 2.4), soft(-0.4, ny - 5.0, 1.9, 2.4, shine, 0.80));
+    c.fill(&ellipse(-0.3, ny - 13.0, 1.7, 9.0), soft(-0.3, ny - 13.0, 1.7, 9.0, shine, 0.34));
+    c.fill(&ellipse(-0.4, ny - 5.0, 1.9, 2.4), soft(-0.4, ny - 5.0, 1.9, 2.4, shine, 0.70));
     if beast {
         for s in [-1.0, 1.0] {
             c.fill(&ellipse(s * 6.0, 43.0 - p.nose_y, 2.6, 1.8), Fill::Flat(p.skin.mix(INK, 0.7), 0.8));

@@ -165,10 +165,6 @@ Gå igenom befintlig grafik- och motorloggning och komplettera den för att unde
 - Loggar får inte innehålla hemligheter eller skickas till GLic utan spelarens uttryckliga godkännande av den aktuella loggen.
 - Verifiera att diagnostiken själv inte orsakar märkbara prestandaproblem. Exakta tröskelvärden, mätintervall och tillgängliga GPU-mätmetoder fastställs vid implementation.
 
-## 40. Överexponerade ljusa hudtoner
-De ljusaste hudtonerna i Character Designer upplevs som bländande, nästan kritvita, så att hudens och ansiktets detaljer försvinner. Undersök om problemet beror på hudfärgernas grundvärden, material och shaders, belysning, exponering, tonemapping eller färgrymd/gammakorrigering. Orsaken är ännu inte fastställd.
-Ljusa hudtoner ska kunna förbli naturligt ljusa utan att högdagrar klipper eller ansiktsdrag, skuggor, hudstruktur och modellens former försvinner. Åtgärden ska inte enbart bestå i att göra alla ljusa hudtoner mörkare. Kontrollera hela hudtonsskalan i karaktärsskaparen och under olika ljusförhållanden i spelvärlden, så att korrigeringen inte försämrar andra hudtoner. Exakt material- eller renderingsändring beslutas efter felsökning.
-
 ## 41. Anatomiskt djup i magmuskler och navel
 De manliga karaktärsmodellernas magmuskler ska få tydligare tredimensionell form och naturligt djup, i stället för att huvudsakligen framstå som ritade streck. Muskeldefinitionen ska följa vald muskulatur enligt avsnitt 27 och reagera trovärdigt på belysning.
 Både manliga och kvinnliga karaktärsmodeller ska ha en anatomiskt trovärdig navel med synlig fördjupning, form och naturlig skuggning, inte enbart en prick på hudytan. Kontrollera resultatet i Character Designer och i spelvärlden vid olika hudtoner, kroppstyper och ljusförhållanden. Utvärdera geometri och normalmaps eller motsvarande materialteknik; exakt metod väljs med hänsyn till visuell kvalitet och prestanda.
@@ -212,6 +208,7 @@ Vissa byggnader och anläggningar, exempelvis Training Grounds i NPC-städer, pl
 | 34. Handlarspecifika butikssortiment | 0.11.9 | Alla säljer bara det som hör till deras yrke, och servern kontrollerar det. Kopplingen till verkliga lager hör till avsnitt 4–6. |
 | 37. Sparade fönster- och bildskärmsinställningar | 0.11.9 | Fönsterläge, storlek och plats sparas. Första starten är i helskärm. |
 | 39. Prestanda och responsivitet i Character Designer | 0.12.0 | Det som inte ändrats återanvänds, inaktuella val avbryts och en grövre figur visas direkt. Uppmätt väntan 0,3–0,9 s mot cirka 2 s förut på samma dator. |
+| 40. Överexponerade ljusa hudtoner | nästa | Ljusa toner blandades med vitt och brann ut i varje färgkanal för sig. Nu ritas hyn i den färg man väljer: fyra ljusa, fyra gyllene och fyra mörka toner för människor, och ljusa mänskliga toner för alver. |
 | 42. Tydligare näsform och ansiktsdjup | 0.12.0 | Tydligare näsrygg, tipp och vingar på alla figurer, och ett reglage för näsans höjd. |
 | 43. Justerbar lugghöjd i Character Designer | 0.12.0 | Reglage för luggens längd på alla frisyrer med lugg. |
 | 47. Samlad grafikmeny | 0.12.0 | Effects och Picture ligger under Graphics på en sida som rullar. |
