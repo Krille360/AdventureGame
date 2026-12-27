@@ -391,6 +391,34 @@ fn ground_ruins(h: &mut Heap) {
     }
 }
 
+/// What was built beside the roads goes up and down with the ground when they are dug and banked: each thing in one piece.
+fn follow_the_ground(h: &mut Heap) {
+    let mut left: Vec<usize> = (0..h.place.len()).filter(|&i| {
+        let (p, c) = (h.place[i], h.tint[i]);
+        let ruin = c == hex(0x8f867d) || c == hex(0xa59c92) || c == hex(0x988f86) && h.size[i] == v3(1.4, 0.5, 0.8) || c == hex(0x6f8a4c) && h.size[i] == v3(5., 0.3, 4.);
+        !ruin && moved(p.x, p.z).abs() > 0.02
+    }).collect();
+    while let Some(i) = left.pop() {
+        let mut group = vec![i];
+        let mut k = 0;
+        while k < group.len() {
+            let p = h.place[group[k]];
+            left.retain(|&j| {
+                let near = (h.place[j] - p).flat() < 1.7;
+                if near { group.push(j); }
+                !near
+            });
+            k += 1;
+        }
+        let mid = group.iter().fold(Vec3::ZERO, |s, &j| s + h.place[j]) * (1.0 / group.len() as f32);
+        let up = moved(mid.x, mid.z);
+        if std::env::var("MOVED").is_ok() {
+            println!("group {:.1} {:.1}: {} pieces, up {up:.2}, wide {:.1}, off {:.2}", mid.x, mid.z, group.len(), group.iter().map(|&j| (h.place[j] - mid).flat()).fold(0.0, f32::max), group.iter().map(|&j| (moved(h.place[j].x, h.place[j].z) - up).abs()).fold(0.0, f32::max));
+        }
+        group.iter().for_each(|&j| h.place[j].y += up);
+    }
+}
+
 #[test]
 fn ruin_shafts_rest_on_local_ground() {
     let mut h = heap(&mut Bin::new(include_bytes!("../../assets/world.bin")));
@@ -785,6 +813,7 @@ impl Built {
             .map(|(&p, &size)| frontier::replaced(p.x,p.z) || sylvanor::old_part(p,size)).collect();
         discard(&mut heap,&removed);
         ground_ruins(&mut heap);
+        follow_the_ground(&mut heap);
         pave(&heap, &mut solids);
         sylvanor::walls(&mut cells, &mut solids);
         let tree = sylvanor::tree(&mut solids);

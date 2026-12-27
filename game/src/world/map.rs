@@ -191,16 +191,130 @@ pub fn seat_street(s: &Seat, x: f64, z: f64) -> f64 {
     let w = if s.realm == Realm::Elf { 2.6 } else { 3.0 };
     (l - s.core).min(dx.min(dz) - w).min((l - s.r * 0.62).abs() - 2.0).max(l - s.r - 4.0)
 }
+/// How much of a point belongs to the level ground of the capital.
+fn city(x: f64, z: f64) -> f64 {
+    if x.abs() > 200.0 || !(-315.0..=205.0).contains(&z) {
+        return 0.0;
+    }
+    let dx = (-158.0 - x).max(0.0).max(x - 158.0);
+    let dz = (-274.0 - z).max(0.0).max(z - 166.0);
+    1.0 - smooth(dx.hypot(dz) / 34.0)
+}
+/// Roads are dug and banked: they climb evenly instead of taking every bump, and most of all where they go up to a
+/// town. Heights of the roadway, laid out in squares round about the roads.
+struct Grade {
+    /// How high the roadway is, and how far away.
+    at: std::collections::HashMap<(i32, i32), [f32; 2]>,
+}
+/// Between the points where the height of a roadway is worked out, and how far from the road it is known.
+const STEP: f64 = 2.0;
+const VERGE: f64 = 27.0;
+/// The posts on the borders. Their gates stand across the road, and there it lies as it did when they were built.
+const POSTS: [[f64; 2]; 8] = [[650.8, 180.4], [704.8, -260.2], [745.0, 1264.0], [771.7, -918.3], [774.7, 1070.2], [806.3, 230.3], [1324.0, 213.5], [1444.3, -133.3]];
+const POST: f64 = 9.5;
+/// No roadway is dug deeper or banked higher than this.
+const DIG: f64 = 10.0;
+fn grade() -> &'static Grade {
+    static G: OnceLock<Grade> = OnceLock::new();
+    G.get_or_init(|| {
+        // every road as a row of points that know their neighbours
+        let mut at: std::collections::HashMap<(i64, i64), usize> = Default::default();
+        let (mut p, mut to): (Vec<[f64; 2]>, Vec<Vec<usize>>) = (Vec::new(), Vec::new());
+        // out of every gate of a town goes a way, also where there is no road
+        let gates = SEATS.iter().flat_map(|s| [(0., 1.), (1., 0.), (0., -1.), (-1., 0.)].map(|(u, v)| {
+            let far = (0..12).map(|k| s.r + 6.0 + k as f64 * 5.0).take_while(|l| bare(s.x + u * l, s.z + v * l) > -0.6).last().unwrap_or(s.r);
+            [s.x + u * s.r, s.z + v * s.r, s.x + u * far, s.z + v * far]
+        }));
+        for r in ROADS.iter().copied().chain(gates) {
+            let n = ((r[2] - r[0]).hypot(r[3] - r[1]) / STEP).ceil().max(1.0) as usize;
+            let mut last = None;
+            for k in 0..=n {
+                let t = k as f64 / n as f64;
+                let q = [r[0] + (r[2] - r[0]) * t, r[1] + (r[3] - r[1]) * t];
+                // where roads meet they share a point
+                let i = *at.entry(((q[0] / 1.5).round() as i64, (q[1] / 1.5).round() as i64)).or_insert_with(|| {
+                    p.push(q);
+                    to.push(Vec::new());
+                    p.len() - 1
+                });
+                if let Some(l) = last.filter(|l| *l != i) {
+                    to[i].push(l);
+                    to[l].push(i);
+                }
+                last = Some(i);
+            }
+        }
+        let raw: Vec<f64> = p.iter().map(|q| bare(q[0], q[1])).collect();
+        // on ground that is level already the road lies as it does, and so does it on the dragons' own mountains
+        let kept: Vec<bool> = p.iter().map(|q| {
+            city(q[0], q[1]) > 0.97 || POSTS.iter().any(|f| (q[0] - f[0]).hypot(q[1] - f[1]) < POST + 1.0) || flats(q[0], q[1]).iter().any(|f| (q[0] - f.x).hypot(q[1] - f.z) < f.r + 1.0) || PEAKS.iter().chain(&RANGES).any(|h| (q[0] - h.x).hypot(q[1] - h.z) < h.flat + h.slope * 0.8)
+        }).collect();
+        let mut h = raw.clone();
+        for _ in 0..1400 {
+            for i in 0..h.len() {
+                if kept[i] || to[i].is_empty() {
+                    continue;
+                }
+                let mid = to[i].iter().map(|k| h[*k]).sum::<f64>() / to[i].len() as f64;
+                h[i] = (mid + (raw[i] - mid) * 0.002).clamp(raw[i] - DIG, raw[i] + DIG).max(-0.25);
+            }
+        }
+        // a square knows the heights of the road nearest to it, the closer the more
+        let mut sum: std::collections::HashMap<(i32, i32), [f64; 3]> = Default::default();
+        for (q, h) in p.iter().zip(&h) {
+            let f = |v: f64| (v / STEP).floor() as i32;
+            for i in f(q[0] - VERGE)..=f(q[0] + VERGE) + 1 {
+                for j in f(q[1] - VERGE)..=f(q[1] + VERGE) + 1 {
+                    let d = (i as f64 * STEP - q[0]).powi(2) + (j as f64 * STEP - q[1]).powi(2);
+                    let w = 1.0 / (d + 1.5).powi(2);
+                    let s = sum.entry((i, j)).or_insert([0.0, 0.0, 1e9]);
+                    s[0] += w * h;
+                    s[1] += w;
+                    s[2] = s[2].min(d);
+                }
+            }
+        }
+        Grade { at: sum.into_iter().map(|(k, s)| (k, [(s[0] / s[1]) as f32, s[2].sqrt() as f32])).collect() }
+    })
+}
 /// The ground itself, without floors and stairs.
 pub fn soil64(x: f64, z: f64) -> f64 {
+    let h = bare(x, z);
+    if city(x, z) >= 1.0 {
+        return h;
+    }
+    let (u, v) = (x / STEP, z / STEP);
+    let (i, j) = (u.floor(), v.floor());
+    let (a, b) = (u - i, v - j);
+    let g = grade();
+    let f = |di: i32, dj: i32| g.at.get(&(i as i32 + di, j as i32 + dj)).map(|v| [v[0] as f64, v[1] as f64]);
+    let (Some(q), Some(r), Some(s), Some(t)) = (f(0, 0), f(1, 0), f(0, 1), f(1, 1)) else { return h };
+    let mid = |k: usize| (q[k] * (1.0 - a) + r[k] * a) * (1.0 - b) + (s[k] * (1.0 - a) + t[k] * a) * b;
+    let (way, d) = (mid(0) - h, mid(1));
+    // the sides slope off, the further the more there was to dig
+    let wide = (4.0 + 2.4 * way.abs()).min(VERGE - 8.0);
+    // but not into the gardens where people live
+    let homes = flats(x, z).iter().filter(|f| matches!(f.kind, FlatKind::Stop(_))).fold(1.0, |k: f64, f| k.min(smooth(((x - f.x).hypot(z - f.z) - f.r - 9.0) / 6.0)));
+    let mut k = 1.0 - smooth((d - 2.9 - 1.3 * homes) / (2.2 + (wide - 2.2) * homes));
+    // nothing is moved under what was built on level ground
+    for f in flats(x, z) {
+        let l = (x - f.x).hypot(z - f.z);
+        k *= smooth((l - f.r) / 5.0);
+    }
+    for f in &POSTS {
+        k *= smooth(((x - f[0]).hypot(z - f[1]) - POST) / 5.0);
+    }
+    k *= 1.0 - smooth(city(x, z) * 1.6 - 0.6);
+    h + way * k
+}
+/// How much higher the ground is than it was when the things of old were set on it.
+pub fn moved(x: f32, z: f32) -> f32 {
+    if x > DEPTH { 0.0 } else { (soil64(x as f64, z as f64) - bare(x as f64, z as f64)) as f32 }
+}
+/// The ground before any road was laid on it.
+pub(crate) fn bare(x: f64, z: f64) -> f64 {
     let ch = CITY.h as f64;
-    let city = if x.abs() > 200.0 || !(-315.0..=205.0).contains(&z) {
-        0.0
-    } else {
-        let dx = (-158.0 - x).max(0.0).max(x - 158.0);
-        let dz = (-274.0 - z).max(0.0).max(z - 166.0);
-        1.0 - smooth(dx.hypot(dz) / 34.0)
-    };
+    let city = city(x, z);
     if city >= 1.0 {
         return ch;
     }
@@ -763,7 +877,7 @@ mod tests {
                 assert!(road(n[0], n[1]) <= n[3] + 0.02);
                 continue;
             }
-            assert!((soil64(n[0], n[1]) - n[2]).abs() < 0.02, "height at {l}: {}", soil64(n[0], n[1]));
+            assert!((bare(n[0], n[1]) - n[2]).abs() < 0.02, "height at {l}: {}", bare(n[0], n[1]));
             assert!((road(n[0], n[1]) - n[3]).abs() < 0.02, "road at {l}: {}", road(n[0], n[1]));
             assert_eq!(format!("{:?}", biome(n[0], n[1])).to_lowercase(), p[4], "nature at {l}");
         }
@@ -840,5 +954,34 @@ mod tests {
         let mut p = v3(156.0, 0.0, 200.0);
         assert!(s.walk(&mut p, 5.0, 1.0, 0.4));
         assert!((p.x - 157.6).abs() < 1e-3 && (p.z - 201.0).abs() < 1e-3, "{p:?}");
+    }
+}
+#[cfg(test)]
+mod slopes {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn how_steep() {
+        for (i, r) in ROADS.iter().enumerate() {
+            let l = (r[2] - r[0]).hypot(r[3] - r[1]);
+            let n = (l / 2.0).ceil().max(1.0) as usize;
+            let at = |k: usize| { let t = k as f64 / n as f64; (r[0] + (r[2] - r[0]) * t, r[1] + (r[3] - r[1]) * t) };
+            let mut worst = (0.0, 0.0, 0.0);
+            for k in 0..n {
+                let (a, b) = (at(k), at(k + 1));
+                let g = (soil64(b.0, b.1) - soil64(a.0, a.1)).abs() / (l / n as f64);
+                if g > worst.0 { worst = (g, a.0, a.1); }
+                if PEAKS.iter().chain(&RANGES).any(|h| (a.0 - h.x).hypot(a.1 - h.z) < h.flat + h.slope * 0.8) { worst.0 = -9.0; break; }
+            }
+            if worst.0 > 0.26 { println!("road {i} {:.0?} grade {:.2} at {:.0} {:.0}", r, worst.0, worst.1, worst.2); }
+        }
+        for s in &SEATS {
+            println!("{} {:.1}", s.name, soil64(s.x, s.z));
+            for a in 0..8 {
+                let (u, v) = (a as f64 * 0.785398).sin_cos();
+                let l: Vec<String> = (0..12).map(|k| s.r + k as f64 * 5.0).map(|d| format!("{:.1}", soil64(s.x + u * d, s.z + v * d))).collect();
+                println!("  {:>4} {}", a * 45, l.join(" "));
+            }
+        }
     }
 }

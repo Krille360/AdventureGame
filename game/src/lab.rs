@@ -176,6 +176,20 @@ pub fn map(args: &[String]) {
     let mut r = Renderer::new(sw, sh);
     let fonts = crate::ui::fonts();
     let mut world = crate::play::World::new(&fonts[2], &fonts[0], &mut |_| {});
+    if std::env::var("MOVED").is_ok() {
+        // what was built where the ground has been dug or banked since
+        let list = |what: &str, l: Vec<(f32, f32)>| for (x, z) in l {
+            let d = map::soil64(x as f64, z as f64) - map::bare(x as f64, z as f64);
+            if d.abs() > 0.10 && x < map::DEPTH {
+                println!("{what} {x:.1} {z:.1} moved {d:.2}");
+            }
+        };
+        list("block", world.solids.all().map(|b| (b.x, b.z)).collect());
+        list("lamp", world.built.lamps.iter().map(|l| (l.pos.x, l.pos.z)).collect());
+        list("fire", world.built.fires.iter().map(|l| (l.pos.x, l.pos.z)).collect());
+        list("spot", world.built.spots.values().map(|l| (l.pos.x, l.pos.z)).collect());
+        list("porch", world.built.porches.iter().map(|l| (l.x, l.z)).collect());
+    }
     let paint = crate::play::atlas::Paint::new(&world.solids, &world.flora.city);
     let save = |path: String, n: usize, px: &[[u8; 3]]| std::fs::write(path, [format!("P6 {n} {n} 255\n").into_bytes(), px.concat()].concat()).unwrap();
     for (i, v) in args[2..].chunks(3).enumerate() {
