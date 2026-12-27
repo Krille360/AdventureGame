@@ -81,7 +81,10 @@ impl Play {
         } else {
             self.men[0].target = Who::None;
             self.shots.retain(|s| m.is_none_or(|m| s.src != Who::Man(m)));
-            self.s.add(if won { "duels.w" } else { "duels.l" }, 1.0);
+            // the server counts those one has won
+            if !won {
+                self.s.add("duels.l", 1.0);
+            }
             self.snd(if won { "quest" } else { "deny" }, None, 1.0);
             if won {
                 self.shout("Duel", format!("You have beaten {name}."));

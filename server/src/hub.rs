@@ -1104,9 +1104,9 @@ impl Hub {
                 if what == deal::BACK {
                     if g.owner == Some(id) {
                         g.lent = false;
-                        g.owner = None;
-                        if let Some((n, _)) = self.nearest(group) {
-                            self.hand_over(group, n);
+                        match self.nearest(group) {
+                            Some((n, _)) => self.hand_over(group, n),
+                            None => drop(self.groups.get_mut(&group).and_then(|g| g.owner.take())),
                         }
                     }
                     return None;
@@ -1354,6 +1354,12 @@ impl Hub {
         let Some(n) = self.duels.iter().position(|d| d.two.contains(&loser)) else { return };
         let [a, b] = self.duels.remove(n).two;
         let winner = if a == loser { b } else { a };
+        if let Some(p) = self.conns.get_mut(&winner).and_then(Conn::peer_mut) {
+            p.watch.hero.add("duels.w", 1.0);
+            p.new = true;
+            let v = p.watch.hero.get("duels.w");
+            self.tell(winner, &Hear::Truth { numbers: vec![("duels.w".into(), v)], words: vec![] });
+        }
         self.tell(winner, &Hear::Duel { with: loser, on: false, won: true });
         self.tell(loser, &Hear::Duel { with: winner, on: false, won: false });
         let t = format!("{} has beaten {} in a duel.", self.name(winner), self.name(loser));
@@ -1732,6 +1738,76 @@ mod tests {
         h.hear(2, Say::Beasts { beasts: vec![Beast { group: g, ..beast(77) }] });
         h.hear(3, Say::Beasts { beasts: vec![Beast { group: g, ..beast(77) }] });
         assert_eq!((heard(&ea).len(), heard(&eb).iter().filter(|m| matches!(m, Hear::Beasts { .. })).count()), (1, 0));
+    }
+    /// Everybody who lives there is moved here, by a double for every player.
+    #[test]
+    fn the_server_moves_everybody() {
+        let mut h = hub("doubles", |_| {});
+        let (stage, cues) = std::sync::mpsc::channel();
+        h.stage = Some(stage);
+        let near = |g: u32| Say::Near { list: vec![(g, [0.0, 0.0])] };
+        let come = |h: &mut Hub, id: u32, name: &str, x: f32| {
+            let e = join(h, id, name, x);
+            let Ok(Cue::Enter { id: who, hero, arrival, ear, .. }) = cues.try_recv() else { panic!("nobody came for {name}") };
+            assert!(who == id && hero.contains(name) && arrival.you == id | DOUBLE);
+            (e, ear)
+        };
+        let told = |e: &std::sync::mpsc::Receiver<Result<Hear, String>>| e.try_iter().flatten().collect::<Vec<_>>();
+        let (e, ear) = come(&mut h, 1, "Bo", 0.0);
+        let (twin, rival) = (1 | DOUBLE, lore::prey::RIVAL);
+        assert!(told(&ear).iter().any(|m| matches!(m, Hear::Join { id: 1, .. })), "a double knows its player");
+        // until it has said something, one does as well as one can
+        h.hear(1, near(7));
+        assert_eq!(yours(&heard(&e), 7), Some(0));
+        h.hear(twin, near(7));
+        h.hear(twin, near(rival));
+        let l = heard(&e);
+        assert!(l.contains(&Hear::Kept { on: true }) && others(&l, 7));
+        assert_eq!(yours(&told(&ear), 7), Some(0));
+        // from now on nothing is one's own, whatever one says, and what is said about it is not believed
+        h.hear(1, near(rival));
+        h.hear(1, Say::Claim { group: 7 });
+        let l = heard(&e);
+        assert!(others(&l, rival) && yours(&l, 7).is_none());
+        h.hear(1, Say::Beasts { beasts: vec![beast(7)] });
+        assert!(told(&ear).iter().all(|m| !matches!(m, Hear::Beasts { .. })));
+        h.hear(twin, Say::Beasts { beasts: vec![beast(7)] });
+        assert!(heard(&e).iter().any(|m| matches!(m, Hear::Beasts { .. })), "one sees what one's own double moves");
+        // blows and wishes go to whoever moves them
+        h.hear(1, Say::Blow { blow: Blow { key: 7, group: 7, n: 1.0, dir: [0.; 3], kb: 0., stun: 0., elem: 0, freeze: 0., root: 0., lift: 0., flags: 0 } });
+        h.hear(1, Say::Deal { key: 7, group: 7, what: deal::HEED, v: 0.0 });
+        let l = told(&ear);
+        assert!(l.iter().any(|m| matches!(m, Hear::Blow { id: 1, .. })) && l.contains(&Hear::Deal { id: 1, key: 7, what: deal::HEED, v: 0.0 }));
+        // an adventurer goes along to the ring, and back
+        h.hear(1, Say::Claim { group: rival });
+        assert!(yours(&heard(&e), rival).is_some() && others(&told(&ear), rival));
+        h.balance();
+        assert_eq!(h.groups[&rival].owner, Some(1));
+        h.hear(1, Say::Deal { key: rival, group: rival, what: deal::BACK, v: 0.0 });
+        assert!(others(&heard(&e), rival) && yours(&told(&ear), rival).is_some());
+        // what a double says about the world is written down, but it has no purse
+        h.hear(twin, Say::Add { key: "rival.3.w".into(), v: 1.0 });
+        h.hear(twin, Say::Deed { why: String::new(), list: vec![("gold".into(), 50.0)], words: vec![] });
+        assert!(h.realm.get("rival.3.w") == 1.0 && h.watch(1).unwrap().hero.get("gold") == 5.0);
+        // somebody else comes: their double takes over what they speak with
+        let (f, ear2) = come(&mut h, 2, "My", 3.0);
+        h.hear(2 | DOUBLE, near(7));
+        h.hear(2, near(7));
+        assert!(others(&told(&ear2), 7) && others(&heard(&f), 7));
+        h.hear(2, Say::Deal { key: 7, group: 7, what: deal::HEED, v: 0.0 });
+        assert!(yours(&told(&ear2), 7).is_some() && others(&told(&ear), 7));
+        assert_eq!(h.count(), 2, "nobody counts doubles");
+        // a world that breaks is made anew, and until then the others look after what was in it
+        assert!(h.stumbled(2 | DOUBLE).unwrap().contains("My"));
+        assert!(heard(&f).contains(&Hear::Kept { on: false }) && h.groups[&7].owner == Some(twin));
+        assert!(matches!(cues.try_recv(), Ok(Cue::Leave { id: 2 })));
+        h.lame[0].1 = Instant::now();
+        (0..20).for_each(|_| h.tick(0.05));
+        assert!(matches!(cues.try_recv(), Ok(Cue::Enter { id: 2, .. })));
+        // and it leaves with its player
+        h.close(1);
+        assert!(matches!(cues.try_recv(), Ok(Cue::Leave { id: 1 })) && !h.doubles.contains_key(&1));
+        assert_eq!(h.groups.get(&7).and_then(|g| g.owner), Some(2), "whoever has no double yet does as well as they can");
     }
     #[test]
     fn whoever_is_closer_or_talks_to_them_takes_over() {

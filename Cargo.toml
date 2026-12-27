@@ -21,4 +21,5 @@ lto = "fat"
 codegen-units = 1
 # the server catches what goes wrong in the world around one player. Everything else ends the program: see the hooks
 panic = "unwind"
-strip = true
+# the names of functions stay in, so that the log can say where something broke
+strip = "debuginfo"
