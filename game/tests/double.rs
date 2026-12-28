@@ -27,7 +27,7 @@ fn a_double_moves_everybody_around_its_player() {
             ear.send(Ok(Hear::Moves { at: vec![(1, at(where_.0, where_.1, where_.2))] })).unwrap();
         }
         // first the capital, then the edge of a wood, and then down into the first dungeon
-        where_ = if souls.len() < 20 { (0.0, 40.0, 0) } else if beasts == 0 { (-172.0, 15.0, 0) } else { (2900.0, 20.0, 1) };
+        where_ = if souls.len() < 20 { (0.0, 40.0, 0) } else if beasts == 0 { (-172.0, 15.0, 0) } else { (lore::wells::PIT + 78., 66., 1) };
         match news.recv_timeout(Duration::from_millis(20)) {
             Ok(News::Say(id, m)) => {
                 assert_eq!(id, 1 | DOUBLE);

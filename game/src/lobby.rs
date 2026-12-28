@@ -38,8 +38,8 @@ pub const BAD: u32 = 0xffa08f;
 pub const LEFT: f32 = 0.045;
 pub const TOP: f32 = 188.0;
 
-/// Skin as people have it: four fair tones, four golden ones and four dark ones, each group from the lightest down.
-const SKIN: [u32; 13] = [0xf6dccb, 0xecc1a7, 0xefcab2, 0xe2b496, 0xcf9c7c, 0xf3d6b3, 0xe6be95, 0xd0a077, 0xae7d57, 0x936347, 0x774d38, 0x5d3d2f, 0x483029];
+/// Skin as people have it: four fair tones, four golden ones and four dark ones, each group from the lightest down. The warm default follows the original twelve.
+const SKIN: [u32; 13] = [0xf6dccb, 0xefcab2, 0xe2b496, 0xcf9c7c, 0xf3d6b3, 0xe6be95, 0xd0a077, 0xae7d57, 0x936347, 0x774d38, 0x5d3d2f, 0x483029, 0xf0bb99];
 /// Elves are mostly fair, the way people are, and one in a while is as pale as the moon.
 const FAIR: [u32; 8] = [0xf8e1d3, 0xf3d2be, 0xe9c2a8, 0xd9ab8e, 0xf3d6b3, 0xcf9c74, 0x774d38, 0xdcd4e2];
 const GREEN: [u32; 8] = [0x7f9a5c, 0x6b8a4f, 0x8fa86a, 0x9aa05c, 0x6f8f7a, 0xa08a62, 0x5f7a6a, 0xb0a070];
@@ -61,7 +61,7 @@ const TOPS: [List; 2] = [&[(41, "Pearl petal bodice"), (39, "Sunspire doublet"),
     (0, "Blouse"), (1, "Embroidered vest"), (2, "Corset"), (3, "Off the shoulder"), (4, "Crop top"), (5, "Bustier"), (6, "Plunging halter"), (7, "Battle bustier"), (8, "Short jacket"), (9, "Long coat"), (10, "Shirt"), (11, "Knit scoop top"), (12, "Keyhole and harness"), (13, "Halter with airy sleeves"), (14, "Gold-seamed corset"), (16, "Push-up corset"), (17, "Underbust corset"), (18, "Tube top"), (19, "Laced leather"), (21, "Zipped suit"), (22, "Crossed halter"), (23, "Square neck"), (24, "Tied shirt"), (15, "Chest wrap"), (20, "Beach top")], &[(42, "Marshal crosscoat"), (39, "Sunspire doublet"), (40, "Frost lily blouse"), (35, "Moonveil robe"), (36, "Embercourt robe"), (34, "Khazrun forge tunic"),(31, "Miner’s henley"), (32, "Guard tunic"), (33, "Sleeveless gambeson"), (10, "Shirt"), (1, "Embroidered vest"), (8, "Short jacket"), (9, "Long coat")]];
 const BOTTOMS: [List; 2] = [&[(0, "Pleated miniskirt"), (1, "Tartan miniskirt"), (2, "Swinging miniskirt"), (3, "Leather miniskirt"), (4, "Layered miniskirt"), (5, "Long skirt with slit"), (6, "Shorts"), (7, "High-cut shorts"), (8, "Sarong"), (9, "Ribbon briefs"), (10, "Battle skirt"), (12, "Bodysuit and train"), (13, "Wrap miniskirt"), (11, "Trousers")], &[(11, "Trousers"), (6, "Shorts"), (14, "Riding breeches"), (15, "Scout trousers")]];
 const LEGS: List = &[(0, "Bare"), (1, "Thigh-highs"), (2, "Garter straps"), (3, "Sheer tights"), (4, "Fishnet tights"), (7, "Fishnet thigh-highs"), (5, "Leather straps"), (6, "One stocking")];
-const SHOES: [List; 2] = [&[(0, "Ankle boots"), (8, "Sunwing boots"), (9, "Ribbon heels"), (12, "Briar lace-ups"), (13, "Snowpass boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Pumps"), (6, "Strapped heels"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (10, "Ironkeep greaves"), (11, "Forge boots"), (12, "Briar lace-ups"), (13, "Snowpass boots"), (0, "Short boots"), (7, "Buckled ankle boots"), (4, "Sandals"), (5, "Barefoot")]];
+const SHOES: [List; 2] = [&[(0, "Ankle boots"), (8, "Sunwing boots"), (9, "Ribbon heels"), (12, "Briar lace-ups"), (13, "Snowpass boots"), (1, "Knee boots"), (2, "Thigh boots"), (3, "Pumps"), (6, "Strapped heels"), (7, "Buckled ankle boots"), (14, "Harbour moccasins"), (15, "Dragoon boots"), (16, "Moon slippers"), (17, "Copper gaiters"), (4, "Sandals"), (5, "Barefoot")], &[(1, "Boots"), (10, "Ironkeep greaves"), (11, "Forge boots"), (12, "Briar lace-ups"), (13, "Snowpass boots"), (0, "Short boots"), (7, "Buckled ankle boots"), (14, "Harbour moccasins"), (15, "Dragoon boots"), (16, "Moon slippers"), (17, "Copper gaiters"), (4, "Sandals"), (5, "Barefoot")]];
 const SHOW: [List; 2] = [&[(0, "Covered"), (1, "Fitted"), (2, "Daring"), (3, "Bold")], &[(0, "Buttoned"), (1, "Open collar"), (2, "Open shirt"), (3, "Bare chest")]];
 const KIN: List = &[(1, "Cat"), (2, "Wolf"), (3, "Fox"), (4, "Hare"), (5, "Bear"), (6, "Lion")];
 const NAMES: [[&[&str]; 2]; 6] = [
@@ -483,7 +483,7 @@ pub(crate) fn randomize_face(l: &mut Look, r: &mut Rng) {
 impl Maker {
     pub fn new() -> Maker {
         let (coat, cape, _) = dyes("swordsman");
-        let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
+        let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[12]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
         look.wear = wardrobe::base_layer(true);
         Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, library: false, sure: None, kept: Vec::new(), sections:[0,2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
@@ -984,7 +984,7 @@ impl Maker {
             l.wear.accent = hex(0x9b4829);
         }
         if !skins(v).iter().any(|c| hex(*c) == l.skin) {
-            l.skin = hex(skins(v)[if v > 2 { 0 } else { 1 }]);
+            l.skin = hex(skins(v)[match v { 1 => 1, 3|4 => 0, _ => 12 }]);
         }
         l.extra.kin = if v == 2 { 1 } else { 0 };
         l.extra.full = false;
@@ -1010,7 +1010,7 @@ impl Maker {
                     let mut sample = Look::default();
                     sample.build.female = f;
                     sample.build.race = race;
-                    sample.skin = hex(skins(i)[if i==3 || i==4 {0} else {1}]);
+                    sample.skin = hex(skins(i)[match i { 1 => 1, 3|4 => 0, _ => 12 }]);
                     sample.hair = hex(HAIR[[1,4,0,2,6,7][i]]);
                     sample.style = styles(f)[0].0;
                     sample.extra.kin = (i==2) as u8;

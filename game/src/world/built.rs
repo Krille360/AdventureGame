@@ -310,10 +310,10 @@ pub struct Built {
     pub paint: gl::Texture,
     pub hangs: Vec<(Vec3, f32, gl::Mesh)>,
     /// The stairs of each dungeon, from the middle of their upper door.
-    pub stairs: [Pending; 3],
+    pub stairs: [Pending; lore::wells::GATES.len()],
 }
 /// The stairs are laid when somebody comes near them.
-fn stairs() -> [Pending; 3] {
+fn stairs() -> [Pending; lore::wells::GATES.len()] {
     std::array::from_fn(|d| Pending::later(move || stairwell::whole(d)))
 }
 const CELL: f32 = 24.0;
@@ -703,23 +703,6 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
         group
     })).collect()
 }
-/// Shapes for a floor below ground, before they are built.
-pub struct Parts(Heap);
-impl Parts {
-    pub fn read(f: &mut Bin) -> Parts {
-        Parts(heap(f))
-    }
-    /// Built, all but those that are not wanted any more: where they are and how big.
-    pub fn made(self, gone: impl Fn(Vec3, Vec3) -> bool) -> Vec<Still> {
-        let mut h = self.0;
-        let l: Vec<bool> = h.place.iter().zip(&h.size).map(|(p, s)| gone(*p, *s)).collect();
-        discard(&mut h, &l);
-        let mut cells = Cells::new();
-        let mut parts = pieces(h, &mut cells, &mut |_| {});
-        parts.extend(stills(cells));
-        parts
-    }
-}
 impl Built {
     /// The same places once more, without anything to look at.
     pub fn again(&self) -> Built {
@@ -747,6 +730,7 @@ impl Built {
         let mut spire = Form { v: (0..np).map(|_| (v3(f.f32(), f.f32(), f.f32()), Vec3::ZERO)).collect(), i: Vec::new(), turn: Vec::new() };
         spire.v.iter_mut().for_each(|v| v.1 = v3(f.f32(), f.f32(), f.f32()));
         spire.i = f.list(|f| f.i16() as u16 as u32);
+        let roof = frontier::model(include_bytes!("../../assets/leaf_vault.mesh"), None);
         for (v, c) in f.list(|f| (f.floats::<5>(), f.rgb())) {
             if sylvanor::old_spire(&v) { continue; }
             let b = cell(&mut cells, v3(v[0], v[1], v[2]), false);
@@ -756,6 +740,12 @@ impl Built {
             let r = v[3]*0.5;
             b.next().lathe(p, &[(0.,-0.09),(r,-0.09),(r+0.035,-0.04),(r,0.015),(0.,0.015)], 14, GOLD, mat::METAL);
             b.next();
+            if v[3] > 3. && v[0] > 700. && v[2] < 190. {
+                b.push(Mat4::trs(p, Quat::ID, v3(r*1.04,v[4],r*1.04)));
+                b.append(&roof.verts,&roof.idx);
+                b.pop();
+                continue;
+            }
             spire.put(b, v3(v[0], v[1], v[2]), Quat::ID, v3(v[3], v[4], v[3]), c, mat::ROOF);
         }
         tell(0.02);
@@ -906,18 +896,24 @@ fn open_gates(h: &mut Heap, solids: &mut Solids, lamps: &mut [Lamp], signs: &mut
     let mut out = Vec::new();
     for (d, g) in GATES.iter().enumerate() {
         let near = |p: Vec3| gate_near(p.x, p.z) == Some(g);
-        let Some(board) = (0..h.kind.len()).find(|&i| h.tint[i] == hex(0x0c0910) && near(h.place[i])) else { continue };
-        let up = g.at[1] - 0.07 - (h.place[board].y - 2.3);
-        let gone: Vec<bool> = (0..h.kind.len()).map(|i| i == board || near(h.place[i]) && h.kind[i] >> 1 == 0 && (h.size[i].min(v3(9., 9., 9.)) - v3(3.6, 0.22, 0.6)).len() < 0.01).collect();
-        discard(h, &gone);
-        h.place.iter_mut().filter(|p| near(**p)).for_each(|p| p.y += up);
-        // the hill bulged out through the arch
-        let back = Quat::axis(Vec3::Y, g.turn as f32 * PI * 0.5).rot(v3(0., 0., 1.55));
-        for i in (0..h.kind.len()).filter(|&i| h.kind[i] == 2 && near(h.place[i])).collect::<Vec<_>>() {
-            h.place[i] += back;
+        if let Some(board) = (0..h.kind.len()).find(|&i| h.tint[i] == hex(0x0c0910) && near(h.place[i])) {
+            let up = g.at[1] - 0.07 - (h.place[board].y - 2.3);
+            let gone: Vec<bool> = (0..h.kind.len()).map(|i| i == board || near(h.place[i]) && h.kind[i] >> 1 == 0 && (h.size[i].min(v3(9., 9., 9.)) - v3(3.6, 0.22, 0.6)).len() < 0.01).collect();
+            discard(h, &gone);
+            h.place.iter_mut().filter(|p| near(**p)).for_each(|p| p.y += up);
+            // the hill bulged out through the arch
+            let back = Quat::axis(Vec3::Y, g.turn as f32 * PI * 0.5).rot(v3(0., 0., 1.55));
+            for i in (0..h.kind.len()).filter(|&i| h.kind[i] == 2 && near(h.place[i])).collect::<Vec<_>>() {
+                h.place[i] += back;
+            }
+            lamps.iter_mut().filter(|l| near(l.pos)).for_each(|l| l.pos.y += up);
+            signs.iter_mut().filter(|s| near(v3(s.2[0], 0., s.2[2]))).for_each(|s| s.2[1] += up);
+        } else {
+            for (key,z) in [("door",0.),("out",-3.)] {
+                let [x,y,z]=g.world([0.,0.,z]);
+                spots.insert(format!("gates2.{}.{key}", lore::tables::DUNGEONS[d].id),Spot { pos:v3(x,y,z), yaw:0., r:0. });
+            }
         }
-        lamps.iter_mut().filter(|l| near(l.pos)).for_each(|l| l.pos.y += up);
-        signs.iter_mut().filter(|s| near(v3(s.2[0], 0., s.2[2]))).for_each(|s| s.2[1] += up);
         for k in ["door", "out"] {
             if let Some(s) = spots.get_mut(&format!("gates2.{}.{k}", lore::tables::DUNGEONS[d].id)) {
                 s.pos.y = soil(s.pos.x, s.pos.z);
@@ -930,7 +926,7 @@ fn open_gates(h: &mut Heap, solids: &mut Solids, lamps: &mut [Lamp], signs: &mut
         let mid = at + turn.rot(v3(3.2, 0., 3.2));
         solids.pave(Slab { x: mid.x, z: mid.z, a: 5.4, b: 5.1, side: turn.rot(v3(1., 0., 0.)), round: false });
         // the hill is a little too small for what is under it
-        let rock = h.tint[(0..h.kind.len()).find(|&i| h.kind[i] == 2 && near(h.place[i]) && h.size[i] == v3(15., 9., 9.)).unwrap_or(0)];
+        let rock = if d>=3 { hex([0x4e6148,0x714939,0x728798][d-3]) } else { h.tint[(0..h.kind.len()).find(|&i| h.kind[i] == 2 && near(h.place[i]) && h.size[i] == v3(15., 9., 9.)).unwrap_or(0)] };
         for (k, (p, s)) in [(v3(6.7, 0.7, 6.4), v3(6.2, 6.4, 7.2)), (v3(3.0, 1.0, 7.4), v3(6.4, 6.8, 4.8)), (v3(-1.7, 0.8, 7.2), v3(5.0, 5.4, 4.2))].into_iter().enumerate() {
             let p = at + turn.rot(p);
             let q = Quat::axis(v3(0.4, 1., 0.2).norm(), k as f32 * 1.7 + 0.4);
@@ -939,6 +935,10 @@ fn open_gates(h: &mut Heap, solids: &mut Solids, lamps: &mut [Lamp], signs: &mut
             h.place.push(p);
             h.turn.push([q.x, q.y, q.z, q.w]);
             h.size.push(s);
+        }
+        for side in [-1.,1.] {
+            let q = at + turn.rot(v3(side*2.57,0.,-0.1));
+            solids.block(Block { x:q.x,z:q.z,a:if g.turn%2==0 {0.91} else {0.48},b:if g.turn%2==0 {0.48} else {0.91},h:4.5,round:false });
         }
         if !gl::is_blind() {
             out.push(stairwell::door(d, stairwell::Sort::Gate, &End { place: 0, frame: *g, lower: false }));
@@ -1289,8 +1289,9 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
             }
         }
         if s.realm==Realm::Elf {
-            for i in 0..44 {
-                let p=origin+Vec3::heading(i as f32*2.39996)*r*[0.43,0.78,0.91][i%3];
+            for i in 0..40 {
+                let (ring, count, slot) = if i<16 {(0.43,16,i)} else {(0.81,24,i-16)};
+                let p=origin+Vec3::heading((slot as f32+0.5)*TAU/count as f32)*r*ring;
                 if seat_street(s,p.x as f64,p.z as f64)<3.6 || solids.blocked(p.x,p.z,3.5) || solids.paved(p.x,p.z,2.8) {continue;}
                 canopy(cells,solids,v3(p.x,soil(p.x,p.z),p.z),i);
             }
@@ -1323,36 +1324,28 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
     let stone = hex(0x514f59);
     let copper = hex(0xb46739);
     let ember = hex(0xffbe55);
-    for (count, radius) in [(12, 31.), (20, 72.)] {
+    let hall = frontier::model(include_bytes!("../../assets/copper_hall.mesh"), None);
+    let city = super::data::SEATS.iter().find(|s| s.realm==Realm::Dwarf).unwrap();
+    // Offset the two rows from the four main avenues. Leave a full
+    // building radius between each new facade and the existing services.
+    for (count, radius) in [(12, 38.), (20, 73.)] {
         for i in 0..count {
             let angle = (i as f32 + 0.5) * TAU / count as f32;
             let p = centre + Vec3::heading(angle) * radius;
-            let h = 4.6 + (i % 3) as f32 * 1.3;
+            if seat_street(city,p.x as f64,p.z as f64)<6.1 || solids.blocked(p.x,p.z,6.1) {continue;}
+            let scale = 0.87 + (i % 3) as f32 * 0.095;
             let b = cell(cells, p, false);
-            b.push(Mat4::trs(p, Quat::axis(Vec3::Y, angle + PI), Vec3::ONE));
-            b.next().cube(v3(0., h/2., 0.), v3(9.,h,8.), stone, mat::STONE);
-            b.next().cube(v3(0., 1.56, 4.05), v3(2.4,3.12,0.2), hex(0x532d24), mat::WOOD);
-            for j in 0..4 {
-                let size = 10. - j as f32 * 1.7;
-                b.next().cube(v3(0., h + j as f32 * 0.64, 0.), v3(size,0.7,size-0.8), if j%2==0 { copper } else { stone }, mat::METAL);
-            }
-            for side in [-1., 1.] {
-                b.next().cube(v3(side*3.,2.65,4.05), v3(1.,1.4,0.12), ember, mat::GLOW);
-                for dx in [1.46, 4.24] {
-                    b.next().cube(v3(side*dx,h/2.,4.18), v3(0.53,h,0.56), hex(0x827c80), mat::STONE);
-                    for y in [0.47, h-0.61] {
-                        b.next().cube(v3(side*dx,y,4.18), v3(0.75,0.42,0.77), copper, mat::METAL);
-                    }
-                }
-            }
+            b.push(Mat4::trs(p, Quat::axis(Vec3::Y, angle + PI), v3(1.,scale,1.)));
+            b.append(&hall.verts,&hall.idx);
             b.pop();
-            solids.block(Block { x:p.x, z:p.z, a:5.4, b:5.4, h, round:true });
+            solids.block(Block { x:p.x, z:p.z, a:5.4, b:5.4, h:8.4*scale, round:true });
             lamps.push(Lamp { pos:p - Vec3::heading(angle) * 5. + Vec3::Y * 3., street:true });
         }
     }
     for sign in [-1., 1.] {
         for (dx, dz) in [(15., 17.), (19., 7.), (19., -8.)] {
             let p = centre + v3(dx * sign, 0., dz);
+            if solids.blocked(p.x,p.z,2.85) { continue; }
             let b = cell(cells, p, false);
             for side in [-1., 1.] {
                 b.next().cube(p + v3(0., 1.24, side * 1.9), v3(0.19, 2.48, 0.19), stone, mat::STONE);

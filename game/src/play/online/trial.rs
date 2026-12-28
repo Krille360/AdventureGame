@@ -63,6 +63,9 @@ impl Play {
                 format!("{} found {}", s.0, self.s.get(&format!("found.{}", w[1])))
             }
             "brew" => format!("{:?}", self.brew(BREWS.iter().find(|b| b.id == w[1]).unwrap(), 1.0)),
+            "kit" => { self.make_kit(w[1]);format!("{} {}",w[1],self.s.have(w[1])) }
+            "install" => { self.install_forge(); format!("field forge {:?}",self.field_forge()) }
+            "packforge" => { self.pack_forge();format!("packed {}",self.s.have("workshop")) }
             "forge" => format!("{:?}", self.forge(w[1], n(2) as usize, 'w')),
             "wear" => format!("{} {:?}", self.wear(w[1]), self.men[0].tiers),
             "strip" => {
@@ -72,8 +75,10 @@ impl Play {
             "cloth" => {
                 // buys it if one has not got it, and puts it on
                 let c = crate::lobby::wardrobe::Cloth::read(w[1]).unwrap();
-                if !self.closet().contains(&c) && self.buys(w[1], lore::kinds::cloth_price(w[1]).unwrap_or(0)) {
-                    self.s.set(w[1], 1.0);
+                if !self.closet().contains(&c) {
+                    if let Some((v,cost))=lore::equipment::offer(self.town(),self.s.u("day"),w[1]){
+                        if self.buys(w[1],cost){self.s.set(w[1],v as f64);}
+                    }
                 }
                 self.put_on(c);
                 format!("gold {} wears {:?}", self.s.u("gold"), crate::lobby::wardrobe::worn(&self.s.look).iter().map(|c| c.key()).collect::<Vec<_>>())

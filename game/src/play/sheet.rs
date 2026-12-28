@@ -156,11 +156,10 @@ pub struct Status {
     pub worn: Vec<(&'static str, String, String)>,
 }
 /// A whole outfit, as a drawing.
-pub const SUIT: &str = "M5 8L12 4L16 9L20 4L27 8L24 15L21 13L21 19L25 28H7L11 19V13L8 15ZM11 18H21M14 13H18";
 pub struct Ware {
     /// The name of its picture, and what stands there until that has been taken.
     pub pic: String,
-    pub icon: &'static str,
+    pub garment: String,
     pub colour: u32,
     pub name: String,
     pub told: String,
@@ -653,7 +652,7 @@ impl Pen<'_, '_> {
                 let k = (1.0 - pic.h / pic.w).max(0.0) * 0.5;
                 self.ui.picture(pic, &a.pic, [0.0, 1.0 - k, 1.0, k], [1.0; 4]);
             } else {
-                self.ui.icon(rect(pic.x + pic.w * 0.5 - 28.0, pic.y + 45.0, 56.0, 56.0), a.icon, 2.4, tint(a.colour, 1.0));
+                goods(self.ui,rect(pic.x+(pic.w-140.)*0.5,pic.y,140.,140.),&a.garment,1.);
             }
             self.ui.fill(rect(pic.x, pic.y + pic.h - 4.0, pic.w, 4.0), tint(a.colour, 1.0));
             let ink = if a.on { tint(0xefe6d2, 1.0) } else { ink };
@@ -1031,13 +1030,25 @@ fn bright(c: Rgb, see: f32) -> Col {
     [c.0, c.1, c.2].map(|v| v as f32 / 255.0 * 0.78 + 0.22).into_iter().chain([see]).collect::<Vec<_>>().try_into().unwrap()
 }
 pub fn goods(ui: &mut Ui, r: Rect, id: &str, see: f32) {
-    if let Some(g) = id.strip_prefix("wardrobe.") {
-        let c = GARMENTS.iter().find(|q| q.0 == g).map_or(0xd8c7a6, |q| q.3);
-        return ui.icon(r, SUIT, 2.6, bright(hex(c), see));
+    if id.starts_with("closet.")||id.starts_with("wardrobe.")||id.starts_with("a."){
+        let key=format!("bag.{id}");
+        if !ui.has_picture(&key){
+            let (class,dye)=if let Some((_,c,t))=gear_of(id){(c.id,GEMS[t].0)}
+                else if let Some(c)=crate::lobby::wardrobe::Cloth::read(id){("",c.colour)}
+                else{("",GARMENTS.iter().find(|q|id.strip_prefix("wardrobe.")==Some(q.0)).map_or(0xd8c7a6,|q|q.3))};
+            let pixels=crate::actors::fitting::swatch(id,fighter::uniform(class),hex(dye));
+            ui.set_picture(&key,96,96,&pixels);
+        }
+        return ui.picture(r,&key,[0.,1.,1.,0.],[1.,1.,1.,see]);
     }
-    if let Some(c) = crate::lobby::wardrobe::Cloth::read(id) {
-        return ui.icon(r, c.icon(), 2.6, bright(hex(c.colour), see));
-    }
+    let tool = match id {
+        "anvil" => "M2 8H30V13L21 16L19 22L25 25V27H8V25L13 22L11 16H7L2 11Z",
+        "furnace" => "M4 28V15L10 9V3H22V9L28 15V28ZM10 28V21Q16 10 22 21V28M5 15H27",
+        "tongs" => "M7 4L5 10L14 17L21 29M17 4L19 10L10 17L4 29M22 10H30V15H22ZM26 15V29",
+        "workshop" => "M3 26V13L7 9V4H16V9L19 13M7 26V20Q10 14 14 20V26M16 15H30V19L25 21V24L29 27H17L21 24V21L16 18Z",
+        _ => "",
+    };
+    if !tool.is_empty(){return ui.icon(r,tool,2.1,bright(hex(if id=="furnace" {0xf6a060}else{0xbfdce7}),see))}
     if matches!(id, "waterskin" | "tent" | "campfire" | "arrows") {
         return ui.art(r, 38.0, icons::art(id, false), see);
     }
@@ -1350,7 +1361,8 @@ impl Desk {
         }
         let Some(h) = self.held.take_if(|_| p.ui.let_go()) else { return };
         let m = match h.from {
-            From::Body(k) if !h.away => Moved::Pick(k.into()),
+            From::Body(k) if !h.away => Moved::Strip(k),
+            _ if !h.away && (h.id.starts_with("closet.")||h.id.starts_with("wardrobe.")||gear_of(&h.id).is_some())=>Moved::Wear(h.id),
             _ if !h.away => Moved::Pick(h.id),
             From::Body(k) if p.ui.over(bag) => Moved::Strip(k),
             From::Belt(i) if p.ui.over(bag) => Moved::Bag(i),

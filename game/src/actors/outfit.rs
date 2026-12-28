@@ -133,9 +133,7 @@ fn stockings(colour: Rgb, from: f32) -> Garment {
 fn boots(b: &Body, colour: Rgb, height: f32, cuff: Option<Rgb>, wear: &mut Vec<Garment>) {
     let l = b.at.thigh + b.at.shin;
     let k = if b.b.female { 1.0 } else { 1.10 };
-    let heel = if b.b.female { 0.030 } else { 0.014 };
     let x = b.foot_x();
-    let _ = heel;
     let g = garment(colour, 0.007, move |s| (l - height - s.leg - 0.012 * (s.p.z * 12.0).sin()).max(s.hole).max(s.y + 0.1).max(-s.p.y))
         .loose(move |s| 0.0065 + 0.007 * ease(l - 0.10, l - height, s.leg) + 0.0018 * (s.leg * 120.0 + s.round * 2.0).sin() * bump(s.leg, l - 0.045, 0.035))
         .snug(0.045)
@@ -319,15 +317,26 @@ pub(super) fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
     if wear.jacket > 0 && wear.own == 2 {
         let start = w.len();
         let jacket = wear.jacket_colour.unwrap_or(wear.accent);
-        let hem = match wear.jacket {1 => b.low().min(0.28), 2 => 0.112, _ => 0.064};
+        let hem = match wear.jacket {1 => b.low().min(0.28), 2 | 4 => 0.112, 5 => 0.038, 6 => 0.165, _ => 0.064};
         let neck = b.at.neck;
-        let sleeve = b.at.upper + if wear.jacket == 1 { -0.082 } else { b.at.fore - 0.034 };
-        let open = move |s:&Spot| (0.070 + 0.060*ease(0.25,0.48,s.y) - s.p.x).min(s.p.z);
+        let sleeve = b.at.upper + match wear.jacket {1 => -0.082, 4 => -0.18, 6 => 0.048, _ => b.at.fore - 0.034 };
+        let cut = wear.jacket;
+        let open = move |s:&Spot| (match cut {
+            4 => 0.026 + 0.125*ease(0.17,0.45,s.y),
+            5 => 0.008 + 0.105*ease(0.33,0.47,s.y),
+            6 => 0.019 + 0.038*ease(0.28,0.41,s.y),
+            7 => 0.052 + 0.084*ease(0.31,0.46,s.y),
+            _ => 0.070 + 0.060*ease(0.25,0.48,s.y),
+        } - s.p.x).min(s.p.z);
         let edge = move |s:&Spot| from(s,hem).max(s.p.y-neck-0.007).max(s.arm-sleeve).max(open(s));
         w.push(garment(jacket,0.020,edge).snug(0.032));
-        w.push(garment(main.lit(1.18),0.0225,move |s| edge(s).max(-edge(s)-0.011)).snug(0.032).trim());
+        let braid = match cut { 4|6 => GOLD, 7 => CREAM, _ => main.lit(1.18) };
+        if cut >= 4 {
+            w.push(garment(braid,0.023,move |s| edge(s).max((s.y-hem-0.032).abs()-0.007).max(-s.hole)).snug(0.032).trim());
+        }
+        w.push(garment(braid,0.0225,move |s| edge(s).max(-edge(s)-0.011)).snug(0.032).trim());
         tailor::JACKET.item(wear.jacket).set(&mut w[start..]);
-        if wear.jacket == 3 { hang(&|| open_skirt(b,hem+0.006,0.57,0.095,0.012,jacket,Some(main),22,104,0.62).cut_from(tailor::JACKET.item(wear.jacket))); }
+        if matches!(cut,3|7) { hang(&|| open_skirt(b,hem+0.006,if cut==7 {0.73} else {0.57},0.095,0.012,jacket,Some(main),22,104,0.62).cut_from(tailor::JACKET.item(wear.jacket))); }
     }
     if let Some(radius) = tail_gap(look) {
         for piece in &mut w {
@@ -395,8 +404,9 @@ fn sling(b: &Body, which: u8, caped: bool, w: &mut Vec<Garment>) {
 /// in body space so the lace and straps move with the cloth.
 fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Garment>) {
     let female = b.b.female;
-    let [bra, brief] = if female { styles } else { [0, 0] };
+    let [bra, brief] = if female || styles == [u8::MAX; 2] { styles } else { [0, 0] };
     let palette = |id| match id {
+        255 => (hex(0xffffff), hex(0xffffff)),
         1 => (hex(0x9d3459), hex(0xffb7bc)),
         2 => (hex(0x202441), hex(0xbb9a59)),
         3 => (hex(0xf8e4bc), hex(0xc16e67)),
@@ -409,7 +419,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
         10 => (hex(0x17555c), hex(0xe4c782)),
         _ => (hex(0x443650), hex(0xd7b0aa)),
     };
-    let fabric = |id| if id >= 8 { mat::SHEER } else if matches!(id, 1 | 5) { mat::LACE } else { mat::CLOTH };
+    let fabric = |id| if (8..=10).contains(&id) { mat::SHEER } else if matches!(id, 1 | 5) { mat::LACE } else { mat::CLOTH };
     let lace = |s: &Spot| 0.0035 * (s.round * 32.).cos();
     if top && female {
         let (c, piping) = palette(bra);
@@ -450,7 +460,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
         let x = if bra == 3 { m.x } else if bra == 2 { 0.107 } else { 0.086 };
         w.push(garment(c, 0.0030, move |s| band(s.p.x, x, width).max(-neckline(s) - 0.008).max(s.hole)).snug(0.008).trim());
     }
-    tailor::BRA.item(bra).set(w);
+    if bra != 255 { tailor::BRA.item(bra).set(w); }
     let start = w.len();
     if bottom {
         let (c, piping) = palette(brief);
@@ -485,7 +495,7 @@ fn foundation(b: &Body, top: bool, bottom: bool, styles: [u8; 2], w: &mut Vec<Ga
             band(waist(s), -0.006, 0.0035).min(trim).max(waist(s)).max(leg(s))
         }).snug(0.009).trim());
     }
-    tailor::BRIEF.item(brief).set(&mut w[start..]);
+    if brief != 255 { tailor::BRIEF.item(brief).set(&mut w[start..]); }
 }
 
 /// Transfer only the fine surface details that stretch fabric would follow.
@@ -1475,7 +1485,7 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
     let shin = at.thigh + at.shin;
     let shaft: f32 = match wear.shoes {
         0 => 0.17, 1 => if f { 0.39 } else { 0.36 }, 2 => 0.60, 7 => 0.20,
-        8 => 0.365, 9 => 0.125, 10 => 0.335, 11 => 0.18, 12 => 0.245, 13 => 0.295, _ => 0.,
+        8 => 0.365, 9 => 0.125, 10 => 0.335, 11 => 0.18, 12 => 0.245, 13 => 0.295, 14 => 0.064, 15 => 0.32, 16 => 0.039, 17 => 0.21, _ => 0.,
     };
     let tuck = shin - shaft + 0.042;
     // with a bare waist it sits lower
@@ -1592,9 +1602,9 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
     let first = w.len();
     let c = wear.shoe;
     match wear.shoes {
-        8..=13 => {
+        8..=17 => {
             let cut = wear.shoes;
-            let trim = match cut { 8 | 11 => GOLD, 10 => hex(0x909bab), _ => CREAM };
+            let trim = match cut { 8 | 11 | 15 | 17 => GOLD, 10 => hex(0x909bab), _ => CREAM };
             boots(b, c, shaft, Some(if cut == 13 { CREAM } else { c.lit(1.38) }), w);
             let leg_x = b.foot_x();
             let detail = move |s: &Spot| {
@@ -1606,6 +1616,10 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
                     9 => band((h-0.070).abs(), x*0.68, 0.008).min(band((h-0.070).abs(), -x*0.68, 0.008)).max(front),
                     10 => (x.abs() - 0.043).max(0.093 + x.abs() - h).max(front).min(band(h, 0.066, 0.013)),
                     11 => band(h, 0.066, 0.012).min(band(h + 0.23*s.p.z, 0.128, 0.009)),
+                    14 => band(h, 0.047, 0.004),
+                    15 => band(h + x.abs()*0.64, 0.26, 0.013).min(band(x.abs(),0.046,0.005)),
+                    16 => band(h,0.023,0.004),
+                    17 => band(h+0.026*(s.round*2.).sin(),0.101,0.009).min(band(h,0.146,0.006)),
                     12 => {
                         let row = ((h - 0.062).rem_euclid(0.046) - 0.023).abs();
                         band(row, x.abs()*0.68, 0.006).max(x.abs()-0.034).max(front)

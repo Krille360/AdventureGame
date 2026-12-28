@@ -101,7 +101,7 @@ fn torch(b: &mut Builder, p: Vec3, n: Vec3, c: Rgb) {
 }
 /// The whole stairwell, from the middle of its upper door. Everything is seen from inside.
 pub fn whole(d: usize) -> Builder {
-    let t = &THEMES[d];
+    let t = &THEMES[d % THEMES.len()];
     let mut b = Builder::new();
     let high = |p: Vec3| floor(p.x, p.z) + HIGH;
     let low = |p: Vec3| floor(p.x, p.z);
@@ -197,7 +197,7 @@ pub enum Sort {
 pub const DOOR: (f32, f32) = (1.44, 3.35);
 /// Everything around a door, seen from the outside: `z` goes in through it, and its middle is on the floor.
 pub fn frame(d: usize, sort: Sort) -> Builder {
-    let t = &THEMES[d];
+    let t = &THEMES[d % THEMES.len()];
     let mut b = Builder::new();
     let (half, high) = DOOR;
     // from afar one only sees that it is dark in there. Nearer, the stairs are drawn in place of it
@@ -228,6 +228,8 @@ pub fn frame(d: usize, sort: Sort) -> Builder {
     }
     match sort {
         Sort::Gate => {
+            let arch=frontier::model(include_bytes!("../../assets/vault_gate.mesh"),None);
+            b.append(&arch.verts,&arch.idx);
             // the round field under the arch
             for r in 0..4 {
                 let y = high + 0.52 + (r as f32 + 0.5) * 0.47;

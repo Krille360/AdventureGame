@@ -899,3 +899,54 @@ mod lodging_tests {
         assert!(world.blocked(27.27,25.31,0.35));
     }
 }
+
+impl Play {
+    pub fn field_forge(&self)->Option<Vec3>{
+        let (x,z)=lore::equipment::bench(&self.s,&self.s,&self.s.name,lore::deeds::wall_time())?;
+        let y=match self.s.u("bench.lease"){
+            0=>self.height(x,z),
+            n=>furniture::LOTS.get(n as usize-1)?.ground(),
+        };
+        Some(v3(x,y,z))
+    }
+    pub fn near_forge(&self)->bool{
+        let p=self.men[0].pos;
+        if self.field_forge().is_some_and(|q|(q-p).flat()<4.){return true}
+        self.lot_at(p,0.4).filter(|i|self.rents(*i)).is_some_and(|i|self.room(i).is_some_and(|r|r.items.iter().any(|it|{
+            let (x,z)=furniture::LOTS[i].at(it.x,it.z);
+            it.def().id=="forge" && (p.x-x).hypot(p.z-z)<4.
+        })))
+    }
+    pub fn install_forge(&mut self){
+        if self.s.have("workshop")==0 || !self.men[0].is("smith") || !self.hands_free(){return}
+        if self.field_forge().is_some(){return self.tell("Pack up your current forge first.")}
+        let q=self.ground(self.men[0].front(2.4,0.));
+        let yaw=self.men[0].yaw+PI;
+        let lease=if let Some(i)=self.lot_at(q,0.){
+            let lot=&furniture::LOTS[i];
+            if !self.rents(i)||!lot.has(q.x,q.z,-0.8){return self.tell("Place inside your rented shop.")}
+            let (x,z)=lot.local(q.x,q.z);
+            if let Some(msg)=self.blocked_by(i,furniture::furniture("forge").unwrap(),x,z,yaw-lot.ry,0.,None){return self.tell(msg)}
+            i+1
+        }else{
+            if self.below(q)||q.y<WATER+0.3||self.w.solids.blocked(q.x,q.z,1.6)||in_city(q.x,q.z,30.)||
+                lore::lands::SEATS.iter().any(|c|(q.x-c.x as f32).hypot(q.z-c.z as f32)<c.r as f32+33.){
+                return self.tell("Find open land away from town, or rent a shop.")
+            }
+            0
+        };
+        self.s.why("install");
+        self.give("workshop",-1);
+        for (k,v) in [("bench.x",q.x as f64),("bench.z",q.z as f64),("bench.r",yaw as f64),("bench.lease",lease as f64),("bench.until",if lease==0{lore::deeds::wall_time()+7200.}else{0.})]{self.s.set(k,v);}
+        self.store();
+        self.tell("Forge ready. Use Crafting to pack it up.");
+    }
+    pub fn pack_forge(&mut self){
+        if self.field_forge().is_some_and(|q|(q-self.men[0].pos).flat()<4.){
+            self.s.why("packforge");
+            self.s.forget("bench.");
+            self.give("workshop",1);
+            self.store();
+        }
+    }
+}

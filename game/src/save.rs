@@ -469,7 +469,7 @@ fn look_line(l: &mut Look, k: &str, v: &str) {
             let b = &mut l.build;
             (b.bust_width, b.projection, b.spacing, b.drape) = (part(0), part(1), part(2), part(3));
         }
-        "tailoring" => { l.build.waist = part(0); l.wear.jacket = at(1,0.).clamp(0.,3.) as u8;
+        "tailoring" => { l.build.waist = part(0); l.wear.jacket = at(1,0.).clamp(0.,7.) as u8;
             (l.build.ribcage, l.build.thigh_width, l.build.calf_width, l.build.genital_size) = (part(4), part(5), part(6), part(7));
             if n.len() >= 4 { l.wear.bra = n[2]>0.; l.wear.briefs = n[3]>0.; } }
         "shape" => {

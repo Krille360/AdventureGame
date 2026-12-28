@@ -15,7 +15,7 @@ pub const SOUL: u32 = 420_000;
 pub const RIVAL: u32 = 440_000;
 /// Numbers of monsters: lairs again, those below ground, and whatever was called up while one played.
 pub const BELOW: u32 = 300_000;
-pub const EACH: u32 = 1000;
+pub const EACH: u32 = 128;
 pub const BROOD: u32 = 1 << 31;
 /// An uncarved body holds its lair for fifteen minutes.
 pub const CARVING: f32 = 15. * 60.;
@@ -26,25 +26,17 @@ pub const SULKING: f32 = 1200.0;
 /// What there is on a floor below ground.
 pub struct Below {
     /// Ore by kind, and how many of each.
-    pub nodes: &'static [(&'static str, u32)],
+    pub nodes: Vec<(&'static str, u32)>,
     pub coffers: u32,
-    pub mobs: &'static [&'static str],
+    pub mobs: Vec<&'static str>,
 }
-/// The same as in `assets/depths.bin`: a test in the game sees to that.
-pub static BELOWS: [Below; 12] = [
-    Below { nodes: &[("coal", 6), ("copper", 6)], coffers: 2, mobs: &["slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime", "slime"] },
-    Below { nodes: &[("coal", 3), ("copper", 4), ("iron", 7)], coffers: 2, mobs: &["goblin", "goblin", "spider", "spider", "spider", "spider", "goblin", "spider", "spider", "spider", "spider", "goblinthrower", "goblinthrower", "goblin", "spider", "goblin", "spider", "spider"] },
-    Below { nodes: &[("gem", 2), ("iron", 6), ("silver", 4)], coffers: 2, mobs: &["spider", "crystal", "crystal", "crystal", "spider", "spider", "spider", "crystal", "spider", "spider", "crystal", "spider", "crystal"] },
-    Below { nodes: &[("iron", 7), ("silver", 4)], coffers: 2, mobs: &["skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeletonarcher", "skeletonarcher", "skeletonarcher", "skeleton", "skeleton", "skeleton", "skeleton", "skeletonarcher", "skeletonarcher", "skeleton", "skeleton"] },
-    Below { nodes: &[("gem", 2), ("silver", 9)], coffers: 2, mobs: &["skeletonarcher", "skeletonarcher", "wraith", "skeletonarcher", "skeleton", "skeleton", "wraith", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "skeletonarcher", "skeletonarcher", "skeleton", "skeleton", "skeleton", "skeleton", "skeleton", "wraith", "skeletonarcher"] },
-    Below { nodes: &[("gem", 3), ("mythril", 3), ("silver", 6)], coffers: 2, mobs: &["skeleton", "wraith", "skeleton", "wraith", "skeleton", "skeleton", "skeleton", "wraith", "skeleton", "skeleton", "wraith", "wraith", "wraith", "wraith", "wraith", "wraith", "wraith", "skeleton"] },
-    Below { nodes: &[("gem", 4), ("mythril", 9)], coffers: 2, mobs: &["wraith", "wraith", "skeleton", "demon", "skeleton", "skeleton", "wraith", "demon", "demon", "wraith", "wraith", "wraith", "skeleton", "skeleton", "wraith", "wraith", "skeleton", "skeleton", "skeleton", "wraith"] },
-    Below { nodes: &[("gem", 3), ("mythril", 5), ("silver", 4)], coffers: 2, mobs: &["spider", "crystal", "crystal", "spider", "spider", "spider", "spider", "crystal", "spider", "crystal", "spider", "spider", "spider", "crystal", "crystal", "spider", "crystal"] },
-    Below { nodes: &[("gem", 3), ("mythril", 10)], coffers: 2, mobs: &["minotaur", "skeletonarcher", "skeletonarcher", "skeletonarcher", "minotaur", "minotaur", "skeletonarcher", "minotaur", "skeletonarcher", "skeletonarcher", "skeletonarcher", "minotaur", "minotaur", "minotaur"] },
-    Below { nodes: &[("adamant", 5), ("gem", 4), ("mythril", 6)], coffers: 2, mobs: &["crystal", "demon", "crystal", "crystal", "crystal", "crystal", "demon", "demon", "demon", "demon", "crystal", "crystal"] },
-    Below { nodes: &[("adamant", 9), ("orichalcum", 2)], coffers: 2, mobs: &["demon", "wraith", "demon", "demon", "demon", "wraith", "wraith", "demon", "demon", "wraith", "demon", "demon", "wraith", "demon", "demon", "demon"] },
-    Below { nodes: &[("adamant", 5), ("gem", 5), ("orichalcum", 8)], coffers: 2, mobs: &["demon", "demon", "minotaur", "demon", "demon", "minotaur", "demon", "demon", "demon", "minotaur", "demon", "demon", "minotaur", "demon", "demon", "demon"] },
-];
+pub static BELOWS: std::sync::LazyLock<Vec<Below>> = std::sync::LazyLock::new(|| {
+    DUNGEONS.iter().flat_map(|d| d.floors.iter().enumerate().map(|(i,f)| {
+        let nodes = f.ore.iter().enumerate().map(|(j,&kind)| (kind, 5 + ((i+j*3)%5) as u32)).collect();
+        let mobs = (0..24+i%9).map(|j| f.mobs[(j+i)%f.mobs.len()]).collect();
+        Below { nodes, coffers: 3, mobs }
+    })).collect()
+});
 /// Which dungeon and which floor of it one of all floors is.
 pub fn floor(n: usize) -> Option<(usize, usize)> {
     let mut n = n;
@@ -109,7 +101,7 @@ pub fn prey(key: u32, kind_: u8, tier: u8) -> Option<Prey> {
         BELOW..HERD => {
             let (n, k) = (((key - BELOW) / EACH) as usize, ((key - BELOW) % EACH) as usize);
             let (d, f) = floor(n)?;
-            let mobs = BELOWS[n].mobs;
+            let mobs = &BELOWS[n].mobs;
             let last = k == mobs.len();
             let fl = &DUNGEONS[d].floors[f];
             Prey { floor: last.then_some((d, f)), back: CARVING, ..monster(if last { fl.boss } else { mobs.get(k)? }, if last { 0 } else { fl.k }) }

@@ -6,7 +6,7 @@ use crate::world::data::SEATS;
 use ink::noise;
 
 /// Squares to a side. Each is about forty metres.
-const SIDE: usize = 144;
+const SIDE: usize = 204;
 const CELL: f32 = SIZE as f32 / SIDE as f32;
 /// Points to a side of the paper that lies over what is unknown.
 pub const SHEET: usize = 480;
@@ -21,12 +21,13 @@ impl Chart {
     pub fn read(t: &str) -> Chart {
         let mut known = vec![false; SIDE * SIDE];
         // Old charts had 96 cells at the same metres per cell, centred at (0,0).
-        let old = t.len() == 96 * 96 / 4;
+        let old = match t.len() { 2304 => 96, 5184 => 144, _ => SIDE };
+        let margin = (SIDE-old)/2;
         for (i, c) in t.chars().enumerate() {
             let v = c.to_digit(16).unwrap_or(0);
             for k in 0..4 {
                 let j = i * 4 + k;
-                let index = if old { (j / 96 + 24) * SIDE + j % 96 + 24 } else { j };
+                let index = (j / old + margin) * SIDE + j % old + margin;
                 if let Some(q) = known.get_mut(index) {
                     *q = v >> k & 1 == 1;
                 }
@@ -147,13 +148,15 @@ mod tests {
     use super::*;
     #[test]
     fn old_charts_are_still_centred_on_lightholm() {
-        let mut old = "0".repeat(96 * 96 / 4);
-        let centre = (48 * 96 + 48) / 4;
-        old.replace_range(centre..centre+1, "1");
-        let chart = Chart::read(&old);
-        assert!(chart.knows(1., 1.));
-        assert!(!chart.knows(-1., 1.));
-        assert!(Chart::read(&chart.text()).knows(1., 1.));
+        for side in [96,144] {
+            let mut old = "0".repeat(side * side / 4);
+            let centre = (side/2 * side + side/2) / 4;
+            old.replace_range(centre..centre+1, "1");
+            let chart = Chart::read(&old);
+            assert!(chart.knows(1., 1.));
+            assert!(!chart.knows(-1., 1.));
+            assert!(Chart::read(&chart.text()).knows(1., 1.));
+        }
     }
     #[test]
     fn the_map_is_blank_until_one_walks() {

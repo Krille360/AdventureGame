@@ -135,6 +135,13 @@ fn every_flight_is_walked_down_and_up_without_a_jolt() {
 #[test]
 fn the_plan_and_the_world_agree() {
     let mut p = play();
+    for gate in &wells::GATES[3..] {
+        for step in 1..=12 {
+            let [x,_,z] = gate.world([0.,0.,-(step as f32)]);
+            assert!(!p.w.solids.blocked(x,z,0.65), "blocked approach at {x},{z}");
+            assert!((p.w.solids.height(x,z)-gate.at[1]).abs()<2., "steep approach at {x},{z}");
+        }
+    }
     for (i, w) in wells::all().iter().enumerate() {
         for lower in [false, true] {
             p.stand_on(i, lower, if lower { [wells::OUT[0], wells::OUT[2] + 1.0] } else { [0.0, -1.0] }, 0.0);

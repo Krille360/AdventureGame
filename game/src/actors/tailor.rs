@@ -6,7 +6,7 @@ use ink::*;
 const U: usize = 48;
 const V: usize = 32;
 const SIZE: usize = 4 + 4 * (U + 1) * (V + 1);
-const FILE: &[u8; 126 * SIZE] = include_bytes!("../../../art/wardrobe.mesh");
+const FILE: &[u8; 134 * SIZE] = include_bytes!("../../../art/wardrobe.mesh");
 
 #[derive(Clone, Copy)]
 pub(super) struct Pattern(pub(super) usize);
@@ -36,6 +36,8 @@ impl Stitch {
 }
 impl Pattern {
     pub fn item(self, id: u8) -> Self {
+        if self.0 == 93 && (4..=7).contains(&id) { return Self(126 + id as usize); }
+        if self.0 == 79 && (14..=17).contains(&id) { return Self(112 + id as usize); }
         let count = match self.0 {
             12 => 43,
             55 => 16,
@@ -144,7 +146,9 @@ mod tests {
             12..=54 => w.top = (key - 12) as u8,
             55..=70 => w.bottom = (key - 55) as u8,
             72..=78 => w.legs = (key - 71) as u8,
+            126..=129 => w.shoes = (key - 112) as u8,
             79..=92 => w.shoes = (key - 79) as u8,
+            130..=133 => w.jacket = (key - 126) as u8,
             94..=96 => w.jacket = (key - 93) as u8,
             97..=107 => {
                 w.bra = true;
@@ -168,7 +172,7 @@ mod tests {
         l
     }
     fn slots() -> impl Iterator<Item = usize> {
-        (0..125).filter(|k| !matches!(k, 71 | 84 | 93))
+        (0..125).chain(126..134).filter(|k| !matches!(k, 71 | 84 | 93))
     }
     #[test]
     fn wardrobe_coverage() {

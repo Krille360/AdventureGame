@@ -258,9 +258,9 @@ fn trunk(b: &mut Builder, h: f32, r: f32, c: Rgb, care: usize, seed: f32) {
     let (sides, rings) = ([7, 16, 48][care], [5, 14, 52][care]);
     let sunk = 0.35;
     let at = |a: f32, y: f32| {
-        let low = (-y.max(0.0) * 2.7).exp();
-        let lobes = (0.5 + 0.5 * (a * 5.0 + seed + 0.8 * (a * 2.0 + seed).sin()).cos()).powf(1.6);
-        let mut d = r * lerp(1.0, 0.52, (y / h).clamp(0.0, 1.0)) + r * low * (0.28 + 1.55 * lobes) + r * 0.5 * (-y).max(0.0);
+        let low = (-y.max(0.0) * 1.94).exp();
+        let lobes = (0.5 + 0.5 * (a * 5.0 + seed + 0.58*y + 0.8 * (a * 2.0 + seed).sin()).cos()).powf(1.6);
+        let mut d = r * lerp(1.0, 0.52, (y / h).clamp(0.0, 1.0)) + r * low * (0.22 + 1.21 * lobes) + r * 0.5 * (-y).max(0.0);
         if care > 0 {
             d *= 1.0 + 0.030 * (a * 11.0 + 1.6 * (y * 1.7 + a * 2.0).sin()).sin() * (1.0 - low * 0.5);
         }
@@ -281,10 +281,10 @@ fn trunk(b: &mut Builder, h: f32, r: f32, c: Rgb, care: usize, seed: f32) {
             let e = 0.02;
             let n = (at(a + e, y) - at(a - e, y)).cross(at(a, y + e) - at(a, y - e)).norm() * -1.0;
             let n = if n.dot(v3(a.sin(), 0., a.cos())) < 0.0 { n * -1.0 } else { n };
-            let furrow = if care > 0 { 0.05 * (a * 11.0 + 1.6 * (y * 1.7 + a * 2.0).sin()).sin() } else { 0.0 };
+            let furrow = if care > 0 { 0.11 * (a * 11.0 + 1.6 * (y * 1.7 + a * 2.0).sin()).sin() } else { 0.0 };
             // green on the side the weather comes from
             let moss = if care > 0 { 0.55 * ease(0.9, 0.0, y) * ease(-0.1, 0.8, (a - 0.6).cos()) } else { 0.0 };
-            let col = c.lit(0.96 + furrow - 0.14 * ease(0.35, 0.0, y)).mix(hex(0x66773a), moss * 0.6);
+            let col = c.lit(0.99 + furrow - 0.14 * ease(0.35, 0.0, y)).mix(hex(0x66773a), moss * 0.6);
             b.verts.push(vert(at(a, y), n, col, mat::BARK, b.part));
         }
     }
@@ -595,7 +595,7 @@ pub struct Flora {
 }
 /// Room for something to grow: not on a road, in a town, or in anything that was built.
 fn free(x: f64, z: f64, gap: f64, s: &Solids) -> bool {
-    if road(x, z) <= gap || in_city(x as f32, z as f32, 7.0) || s.founded(x as f32, z as f32, 2.0) {
+    if gate_near(x as f32,z as f32).is_some() || road(x, z) <= gap || in_city(x as f32, z as f32, 7.0) || s.founded(x as f32, z as f32, 2.0) {
         return false;
     }
     !flats(x, z).iter().any(|f| {
@@ -1083,9 +1083,10 @@ impl Flora {
 #[test]
 fn beach_flint_follows_the_sand_at_every_density() {
     let solids = Solids::default();
-    assert!(Flora::lawn(0, 215, 0, &solids).iter().all(Vec::is_empty));
+    let coast = (400..501).find(|&i| shore(i as f64 * PATCH as f64,0.)<=0.).unwrap();
+    assert!(Flora::lawn(0, coast, 0, &solids).iter().all(Vec::is_empty));
     for density in 1..=4 {
-        let [_, _, stones] = Flora::lawn(density, 215, 0, &solids);
+        let stones: Vec<_> = (coast-2..=coast+2).flat_map(|i| Flora::lawn(density,i,0,&solids).into_iter().nth(2).unwrap()).collect();
         assert!(!stones.is_empty());
         for stone in stones {
             assert_eq!(stone.pos.y, soil(stone.pos.x, stone.pos.z));

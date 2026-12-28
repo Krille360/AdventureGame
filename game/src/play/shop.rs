@@ -92,7 +92,7 @@ impl Play {
         self.s.why(format!("rent {}", LOTS[l].id));
         self.s.add("gold", -c);
         let k = Play::lot_key(l);
-        if self.net.is_some() {
+        {
             let name = self.s.name.clone();
             self.s.say(&format!("{k}.owner"), &name);
         }

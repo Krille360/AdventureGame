@@ -240,6 +240,9 @@ fn refine_skin(shape: &mut Shape, b: &Body, covered: bool, step: f32) {
     let (chest, radius) = b.chest();
     let inside: Vec<_> = shape.pos.iter().map(|p| {
         let y = p.y - b.at.hip.y;
+        if p.z < 0. {
+            return !covered && p.x.abs() < 0.025 && (-0.10..0.065).contains(&y);
+        }
         p.z > 0.014 && ((!covered && p.x.abs() < 0.044 && (-0.17..-0.032).contains(&y))
             || (b.b.female && p.x.abs() < 0.026 && (y - chest.y).abs() < radius))
     }).collect();
@@ -361,7 +364,7 @@ pub fn sculpt(b: &Body, skin: &Skin, wear: &[Garment], pieces: &Pieces, hands: u
         let open = b.skin_layer(p + n * probe, 0., covered) / probe;
         let c = shade(skin.colour.mix(skin.warm, warm.min(0.6)), skin.warm, open);
         if p.z < 0.0 {
-            return c;
+            return if covered { c } else { c.lit(1. - b.rear_detail(p).1) };
         }
         let (dist, radius) = b.chest_detail(p.x.abs(), s.y);
         let d = dist / radius;

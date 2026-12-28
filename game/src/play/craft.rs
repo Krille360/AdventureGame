@@ -116,7 +116,7 @@ impl Play {
     /// The skill a station asks for. Whoever has another calling only knows the basics.
     pub fn skill_for(&self, brew: bool) -> i32 {
         let c = if brew { "alchemist" } else { "smith" };
-        if self.men[0].is(c) { self.s.craft(c).0 as i32 } else { -1 }
+        if self.men[0].is(c) { self.s.craft(if brew {c}else{"forging"}).0 as i32 } else { -1 }
     }
     /// 0 is watery, 3 a masterwork.
     fn grade(&mut self, lv: u32, bench: f32) -> usize {
@@ -144,6 +144,7 @@ impl Play {
         Some(id)
     }
     pub fn forge(&mut self, cls: &str, t: usize, slot: char) -> Option<String> {
+        if !self.near_forge() || !self.men[0].is("smith") || t>=COST.len(){return None}
         let need = forge_need(t, slot);
         if !self.stocked(&need) || self.skill_for(false) < forge_level(t) as i32 {
             return None;
@@ -153,6 +154,9 @@ impl Play {
         let id = format!("{slot}.{cls}.{t}");
         self.give(&id, 1);
         self.hone("smith", 2.0 + t as f32 * 1.1);
+        if let Some(level)=self.s.hone("forging",lore::equipment::practice(t,slot),20){
+            self.tell(format!("Forging reached level {level}."));
+        }
         self.snd("anvil", None, 1.0);
         self.earn((20 + t * t * 26) as u32);
         self.s.add("deed.forged", 1.0);
@@ -166,7 +170,15 @@ impl Play {
         self.act(0, "do.smith", &clips::SMITH, Do { face: Some(yaw), walk: 0.0, lock: 1.6, at: vec![(0.4, 0), (0.95, 1), (1.5, 2)], ..Default::default() });
     }
     pub fn change_dress(&mut self, id: &str) {
+        if !id.is_empty(){
+            if id!="armour" && !self.s.on("off.a"){
+                self.strip('a');
+                if !self.s.on("off.a"){return}
+            }
+            self.clear_suit();
+        }
         self.s.say("dress.active",id);
+        self.layers();
         self.men[0].look=self.s.dressed();
     }
     /// Exchange gear in the bag with the equipped item.

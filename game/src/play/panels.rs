@@ -336,7 +336,9 @@ impl Play {
         let [walk, jog, run] = fighter::speeds(c, s.run_speed() * if s.on("boots") { 1.12 } else { 1.0 });
         let mut body = vec![
             l("Defence", part(1.0 - lore::growth::withstand(s))),
-            l(".Armour", part(worn)),
+            l(".Clothing", part(worn)),
+            l("Fire resistance",part(lore::equipment::protection(s)[1])),
+            l("Ice resistance",part(lore::equipment::protection(s)[2])),
             l(".Class", part(trade)),
             l(".Vitality", part(vital)),
             l(".Practice", part(drill)),
@@ -414,7 +416,7 @@ impl Play {
             traits,
             derived: self.figures(),
             crafts: vec![(c.craft.into(), k1.0, k1.1), ("Defence".into(), k2.0, k2.1)],
-            worn: vec![if p.bare[0] { ("Weapon", "None".into(), "In your bag (B)".into()) } else { ("Weapon", c.weapons[w].into(), format!("Tier {}", w + 1)) }, if p.bare[1] { ("Armour", "None".into(), "In your bag (B)".into()) } else { ("Armour", c.armours[a].into(), format!("Tier {}", a + 1)) }, ("Best skill", format!("{}, {}", best.0, best.1), "Practice".into())],
+            worn: vec![if p.bare[0] { ("Weapon", "None".into(), "In your bag (B)".into()) } else { ("Weapon", c.weapons[w].into(), format!("Rank {}", lore::equipment::tier(w))) }, if p.bare[1] { ("Clothing", "Layers".into(), "See bag (B)".into()) } else { ("Clothing", c.armours[a].into(), format!("Rank {}", lore::equipment::tier(a))) }, ("Best skill", format!("{}, {}", best.0, best.1), "Practice".into())],
         };
         let order: [&'static str; 5] = if Save::scholar(c.id) { ["int", "vit", "int", "agi", "sen"] } else if matches!(c.id, "knight" | "smith") { ["vit", "str", "vit", "str", "agi"] } else { ["str", "agi", "vit", "str", "sen"] };
         let opts = if free > 0 { vec![button("Assign for me", move |p| {
@@ -496,7 +498,7 @@ impl Play {
             Moved::Belt(i, id) if id == "waterskin" || self.s.have(&id) > 0 => self.s.put_on_belt(i, &id),
             Moved::Belt(..) => return self.tell("Clothes do not go on a key."),
             Moved::Bag(i) => self.s.take_off_belt(i),
-            Moved::Lowest(id) if id.starts_with("wardrobe.") || id.starts_with("closet.") => return self.don(&id),
+            Moved::Lowest(id) if gear_of(&id).is_some() || id.starts_with("wardrobe.") || id.starts_with("closet.") => return self.don(&id),
             Moved::Lowest(id) => match self.s.free_key() {
                 Some(i) => self.s.put_on_belt(i, &id),
                 None => return self.tell("All nine keys are taken. Drag something off them first."),
@@ -536,19 +538,18 @@ impl Play {
         let on = wardrobe::worn(&s.look);
         let (armed, clad) = (!p.bare[0], !p.bare[1]);
         let mut l = vec![
-            if armed { one("Weapon", format!("{} · tier {}", c.weapons[w], w + 1), Face::Goods(format!("w.{}.{w}", c.id))) } else { one("Weapon", String::new(), Face::Nothing) },
+            if armed { one("Weapon", format!("{} · {}", c.weapons[w], lore::equipment::tier(w)), Face::Goods(format!("w.{}.{w}", c.id))) } else { one("Weapon", String::new(), Face::Nothing) },
             match c.id {
                 // what belongs to the weapon goes where that goes
                 "knight" if armed => Worn { pick: "", ..one("Off hand", "Shield · hold the right button to raise it".into(), Face::Art("guard", GEMS[w].0)) },
                 "hunter" if armed => Worn { pick: "", ..one("Off hand", format!("Hunter’s knife [{}] · {} of 50 arrows in the quiver", self.bindings.label("RMB"), s.arrows()), Face::Art("knife", 0xcfd8dd)) },
                 _ => one("Off hand", String::new(), Face::Nothing),
             },
-            if clad { one("Armour", format!("{} · tier {}", c.armours[a], a + 1), Face::Goods(format!("a.{}.{a}", c.id))) } else { one("Armour", String::new(), Face::Nothing) },
             match GARMENTS.iter().find(|g| g.0 == dress) {
-                Some(g) => one("Outfit", format!("{} · worn over everything else", g.1), Face::Goods(format!("wardrobe.{dress}"))),
-                None if dress == "armour" => one("Outfit", format!("{} · the armour shows", c.armours[a]), Face::Goods(format!("a.{}.{a}", c.id))),
+                Some(g) => one("Outfit", format!("{} · {}",g.1,super::closet::stats(&format!("wardrobe.{dress}"),s.u(&format!("wardrobe.{dress}")))), Face::Goods(format!("wardrobe.{dress}"))),
+                None if clad => one("Outfit", format!("{} · {}", c.armours[a],super::closet::stats(&format!("a.{}.{a}",c.id),0)), Face::Goods(format!("a.{}.{a}", c.id))),
                 None => match on.iter().find(|c| c.place() == "Outfit") {
-                    Some(c) => one("Outfit", c.name(s.look.build.female).into(), Face::Goods(c.key())),
+                    Some(c) => one("Outfit", format!("{} · {}",c.name(s.look.build.female),super::closet::stats(&c.key(),s.u(&c.key()))), Face::Goods(c.key())),
                     None => one("Outfit", String::new(), Face::Nothing),
                 },
             },
@@ -557,7 +558,7 @@ impl Play {
             l.push(match on.iter().find(|c| c.place() == place) {
                 Some(c) => {
                     let name = c.name(s.look.build.female);
-                    Worn { under: !dress.is_empty(), ..one(place, if dress.is_empty() { name.into() } else { format!("{name} · under the outfit") }, Face::Goods(c.key())) }
+                    one(place,format!("{name} · {}",super::closet::stats(&c.key(),s.u(&c.key()))), Face::Goods(c.key()))
                 }
                 None => one(place, String::new(), Face::Nothing),
             });
@@ -575,16 +576,18 @@ impl Play {
         let female = s.look.build.female;
         l.extend(GARMENTS.iter().filter(|g| s.on(&format!("wardrobe.{}", g.0)) && g.0 != dress).map(|g| (format!("wardrobe.{}", g.0), 0)));
         l.extend(self.spare_clothes().into_iter().map(|c| (c.key(), 0)));
-        let c = self.men[0].cls;
         let card = |id: String, title: String, text: String, acts| Card { id, title, note: String::new(), text, acts };
-        let slip = |t: &str, to: &'static str| button(t, move |p| p.don(to));
+
         let mut cards = Vec::new();
         let picked = self.bag_selection.as_str();
         if let Some((id, n)) = l.iter().find(|i| i.0 == picked) {
             let it = item(id);
             let mut c = card(id.clone(), format!("{} × {n}", item_name(id)), item_desc(id), vec![]);
             let q = id.clone();
-            if id == "tent" || id == "campfire" {
+            if id=="workshop"{
+                c.text="Place outdoors for two hours, or inside your rented shop while the lease lasts.".into();
+                c.acts.push(button("Place",|p|{p.close();p.install_forge();}));
+            }else if id == "tent" || id == "campfire" {
                 let tent = id == "tent";
                 c.acts.push(button("Place", move |p| {
                     p.close();
@@ -593,11 +596,6 @@ impl Play {
             } else if id == "waterskin" {
                 c.text = format!("{} / {} sips. Refill at a lake or well.", s.u("skin"), self.skin_max());
                 c.acts.push(button("Drink", |p| { p.close(); p.sip(); }).off(s.u("skin") == 0));
-            } else if id.starts_with("wardrobe.") || id.starts_with("closet.") {
-                (c.title, c.text) = (Cloth::read(id).map_or(item_name(id), |c| c.name(female).into()), "Only changes how you look.".into());
-                c.acts.push(button("Wear", move |p| p.don(&q)));
-            } else if gear_of(id).is_some() {
-                c.acts.push(button("Wear", move |p| p.don(&q)));
             } else if let Some(i) = it {
                 if i.raw {
                     c.text = "Raw. Cook it over a fire first.".into();
@@ -608,25 +606,14 @@ impl Play {
             }
             cards.push(c);
         }
-        // what is picked on the body itself
-        let (w, a) = (s.gear(c.id, 'w'), s.gear(c.id, 'a'));
-        if let Some(q) = self.on_body().into_iter().find(|q| q.on && !q.pick.is_empty()) {
-            let off = button("Take off", move |p| { p.bag_selection.clear(); p.take_off(q.pick); });
-            let id = if let Face::Goods(id) = &q.face { id.clone() } else { String::new() };
-            let name = q.name.split(" · ").next().unwrap_or_default().to_string();
-            let (text, mut acts) = match q.pick {
-                "Weapon" => (format!("Tier {}. Attack power {:.0}.", w + 1, s.power(c.id) * 100.0), vec![]),
-                "Armour" => (format!("Tier {}. {:.0} % less damage taken, +{} HP.", a + 1, DR[a] * 100.0, HP[a]), vec![if dress == "armour" { slip("Wear it under", "wardrobe.") } else { slip("Show it", "wardrobe.armour") }]),
-                _ => ("Only changes how you look.".into(), vec![]),
-            };
-            acts.push(off);
-            cards.push(card(id, name, text, acts));
-        }
         let slot = |id: &str, n: u32, key: String| {
             let name = Cloth::read(id).map_or_else(|| if id.is_empty() { String::new() } else { called(id) }, |c| format!("{} · {}", c.name(female), c.place()));
+            let name=if id.starts_with("closet.")||id.starts_with("wardrobe.")||id.starts_with("a."){
+                format!("{name} · {}",super::closet::stats(id,s.u(id)))
+            }else if let Some(('w',_,t))=gear_of(id){format!("{name} · {} · Level {}",lore::equipment::tier(t),LEVEL[t])}else{name};
             Slot { name, n: if id == "waterskin" { s.u("skin") } else { n }, on: !id.is_empty() && picked == id, id: id.into(), key }
         };
-        let mut body = vec![Block::Soft(format!("{} gold · Drag things between your body, the keys 1 to 9 and the bag. Hold Shift and click to put something on the lowest free key, or to take off what you wear.", money(s.get("gold"))))];
+        let mut body = vec![Block::Soft(format!("{} gold · Drag things between your body, the keys 1 to 9 and the bag. Click a piece to equip it or take it off. Hover for stats.", money(s.get("gold"))))];
         body.push(Block::Goods {
             worn: self.on_body(),
             belt: (0..9).map(|i| slot(s.belt(i), s.amount(s.belt(i)), self.bindings.label(&(i + 1).to_string()))).collect(),
@@ -669,6 +656,12 @@ impl Play {
         }
         if self.camp.tent.is_some_and(|t| (t.0 - me).flat() < 4.0) {
             opts.push(button("Pack up your tent", |p| { p.close(); p.strike_tent(true); }));
+        }
+        if self.near_forge() && self.men[0].is("smith"){
+            opts.push(button("Work the forge",|p|p.go(Page::Forge(0,true))));
+            if self.field_forge().is_some_and(|q|(q-me).flat()<4.){
+                opts.push(button("Pack forge",|p|{p.close();p.pack_forge();}));
+            }
         }
         Sheet::new("Crafting", body, opts).tab(6)
     }

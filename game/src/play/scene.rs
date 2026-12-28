@@ -667,6 +667,9 @@ impl Play {
     }
     /// The fire and the tent, and the line in the water.
     fn camping<'a>(&'a self, s: &mut Scene<'a>) {
+        if let Some(q)=self.field_forge().filter(|q|s.sees(*q,4.)){
+            self.a.home(s,furniture::furniture("forge").unwrap(),0,0,Mat4::trs(q,Quat::axis(Vec3::Y,self.s.f("bench.r")),Vec3::ONE),q,[0.;4]);
+        }
         if let Some((p, _)) = self.camp.fire {
             s.fixed.push(still(&self.a.hearth, Mat4::at(p), p, 1.2));
         }

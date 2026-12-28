@@ -203,3 +203,19 @@ cargo test -p eldoria --lib export_linings -- --ignored
 blender -b -noaudio --factory-startup --python-exit-code 1 -P tools/wardrobe.py -- --build "$ELDORIA_LININGS"
 blender -b -noaudio --factory-startup --python-exit-code 1 -P tools/ears.py -- --build
 ```
+
+## Städer, träd och grottportar
+
+Öppna `Realms.blend` för att granska de exporterade modellerna i meter.
+`leaf_vault` används på alvernas hus, `copper_hall` i Khazrun och
+`tusk_frame` tillsammans med `pavilion` i Cinderhollow. `vault_gate`
+ramar in den översta trappan. `heartwood` och `moon_leaves` delar en
+lokal nollpunkt 18 meter över marken.
+
+Ändra modellerna i `tools/architecture.py` och `tools/sylvanor.py`.
+Följande kommando bygger om både Blender-projektet och spelmesherna.
+Spara manuella Blender-ändringar i en separat kopia innan du kör det.
+
+```sh
+blender -b -noaudio --factory-startup --python-exit-code 1 -P tools/frontier.py -- art/Realms.blend
+```

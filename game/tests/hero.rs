@@ -82,9 +82,10 @@ fn points_in_agility_make_the_sprint_faster_and_nothing_else() {
 #[test]
 fn the_page_says_what_a_blow_really_does() {
     let mut p = play("swordsman");
-    for (k, v) in [("gear.swordsman.a", 4.0), ("stats.vit", 30.0), ("craft.defence", 60.0), ("exp", 900000.0)] {
+    for (k, v) in [("bag.a.swordsman.4", 1.0), ("stats.vit", 30.0), ("craft.defence", 60.0), ("exp", 900000.0)] {
         p.s.set(k, v);
     }
+    assert!(p.wear("a.swordsman.4"));
     let s = p.s.clone();
     p.men[0].measure(Some(&s));
     p.men[0].life = p.men[0].max;
@@ -103,7 +104,8 @@ fn a_hero_can_go_without_a_weapon_and_without_armour() {
     p.men[0].calm = 99.0;
     let life = p.men[0].max;
     p.take_off("Weapon");
-    p.take_off("Armour");
+    assert!(p.wear("a.hunter.0"));
+    p.take_off("Outfit");
     assert_eq!((p.s.have("w.hunter.0"), p.s.have("a.hunter.0"), p.men[0].bare), (1, 1, [true, true]));
     assert!(p.men[0].max <= life);
     let arrows = p.s.arrows();
@@ -148,4 +150,55 @@ fn clothes_go_between_the_body_and_the_bag() {
     // it is still so when the hero has been written down and read again
     let t = Save::parse(&p.s.text());
     assert!(t.look.wear == p.s.look.wear && t.word("closet.first") == p.s.word("closet.first"));
+}
+
+#[test]
+fn armour_replaces_layers_and_resistance_changes_hits() {
+    use eldoria::{lobby::wardrobe::{worn,Cloth},play::kinds::Elem};
+    let mut p=play("smith");
+    let id="closet.jacket.7.234567";
+    let c=Cloth::read(id).unwrap();
+    p.s.set(id,7.);
+    p.s.set("exp",900000.);
+    p.put_on(c);
+    assert!(p.s.on("off.a") && worn(&p.s.look).contains(&c));
+    let measure=|p:&mut Play,elem|{
+        let s=p.s.clone();
+        p.men[0].measure(Some(&s));
+        p.men[0].life=p.men[0].max;
+        p.men[0].immune=0.;
+        let before=p.men[0].life;
+        p.hurt(0,200.,Hit{src:Who::None,elem,..Default::default()});
+        before-p.men[0].life
+    };
+    let physical=measure(&mut p,Elem::None);
+    let fire=measure(&mut p,Elem::Fire);
+    assert!(fire<physical && fire>0.);
+    assert!(p.wear("a.smith.0"));
+    assert!(p.spare_clothes().contains(&c));
+    p.put_on(c);
+    assert_eq!(p.s.have("a.smith.0"),1);
+    p.take_off("Jacket");
+    assert!(!worn(&p.s.look).contains(&c));
+    assert!(measure(&mut p,Elem::Fire)>fire);
+}
+
+#[test]
+fn the_tenant_can_install_work_and_pack_at_the_anvil() {
+    let mut p=play("smith");
+    let lot=&lore::rooms::LOTS[0];
+    p.s.set("gold",100000.);
+    p.place(0,lot.x,lot.z);
+    p.men[0].yaw=0.;
+    assert!(p.rent(0));
+    p.s.set("bag.workshop",1.);
+    p.install_forge();
+    assert!(p.near_forge());
+    go(&mut p,0.2);
+    assert_eq!(p.zone_name,"Your workshop");
+    p.reach_out();
+    assert_eq!(p.offers[0].as_ref().unwrap().text,"Work the forge");
+    p.pack_forge();
+    assert_eq!(p.s.have("workshop"),1);
+    assert!(!p.near_forge());
 }

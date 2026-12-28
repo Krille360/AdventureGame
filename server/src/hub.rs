@@ -593,7 +593,7 @@ impl Hub {
         }
         p.new = true;
         // what did not come out as the game thought is put right
-        let numbers: Vec<(String, f64)> = want.into_iter().filter(|(k, v)| (h.get(k) - if k.starts_with("tent.") { *v } else { v.max(0.0) }).abs() > 0.02).map(|(k, _)| { let v = h.get(&k); (k, v) }).collect();
+        let numbers: Vec<(String, f64)> = want.into_iter().filter(|(k, v)| (h.get(k) - if k.starts_with("tent.") || k.starts_with("bench.") { *v } else { v.max(0.0) }).abs() > 0.02).map(|(k, _)| { let v = h.get(&k); (k, v) }).collect();
         let wrong = !numbers.is_empty();
         if wrong || done.is_err() {
             self.tell(id, &Hear::Truth { numbers, words: vec![] });

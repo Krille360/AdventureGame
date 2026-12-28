@@ -338,6 +338,28 @@ impl Draft {
         let mut model = sculpt(&body, &skin, &d, &pieces, how.hands);
         super::ears::add(&mut model, &body, &look, skin.warm);
         super::finery::sew(&mut model, &body, &look, fine);
+        if look.wear.own == 2 && matches!(look.wear.shoes, 3 | 6 | 9) {
+            // Raise the lining, foot and upper together. The toe stays planted.
+            let lift = if look.wear.shoes == 3 { 0.058 } else { 0.078 };
+            for v in &mut model.verts {
+                let p = &mut v.v.pos;
+                if p.y < 0.32 {
+                    p.y += lift * ease(0.115, -0.024, p.z) * ease(0.32, 0.105, p.y);
+                }
+            }
+            for (sign, bone) in [(1., FOOT_L), (-1., FOOT_R)] {
+                let mut heel = ink::mesh::Builder::new();
+                let base = v3(sign*body.foot_x(), 0., -0.043);
+                let shade = look.wear.shoe.lit(0.52);
+                heel.lathe(base, &[(0.,0.), (0.014,0.), (0.013,0.008), (0.009,lift*0.46),
+                    (0.018,lift*0.84), (0.028,lift+0.006), (0.,lift+0.009)], 12, shade, ink::mesh::mat::WOOD);
+                let start = model.verts.len() as u32;
+                model.idx.extend(heel.idx.into_iter().map(|j| start+j));
+                model.verts.extend(heel.verts.into_iter().map(|v| ink::mesh::SkinVert {
+                    v, bones:[bone as u8;4], weights:[255,0,0,0], uv:[-9.;2]
+                }));
+            }
+        }
         // under a skirt the legs are a finger slimmer than they look, so that no step brings skin through the cloth
         let hip = body.at.hip.y;
         let drapes = dress(&body, &look).drapes;

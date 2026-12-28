@@ -211,17 +211,17 @@ pub const GARMENTS: [(&str, &str, u32, u32, u32); 4] = [
     ("wine", "Wine-red travel suit", 40, 0x813647, 0xd6a457),
 ];
 
-/// What a piece of clothing costs at a draper's. Clothes only change how one looks. They are written `closet.top.24.983957`:
+/// What a piece of clothing costs at a draper's. Before the maker’s markup. They are written `closet.top.24.983957`:
 /// what sort, which one and in which colour, and somebody who owns one has a number under that name.
 pub fn cloth_price(id: &str) -> Option<u32> {
     let mut l = id.strip_prefix("closet.")?.split('.');
     let (kind, n, colour) = (l.next()?, l.next()?, l.next()?);
     let (base, most) = match kind {
         "top" => (35, 42),
-        "jacket" => (60, 3),
+        "jacket" => (60, 7),
         "bottom" => (30, 15),
         "legs" => (12, 7),
-        "shoes" => (28, 13),
+        "shoes" => (28, 17),
         "cape" => (70, 2),
         "scarf" => (18, 2),
         _ => return None,
@@ -236,9 +236,11 @@ pub fn gear_of(id: &str) -> Option<(char, &'static ClassDef, usize)> {
     let slot = p.next()?.chars().next()?;
     let cls = p.next()?;
     let t = p.next()?.parse().ok()?;
+    if !matches!(slot,'w'|'a') || t>=COST.len() || class(cls).id!=cls || id!=format!("{slot}.{cls}.{t}"){return None}
     Some((slot, class(cls), t))
 }
 pub fn item_name(id: &str) -> String {
+    if let Some((_,name))=crate::equipment::TOOLS.iter().find(|t|t.0==id){return (*name).into()}
     if id == "tent" { return "Tent".into(); }
     if id == "campfire" { return "Campfire".into(); }
     if id == "waterskin" { return "Waterskin".into(); }
@@ -252,9 +254,9 @@ pub fn item_desc(id: &str) -> String {
     if id == "tent" { return "Pack up nearby within two hours or lose the tent.".into(); }
     if id == "campfire" { return "Place outdoors for warmth and cooking.".into(); }
     if id == "waterskin" { return "Drink from it on the way. Refill at a lake or well.".into(); }
-    if id.starts_with("wardrobe.") { return "An outfit. Only changes how you look.".into(); }
+    if id.starts_with("wardrobe.") { return "Full outfit.".into(); }
     if let Some((slot, c, t)) = gear_of(id) {
-        return format!("Tier {} {} for a {}.", t + 1, if slot == 'w' { "weapon" } else { "armour" }, c.name);
+        return format!("Rank {} {} for a {}.", crate::equipment::tier(t), if slot == 'w' { "weapon" } else { "armour" }, c.name);
     }
     let Some(i) = item(id) else { return String::new() };
     match grade_of(id) {

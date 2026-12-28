@@ -102,7 +102,7 @@ pub fn stamina(b: &impl Books) -> f32 {
 /// How much less a blow does: thanks to one's trade, the armour one wears, vitality, and practice in taking blows.
 pub fn defence(b: &impl Books) -> [f32; 4] {
     let c = cls(b);
-    [c.armor, if dons(b, 'a') { DR[gear(b, c.id, 'a')] } else { 0.0 }, (stat(b, "vit") * 0.002).min(0.2), craft(b, "defence") as f32 * 0.008]
+    [c.armor, crate::equipment::protection(b)[0], (stat(b, "vit") * 0.002).min(0.2), craft(b, "defence") as f32 * 0.008]
 }
 /// What is left of a blow after all of that.
 pub fn withstand(b: &impl Books) -> f32 {

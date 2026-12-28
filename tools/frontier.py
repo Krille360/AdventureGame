@@ -83,6 +83,8 @@ save('pavilion',0)
 # Other forests, the world tree and the city kit use this same binary format.
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import architecture
+architecture.build(save, face, rod, ring)
 import sylvanor
 sylvanor.build(save, face, rod, ring)
 
@@ -186,4 +188,4 @@ for i in range(8):
 save('flint',56)
 
 if '--' in sys.argv:
-    bpy.ops.wm.save_as_mainfile(filepath=str(Path(sys.argv[-1]).resolve()))
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path(sys.argv[-1]).resolve()), compress=True)

@@ -194,7 +194,7 @@ impl Hair<'_> {
         let mut p = v3(q.x.abs(), q.y, q.z);
         if self.kin == 0 && p.x > 0.045 && p.y.abs() < 0.09 {
             let ear = |v: Vec3| self.b.ear(self.b.skull + v*self.b.big)/self.b.big;
-            let gap = 0.0012 - ear(p);
+            let gap = if self.b.b.race==Race::Human {0.0032} else {0.0012} - ear(p);
             if gap > 0. { p += gradient(&ear, p, 0.0015)*gap.min(0.009); }
         } else if self.kin > 0 {
             let d = p-self.socket;
@@ -237,7 +237,7 @@ impl Hair<'_> {
             let t = i as f32 / n as f32;
             path.push(p);
             let far = ds * (i as f32);
-            let fall = ease(l.keep * 0.4, l.keep, far);
+            let fall = if l.free { ease(0., l.keep * 1.65, far) } else { ease(l.keep * 0.4, l.keep, far) };
             let mut want = l.dir.norm().lerp(v3(0., -1., 0.), fall);
             let g = out(p);
             want += g * (l.curl[0] * ease(0.55, 1.0, t)) + v3(p.z, 0., -p.x).norm() * (l.curl[1] * ease(0.35, 1.0, t));
@@ -248,13 +248,20 @@ impl Hair<'_> {
                 want -= g * want.dot(g).min(0.0);
                 want -= g * want.dot(g).max(0.0) * 0.6;
             }
+            // Sweep whole locks to either side before their edges meet the helix.
+            if self.b.b.race==Race::Human && p.x.abs()>0.042 && p.y.abs()<0.11 {
+                let root=(self.b.ear_root-self.b.skull)/self.b.big;
+                let side=if l.root.z>root.z+0.006 {1.}else{-1.};
+                let near=ease(0.055,0.012,(p.z-root.z).abs())*ease(0.094,0.030,(p.y-root.y).abs());
+                want.z+=side*near*0.88;
+            }
             // hair does not pile up on the shoulders: it slides down in front of them or behind them
             if l.free && p.y < -0.055 {
                 let k = ease(0.075, 0.015, body(p));
                 want.z += if l.root.z > 0.004 { 0.54 } else { -0.48 } * k;
                 want.x -= p.x.signum() * 0.12 * k;
             }
-            d = d.lerp(want.norm(), 0.55).norm();
+            d = d.lerp(want.norm(), if l.free { 1. - (-ds * 58.).exp() } else { 0.55 }).norm();
             p += d * ds;
             if self.horn > 0.0 {
                 for (idx, sign) in [-1.0, 1.0].into_iter().enumerate() {
@@ -534,9 +541,9 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
         }
         Style::Ponytail => chains.points.push(string(v3(0., 0.055, -0.135), v3(0., -0.33, -0.175))),
         Style::Braid => chains.points.push(string(v3(0.084 * b.girth(), -0.078, 0.025), v3(0.070, -0.34, 0.135))),
-        Style::Side => chains.points.push(string(v3(0.088, 0.020, -0.055), v3(0.135, -0.36, -0.030))),
+        Style::Side => chains.points.push(string(v3(0.088, 0.020, -0.055), v3(0.178, -0.36, -0.132))),
         Style::Twin => for s in [-1.0, 1.0] {
-            chains.points.push(string(v3(s * 0.098, 0.060, -0.062), v3(s * 0.175, -0.44, -0.085)));
+            chains.points.push(string(v3(s * 0.098, 0.060, -0.062), v3(s * 0.185, -0.44, -0.146)));
         },
         Style::LowTwin => for s in [-1.0, 1.0] {
             chains.points.push(string(v3(s * 0.084 * b.girth(), -0.078, 0.025), v3(s * 0.082, -0.35, 0.120)));
@@ -770,7 +777,7 @@ pub fn grow(m: &mut Model, b: &Body, style: Style, colour: Rgb, seed: u32, fine:
                 for i in 0..10 {
                     let (s, c) = (i as f32 / 10.0 * TAU).sin_cos();
                     let k = h.seed.range(0.85, 1.1);
-                    h.lock(&Lock { root: tie + v3(q * 0.012, c * 0.010, s * 0.010), dir: v3(q * 1.0, 0.30 + c * 0.3, s * 0.4 - 0.2), keep: 0.070, len: if style == Style::Side { 0.40 } else { 0.50 } * k, width: 0.021, thick: 0.012, lift: [0.0, 0.03], curl: [0.05, 0.1 * s], free: true });
+                    h.lock(&Lock { root: tie + v3(q * 0.012, c * 0.010, s * 0.010), dir: v3(q * 0.84, 0.16 + c * 0.18, s * 0.22 - 0.49), keep: 0.085, len: if style == Style::Side { 0.40 } else { 0.50 } * k, width: 0.021, thick: 0.012, lift: [0.0, 0.03], curl: [0.05, 0.1 * s], free: true });
                 }
                 h.band(tie + v3(q * 0.010, 0., 0.), 0.0155);
             }

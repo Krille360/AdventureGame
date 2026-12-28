@@ -85,9 +85,19 @@ impl Stage {
             ui.put_picture(&name, t);
             return;
         }
-        let made = self.wishes.iter().position(|w| a.cast(&w.look, if w.kind == Shot2::Figure { 2 } else { 1 }).is_some());
-        let Some(w) = made.map(|i| self.wishes.remove(i)) else { return };
-        let Some(cast) = a.cast(&w.look, 1) else { return };
+        // The fitting room and the bag share the designer's dedicated worker.
+        // Queuing the wearer behind the entire market can leave the frame empty.
+        let focus = self.wishes.iter().rposition(|w| matches!(w.name.as_str(),"figure"|"try"));
+        let ready = self.wishes.iter().enumerate().find_map(|(i,w)| {
+            let cast = if Some(i)==focus {
+                a.studio.latest(&w.look).filter(|c| c.asked == w.look && !c.hurried)
+            } else {
+                a.cast(&w.look, if w.kind==Shot2::Figure {2} else {1})
+            };
+            cast.map(|cast|(i,cast))
+        });
+        let Some((i,cast))=ready else{return};
+        let w=self.wishes.remove(i);
         let t = portrait(r, a, cast, &w);
         self.done += 1;
         self.have.insert(w.name.clone(), (w.look, w.tier, w.cls));

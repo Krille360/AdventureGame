@@ -23,6 +23,14 @@ const PAGE: usize = 6;
 const TYPES: List = &[(ALL, "All"), (SET, "Sets"), (TOP, "Tops"), (JACKET, "Jackets"), (BOTTOM, "Bottoms"), (LEG, "Legwear"), (SHOE, "Shoes"), (UNDER, "Underwear"), (CAPE, "Capes"), (SCARF, "Scarves"), (DYE, "Fit & wind")];
 const EMPTY: [u8; 4] = [BASE, BASE, 0, 5];
 
+/// Only for the mannequin after its outfit has been selected. Never saved.
+pub(crate) fn studio_lining(w: &mut Wear) {
+    w.chosen = true;
+    w.bra = true;
+    w.briefs = true;
+    w.lingerie = [u8::MAX; 2];
+}
+
 pub(super) fn base_layer(underwear: bool) -> Wear {
     Wear { chosen: true, own: 2, top: BASE, bottom: BASE, legs: 0, shoes: 5, bra: underwear, briefs: underwear, ..Default::default() }
 }
@@ -114,7 +122,7 @@ fn catalogue(female: bool, kind: u8, filter: u8, profession: &str) -> Vec<Item> 
         }
     }
     if matches!(kind, ALL | JACKET) {
-        for (id,name) in [(1,"Cropped bolero"),(2,"Ranger jacket"),(3,"Open riding coat")] {
+        for (id,name) in [(1,"Cropped bolero"),(2,"Ranger jacket"),(3,"Open riding coat"), (4,"Sunwatch vest"), (5,"Mariner reefer"), (6,"Duelist doublet"), (7,"Frostvale greatcoat")] {
             items.push(Item {kind:JACKET, id, name});
         }
     }
@@ -198,7 +206,7 @@ impl Item {
         let mut sample = Look {
             build: Build { female, ..Default::default() },
             style: if female { hair::Style::Bob } else { hair::Style::Short },
-            wear: base_layer(false),
+            wear: base_layer(true),
             ..Default::default()
         };
         let crop = match (self.kind, self.id) {
@@ -206,7 +214,7 @@ impl Item {
             (CAPE, _) => Shot2::Back,
             (BRA | SCARF, _) => Shot2::Upper,
             (BRIEF, _) => Shot2::Waist,
-            (TOP, 35 | 36) => Shot2::Ensemble,
+            (TOP, 35 | 36) | (JACKET, 3 | 7) => Shot2::Ensemble,
             (TOP | JACKET, _) => Shot2::Upper,
             (SHOE, _) => Shot2::Feet,
             (BOTTOM, 0..=4 | 6..=10 | 13) => Shot2::Waist,
@@ -225,6 +233,9 @@ impl Item {
         }
         let mut worn = fighter::attire(&sample, CLASSES[cls].id, 0);
         worn.wear.slung = 0;
+        if !matches!(self.kind, UNDER | BRA | BRIEF) {
+            studio_lining(&mut worn.wear);
+        }
         stage.want(key, &worn, "", 0, crop);
     }
     fn icon(self) -> &'static str {
@@ -714,7 +725,7 @@ mod tests {
             look.wear.bottom = 11;
             let original = slots(look.wear);
             let jackets = catalogue(female, JACKET, 0, "mage");
-            assert_eq!(jackets.len(),3);
+            assert_eq!(jackets.len(),7);
             for item in jackets {
                 try_on(&mut look,0,item);
                 assert!(item.worn(&look));

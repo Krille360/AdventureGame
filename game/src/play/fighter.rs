@@ -745,7 +745,8 @@ impl Play {
             return Got::Miss;
         }
         self.dismount(id);
-        let hard = lore::growth::withstand(&self.s);
+        let resistance=match o.elem {Elem::Fire=>lore::equipment::protection(&self.s)[1],Elem::Ice=>lore::equipment::protection(&self.s)[2],_=>0.};
+        let hard = lore::growth::withstand(&self.s)*(1.-resistance);
         let f = self.mm(id);
         f.last_foe = o.src;
         let front = from.is_none_or(|q| turn(f.yaw, (q - f.pos).yaw()).abs() < 1.35);
@@ -1216,7 +1217,7 @@ impl Play {
             if f.step_t > 0.3 {
                 f.step_t -= 0.3;
                 let stone = in_city(p.x, p.z, 0.0) && street(p.x, p.z) < 0.3;
-                let floor = if wade { "splash" } else if horse { "hoof" } else if indoors(p.x, p.z).is_some() { "stepWood" } else if stone || stairs || p.x > 2600.0 { "stepStone" } else { "stepGrass" };
+                let floor = if wade { "splash" } else if horse { "hoof" } else if indoors(p.x, p.z).is_some() { "stepWood" } else if stone || stairs || p.x > crate::world::map::DEPTH { "stepStone" } else { "stepGrass" };
                 noise.push((floor, if me { 0.8 } else { 0.35 }));
                 if !wade && speed > 5.0 {
                     self.fx.puff(p + v3(0., 0.05, 0.), &[0xcdbb98], Cloud { n: if horse { 2 } else { 1 }, size: if horse { 0.3 } else { 0.15 }, speed: 0.6, ..Default::default() });
@@ -1227,7 +1228,11 @@ impl Play {
             }
         }
         if splash > 0. {
-            self.sky.surface.disturb(p, splash);
+            let heading = Vec3::heading(self.men[i].yaw);
+            let contact = p - heading * (0.12 * splash);
+            self.sky.surface.disturb(contact, splash);
+            self.fx.puff(v3(contact.x, surface + 0.025, contact.z), &[0xc8ffff, 0x86e5e9, 0xffffff],
+                Cloud { n: (3. + splash*6.) as usize, size: 0.085, speed: splash, rise: 0.32, spread: 0.18, life: 0.32 });
             self.fx.spark(v3(p.x, surface + 0.05, p.z), 0xcfe8ea, (4. + splash * 10.) as usize, 1.6 + 2.4 * splash, 0.05, 0.35, None);
         }
         if let Some(n) = dust {

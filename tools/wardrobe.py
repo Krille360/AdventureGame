@@ -17,7 +17,7 @@ RACKS = [
     ("Uniform", 0, range(12)), ("Top", 12, range(43)),
     ("Bottom", 55, range(16)), ("Leg", 71, range(1,8)),
     ("Boot", 79, [i for i in range(14) if i!=5]),
-    ("Jacket", 93, range(1,4)), ("Bra", 97, range(11)),
+    ("Boot", 112, range(14,18)), ("Jacket", 93, range(1,4)), ("Jacket", 126, range(4,8)), ("Bra", 97, range(11)),
     ("Briefs", 108, range(11)), ("Cape", 119, range(3)),
     ("Scarf", 122, range(3)), ("Hat", 125, range(1)),
 ]
@@ -30,6 +30,7 @@ def line(d, width):
 
 def style(slot, i):
     if slot in ("Bra","Briefs"): return 2 if i!=4 else 3
+    if slot=="Boot" and i>=14: return (0,1,2,4)[i-14]
     if slot=="Boot": return 1 if i in (1,2,7,10,11) else 3
     if slot=="Uniform": return (0,1,4,3,2,0,1,1,3,2,4,4)[i]
     if slot=="Top":
@@ -249,7 +250,7 @@ def geometry(obj, key, out):
 def bake():
     shapes=bytearray()
     stride = 4+4*(U+1)*(V+1)
-    data = bytearray(stride*126)
+    data = bytearray(stride*134)
     for slot,base,ids in RACKS:
         for i in ids:
             obj = bpy.data.objects[f"{slot}.{i:02d}"]

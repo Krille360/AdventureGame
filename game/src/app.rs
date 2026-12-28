@@ -215,7 +215,7 @@ impl App {
         self.see_off(&mut p);
         self.decor = None;
         // the world is built anew for the next one: this one has tents, shops and felled trees in it
-        for k in ["face", "figure", "mug"] {
+        for k in ["face", "figure", "mug", "bag.", "outfit."] {
             self.stage.forget(&mut self.ui, k);
         }
         self.come_back();
@@ -496,7 +496,7 @@ impl App {
             if p.open == Page::None { self.was = Page::None; }
             return;
         }
-        let me = fighter::attire(&p.men[0].look, p.men[0].cls.id, p.men[0].tiers[1]);
+        let me = fighter::attire(&p.men[0].look, p.men[0].cls.id, if p.men[0].bare[1] {0} else {p.men[0].tiers[1]});
         let mut bare = me;
         bare.extra.helm = false;
         self.stage.want("face", &bare, "", 0, Shot2::Bust);
@@ -528,6 +528,16 @@ impl App {
         self.free = false;
         if matches!(p.open, Page::Stats | Page::Bag | Page::Legend(_)) {
             self.stage.want("figure", &me, if p.men[0].bare[0] { "" } else { p.men[0].cls.id }, p.men[0].tiers[0], Shot2::Figure);
+        }
+        if p.open==Page::Bag {
+            for c in p.closet().into_iter().filter(|c|c.place()=="Outfit"){
+                let id=c.key();
+                let key=format!("bag.{id}");
+                if !self.ui.has_picture(&key){
+                    let pixels=crate::actors::fitting::swatch(&id,fighter::uniform(p.men[0].cls.id),hex(c.colour));
+                    self.ui.set_picture(&key,96,96,&pixels);
+                }
+            }
         }
         if p.open == Page::Draper {
             p.fitting(&mut self.stage, &self.ui);

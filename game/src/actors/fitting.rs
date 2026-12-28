@@ -21,10 +21,10 @@ pub(super) struct Piece {
     cut: Vec<Vec3>,
     triangles: Vec<u32>,
 }
-fn library() -> &'static [Vec<Piece>; 126] {
-    static DATA: OnceLock<[Vec<Piece>; 126]> = OnceLock::new();
+fn library() -> &'static [Vec<Piece>; 134] {
+    static DATA: OnceLock<[Vec<Piece>; 134]> = OnceLock::new();
     DATA.get_or_init(|| {
-        let mut pieces: [Vec<Piece>; 126] = std::array::from_fn(|_| vec![]);
+        let mut pieces: [Vec<Piece>; 134] = std::array::from_fn(|_| vec![]);
         let mut bytes = include_bytes!("../../../art/cuts.mesh").as_slice();
         while !bytes.is_empty() {
             let (head, rest) = bytes.split_at(12);
@@ -355,6 +355,152 @@ mod tests {
                 assert!(net[8 * cols..].iter().any(|p| p.len() > 0.003));
                 assert!(net.iter().all(|p| p.len() < 0.1));
             }
+        }
+    }
+}
+
+/// Photograph the actual Blender cut on transparent pixels. No animated body
+/// or face atlas needs to be built when the bag opens.
+pub(crate) fn swatch(key: &str, uniform: super::outfit::Outfit, dye: Rgb) -> Vec<u8> {
+    use super::{outfit::Outfit, tailor::*};
+    let mut fields = key.split('.');
+    let group = fields.next();
+    let part = fields.next().unwrap_or("");
+    let n = fields.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let pattern = match group {
+        Some("wardrobe") => Pattern::suit(match part {
+            "iris" => Outfit::Gown,
+            "fern" => Outfit::Ranger,
+            "tide" => Outfit::Coat,
+            _ => Outfit::Traveller,
+        }),
+        Some("a") => Pattern::suit(uniform),
+        _ => match part {
+            "head" => HAT,
+            "top" => TOP.item(n),
+            "bottom" => BOTTOM.item(n),
+            "legs" => LEGS.item(n),
+            "jacket" => JACKET.item(n),
+            "shoes" => SHOE.item(n),
+            "cape" => CAPE.item(n),
+            "scarf" => SCARF.item(n),
+            _ => Pattern::suit(if n == 1 { Outfit::Regalia } else { uniform }),
+        },
+    };
+    let yaw = match part {
+        "cape" => 2.85,
+        "shoes" => 0.85,
+        _ => 0.26,
+    };
+    let rot = Quat::axis(v3(1., 0., 0.), 0.18) * Quat::axis(Vec3::Y, yaw);
+    let mut triangles = Vec::new();
+    let mut lo = v3(5., 5., 5.);
+    let mut hi = -lo;
+    for piece in &library()[pattern.0] {
+        let lift = if piece.cols == 0 || part == "head" {
+            0.
+        } else if piece.id >= 110 {
+            1.31
+        } else {
+            0.94
+        };
+        let pts: Vec<_> = piece
+            .fit
+            .iter()
+            .zip(&piece.cut)
+            .map(|(p, d)| {
+                let q = rot.rot(*p + *d + Vec3::Y * lift);
+                lo.x = lo.x.min(q.x);
+                lo.y = lo.y.min(q.y);
+                hi.x = hi.x.max(q.x);
+                hi.y = hi.y.max(q.y);
+                q
+            })
+            .collect();
+        let colour = if piece.trim {
+            dye.mix(hex(0xffdf9c), 0.72)
+        } else if piece.cols == 0 && piece.id % 3 == 2 {
+            dye.lit(0.74)
+        } else {
+            dye
+        };
+        let mut face =
+            |a: usize, b: usize, c: usize| triangles.push(([pts[a], pts[b], pts[c]], colour));
+        for f in piece.triangles.chunks_exact(3) {
+            face(f[0] as usize, f[1] as usize, f[2] as usize);
+        }
+        if piece.cols > 0 {
+            let w = piece.cols;
+            for r in 1..piece.rows() {
+                for col in 0..w - usize::from(!piece.closed) {
+                    let a = (r - 1) * w + col;
+                    let b = (r - 1) * w + (col + 1) % w;
+                    face(a, b, a + w);
+                    face(b, b + w, a + w);
+                }
+            }
+        }
+    }
+    const N: usize = 96;
+    let centre = (lo + hi) * 0.5;
+    let scale = 88. / (hi.x - lo.x).max(hi.y - lo.y).max(0.001);
+    let mut rgba = vec![0; 4 * N * N];
+    let mut depth = vec![f32::NEG_INFINITY; N * N];
+    for (tri, c) in triangles {
+        let [a, b, d] = tri.map(|q| (q - centre) * scale + v3(48., 48., 0.));
+        let normal = (b - a).cross(d - a);
+        if normal.z.abs() < 0.001 {
+            continue;
+        }
+        let n = normal.norm() * normal.z.signum();
+        let light = n.dot(v3(-0.45, 0.65, 0.60)).max(0.);
+        let rgb = c
+            .lit(0.62 + 0.66 * light)
+            .mix(hex(0xd0eaff), 0.25 * (1. - n.z).powi(3));
+        let range = |a: f32, b: f32, c: f32| {
+            a.min(b).min(c) as usize..(a.max(b).max(c).ceil() as usize).min(N)
+        };
+        for y in range(a.y, b.y, d.y) {
+            for x in range(a.x, b.x, d.x) {
+                let p = v3(x as f32 + 0.5, y as f32 + 0.5, 0.) - a;
+                let u = p.cross(d - a).z / normal.z;
+                let v = (b - a).cross(p).z / normal.z;
+                if u < 0. || v < 0. || u + v > 1. {
+                    continue;
+                }
+                let z = a.z + u * (b.z - a.z) + v * (d.z - a.z);
+                let i = y * N + x;
+                if z > depth[i] {
+                    depth[i] = z;
+                    rgba[4 * i..4 * i + 4].copy_from_slice(&[rgb.0, rgb.1, rgb.2, 255]);
+                }
+            }
+        }
+    }
+    rgba
+}
+
+#[test]
+fn product_shots_cover_every_cut() {
+    use super::outfit::Outfit;
+    for (part, ids) in [
+        ("jacket", 1..8),
+        ("top", 0..43),
+        ("bottom", 0..16),
+        ("legs", 1..8),
+        ("shoes", 0..18),
+        ("cape", 0..3),
+        ("scarf", 0..3),
+        ("head", 0..2),
+    ] {
+        for id in ids {
+            if part == "shoes" && id == 5 {
+                continue;
+            }
+            let key = format!("closet.{part}.{id}.ffaa66");
+            let px = swatch(&key, Outfit::Knight, hex(0xffaa66));
+            let coverage = px.chunks_exact(4).filter(|p| p[3] != 0).count();
+            assert!(coverage > 20 && coverage < 96 * 96, "{key} {coverage}");
         }
     }
 }

@@ -48,6 +48,7 @@ fn post(solids: &mut Solids, p: Vec3, r: f32, h: f32) {
 
 fn camp(solids: &mut Solids, signs: &mut Signs, lamps: &mut Vec<Lamp>) -> Builder {
     let mut b = Builder::new();
+    let ribs = model(include_bytes!("../../assets/tusk_frame.mesh"), None);
     for (name, x, z, yaw, s, dye) in CAMP {
         let base = v3(x, soil(x, z), z);
         let q = Quat::axis(Vec3::Y, yaw);
@@ -55,6 +56,7 @@ fn camp(solids: &mut Solids, signs: &mut Signs, lamps: &mut Vec<Lamp>) -> Builde
         let tent = model(include_bytes!("../../assets/pavilion.mesh"), Some(hex(dye)));
         b.push(Mat4::trs(base, q, Vec3::ONE * s));
         b.append(&tent.verts, &tent.idx);
+        b.append(&ribs.verts, &ribs.idx);
         // Trace the fourteen canvas panels. Leave both front bays clear.
         for i in 1..15 {
             let a = Vec3::heading(i as f32 * TAU / 16.) * 3.;
@@ -275,44 +277,61 @@ pub(crate) fn vaults(grid: &str, floor: usize) -> Vec<Still> {
     use crate::play::depths::{FLOOR, SIDE, TILE, Z0};
     let rows: Vec<_> = grid.split('/').map(str::as_bytes).collect();
     let mut cells = Cells::new();
-    let theme = (0..lore::tables::DUNGEONS.len())
-        .rev()
-        .find(|&d| floor >= lore::prey::number(d, 0))
-        .unwrap_or(0);
+    let theme = (0..lore::tables::DUNGEONS.len()).rev().find(|&d| floor >= lore::prey::number(d, 0)).unwrap_or(0);
     let light = hex(lore::tables::DUNGEONS[theme].light);
-    let stone = hex([0x815e46, 0x697482, 0x504451][theme]);
+    let stone = hex([0x815e46, 0x697482, 0x504451, 0x54644a, 0x754533, 0x48677f][theme]);
     for i in 1..SIDE - 1 {
         for j in 1..SIDE - 1 {
-            if rows[i][j] == b'0' || (i + j) % 3 != 0 {
+            if rows[i][j] == b'0' {
                 continue;
             }
-            let east =
-                rows[i - 1][j] != b'0' && rows[i + 1][j] != b'0' && rows[i][j - 1] == b'0' && rows[i][j + 1] == b'0';
-            let north =
-                rows[i][j - 1] != b'0' && rows[i][j + 1] != b'0' && rows[i - 1][j] == b'0' && rows[i + 1][j] == b'0';
+            let p = v3(PIT + (i as f32 + 0.5) * TILE, FLOOR, Z0 + (j as f32 + 0.5) * TILE);
+            let b = cell(&mut cells, p, false);
+            let high = if j <= 8 { 10.5 } else { 5.4 };
+            let shade = stone.lit(0.77 + ((i * 23 + j * 7 + floor) % 9) as f32 * 0.025);
+            b.next().cube(p - Vec3::Y * 0.14, v3(TILE, 0.28, TILE), shade, mat::STONE);
+            b.next().cube(p + Vec3::Y * (high + 0.15), v3(TILE, 0.3, TILE), stone.lit(0.5), mat::STONE);
+            if (i + j + floor) % 7 == 0 {
+                b.next().bar(p + Vec3::Y * high, p + Vec3::Y * 3.98, 0.035, 0.045, 6, stone, mat::METAL);
+                b.next().ball(p + Vec3::Y * 3.94, v3(0.17, 0.3, 0.17), light, mat::GLOW, 5);
+            }
+            for (a, c, dx, dz) in [(i + 1, j, 1., 0.), (i - 1, j, -1., 0.), (i, j + 1, 0., 1.), (i, j - 1, 0., -1.)] {
+                if rows[a][c] != b'0' || a == 19 && matches!(c, 1 | 37) {
+                    continue;
+                }
+                let axis = v3(dx, 0., dz);
+                let wall = p + axis * 2.15;
+                let width = if dx == 0. { v3(4., 0., 0.3) } else { v3(0.3, 0., 4.) };
+                b.next().cube(wall + Vec3::Y * high * 0.5, width + Vec3::Y * high, shade, mat::STONE);
+                for y in [0.28, high - 0.42] {
+                    b.next().cube(wall - axis * 0.09 + Vec3::Y * y, width + Vec3::Y * 0.32, stone.lit(1.34), mat::STONE);
+                }
+                if j <= 8 {
+                    b.next().bar(wall - axis * 0.32, wall - axis * 0.32 + Vec3::Y * high, 0.51, 0.35, 8, stone, mat::STONE);
+                    b.next().ball(wall - axis * 0.8 + Vec3::Y * 3.2, v3(0.19, 0.54, 0.19), light, mat::GLOW, 4);
+                }
+            }
+            if (i + j) % 3 != 0 {
+                continue;
+            }
+            let east = rows[i - 1][j] != b'0' && rows[i + 1][j] != b'0' && rows[i][j - 1] == b'0' && rows[i][j + 1] == b'0';
+            let north = rows[i][j - 1] != b'0' && rows[i][j + 1] != b'0' && rows[i - 1][j] == b'0' && rows[i + 1][j] == b'0';
             if !east && !north {
                 continue;
             }
             let p = v3(PIT + (i as f32 + 0.5) * TILE, FLOOR, Z0 + (j as f32 + 0.5) * TILE);
             let b = cell(&mut cells, p, false);
-            b.push(Mat4::trs(
-                p,
-                Quat::axis(Vec3::Y, if east { PI * 0.5 } else { 0. }),
-                Vec3::ONE,
-            ));
+            b.push(Mat4::trs(p, Quat::axis(Vec3::Y, if east { PI * 0.5 } else { 0. }), Vec3::ONE));
             for side in [-1., 1.] {
                 let x = side * 1.89;
                 b.next().cube(v3(x, 1.31, 0.), v3(0.27, 2.62, 0.42), stone, mat::STONE);
                 for y in [0.2, 2.48] {
-                    b.next()
-                        .cube(v3(x, y, 0.), v3(0.42, 0.22, 0.59), stone.lit(1.3), mat::STONE);
+                    b.next().cube(v3(x, y, 0.), v3(0.42, 0.22, 0.59), stone.lit(1.3), mat::STONE);
                 }
                 b.next().cube(v3(x, 1.48, 0.), v3(0.31, 0.085, 0.46), light, mat::GLOW);
-                b.next()
-                    .bar(v3(x, 2.6, 0.), v3(0., 3.84, 0.), 0.22, 0.16, 8, stone, mat::STONE);
+                b.next().bar(v3(x, 2.6, 0.), v3(0., 3.84, 0.), 0.22, 0.16, 8, stone, mat::STONE);
             }
-            b.next()
-                .ball(v3(0., 3.76, 0.), v3(0.2, 0.33, 0.21), light, mat::GLOW, 4);
+            b.next().ball(v3(0., 3.76, 0.), v3(0.2, 0.33, 0.21), light, mat::GLOW, 4);
             b.pop();
         }
     }

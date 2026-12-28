@@ -41,6 +41,7 @@ pub static WYRMS: [Wyrm; 8] = [
     Wyrm { kind: "mire", name: "Brack, the Mudmaw", elem: Elem::None, mud: true, rank: "S", max: 28000., fury: 0.85, scale: 0.74, fx: [0xf0ffd0, 0xc6f05a, 0x8fa83a, 0x4f5a2a] },
     Wyrm { kind: "storm", name: "Zephyrine, the Stormhorn", elem: Elem::None, mud: false, rank: "SS", max: 68000., fury: 1.45, scale: 0.94, fx: [0xffffff, 0xb8d4ff, 0x8f9ce0, 0x454f86] },
 ];
+#[derive(Clone, Copy)]
 pub struct Floor {
     pub boss: &'static str,
     pub k: i32,
@@ -49,6 +50,7 @@ pub struct Floor {
     pub mobs: &'static [&'static str],
 }
 pub struct Dungeon {
+    pub rank: &'static str,
     pub id: &'static str,
     pub name: &'static str,
     pub lv: u32,
@@ -57,15 +59,68 @@ pub struct Dungeon {
     pub fog: u32,
     pub floors: &'static [Floor],
 }
-macro_rules! f {
-    ($b:expr, $k:expr, $g:expr, $o:expr, $m:expr) => {
-        Floor { boss: $b, k: $k, gold: $g, ore: &$o, mobs: &$m }
+/// Each decade introduces a new population, ore and guardian.
+const fn descent(bands: [Floor; 5], final_boss: &'static str) -> [Floor; 50] {
+    let mut floors = [bands[0]; 50];
+    let mut i = 0;
+    while i < 50 {
+        let mut f = bands[i / 10];
+        f.gold += f.gold * (i as u32 % 10) / 10;
+        if i % 10 >= 5 && f.k < 4 { f.k += 1; }
+        floors[i] = f;
+        i += 1;
+    }
+    floors[49].boss = final_boss;
+    floors
+}
+macro_rules! band {
+    ($boss:literal, $tier:literal, $gold:literal, [$($ore:literal),+], $($mob:literal),+) => {
+        Floor { boss: $boss, k: $tier, gold: $gold, ore: &[$($ore),+], mobs: &[$($mob),+] }
     };
 }
-pub static DUNGEONS: [Dungeon; 3] = [
-    Dungeon { id: "hollow", name: "The Hollow Cellars", lv: 2, line: "Somebody dug these. Nobody remembers who, or what for.", light: 0xffb25e, fog: 0x2a1f1a, floors: &[f!("slimeking", 0, 120, ["coal", "copper"], ["slime"]), f!("broodqueen", 0, 420, ["copper", "iron", "coal"], ["spider", "goblin"]), f!("crystaltitan", 0, 1600, ["iron", "silver", "gem"], ["crystal", "spider"])] },
-    Dungeon { id: "crypt", name: "The Sleepless Crypt", lv: 12, line: "The dead here were buried properly. They have complaints anyway.", light: 0x9fc8ff, fog: 0x161b2a, floors: &[f!("bonelord", 0, 2200, ["iron", "silver"], ["skeleton"]), f!("cantor", 1, 5200, ["silver", "gem"], ["skeleton", "wraith"]), f!("weeper", 1, 11000, ["silver", "mythril", "gem"], ["wraith", "skeleton"]), f!("lich", 2, 32000, ["mythril", "gem"], ["wraith", "skeleton", "demon"])] },
-    Dungeon { id: "abyss", name: "The Sunken Labyrinth", lv: 24, line: "It was built to keep something in. Then somebody lost the key, and the map, and the architect.", light: 0xff8a4a, fog: 0x1a0f18, floors: &[f!("gorehorn", 2, 14000, ["mythril", "silver", "gem"], ["crystal", "spider"]), f!("asterion", 2, 30000, ["mythril", "gem"], ["minotaur"]), f!("obsidian", 3, 60000, ["mythril", "adamant", "gem"], ["crystal", "demon"]), f!("malgrath", 3, 110000, ["adamant", "orichalcum"], ["demon", "wraith"]), f!("heart", 4, 260000, ["orichalcum", "adamant", "gem"], ["demon", "minotaur"])] },
+pub static DUNGEONS: [Dungeon; 6] = [
+    Dungeon { id: "hollow", name: "The Hollow Cellars", rank: "E", lv: 2, line: "Lanterns burn in the abandoned cisterns.", light: 0xffb25e, fog: 0x2a1f1a, floors: &descent([
+        band!("slimeking", 0, 120, ["copper","coal"], "slime"),
+        band!("slimeking", 0, 198, ["copper","coal"], "dewslime", "spider"),
+        band!("broodqueen", 1, 326, ["iron","coal"], "goblin", "goblinthrower"),
+        band!("chief", 1, 539, ["iron","coal"], "dewslime", "amberfang"),
+        band!("broodqueen", 2, 889, ["iron","silver"], "amberfang", "spider", "golem"),
+    ], "crystaltitan") },
+    Dungeon { id: "crypt", name: "The Sleepless Crypt", rank: "C", lv: 12, line: "The dead here were buried properly. They have complaints anyway.", light: 0x9fc8ff, fog: 0x161b2a, floors: &descent([
+        band!("bonelord", 1, 2200, ["iron","silver"], "skeleton"),
+        band!("cantor", 1, 3630, ["iron","silver"], "gravehound", "skeletonarcher"),
+        band!("bonelord", 2, 5989, ["silver","gem"], "paleguard", "skeleton"),
+        band!("weeper", 2, 9882, ["silver","gem"], "wraith", "gravehound"),
+        band!("cantor", 3, 16306, ["mythril","gem"], "paleguard", "wraith", "skeletonarcher"),
+    ], "lich") },
+    Dungeon { id: "abyss", name: "The Sunken Labyrinth", rank: "S", lv: 30, line: "It was built to keep something in.", light: 0xff8a4a, fog: 0x1a0f18, floors: &descent([
+        band!("gorehorn", 2, 14000, ["adamant","mythril"], "riftbull", "crystal"),
+        band!("asterion", 3, 23100, ["adamant","mythril"], "cinderwisp", "demon"),
+        band!("obsidian", 3, 38114, ["orichalcum","adamant"], "minotaur", "riftbull"),
+        band!("malgrath", 4, 62889, ["orichalcum","adamant"], "demon", "cinderwisp"),
+        band!("asterion", 4, 103768, ["orichalcum","adamant"], "riftbull", "demon", "minotaur"),
+    ], "heart") },
+    Dungeon { id: "warren", name: "Briar Warren", rank: "D", lv: 7, line: "Follow the paw prints past the roots.", light: 0xa6ef82, fog: 0x162920, floors: &descent([
+        band!("slimeking", 0, 380, ["iron","coal"], "thornhare"),
+        band!("broodqueen", 1, 627, ["iron","coal"], "thornhare", "wolf"),
+        band!("chief", 1, 1034, ["iron","silver"], "briarboar", "spider"),
+        band!("broodqueen", 2, 1707, ["iron","silver"], "briarboar", "thornhare"),
+        band!("chief", 2, 2816, ["silver","gem"], "wolf", "goblinthrower", "briarboar"),
+    ], "banditking") },
+    Dungeon { id: "forge", name: "The Brass Furnace", rank: "B", lv: 18, line: "The anvils ring without a smith.", light: 0xffbf59, fog: 0x30201e, floors: &descent([
+        band!("chief", 1, 4800, ["silver","gem"], "slagling"),
+        band!("general", 2, 7920, ["silver","gem"], "golem", "slagling"),
+        band!("crystaltitan", 2, 13067, ["mythril","gem"], "brassguard", "orc"),
+        band!("general", 3, 21562, ["mythril","gem"], "brassguard", "orcspear"),
+        band!("crystaltitan", 3, 35577, ["adamant","mythril"], "crystal", "brassguard", "slagling"),
+    ], "obsidian") },
+    Dungeon { id: "rime", name: "Rimeglass Keep", rank: "A", lv: 24, line: "Frozen bells toll beneath the glacier.", light: 0x72edea, fog: 0x102438, floors: &descent([
+        band!("weeper", 2, 8700, ["mythril","gem"], "frostfang"),
+        band!("crystaltitan", 2, 14355, ["mythril","gem"], "hoarfrost", "frostfang"),
+        band!("lich", 3, 23685, ["adamant","mythril"], "crystal", "wraith"),
+        band!("gorehorn", 3, 39081, ["adamant","mythril"], "hoarfrost", "minotaur"),
+        band!("weeper", 4, 64484, ["orichalcum","adamant"], "frostfang", "hoarfrost", "wraith"),
+    ], "asterion") },
 ];
 pub struct Champion {
     pub name: &'static str,

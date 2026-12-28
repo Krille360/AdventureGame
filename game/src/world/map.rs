@@ -6,8 +6,9 @@ use lore::wells::{self, Frame, GATES};
 use ink::{noise, v3, Vec3};
 use std::sync::OnceLock;
 
-pub const RADIUS: f64 = 1820.0;
-pub const SIZE: f64 = 5655.0;
+// Roads keep their old resolution and bounds. Outside them lies wilderness.
+const ROAD_SIZE: f64 = 5655.0;
+pub const SIZE: f64 = 8011.25;
 pub const WATER: f32 = -2.5;
 
 pub fn hall_at(x: f32, z: f32) -> Option<&'static Hall> {
@@ -20,14 +21,61 @@ fn smooth(t: f64) -> f64 {
 }
 /// Distance in from the coast. Below zero is sea.
 pub fn shore(x: f64, z: f64) -> f64 {
-    (RADIUS - 14.0 - x.hypot(z)).max(1180.0 - (x + 1540.).hypot(z - 1540.)) - 104.0 * noise(x * 0.0034 + 70.0, z * 0.0034 + 11.0) - 26.0 * noise(x * 0.021, z * 0.021 + 5.0)
+    let coast = |u: f64, v: f64| {
+        3935. - u.abs() - 365. * noise(u * 0.0016 + 13., v * 0.0021) - 95. * noise(u * 0.007, v * 0.008) - 25. * noise(u * 0.022, v * 0.023)
+    };
+    let a = coast(x, z);
+    let b = coast(z, -x);
+    a.min(b) - 280. * (1. - (a - b).abs() / 1120.).max(0.).powi(2)
+}
+
+// Two drainage basins. Tributaries meet the main channel at their mouths.
+fn wilderness(x: f64, z: f64, h: f64) -> f64 {
+    let edge = x.abs().max(z.abs());
+    let relief = noise(x * 0.0017 + 12., z * 0.0015);
+    let ridge = 1. - (noise(x * 0.004, z * 0.003 + x * 0.001) * 2. - 1.).abs();
+    let mut land = h + smooth((edge - 1600.) / 760.) * smooth((relief - 0.27) / 0.42) * (8. + ridge * ridge * 46.);
+    let east = |v: f64| 2490. + 260. * (v * 0.002).sin() + 89. * (v * 0.006).sin() + 21. * (v * 0.017).sin()
+        + 165. * (noise(42.,v*0.003)-noise(42.,0.));
+    let north = |u: f64| -2380. + 228. * (u * 0.0026).sin() + 54. * (u * 0.012).cos()
+        + 182. * (noise(u*0.0028,33.)-noise(0.,33.));
+    let mut bank = ((x - east(z)).abs() - 33. - 22. * relief).min((z - north(x)).abs() - 24. - 15. * relief);
+    if x > east(850.) {
+        bank = bank.min((z - 850. - 118. * ((x - east(850.)) * 0.006).sin()).abs() - 12.);
+    }
+    if z < north(-950.) {
+        bank = bank.min((x + 950. - 74. * ((z - north(-950.)) * 0.009).sin()).abs() - 10.);
+    }
+    for (a, b, r, k) in [
+        (east(1400.), 1400., 351., 0.71),
+        (east(-620.), -620., 192., 1.22),
+        (-1740., north(-1740.), 295., 1.48),
+        (-3120., 850., 205., 0.72),
+        (620., 2910., 380., 1.36),
+    ] {
+        let d = (x - a).hypot((z - b) * k);
+        if d < 2. * r + 96. {
+            // Different scales cut long inlets and small coves into each basin.
+            let inlet = noise(x*0.004,z*0.004) - 0.5;
+            let cove = noise(x*0.011+31.,z*0.011) - 0.5;
+            bank = bank.min(d - r * (1. + inlet*0.95 + cove*0.32));
+        }
+    }
+    bank += 15. * (noise(x * 0.018, z * 0.018) - 0.5);
+    if bank < 96. {
+        let bed = WATER as f64 + (bank * 0.087).clamp(-5.4, 3.);
+        land = bed + (land - bed) * smooth(bank / 96.);
+    }
+    land
 }
 fn rolling(x: f64, z: f64) -> f64 {
     let h = 2.6 + (x * 0.043).sin() * 2.7 + (z * 0.05).cos() * 2.9 + (x * 0.13 - z * 0.086).sin() * 1.1 + ((x + z) * 0.017 + 1.0).sin() * 3.2;
     h + (noise(x * 0.011 + 5.0, z * 0.011) - 0.42) * 13.0
 }
 pub fn realm_at(x: f64, z: f64) -> Realm {
-    if (x + 1540.).hypot(z - 1540.) < 1120. + 90. * noise(x * 0.006, z * 0.006) {
+    let pass = 170.*(noise(x*0.0025,z*0.0025)-0.5);
+    if (x + 1540.).hypot(z - 1540.) < 1120. + 90. * noise(x * 0.006, z * 0.006)
+        || (x < -1490.+pass && z > 1240.+pass) {
         return Realm::Dwarf;
     }
     if x < 600.0 {
@@ -56,6 +104,13 @@ pub enum Biome {
     Coast,
 }
 pub fn biome(x: f64, z: f64) -> Biome {
+    let climate = noise(x*0.002,z*0.002)*400.;
+    if x.abs().max(z.abs()) > 1850.+climate {
+        if z < -1650.-climate || z-x > 4000.+climate { return Biome::Snow; }
+        if shore(x,z)<75. { return Biome::Coast; }
+        let front = 260. + 490. * (noise(x*0.0017+9.,z*0.002)-0.5) + 145. * (noise(x*0.008,z*0.008)-0.5);
+        if x > 1310. + climate { return if z < front { Biome::Elven } else { Biome::Savanna }; }
+    }
     match realm_at(x, z) {
         Realm::Dwarf => return if z > 1900. || x < -1810. { Biome::Snow } else { Biome::Autumn },
         Realm::Elf => return Biome::Elven,
@@ -82,7 +137,7 @@ pub fn biome(x: f64, z: f64) -> Biome {
 }
 
 const CELL: f64 = 2.5;
-const GN: usize = (SIZE / CELL) as usize + 1;
+const GN: usize = (ROAD_SIZE / CELL) as usize + 1;
 const FAR: f64 = 72.0;
 /// Ground made level: middle, radius and height. `kind` tells what stands there.
 #[derive(Clone, Copy)]
@@ -111,7 +166,7 @@ struct Terrain {
     road: Vec<f32>,
     cells: Vec<Cell>,
 }
-const CN: i32 = 92;
+const CN: i32 = 132;
 fn cell(x: f64, z: f64) -> usize {
     let i = ((x / 64.0).floor() as i32 + CN / 2).clamp(0, CN - 1);
     let j = ((z / 64.0).floor() as i32 + CN / 2).clamp(0, CN - 1);
@@ -124,12 +179,12 @@ fn terrain() -> &'static Terrain {
         for &[a, b, c, e] in &ROADS {
             let (u, v) = (c - a, e - b);
             let l = if u * u + v * v == 0.0 { 1.0 } else { u * u + v * v };
-            let at = |q: f64| (q + SIZE / 2.0) / CELL;
+            let at = |q: f64| (q + ROAD_SIZE / 2.0) / CELL;
             let lo = |q: f64| at(q - FAR).floor().max(0.0) as usize;
             let hi = |q: f64| (at(q + FAR).ceil() as usize).min(GN - 1);
             for j in lo(b.min(e))..=hi(b.max(e)) {
                 for i in lo(a.min(c))..=hi(a.max(c)) {
-                    let (x, z) = (i as f64 * CELL - SIZE / 2.0 - a, j as f64 * CELL - SIZE / 2.0 - b);
+                    let (x, z) = (i as f64 * CELL - ROAD_SIZE / 2.0 - a, j as f64 * CELL - ROAD_SIZE / 2.0 - b);
                     let t = ((x * u + z * v) / l).clamp(0.0, 1.0);
                     let d = ((x - u * t).powi(2) + (z - v * t).powi(2)) as f32;
                     let k = &mut road[j * GN + i];
@@ -174,7 +229,7 @@ pub fn flats(x: f64, z: f64) -> &'static [Flat] {
 }
 /// Distance to the nearest road, at most 72 metres.
 pub fn road(x: f64, z: f64) -> f64 {
-    let g = |q: f64| ((q + SIZE / 2.0) / CELL).clamp(0.0, GN as f64 - 1.001);
+    let g = |q: f64| ((q + ROAD_SIZE / 2.0) / CELL).clamp(0.0, GN as f64 - 1.001);
     let (u, v) = (g(x), g(z));
     let (i, j) = (u as usize, v as usize);
     let (a, b) = (u - i as f64, v - j as f64);
@@ -308,6 +363,13 @@ pub fn soil64(x: f64, z: f64) -> f64 {
 fn forecourt(x: f64, z: f64, h: f64) -> f64 {
     let Some(g) = GATES.iter().find(|g| (x - g.at[0] as f64).abs() < 14.0 && (z - g.at[2] as f64).abs() < 14.0) else { return h };
     let [u, _, w] = g.local([x as f32, 0.0, z as f32]).map(|v| v as f64);
+    // The new portals stand against a bank of rock. Feather it into the
+    // hillside behind the threshold without raising the approach.
+    let mut h = h;
+    if GATES[3..].contains(g) {
+        let bank = smooth(w/3.) * smooth((14.-w)/6.) * smooth((11.-u.abs())/6.);
+        h += bank * (g.at[1] as f64 + 4.8 - h).max(0.);
+    }
     let aside = (u.abs() - 3.6).max(0.0);
     // behind the door the hill begins at once
     let k = 1.0 - smooth(if w > 0.0 { aside.hypot((w - 0.8).max(0.0)) / 2.2 } else { aside.hypot((-w - 6.2).max(0.0)) / 5.0 });
@@ -360,9 +422,11 @@ pub(crate) fn bare(x: f64, z: f64) -> f64 {
     let mut h = rolling(x, z);
     // Folded granite ridges fall away to the old valley floors along roads,
     // settlement pads, waystones and the extension's coastline.
-    let radius=(x+1540.).hypot(z-1540.);
-    if radius<1110. {
-        let valley=smooth((road(x,z)-9.)/46.)*smooth(shore(x,z)/100.)*smooth((1110.-radius)/100.);
+    let spur = smooth((-x + z - 3200.)/1200.);
+    let radius = (x + 1540. + 870.*spur).hypot(z - 1540. - 690.*spur);
+    let ridge_end = 1110. + 200.*(noise(x*0.003,z*0.003)-0.5);
+    if radius<ridge_end {
+        let valley=smooth((road(x,z)-9.)/46.)*smooth(shore(x,z)/100.)*smooth((ridge_end-radius)/230.);
         if valley>0. {
             let ridge=1.-(noise(x*0.006+z*0.003,z*0.009)*2.-1.).abs();
             let crag=1.-(noise(x*0.023,z*0.028)*2.-1.).abs();
@@ -403,6 +467,13 @@ pub(crate) fn bare(x: f64, z: f64) -> f64 {
     let e = if x.abs() < 1000.0 && z.abs() < 1000.0 { 99.0 } else { shore(x, z) };
     if e > 0.0 && h < -2.4 {
         h = -2.4 - (1.0 - ((h + 2.4) * 0.8).exp()) * 0.9;
+    }
+    if x.abs().max(z.abs()) > 1600. {
+        let mut weight = smooth((road(x,z)-10.)/36.);
+        for f in &c.flats {
+            weight *= smooth(((x-f.x).hypot(z-f.z)-f.r)/16.);
+        }
+        h += (wilderness(x,z,h)-h)*weight;
     }
     h += (ch - h) * city;
     if e > 24.0 {
@@ -863,9 +934,9 @@ impl Solids {
 /// The camp of the outcasts, hidden in the wild.
 pub const HOLLOW: (f32, f32, f32) = (-430.0, 110.0, 17.0);
 /// East of here lies nothing but rooms: castles from within, and the dungeons.
-pub const DEPTH: f32 = 2600.0;
+pub const DEPTH: f32 = lore::wells::DEPTH;
 /// Where the floors of the dungeons are laid out, one at a time.
-pub const PIT: f32 = DEPTH + 260.0;
+pub const PIT: f32 = lore::wells::PIT;
 /// Distance to safe ground, and the way out of it.
 pub fn sanctuary(x: f32, z: f32) -> (f32, Vec3) {
     let d = haven(x, z);
@@ -961,6 +1032,18 @@ pub fn zone(x: f32, z: f32) -> &'static str {
 mod tests {
     use super::*;
     #[test]
+    fn outer_land_and_river_beds() {
+        for x in [-2800.,2800.] {
+            for z in [-2800.,2800.] {
+                assert!(shore(x,z)>0.);
+                assert_eq!(road(x,z), FAR);
+            }
+        }
+        assert!(soil64(2490.,0.) < WATER as f64 - 1.);
+        assert!(soil64(620.,2910.) < WATER as f64 - 3.);
+        assert!(soil64(0.,-2326.) < WATER as f64 - 1.);
+    }
+    #[test]
     fn kharad_has_more_land_than_elowyn() {
         let (mut kharad, mut elowyn) = (0, 0);
         for x in -70..70 {
@@ -985,7 +1068,7 @@ mod tests {
             // The south-western extension and its new approach road change these samples.
             let extension = (n[0] + 1540.).hypot(n[1] - 1540.) < 1310.;
             let approach = n[0] < -480. && n[1] > 910. && n[1] < 1660. && n[0] > -1560.;
-            if extension || approach || (n[0]+878.).hypot(n[1]-624.)<80. {
+            if n[0].hypot(n[1]) > 1550. || extension || approach || (n[0]+878.).hypot(n[1]-624.)<80. {
                 assert!(soil64(n[0], n[1]).is_finite());
                 assert!(road(n[0], n[1]) <= n[3] + 0.02);
                 continue;
@@ -1032,7 +1115,8 @@ mod tests {
     #[test]
     fn wading_reaches_water_but_stops_before_deep_sea() {
         let s = Solids::default();
-        let mut p = v3(1716., 0., 0.);
+        let mut p = v3(3400., 0., 0.);
+        while shore(p.x as f64,0.) > 6. { p.x += 1.; }
         assert!(s.walk(&mut p, 35., 0., 0.35));
         let h = s.height(p.x, p.z);
         assert!(h < WATER && h >= WATER - 1.01, "coast {p:?}, height {h}");

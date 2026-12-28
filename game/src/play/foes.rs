@@ -228,6 +228,18 @@ fn at_hit(c: &Clip) -> f32 {
 /// Model, colour, size and stance of those who are not people.
 fn puppet(kind: &str, r: &mut Rng) -> Option<(&'static str, usize, f32)> {
     Some(match kind {
+        "dewslime" => ("slime", 0, 1.18),
+        "amberfang" => ("wolf", 0, 1.25),
+        "gravehound" => ("wolf", 0, 1.38),
+        "paleguard" => ("skeletonhelm", 0, 1.25),
+        "riftbull" => ("minotaur", 0, 1.24),
+        "cinderwisp" => ("wraith", 1, 1.52),
+        "thornhare" => ("hare", 0, 2.45),
+        "briarboar" => ("boar", 0, 1.25),
+        "slagling" => ("slime", 0, 1.67),
+        "brassguard" => ("golemrune", 0, 1.28),
+        "frostfang" => ("wolf", 0, 1.56),
+        "hoarfrost" => ("golemcrystal", 0, 1.36),
         "slime" => ("slime", r.below(3), 0.88),
         "slimeking" => ("slime", 3, 3.4),
         "wolf" => ("wolf", 0, 1.0),
@@ -1585,7 +1597,7 @@ impl Play {
                     let act = Act { speed: if atk.is_some() { 0.0 } else { speed }, crouch: if atk.is_some() && q < 0.5 { if leap { 1.0 } else { 0.35 } } else { 0.0 }, bite: if let Some(a) = &atk { if q > 0.3 && a.t < a.hit + 0.06 { 1.0 } else { 0.0 } } else if fight { 0.18 } else { 0.0 }, up: up as u8 as f32, hurt: stun as u8 as f32, howl: howl as u8 as f32, dead, ..Default::default() };
                     match k.id {
                         "spider" | "broodqueen" => p.spider(dt, pos, yaw, act),
-                        "wraith" | "weeper" => p.wraith(dt, pos, yaw, act),
+                        "wraith" | "weeper" | "cinderwisp" => p.wraith(dt, pos, yaw, act),
                         _ => p.beast(dt, time, pos, yaw, act),
                     }
                 }
@@ -1672,7 +1684,7 @@ impl Play {
                 self.foes[i].gone = true;
             }
         }
-        if p.x > 2600.0 {
+        if p.x > crate::world::map::DEPTH {
             return;
         }
         let mut near: Vec<(f32, usize)> = Vec::new();

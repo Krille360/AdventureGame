@@ -508,15 +508,20 @@ impl Play {
         let (title, line) = if weapon { self.names("weapons", "Ironheart Arms", "“A sword is a promise. This one is mostly a promise to come back and buy a better one.”") } else { self.names("armour", "Plate & Thread", "“Darling, you are dressed for a funeral. Let us make sure it is not yours.”") };
         let names = if weapon { c.weapons } else { c.armours };
         let lv = self.s.level();
-        let l = names.iter().enumerate().map(|(i, n)| {
-            let (own, old) = (i == mine, i < mine);
+        let city=self.town();
+        let day=self.s.u("day");
+        let skill=lore::tables::LADDER[lore::equipment::skill(city,weapon)];
+        let line=format!("{line}   ·   Maker {skill} · new stock daily");
+        let l = names.iter().enumerate().filter(|(i,_)|lore::equipment::stocks(city,day,slot,*i)).map(|(i, n)| {
+            let (own, old) = (i == mine && lore::growth::dons(&self.s,slot), i <= mine);
             let low = LEVEL[i] > lv;
             let short = SCALES[i] > 0 && self.s.have("scale") < SCALES[i];
             let power = if Save::scholar(c.id) { FOCUS[i] } else { STEEL[i] };
-            let stat = if weapon { format!("{} % damage", (power * 100.0).round()) } else { format!("{} % less damage taken, +{} HP", (DR[i] * 100.0).round(), HP[i]) };
+            let stat = if weapon { format!("{} % damage", (power * 100.0).round()) } else { format!("{} · +{} HP",super::closet::stats(&format!("a.{}.{i}",c.id),0),HP[i]) };
             let right = if own { "Equipped".into() } else if old { "Outgrown".into() } else if low { format!("Level {}", LEVEL[i]) } else { format!("{} gold{}", money(COST[i] as f64), if SCALES[i] > 0 { format!(", {} Dragon Scales", SCALES[i]) } else { String::new() }) };
             let name = *n;
-            row(*n, stat, right, move |p| {
+            row(format!("{} · {}",lore::equipment::tier(i),n), stat, right, move |p| {
+                if p.s.u("day")!=day || p.town()!=city{return p.tell("The stock has changed.")}
                 if !p.buys(&format!("gear.{}.{slot}", c.id), COST[i]) {
                     return;
                 }
@@ -552,7 +557,7 @@ impl Play {
         } else {
             opts.push(button("Clothes & umbrellas", |p| p.go(Page::Draper)));
         }
-        if c.id == "smith" {
+        if c.id == "smith" && self.near_forge() {
             opts.push(button("Use the forge", move |p| p.go(Page::Forge(CLASSES.iter().position(|q| q.id == c.id).unwrap_or(0), weapon))));
         }
         Sheet::new(title, vec![Block::P(line), self.wallet(), Block::List(l)], opts).wide()
@@ -565,16 +570,17 @@ impl Play {
         let slot = if weapon { 'w' } else { 'a' };
         let c = &CLASSES[cls];
         let mut body = vec![
+            Block::Craft("Forging".into(),k as u32,self.s.craft("forging").1),
             Block::P(format!("Skill {k} of 20 at the forge. Dig ore in the dungeons, bring coal, logs and hides, and make anything the shops sell. Sell it on, or wear it if it is made for your class.")),
             Block::Tabs(CLASSES.iter().enumerate().map(|(i, c)| button(c.name, move |p| p.turn_to(Page::Forge(i, weapon))).on(i == cls)).collect()),
-            Block::Tabs(vec![button("Weapons", move |p| p.turn_to(Page::Forge(cls, true))).on(weapon), button("Armour", move |p| p.turn_to(Page::Forge(cls, false))).on(!weapon)]),
+            Block::Tabs(vec![button("Weapons", move |p| p.turn_to(Page::Forge(cls, true))).on(weapon), button("Clothing", move |p| p.turn_to(Page::Forge(cls, false))).on(!weapon)]),
         ];
-        let cards = (1..COST.len()).map(|t| {
+        let cards = (0..COST.len()).map(|t| {
             let id = format!("{slot}.{}.{t}", c.id);
             let need = forge_need(t, slot);
             let lv = forge_level(t);
             let low = k < lv as i32;
-            Card { title: item_name(&id), note: String::new(), text: if low { format!("Needs forging skill {lv}") } else { format!("Worth about {} gold.\n{}", money(worth(&id) as f64), need_text(self, &need)) }, acts: vec![button("Forge", move |p| {
+            Card { title: format!("{} · {}",lore::equipment::tier(t),item_name(&id)), note: String::new(), text: if low { format!("Needs forging skill {lv}") } else { format!("Worth about {} gold.\n{}", money(worth(&id) as f64), need_text(self, &need)) }, acts: vec![button("Forge", move |p| {
                 p.close();
                 p.work_forge(c.id, t, slot);
             }).off(low || !self.stocked(&need))], id }
@@ -695,6 +701,13 @@ impl Play {
             make("tent", format!("Tent{}", n("tent")), "Shelter from the cold, and somewhere to sleep.", need_text(self, &[("hide", 3), ("stick", 5)]), self.stocked(&[("hide", 3), ("stick", 5)])),
             make("waterskin", format!("Waterskin · {} of 4", self.s.u("skins")), "Three sips each. Fill it at a well or a lake.", need_text(self, &[("hide", 2)]), self.s.have("hide") >= 2 && self.s.u("skins") < 4),
         ];
+        if self.men[0].is("smith"){
+            for (id,name) in lore::equipment::TOOLS{
+                let need=lore::deeds::recipe(id,"smith",0).unwrap();
+                let help=if id=="workshop"{"Place in your rented shop or outdoors for two hours."}else{"Part of a field forge."};
+                l.push(make(id,format!("{name}{}",n(id)),help,need_text(self,&need),self.stocked(&need)));
+            }
+        }
         if self.men[0].is("hunter") {
             let left = self.s.arrows();
             l.push(Card { id: "arrows".into(), title: format!("10 arrows · {left} of 50"), note: String::new(), text: format!("Straight into the quiver.\n{}", need_text(self, &[("stick", 2), ("iron", 1)])), acts: vec![button("Make", |p| {

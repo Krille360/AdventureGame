@@ -408,6 +408,10 @@ impl Play {
         };
         p.setup_inn();
         p.first_steps();
+        // Move legacy invisible armour into the bag once.
+        if !p.s.on("off.a") && p.s.word("dress.active")!="armour" {p.strip('a');}
+        if !p.s.word("dress.active").is_empty(){p.clear_suit();}
+        p.layers();
         p
     }
     /// Puts everyone in their place before the first picture.
@@ -639,7 +643,15 @@ impl Play {
         let land = self.land;
         self.fame(land, if boss { 4.0 } else { 0.12 });
         if let Some(k) = kind {
-            self.s.add(&format!("total.{k}"), 1.0);
+            let n=self.s.add(&format!("total.{k}"), 1.0);
+            if let Some((id,v))=lore::equipment::prize(k,n as u32,self.men[0].cls.id){
+                if let Some(c)=crate::lobby::wardrobe::Cloth::read(&id){
+                    if v>self.s.u(&id){
+                        self.s.set(&id,v as f64);
+                        self.loot(format!("{} · {}",c.name(self.s.look.build.female),lore::tables::LADDER[v as usize-1]),1,&id);
+                    }
+                }else{self.give(&id,1);}
+            }
             if k == "slime" {
                 self.s.add("kills", 1.0);
             }
@@ -914,7 +926,12 @@ impl Play {
             // on the way there or back one is told nothing yet
             _ if self.on_stairs(p) => self.zone_name,
             Some(d) => d.def().name,
-            None => zone(p.x, p.z),
+            None => match self.lot_at(p,0.).filter(|i|self.taken(*i)) {
+                Some(i) if !self.rents(i) => "Rented shop",
+                Some(i) if self.s.u("bench.lease")==i as u32+1 => "Your workshop",
+                Some(_) => "Your shop",
+                None => zone(p.x,p.z),
+            },
         };
         if land != self.land {
             self.land = land;

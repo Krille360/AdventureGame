@@ -86,10 +86,10 @@ def build(save, face, rod, ring):
         height, radius = (14.3,.51) if tropical else (5.62,.32)
         bark = 0x695048 if tropical else 0x78533b
         def centre(t):
-            return Y*height*t+ring(6*t,radius*t*1.35)+X*radius*sin(t*8)*min(t*4,1)
+            return Y*height*t+ring(6*t,radius*t*1.04)+X*radius*.64*sin(t*6)*min(t*4,1)
         sweep([(centre(t),radius*w) for t,w in
-               [(-.08,1.31),(0,1.2),(.12,1),(.29,.82),(.47,.72),(.67,.58),(.82,.43),(1,.11)]],
-              (6,13,22)[lod],bark,flute=.11)
+               [(-.08,1.56),(0,1.45),(.055,1.15),(.12,.98),(.29,.86),(.47,.72),(.67,.58),(.82,.43),(1,.11)]],
+              (6,13,22)[lod],bark,flute=.078)
         if lod:
             for i in range(8):
                 a=i*2.4
@@ -161,7 +161,7 @@ def build(save, face, rod, ring):
     # Branches cradle a separate balcony at y=7. Keep its central well clear.
     sweep([(Y*h+ring(h*.53,.23),r) for h,r in
            [(-.55,1.31),(0,1.17),(1.6,.84),(3.4,.74),(5,.65),(6.75,1.13)]],
-          14,0x765040,flute=.11)
+          14,0x765040,flute=.078)
     for i in range(6):
         a=i*tau/6
         d=ring(a,1)
@@ -282,15 +282,21 @@ def build(save, face, rod, ring):
     clusters.append((centre(36),6.32))
     for i,(p,r) in enumerate(clusters):
         tone=[0x398f83,0x65c6a1,0x77c8ab,0x56b49d,0x89d7aa][i%5]
-        foliage(p,r,.74,i+32,2,tone,17)
+        foliage(p,r*.95,.54,i+32,2,tone,23)
+        # Layered shelves and smaller illuminated tips soften the silhouette.
+        for j in range(7):
+            a=i*2.39+j*tau/7
+            bud=p+ring(a,r*.78)+Y*(r*.21*sin(3*a))
+            foliage(bud,r*(.39+.08*cos(a)),.63,720+i*7+j,1,
+                    tint(tone,1.05+.19*sin(3*a)),12)
         for j in range(4):
             a=i*3+j*1.57
             start=p+ring(a,r*.79)
             sweep([(start+ring(a+k*.38,.44)-Y*(k*.55),.072-.004*k) for k in range(10)],4,0x32755b)
-            for k in range(10):
+            for k in range(5+(i+j)%6):
                 q=start+ring(a+k*.38,.44)-Y*(k*.55)
                 blade(q,q+ring(a+k*2.4,.79)-Y*1.18,.35,tint(tone,1.23-k*.032),.06)
-                if k==9 and (i+j)%3==0:
+                if k==4+(i+j)%6 and (i+j)%3==0:
                     rod(q,q-Y*.74,.157,.012,0xffd692,GLOW,5)
     save('moon_leaves',125,18)
 

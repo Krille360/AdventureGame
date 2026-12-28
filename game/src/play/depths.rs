@@ -4,13 +4,12 @@
 pub use lore::tables::{Dungeon, Floor, DUNGEONS};
 use super::kinds::*;
 use super::*;
-use crate::world::built::{stairwell::{self, Sort}, Parts, Still};
+use crate::world::built::{stairwell::{self, Sort}, Still};
 use lore::wells;
-use ink::bin::Bin;
 
 pub const FLOOR: f32 = 4.0;
 pub const TILE: f32 = 4.0;
-pub const SIDE: usize = 27;
+pub const SIDE: usize = 39;
 pub const Z0: f32 = -(SIDE as f32) * TILE / 2.0;
 fn hard(kind: &str) -> u32 {
     match kind {
@@ -144,49 +143,118 @@ impl Raw {
         }
     }
 }
-/// Reads one floor. The others are passed over. Can be done away from the thread that draws.
+/// A connected network of galleries, with a sanctuary at either end.
+/// Only the seed and the shared loot table are required on the server.
 pub(super) fn read(n: usize) -> Raw {
-    let mut b = Bin::new(include_bytes!("../../assets/depths.bin"));
-
-    let floats = |b: &mut Bin, w: usize| -> Vec<Vec<f32>> { (0..b.i32()).map(|_| (0..w).map(|_| b.f32()).collect()).collect() };
-    let mut i = 0;
-    loop {
-        let parts = Parts::read(&mut b);
-        let mut blocks = floats(&mut b, 6);
-        let mut lamps = floats(&mut b, 3);
-        let nodes = (0..b.i32()).map(|_| (b.text(), std::array::from_fn(|_| b.f32()))).collect();
-        let chests = floats(&mut b, 4);
-        let mobs = (0..b.i32()).map(|_| (b.text(), b.f32(), b.f32())).collect();
-        let mut at: [Vec3; 4] = std::array::from_fn(|_| v3(b.f32(), b.f32(), b.f32()));
-        let hall = std::array::from_fn(|_| b.f32());
-        let grid = b.text();
-        if i == n {
-            // what stood for stairs before there were any
-            let ends = ends(n);
-            let doors = ends.map(|e| { let p = e.door().0; v3(p[0], p[1], p[2]) });
-            blocks.retain(|b| (v3(b[0], 0., b[1]) - doors[0]).flat() > 2.4 || b[4] > 6.0);
-            // torches where the frame of the door is now
-            let beside = |p: Vec3| (p.x - doors[0].x).abs() < 2.7 && (p.z - doors[0].z).abs() < 1.0;
-            lamps.retain(|l| !beside(v3(l[0], l[1], l[2])));
-            let still = if ink::gl::is_blind() { Vec::new() } else {
-                let step = |s: Vec3| (s.x - 3.0).abs() < 0.01 && (s.z - 0.56).abs() < 0.01;
-                let mut l = parts.made(|p, s| {
-                    let near = doors.iter().any(|d| (p - *d).flat() < 5.0);
-                    near && step(s) || beside(p) && s.x.max(s.y).max(s.z) < 0.9 && p.y > FLOOR + 1.0 || (p - doors[1]).flat() < 0.4 && (s - v3(3.6, 4.0, 0.2)).len() < 0.01
-                });
-                l.extend(crate::world::built::frontier::vaults(&grid, n));
-                let d = lore::prey::floor(n).map_or(0, |f| f.0);
-                l.extend(ends.iter().zip([Sort::Start, Sort::Hall]).map(|(e, k)| stairwell::door(d, k, e)));
-                l
-            };
-            // where they are now: right in front of the doors
-            at[0] = doors[0] - v3(0., 0., 0.6);
-            at[1] = doors[0] - v3(0., 0., 3.0);
-            at[2] = doors[1] + v3(0., 0., 0.8);
-            return Raw { still, blocks, lamps, nodes, chests, mobs, at, hall, grid, warmed: 0 };
+    let (d, _) = lore::prey::floor(n).unwrap();
+    let stock = &lore::prey::BELOWS[n];
+    let mut rng = Rng::new(179 + n as u32);
+    let mut tiles = [[false; SIDE]; SIDE];
+    let mut carve = |x: usize, z: usize, w: usize, h: usize| {
+        for row in &mut tiles[x - w..=x + w] {
+            row[z - h..=z + h].fill(true);
         }
-        i += 1;
+    };
+    carve(19, 5, 4, 3);
+    carve(19, 34, 3, 2);
+    // Link every chamber to a neighbour already reached from the previous row.
+    let mut last = [19; 4];
+    for row in 0..4 {
+        let z = 12 + row * 5;
+        let mut prev = 0;
+        for col in 0..4 {
+            let x = 5 + col * 8 + rng.below(4);
+            carve(x, z, 1 + rng.below(3), 1 + rng.below(2));
+            if row == 0 || (col > 0 && rng.below(3) != 0) {
+                let a = if col == 0 { 19 } else { prev };
+                for i in x.min(a)..=x.max(a) {
+                    carve(i, z, 0, 0);
+                }
+                if col == 0 {
+                    for j in 8..=z {
+                        carve(19, j, 0, 0);
+                    }
+                }
+            } else {
+                for j in z - 5..=z {
+                    carve(last[col], j, 0, 0);
+                }
+                for i in x.min(last[col])..=x.max(last[col]) {
+                    carve(i, z, 0, 0);
+                }
+            }
+            last[col] = x;
+            prev = x;
+        }
     }
+    let entry = last[1 + rng.below(2)];
+    for j in 27..=30 {
+        carve(entry, j, 0, 0);
+    }
+    for i in entry.min(19)..=entry.max(19) {
+        carve(i, 30, 0, 0);
+    }
+    carve(19, 31, 0, 1);
+    let grid = tiles.iter().map(|r| r.iter().map(|&b| if b { '1' } else { '0' }).collect::<String>()).collect::<Vec<_>>().join("/");
+    let mut blocks = vec![];
+    let mut lamps = vec![];
+    let mut sites = vec![];
+    for i in 1..SIDE - 1 {
+        for j in 1..SIDE - 1 {
+            let (x, z) = (PIT + (i as f32 + 0.5) * TILE, Z0 + (j as f32 + 0.5) * TILE);
+            let neighbours = [tiles[i - 1][j], tiles[i + 1][j], tiles[i][j - 1], tiles[i][j + 1]];
+            if !tiles[i][j] {
+                if neighbours.contains(&true) && !(i == 19 && matches!(j, 1 | 37)) {
+                    blocks.push(vec![x, z, 2., 2., 11., 0.]);
+                }
+            } else {
+                if (10..=29).contains(&j) && neighbours.iter().filter(|&&b| b).count() >= 3 {
+                    sites.push((x, z));
+                }
+                if (i + j + n) % 7 == 0 {
+                    lamps.push(vec![x, FLOOR + 3.7, z]);
+                }
+            }
+        }
+    }
+    for i in 1..sites.len() {
+        sites.swap(i, rng.below(i + 1));
+    }
+    let mut next = || sites.pop().expect("enough room for all inhabitants");
+    let mobs = stock
+        .mobs
+        .iter()
+        .map(|&id| {
+            let (x, z) = next();
+            (id.into(), x, z)
+        })
+        .collect();
+    let mut nodes = vec![];
+    for &(ore, count) in &stock.nodes {
+        for _ in 0..count {
+            let (x, z) = next();
+            nodes.push((ore.into(), [x, FLOOR, z, rng.f() * TAU, rng.range(0.82, 1.18)]));
+        }
+    }
+    let chests = (0..stock.coffers)
+        .map(|_| {
+            let (x, z) = next();
+            vec![x, FLOOR, z, 0.]
+        })
+        .collect();
+    let ends = ends(n);
+    let [up, down] = ends.map(|e| {
+        let [x, y, z] = e.door().0;
+        v3(x, y, z)
+    });
+    let at = [up - v3(0., 0., 1.) * 0.6, up - v3(0., 0., 1.) * 3., down + v3(0., 0., 1.) * 0.8, down];
+    let hall = [down.x - 18., down.x + 18., down.z, down.z + 28.];
+    let mut still = vec![];
+    if !ink::gl::is_blind() {
+        still = crate::world::built::frontier::vaults(&grid, n);
+        still.extend(ends.iter().zip([Sort::Start, Sort::Hall]).map(|(e, k)| stairwell::door(d, k, e)));
+    }
+    Raw { still, blocks, lamps, nodes, chests, mobs, at, hall, grid, warmed: 0 }
 }
 /// The two stairs of a floor: up to where one came from, and the ones behind the guardian.
 pub(super) fn ends(n: usize) -> [wells::End; 2] {
@@ -428,7 +496,7 @@ impl Play {
         if !on && !l.told {
             l.told = true;
             let (def, f) = (l.def(), l.f);
-            self.shout(def.name, if f > 0 { format!("Floor {}", f + 1) } else { format!("“{}”", def.line) });
+            self.shout(def.name, if f > 0 { format!("Floor {}", f + 1) } else { format!("Rank {} · “{}”", def.rank, def.line) });
         }
         let Some(l) = &mut self.deep else { return };
         if l.boss == 0 || l.met || !l.in_hall(p) {
@@ -472,6 +540,16 @@ mod told {
     fn the_list_of_floors_is_right() {
         for (n, l) in lore::prey::BELOWS.iter().enumerate() {
             let r = read(n);
+            let mut cells: Vec<Vec<_>> = r.grid.split('/').map(|s| s.as_bytes().to_vec()).collect();
+            let mut visit = vec![(19usize,36usize)];
+            while let Some((x,z)) = visit.pop() {
+                if cells[x][z] == b'0' { continue; }
+                cells[x][z] = b'0';
+                visit.extend([(x-1,z),(x+1,z),(x,z-1),(x,z+1)]);
+            }
+            assert!(cells.iter().flatten().all(|&b| b==b'0'), "isolated room on floor {n}");
+            assert!(l.mobs.len() < lore::prey::EACH as usize);
+            assert!(l.mobs.iter().all(|&id| kind(id).id == id));
             assert_eq!(l.coffers as usize, r.chests.len());
             assert_eq!(l.mobs.to_vec(), r.mobs.iter().map(|m| &*m.0).collect::<Vec<_>>());
             let count = |k: &str| r.nodes.iter().filter(|q| q.0 == k).count() as u32;

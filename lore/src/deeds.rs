@@ -24,8 +24,8 @@ pub const SHARE: f32 = 25.0;
 const TILE: f32 = 96.0;
 
 /// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
-const KEPT: [&str; 50] = [
-    "wardrobe.", "closet.", "off.",
+const KEPT: [&str; 51] = [
+    "wardrobe.", "closet.", "off.", "bench.",
     "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "contract.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
     "conquered.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "sketch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
     // whole names
@@ -190,6 +190,10 @@ pub fn wall_time() -> f64 {
 
 pub fn recipe(kit: &str, class: &str, leaves: u32) -> Option<Vec<(&'static str, u32)>> {
     match kit {
+        "anvil" if class=="smith"=>Some(vec![("iron",6),("log",2)]),
+        "furnace" if class=="smith"=>Some(vec![("stone",10),("coal",3)]),
+        "tongs" if class=="smith"=>Some(vec![("iron",2),("stick",2)]),
+        "workshop" if class=="smith"=>Some(vec![("anvil",1),("furnace",1),("tongs",1)]),
         "tent" => Some(vec![("hide", 3), ("stick", 5)]),
         "waterskin" => Some(vec![("hide", 2)]),
         "campfire" => {
@@ -231,8 +235,6 @@ fn once(h: &Hero, k: &str, to: f64) -> Result<(f64, f64), No> {
     let (a, b) = k.split_once('.').unwrap_or((k, ""));
     let c = cls(h).id;
     Ok(match a {
-        "closet" if !h.on(k) && to == 1.0 => (cloth_price(k).ok_or_else(no)? as f64, 1.0),
-        "wardrobe" if !h.on(k) && to==1.0 => (GARMENTS.iter().find(|g| g.0==b).ok_or_else(no)?.2 as f64,1.0),
         "tools" if b == "glamour" => (CHARM as f64, 1.0),
         "tools" => (TOOLS.iter().find(|t| t.0 == b && b != "waterskin").ok_or_else(no)?.2 as f64, 1.0),
         "skins" if h.get("skins") < 4.0 => (TOOLS.iter().find(|t| t.0 == "waterskin").ok_or_else(no)?.2 as f64, h.get("skins") + 1.0),
@@ -324,7 +326,10 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             h.add("exp", t.upto("exp", q.xp as f64));
             match q.sort {
                 Sort::Monster(k) => {
-                    h.add(&format!("total.{k}"), 1.0);
+                    let n=h.add(&format!("total.{k}"), 1.0);
+                    if let Some((id,v))=crate::equipment::prize(k,n as u32,cls(h).id){
+                        if id.starts_with("closet."){h.set(&id,h.get(&id).max(v as f64));}else{give(h,&id,1.);}
+                    }
                     if k == "slime" {
                         h.add("kills", 1.0);
                     }
@@ -538,6 +543,29 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             spend(h, &cost)?;
             if kit == "waterskin" { h.add("skins", 1.0); } else { give(h, kit, 1.0); }
         }
+        "install" => {
+            let (x,z) = ((h.get("bench.x")+t.n("bench.x")) as f32,(h.get("bench.z")+t.n("bench.z")) as f32);
+            need(cls(h).id=="smith" && m.near(x,z,4.) && crate::equipment::bench(h,w,&h.name,wall_time()).is_none(),"invalid forge site")?;
+            let lease=if let Some(i)=LOTS.iter().position(|l|l.has(x,z,0.)){
+                let k=lot_key(i);
+                need(w.on(&k) && w.word(&format!("{k}.owner"))==h.name && LOTS[i].has(x,z,-0.8),"rent that shop first")?;
+                i+1
+            }else{
+                need(m.town().is_none(),"place it in the wild or a rented shop")?;
+                0
+            };
+            spend(h,&[("workshop",1)])?;
+            h.set("bench.x",x as f64);
+            h.set("bench.z",z as f64);
+            h.set("bench.r",h.get("bench.r")+t.n("bench.r"));
+            h.set("bench.lease",lease as f64);
+            h.set("bench.until",if lease==0 {wall_time()+7200.}else{0.});
+        }
+        "packforge"=>{
+            need(crate::equipment::bench(h,w,&h.name,wall_time()).is_some() && m.near(h.get("bench.x") as f32,h.get("bench.z") as f32,5.),"no forge nearby")?;
+            give(h,"workshop",1.);
+            h.forget("bench.");
+        }
         "tent" => {
             if h.on("tent.until") && h.get("tent.until") <= wall_time() {
                 h.forget("tent.");
@@ -593,10 +621,18 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         "forge" => {
             let (c, g, slot) = (arg(1), int(2)?, arg(3));
             need(g < COST.len() && matches!(slot, "w" | "a") && CLASSES.iter().any(|k| k.id == c), "no such thing can be forged")?;
-            need(cls(h).id == "smith" && craft(h, "smith") >= forge_level(g), "that takes more skill")?;
+            need(cls(h).id == "smith" && craft(h, "forging") >= forge_level(g), "that takes more skill")?;
+            let placed=crate::equipment::bench(h,w,&h.name,wall_time()).is_some_and(|(x,z)|m.near(x,z,5.));
+            let rented=LOTS.iter().enumerate().any(|(i,l)|{
+                let k=lot_key(i);
+                l.has(m.pos[0],m.pos[1],0.4) && w.on(&k) && w.word(&format!("{k}.owner"))==h.name &&
+                read_items(w.word(&format!("{k}.items"))).iter().any(|p|{let (x,z)=l.at(p.x,p.z);p.def().id=="forge" && m.near(x,z,5.)})
+            });
+            need(placed||rented,"a forge is needed")?;
             spend(h, &forge_need(g, slot.chars().next().unwrap()))?;
             give(h, &format!("{slot}.{c}.{g}"), 1.0);
             hone(h, "smith", 2.0 + g as f32 * 1.1);
+            hone(h,"forging",crate::equipment::practice(g,slot.chars().next().unwrap()));
             h.add("exp", (20 + g * g * 26) as f64);
         }
         "wear" => {
@@ -697,7 +733,15 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             if to <= h.get(k) {
                 return late("that is one's own already");
             }
+            if k.starts_with("closet.") || k.starts_with("wardrobe.") {
+                let Some((quality,cost))=m.town().or_else(||m.near(-430.,110.,28.).then_some("empire")).and_then(|city|crate::equipment::offer(city,day as u32,k)) else{return late("not on the rack today")};
+                need(to==quality as f64,"the maker sets the quality")?;
+                pay_for(h,cost as f64)?;
+                h.set(k,to);
+                return Ok(());
+            }
             let (c, v) = once(h, k, to)?;
+            if k.starts_with("gear.") && (to.fract()!=0. || !m.town().or_else(||m.near(-430.,110.,28.).then_some("empire")).is_some_and(|city|crate::equipment::stocks(city,day as u32,k.chars().last().unwrap(),to as usize))){return late("not in stock today")}
             pay_for(h, c)?;
             if k.starts_with("gear.") {
                 let slot = k.chars().last().unwrap();
@@ -1122,12 +1166,18 @@ mod frontier_tests {
         let (mut w, mut m) = (Hero::default(), Mind::default());
         let purchase = |id: &str, h: &mut Hero| {
             let k = format!("wardrobe.{id}");
-            judge(h,&mut Hero::default(),&mut Mind::default(),&Told {why:&format!("own {k}"),list:&[(k,1.)],words:&[]})
+            let mut world=Hero::default();
+            let day=(0..100).find(|d|crate::equipment::offer("empire",*d,&k).is_some()).unwrap_or_default();
+            world.set("day",day as f64);
+            let v=crate::equipment::offer("empire",day,&k).unwrap_or_default().0;
+            judge(h,&mut world,&mut Mind::default(),&Told {why:&format!("own {k}"),list:&[(k,v as f64)],words:&[]})
         };
         assert!(purchase("invented",&mut h).is_err());
         assert!(purchase("iris",&mut h).is_err());
+        h.set("gold",1e6);
         assert!(purchase("wine",&mut h).is_ok());
-        assert_eq!(h.u("gold"),20);
+        let price=(0..100).find_map(|d|crate::equipment::offer("empire",d,"wardrobe.wine")).unwrap().1;
+        assert_eq!(h.u("gold"),1000000-price);
         assert!(purchase("wine",&mut h).is_err());
         h.set("exp",1e6);
         h.set("gold",500.);
@@ -1258,8 +1308,10 @@ mod frontier_tests {
         // clothes
         let gold = h.get("gold");
         let coat = "closet.top.24.983957";
-        told(&mut h, &format!("own {coat}"), &[(coat, 1.0)]).unwrap();
-        assert_eq!(gold - h.get("gold"), cloth_price(coat).unwrap() as f64);
+        let (quality,price)=crate::equipment::offer("empire",0,coat).unwrap();
+        assert!(told(&mut h,&format!("own {coat}"),&[(coat,7.)]).is_err());
+        told(&mut h, &format!("own {coat}"), &[(coat, quality as f64)]).unwrap();
+        assert_eq!(gold - h.get("gold"), price as f64);
         assert!(told(&mut h, &format!("own {coat}"), &[(coat, 1.0)]).is_err(), "that is one's own already");
         for odd in ["closet.top.99.983957", "closet.top.024.983957", "closet.crown.1.983957", "closet.top.24.98395", "closet.top.24.98395G", "closet.top.24.983957.1", "closet.top"] {
             assert!(told(&mut h, &format!("own {odd}"), &[(odd, 1.0)]).is_err(), "{odd}");

@@ -815,13 +815,17 @@ void main(){
     float edge=pow(1.-min(1.,abs(dot(n,v))),2.);
     float foam=smoothstep(.82,1.14,streak);
     float spark=pow(max(0.,dot(n,h)),48.);
-    o=mix(vec3(.055,.54,.79),vec3(.78,1.15,1.36),foam+.31*edge);
+    o=mix(vec3(.08,.75,.86),vec3(.78,1.15,1.36),foam+.31*edge);
     o+=spark*.38+vec3(.12,.22,.21)*(jet?1.:.15);
     see=(jet?.65:.27)+.23*foam+.22*edge;
   }
   if(vMat==15.){ vec2 p=vPos.xz; float a=noise(p*1.9+vec2(uTime*.5,uTime*.2)),b=noise(p*2.6-vec2(uTime*.4,-uTime*.3)); vec3 w=normalize(vec3((a-.5)*.4,1.,(b-.5)*.4)); float fr=pow(1.-max(dot(w,v),0.),3.);
     if(uWater>1.5) w=normalize(w+vec3(sin(9.*p.x+uTime*2.+b*4.),0.,cos(p.y*8.-uTime+a*3.))*.045);
-    o=mix(vec3(.30,.62,.70),vec3(.88,.97,1.),vCol.r*vCol.r*vCol.r*.0)*mix(uShade,uSunCol,.7); o=mix(o,sky(reflect(-v,w)),.22+.5*fr); o=mix(o,vec3(.055,.65,.89),.59);
+    float rim=smoothstep(.52,.9,vCol.r);
+    float shimmer=sin(21.*a+15.*b-uTime*2.);
+    o=mix(vec3(.015,.51,.73),vec3(.28,.92,.89),clamp(.24+.54*rim+.18*shimmer,0.,1.))*mix(uShade,uSunCol,.74);
+    o=mix(o,sky(reflect(-v,w)),.14+.51*fr);
+    o+=vec3(.28,.37,.36)*rim*smoothstep(.28,.84,b)+uSunCol*.62*pow(max(0.,dot(reflect(-v,w),uSun)),88.);
     o+=(1.-smoothstep(.014,.069,abs(a-b)))*vec3(.40,.73,.85);
     o+=vec3(.08,.31,.40)*fr; see=.94; }
   float d=length(vPos-uEye); float f=1.-exp(-pow(d*uFog,1.6));

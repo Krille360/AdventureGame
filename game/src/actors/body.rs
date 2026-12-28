@@ -750,7 +750,13 @@ impl Body {
         self.skin_layer(p, snug, false)
     }
     pub(super) fn skin_layer(&self, p: Vec3, snug: f32, covered: bool) -> f32 {
-        let mut surface = self.surface(p, snug);
+        // Warp the sampling point before evaluating the joined surface. This
+        // keeps the fold continuous across the trunk, seat and upper legs.
+        let mut sample = p;
+        if !covered && snug == 0. && p.z < 0. {
+            sample.z -= self.rear_detail(p).0;
+        }
+        let mut surface = self.surface(sample, snug);
         if snug != 0. { return surface; }
         let y = p.y - self.at.hip.y;
         if y < 0.02 && covered { return surface; }
@@ -759,6 +765,26 @@ impl Body {
             surface = melt(surface, melt(melt(shaft, glans, 0.002), scrotum, 0.004), 0.009);
         }
         surface - self.relief(p)
+    }
+
+    /// Depth and local shade of the gluteal cleft and anal recess.
+    /// Both follow the pelvis, independent of the two leg bones.
+    pub(super) fn rear_detail(&self, p: Vec3) -> (f32, f32) {
+        let y = p.y - self.at.hip.y;
+        if p.z >= -0.008 || p.x.abs() >= 0.044 || !(-0.115..0.085).contains(&y) {
+            return (0., 0.);
+        }
+        let (c, r) = self.seat;
+        let centre = c.y - 0.46 * r;
+        let back = ease(-0.008, -0.049, p.z);
+        let length = ease(centre - 0.026, centre, y) * ease(0.081, 0.010, y);
+        let width = 0.011 + 0.005 * ease(centre, 0.045, y);
+        let fold = length * bump(p.x, 0., width);
+        let d = p.x.hypot((y - centre) * 0.9);
+        let recess = bump(d, 0., 0.0048);
+        let rim = bump(d, 0.007, 0.0026);
+        let depth = (0.008 + 0.036 * r) * fold + 0.005 * recess - 0.0013 * rim;
+        (back * depth, back * (0.10 * fold + 0.38 * recess + 0.07 * rim))
     }
 
     // Distances in pelvic coordinates. Use the same boundaries for pigment
@@ -957,6 +983,34 @@ pub fn pack_weights(w: &[f32]) -> ([u8; 4], [u8; 4]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rear_fold_tracks_the_seat_and_leaves_clothing_unchanged() {
+        for race in RACES {
+            for female in [false, true] {
+                for seat in [0., 0.5, 1.] {
+                    let b = Body::new(Build { race, female, seat, ..Default::default() });
+                    let (c, r) = b.seat;
+                    let y = b.at.hip.y + c.y - 0.46 * r;
+                    let surface = |covered| {
+                        let (mut lo, mut hi) = (-0.24, 0.);
+                        for _ in 0..18 {
+                            let z = (lo + hi) * 0.5;
+                            if b.skin_layer(v3(0., y, z), 0., covered) > 0. { lo = z; } else { hi = z; }
+                        }
+                        v3(0., y, hi)
+                    };
+                    let p = surface(false);
+                    let cloth = surface(true);
+                    assert!(p.z > cloth.z + 0.004 && p.z < -0.008, "{race:?} {female} {seat} {p:?} {cloth:?}");
+                    assert!(b.skin(p, 0.).abs() < 0.0001);
+                    assert_eq!(b.skin_layer(p, 0., true), b.surface(p, 0.));
+                    assert_eq!(b.skin(p, 0.02), b.surface(p, 0.02));
+                    assert!(b.rear_detail(p).1 > b.rear_detail(p + v3(0.01, 0., 0.)).1);
+                }
+            }
+        }
+    }
+
     #[test]
     fn uncovered_detail_and_colour_follow_the_same_surface() {
         for race in RACES {

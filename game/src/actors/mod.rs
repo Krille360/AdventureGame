@@ -19,4 +19,4 @@ pub mod person;
 pub mod rig;
 pub mod scout;
 mod tailor;
-mod fitting;
+pub(crate) mod fitting;

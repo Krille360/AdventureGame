@@ -85,17 +85,22 @@ pub struct Well {
     pub lower: End,
 }
 /// The doors in the open world, in the order of `DUNGEONS`. The ground in front of them is level.
-pub const GATES: [Frame; 3] = [
+pub const GATES: [Frame; 6] = [
     Frame { at: [-71.196, 1.05, 229.0], turn: 0 },
     Frame { at: [-326.27, 1.45, -332.87], turn: 3 },
     Frame { at: [-908.75, 8.75, 624.16], turn: 1 },
+    Frame { at: [490., 5., -785.], turn: 0 },
+    Frame { at: [1272., 1.6, 766.], turn: 2 },
+    Frame { at: [-1088., 9.4, -756.], turn: 3 },
 ];
 /// How high the floors lie, and where the wall is that one comes out of.
 pub const FLOOR: f32 = 4.0;
-const START: [f32; 3] = [2912.0, FLOOR, 45.7];
+pub const DEPTH: f32 = 4200.;
+pub const PIT: f32 = DEPTH + 260.;
+const START: [f32; 3] = [PIT + 78., FLOOR, 70.];
 /// The door behind the guardian: how far in, and how far to the east on every floor.
-const REAR: f32 = -48.45;
-const HALLS: [f32; 12] = [2888.0, 2888.0, 2888.0, 2880.0, 2880.0, 2880.0, 2882.0, 2892.0, 2892.0, 2892.0, 2894.0, 2894.0];
+const REAR: f32 = -70.;
+
 
 static ALL: LazyLock<Vec<Well>> = LazyLock::new(|| {
     let mut l = Vec::new();
@@ -103,7 +108,7 @@ static ALL: LazyLock<Vec<Well>> = LazyLock::new(|| {
         let last = q.floors.len();
         let gate = End { place: 0, frame: GATES[d], lower: false };
         for f in 0..=last {
-            let hall = |f: usize| [HALLS[number(d, f)], FLOOR, REAR];
+            let hall = |_: usize| [START[0], FLOOR, REAR];
             let upper = if f == 0 || f == last { gate } else { End { place: number(d, f - 1) as u16 + 1, frame: Frame { at: hall(f - 1), turn: 2 }, lower: false } };
             // behind the last guardian there is a way up and out again
             let lower = if f == last {

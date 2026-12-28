@@ -14,7 +14,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 
 const PEAK_NAMES: [&str; 8] = ["Isryn · SS", "Rauk · SS", "Lumi · S", "Vesper · SSS", "Aurelion · SSS", "Thalassa · S", "Brack · S", "Zephyrine · SS"];
-const SEA: u32 = 0x4f8794;
+const SEA: u32 = 0x218fa9;
 /// The painted world, and pieces of it close up.
 const WHOLE: usize = 1536;
 const TILE_M: f64 = 130.0;
@@ -131,7 +131,7 @@ impl Paint {
                     let r = realm_at(x, z);
                     let near = if x > 560.0 { frontier(x, z) } else { 999.0 };
                     let k = (1.0 - near as f32 / 95.0).clamp(0.0, 1.0).powf(1.6);
-                    c = c.mix(land_colour(r), if r == Realm::Empire { 0.07 } else { 0.2 } + 0.42 * k);
+                    if y >= WATER { c = c.mix(land_colour(r), if r == Realm::Empire { 0.07 } else { 0.2 } + 0.42 * k); }
                     // from so far away a road is drawn wider than it is, and a street as it is
                     let town = in_city(x as f32, z as f32, 0.0) || seat_at(x, z).is_some();
                     let wide = if town { 0.6 } else { 1.9 };
@@ -207,7 +207,7 @@ impl Paint {
                 if room_at(fx, fz).is_some() {
                     c = hex(0xc4a988);
                 }
-                if x > 400.0 && shore(x, z) > 0.0 {
+                if (x > 400.0 || x < -300.0) && shore(x, z) > 0.0 {
                     // where one land ends and the next begins
                     let (me, r) = (realm_at(x, z), (k * 1.5).max(1.1));
                     if realm_at(x + r, z) != me || realm_at(x, z + r) != me {
@@ -734,7 +734,7 @@ impl Play {
             let (x, y) = at(q.x, q.z);
             arch(ui, x, y, if z > 1.6 { 0.75 } else { 0.55 });
             if z > 1.6 {
-                mark(ui, d.name, x, y + 18.0, 12.0, 0xd4baff);
+                mark(ui, &format!("[{}] {}", d.rank, d.name), x, y + 18.0, 12.0, 0xd4baff);
             }
         }
         for q in STOPS.iter().filter(|q| known(q.x, q.z)) {

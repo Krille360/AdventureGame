@@ -300,6 +300,7 @@ impl Play {
                     }
                 }
             }
+            if let Some(q)=self.field_forge(){offer(q,4.0,"Work the forge",Deed::Bench("forge"),false);}
             // shops of one's own
             for (i, lot) in LOTS.iter().enumerate() {
                 if (lot.x - p.x).abs() > 16.0 || (lot.z - p.z).abs() > 16.0 {
@@ -324,7 +325,8 @@ impl Play {
                 if !within {
                     continue;
                 }
-                let mut used = false;
+                let mut used = self.s.u("bench.lease") == i as u32 + 1
+                    && self.field_forge().is_some_and(|q| (q-p).flat()<4.);
                 for it in self.room(i).map_or(&[][..], |r| &r.items) {
                     let f = it.def();
                     let desk = matches!(f.id, "counter" | "corner");

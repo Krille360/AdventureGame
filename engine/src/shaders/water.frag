@@ -39,17 +39,20 @@ void main(){
       vec4 w=uWakes[i];
       if(w.w<=0.) continue;
       vec2 off=p-w.xy;
-      float radius=length(off), edge=radius-.085-1.42*w.z;
+      float radius=length(off), edge=radius-.075-(1.14+.52*w.w)*w.z+.024*(a-b);
       float amplitude=w.w*(1.-smoothstep(.05,1.5,w.z))*(1.-smoothstep(.025,.35,abs(edge)));
       slope+=off/max(radius,.015)*sin(24.*edge)*amplitude*.25;
-      wake+=amplitude*(1.-smoothstep(.02,.09,abs(edge)));
+      float echo=edge+.23+.14*w.z;
+      float trailing=w.w*(1.-smoothstep(.12,1.42,w.z))*(1.-smoothstep(.0,.115,abs(echo)));
+      slope-=off/max(radius,.015)*trailing*.13;
+      wake+=amplitude*(1.-smoothstep(.018,.084,abs(edge)))+.52*trailing;
     }
   }
   vec3 v=normalize(uEye-vPos), n=normalize(vec3(slope.x,1.,slope.y));
   vec3 reflection=reflect(-v,n);
   float fr=pow(1.-clamp(mix(v.y,dot(n,v),near),0.,1.),4.);
-  vec3 shoal=mix(vec3(.61,.78,.64),vec3(.09,.62,.62),smoothstep(.0,1.42,depth));
-  vec3 c=mix(shoal,vec3(.032,.19,.34),1.-exp(-.49*depth));
+  vec3 shoal=mix(vec3(.55,.95,.87),vec3(.025,.82,.83),smoothstep(.0,1.42,depth));
+  vec3 c=mix(shoal,vec3(.018,.28,.59),1.-exp(-.36*depth));
   c+=vec3(.02,.07,.07)*(a-b)*near;
   float caustic=1.-smoothstep(.012,.065,abs(a-b));
   if(uWater>2.5) caustic+=.7*(1.-smoothstep(.01,.07,abs(noise(p*2.8+t*.3)-a)));
@@ -78,7 +81,7 @@ void main(){
     c+=vec3(.07,.28,.22)*crest*(.27+.73*max(dot(-v,uSun),0.))*(1.-uNight);
     foam+=smoothstep(.125,.24,vSwell)*smoothstep(.43,.88,wave)*.67;
   }
-  foam+=wake*.66;
+  foam+=wake*(.61+.56*a);
   c=mix(c,vec3(.95)*mix(uShade,vec3(1.),.8),clamp(foam*.8+rings*.22,0.,1.));
   float sun=clamp(dot(reflection,uSun),0.,1.);
   c+=uSunCol*(.21*pow(sun,40.)+1.15*pow(sun,450.))*(1.-uNight)*(1.-.7*uCloud);
