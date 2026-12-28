@@ -5,6 +5,7 @@ use super::map::*;
 use ink::mesh::*;
 use ink::platform::{aside, hands};
 use ink::render::*;
+use ink::veil::{Veil, Walls};
 use ink::*;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -70,9 +71,53 @@ pub fn colour(x: f64, z: f64, h: f64) -> Rgb {
     sand.mix(c, ease(5., 16., beach as f32))
 }
 struct Patch {
+    under: Vec<[Vec3; 3]>,
     verts: Vec<Vert>,
     idx: Vec<u32>,
     water: Option<(Vec<Vert>, Vec<u32>)>,
+}
+/// A few large pieces that lie under the ground of a tile, as close to it as they can. Nothing where it is flat.
+fn under(h: &[f64], n: usize, x0: f64, z0: f64) -> Vec<[Vec3; 3]> {
+    let w = n + 3;
+    let own = (1..=n + 1).flat_map(|b| (1..=n + 1).map(move |a| h[b * w + a]));
+    let (lo, hi) = own.fold((f64::MAX, f64::MIN), |(l, k), v| (l.min(v), k.max(v)));
+    if hi - lo < 5.0 {
+        return Vec::new();
+    }
+    let m = n.min(8);
+    let at = |k: usize| k * n / m;
+    let st = SIZE as f64 / n as f64;
+    let low = |a: usize, b: usize| {
+        // as low as anything in the pieces that meet here
+        let (a0, a1, b0, b1) = (at(a.saturating_sub(1)), at((a + 1).min(m)), at(b.saturating_sub(1)), at((b + 1).min(m)));
+        let y = (b0..=b1).flat_map(|j| (a0..=a1).map(move |i| h[(j + 1) * w + i + 1])).fold(f64::MAX, f64::min);
+        v3((x0 + at(a) as f64 * st) as f32, y as f32 - 0.05, (z0 + at(b) as f64 * st) as f32)
+    };
+    (0..m * m).flat_map(|k| {
+        let (a, b) = (k % m, k / m);
+        let [e, f, g, k] = [low(a, b), low(a + 1, b), low(a, b + 1), low(a + 1, b + 1)];
+        [[e, g, f], [f, g, k]]
+    }).collect()
+}
+#[test]
+fn what_hides_behind_a_hill_lies_under_the_ground_that_is_drawn() {
+    let mut hills = 0;
+    for (i, j, n) in [(6, -20, 64), (6, -20, 5), (-18, 12, 10), (21, 9, 3), (-9, -23, 20), (14, 22, 5), (0, 26, 10)] {
+        let p = make(i, j, n);
+        hills += p.under.len();
+        for t in &p.under {
+            for (a, b, c) in [(1., 0., 0.), (0., 1., 0.), (0., 0., 1.), (0.33, 0.33, 0.34), (0.5, 0.5, 0.0)] {
+                let q = t[0] * a + t[1] * b + t[2] * c;
+                // the height of the drawn ground there, from the four corners around
+                let st = SIZE / n as f32;
+                let (u, v) = ((q.x - i as f32 * SIZE) / st, (q.z - j as f32 * SIZE) / st);
+                let (a, b) = ((u.floor() as usize).min(n - 1), (v.floor() as usize).min(n - 1));
+                let least = [(a, b), (a + 1, b), (a, b + 1), (a + 1, b + 1)].iter().map(|(a, b)| p.verts[b * (n + 1) + a].pos.y).fold(f32::MAX, f32::min);
+                assert!(q.y <= least, "{q:?} is above {least}");
+            }
+        }
+    }
+    assert!(hills > 0);
 }
 fn make(i: i32, j: i32, n: usize) -> Patch {
     let (x0, z0) = (i as f64 * SIZE as f64, j as f64 * SIZE as f64);
@@ -84,7 +129,7 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
             h[b * w + a] = soil64(x0 + (a as f64 - 1.0) * st, z0 + (b as f64 - 1.0) * st);
         }
     }
-    let mut p = Patch { verts: Vec::with_capacity((n + 1) * (n + 5)), idx: Vec::new(), water: None };
+    let mut p = Patch { under: under(&h, n, x0, z0), verts: Vec::with_capacity((n + 1) * (n + 5)), idx: Vec::new(), water: None };
     let mut put = |a: usize, b: usize, drop: f32| {
         let (x, z) = (x0 + a as f64 * st, z0 + b as f64 * st);
         let k = (b + 1) * w + a + 1;
@@ -155,6 +200,8 @@ fn make(i: i32, j: i32, n: usize) -> Patch {
 struct Tile {
     mesh: Pending,
     water: Option<Pending>,
+    /// What lies behind a hill is hidden by this: the same ground, but nowhere higher than what is drawn.
+    under: Walls,
     radius: f32,
     centre: Vec3,
 }
@@ -240,7 +287,7 @@ impl Ground {
                 let tile = Tile {
                     centre: v3(i as f32 * SIZE + mid, (low+high)*0.5, j as f32 * SIZE + mid),
                     radius: (SIZE*0.71).hypot((high-low)*0.5),
-                    mesh: Pending::new((p.verts, p.idx)), water: p.water.map(Pending::new),
+                    under: Walls::new(p.under), mesh: Pending::new((p.verts, p.idx)), water: p.water.map(Pending::new),
                 };
                 self.tiles.insert((i, j), tile);
             }
@@ -250,10 +297,15 @@ impl Ground {
         }
         self.tiles.len() as f32 / self.asked.len().max(1) as f32
     }
+    pub fn veil(&self, v: &mut Veil, f: &Frustum, eye: Vec3, but: &impl Fn(Vec3) -> bool) {
+        for t in self.tiles.values().filter(|t| !t.under.is_empty() && (t.centre - eye).flat() < 600.0 && f.sees(t.centre, t.radius)) {
+            v.hang(&t.under, but);
+        }
+    }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>) {
         for t in self.tiles.values() {
             if s.sees(t.centre, t.radius) {
-                s.fixed.push(Fixed { mesh: t.mesh.get(), model: Mat4::ID, centre: t.centre, radius: t.radius, shadow: false, two_sided: false, flash: [0.;4] });
+                s.land.push(Fixed { mesh: t.mesh.get(), model: Mat4::ID, centre: t.centre, radius: t.radius, shadow: false, two_sided: false, flash: [0.;4] });
             }
             let water = v3(t.centre.x, WATER, t.centre.z);
             if let Some(mesh) = t.water.as_ref().filter(|_| s.sees(water, SIZE*0.71 + 1.)) {

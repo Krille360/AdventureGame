@@ -897,7 +897,7 @@ impl Flora {
         // Refresh when the queue drains, after movement or on a local change.
         if reuse && self.streaming && self.prepared.is_some() { return; }
         self.prepared = Some((p, [self.lod, self.quality, self.spread, self.density], self.reach));
-        let close = match self.quality { 0..=4 => 0.0, 5 => 13.0, _ => 24.0 };
+        let close = match self.quality { 0..=4 => 0.0, 5 => 9.0, _ => 15.0 };
         if close > 0.0 && self.close.is_empty() {
             self.close = KINDS.iter().map(|k| shape(*k, 2).upload().instanced::<Inst>(&INSTANCE)).collect();
         }
@@ -1066,19 +1066,22 @@ impl Flora {
                 Kind::Bush | Kind::Rock | Kind::Glowcap => (0.7, 2.8),
                 _ => (3.0, 5.2),
             };
-            s.crowds.push(Crowd { clusters: &[], mesh: &self.near[k], instances: &batch[0], height, radius, shadow: true });
-            s.crowds.push(Crowd { clusters: &[], mesh: &self.far[k], instances: &batch[1], height, radius, shadow: false });
+            s.crowds.push(Crowd { clusters: &[], mesh: &self.near[k], caster: None, instances: &batch[0], height, radius, shadow: true, apart: ANYWHERE });
+            s.crowds.push(Crowd { clusters: &[], mesh: &self.far[k], caster: None, instances: &batch[1], height, radius, shadow: false, apart: ANYWHERE });
             if !batch[2].is_empty() {
-                s.crowds.push(Crowd { clusters: &[], mesh: &self.close[k], instances: &batch[2], height, radius, shadow: true });
+                s.crowds.push(Crowd { clusters: &[], mesh: &self.close[k], caster: Some(&self.near[k]), instances: &batch[2], height, radius, shadow: true, apart: ANYWHERE });
             }
         }
-        let grass = if s.graphics.surfaces >= 3 { &self.meadow } else { &self.grass };
-        for (i, mesh) in [grass, &self.flower, &self.flint].into_iter().enumerate() {
-            if self.blades[i].is_empty() { continue; }
-            s.crowds.push(Crowd { clusters: &self.patches[i], mesh, instances: &self.blades[i], height: 0.25, radius: 1.1, shadow: false });
+        // from here on a blade is thinner than a point of the screen, and half as many corners do
+        const FINE: f32 = 20.0;
+        let fine = if s.graphics.surfaces >= 3 { FINE } else { 0.0 };
+        for (i, mesh, apart) in [(0, &self.meadow, [0.0, fine]), (0, &self.grass, [fine, f32::MAX]), (1, &self.flower, ANYWHERE), (2, &self.flint, ANYWHERE)] {
+            if self.blades[i].is_empty() || apart[0] >= apart[1] { continue; }
+            s.crowds.push(Crowd { clusters: &self.patches[i], mesh, caster: None, instances: &self.blades[i], height: 0.25, radius: 1.1, shadow: false, apart });
         }
     }
 }
+const ANYWHERE: [f32; 2] = [0.0, f32::MAX];
 
 #[test]
 fn beach_flint_follows_the_sand_at_every_density() {

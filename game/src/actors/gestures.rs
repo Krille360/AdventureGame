@@ -71,6 +71,11 @@ pub static TEND: Clip = calm(6.0, &[
     Key { t: 5.0, ease: Smooth, drop: -0.42, set: true, pose: KNEEL },
     key(6.0, &[]),
 ]);
+/// On one knee with the hands on the other, for as long as somebody stays there.
+pub static KNEELING: Clip = Clip { dur: 0.9, hit: -1., trail: [0., 0.], hold: true, repeat: false, flip: 0., fall: 0., spin: [0., 0., 0.], keys: &[
+    key(0., &[]),
+    Key { t: 0.9, ease: Smooth, drop: -0.42, set: true, pose: &[(CHEST, [0.10, 0., 0.]), (HEAD, [0.04, 0., 0.]), (ARM_L, [-0.62, -0.10, 0.]), (FORE_L, [-0.72, 0., 0.]), (HAND_L, [-0.30, 0., 0.]), (ARM_R, [-0.70, 0.42, -0.05]), (FORE_R, [-0.86, 0., 0.]), (HAND_R, [-0.20, 0., 0.]), (LEG_L, [-1.4, 0., 0.]), (SHIN_L, [1.45, 0., 0.]), (LEG_R, [0.1, 0., 0.]), (SHIN_R, [1.6, 0., 0.])] },
+] };
 const KNEEL: Set = &[(CHEST, [0.55, 0., 0.]), (HEAD, [0.22, 0., 0.]), (ARM_L, [-0.95, 0., 0.]), (FORE_L, [-0.55, 0., 0.]), (ARM_R, [-0.90, 0., -0.05]), (FORE_R, [-0.60, 0., 0.]), (LEG_L, [-1.4, 0., 0.]), (SHIN_L, [1.7, 0., 0.]), (LEG_R, [0.1, 0., 0.]), (SHIN_R, [1.6, 0., 0.])];
 const PLUCK: Set = &[(CHEST, [0.78, 0.06, 0.]), (HEAD, [0.16, 0., 0.]), (ARM_L, [-1.05, 0.12, 0.]), (FORE_L, [-0.30, 0., 0.]), (ARM_R, [-1.12, -0.12, -0.05]), (FORE_R, [-0.22, 0., 0.]), (LEG_L, [-1.4, 0., 0.]), (SHIN_L, [1.7, 0., 0.]), (LEG_R, [0.1, 0., 0.]), (SHIN_R, [1.6, 0., 0.])];
 /// Plays a lute: the elbow over its body, the hand on the strings, and the other round the neck.
@@ -172,7 +177,7 @@ fn nobody_raises_a_stiff_arm() {
     use super::clips::*;
     use ink::*;
     let people = [&WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &INSPECT, &COWER, &CHEER, &CLAPPING, &LAUGH, &TOAST, &SITCHAIR, &SIT, &STUN, &HURT, &DROP,
-        &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP];
+        &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP, &KNEELING];
     for (n, c) in people.into_iter().enumerate() {
         for (female, speed) in [(true, 0.0), (false, 0.0), (true, 2.0)] {
             let mut a = Anim::new(female, Stance::None, 0.3);

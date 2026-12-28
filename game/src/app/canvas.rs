@@ -1,9 +1,9 @@
-//! Opens the window for what one has chosen to draw with. OpenGL is always there. Vulkan is newer, and if it cannot be had,
-//! or the game broke with it the last time before it had shown anything for a while, OpenGL is taken instead.
+//! Opens the window and has Vulkan draw in it. What the driver has worked out is kept until the next time, unless the game
+//! broke before it had shown anything for a while: then that may have been the reason, and it starts from nothing.
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// There while Vulkan has been started and nobody knows yet whether it works.
+/// There while the game has been started and nobody knows yet whether it works.
 fn doubt() -> std::path::PathBuf {
     data_dir().join("vulkan.trying")
 }
@@ -13,35 +13,19 @@ fn stock() -> std::path::PathBuf {
 }
 static DOUBT: AtomicBool = AtomicBool::new(false);
 
-/// `ELDORIA_GRAPHICS`, `opengl` or `vulkan`, says more than the setting.
-pub(super) fn open(w: u32, h: u32, api: u8) -> Result<Window, String> {
-    let said = std::env::var("ELDORIA_GRAPHICS").unwrap_or_default().to_lowercase();
-    let vulkan = match said.as_str() { "vulkan" => true, "opengl" => false, _ => api == 1 };
-    if vulkan {
-        match with_vulkan(w, h, said.is_empty()) {
-            Ok(w) => return Ok(w),
-            Err(e) => put("graphics", &format!("OpenGL is used instead of Vulkan: {e}")),
-        }
-    }
-    let win = Window::open("Eldoria", crate::ICON, w, h, false)?;
-    gl::load(&win)?;
-    Ok(win)
-}
-fn with_vulkan(w: u32, h: u32, careful: bool) -> Result<Window, String> {
-    if careful && doubt().exists() {
-        // the next time it is tried again: it may have been something else, or the driver may be a new one
-        let _ = std::fs::remove_file(doubt());
-        return Err("the game stopped the last time, right after it had been started".into());
+pub(super) fn open(w: u32, h: u32) -> Result<Window, String> {
+    if doubt().exists() {
+        put("graphics", "the game stopped the last time, right after it had been started: the driver starts from nothing");
+        let _ = std::fs::remove_file(stock());
     }
     let _ = std::fs::create_dir_all(data_dir());
-    let win = Window::open("Eldoria", crate::ICON, w, h, true)?;
-    if careful {
-        let _ = std::fs::write(doubt(), "");
-        DOUBT.store(true, Ordering::Relaxed);
-    }
+    let win = Window::open("Eldoria", crate::ICON, w, h)?;
+    let _ = std::fs::write(doubt(), "");
+    DOUBT.store(true, Ordering::Relaxed);
     if let Err(e) = gl::vulkan::start(&win, std::fs::read(stock()).ok()) {
-        win.close();
+        // that is said, and not a thing to wonder about the next time
         well();
+        win.close();
         return Err(e);
     }
     Ok(win)
@@ -54,8 +38,6 @@ pub(super) fn well() {
 }
 pub(super) fn close() {
     well();
-    if gl::is_vulkan() {
-        gl::vulkan::stop();
-        let _ = std::fs::write(stock(), gl::vulkan::cache());
-    }
+    gl::vulkan::stop();
+    let _ = std::fs::write(stock(), gl::vulkan::cache());
 }

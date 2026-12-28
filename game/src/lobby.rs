@@ -1,6 +1,6 @@
 //! Before the game: the heroes one has, and the mirror where a new one is made.
 
-use crate::actors::{body::*, clips, hair, person::*};
+use crate::actors::{body::*, clips, gestures, hair, person::*};
 use crate::play::fx::Prop;
 use crate::input::Input;
 use crate::play::data::CLASSES;
@@ -146,6 +146,39 @@ fn text_button(ui: &mut Ui, r: Rect, t: &str, main: bool, see: f32) -> bool {
     }
     ui.pressed(r)
 }
+/// How the figure in the creator stands: what the button says, what the body does, where the hands are, how fast the legs
+/// go, and whether a weapon is held ready. The first is how everybody stands until something else is chosen: straight,
+/// and turned towards whoever looks.
+struct Pose {
+    name: &'static str,
+    clip: Option<&'static crate::actors::anim::Clip>,
+    hands: Option<Hands>,
+    speed: f32,
+    ready: bool,
+}
+const fn pose(name: &'static str) -> Pose {
+    Pose { name, clip: None, hands: None, speed: 0.0, ready: false }
+}
+static POSES: [Pose; 14] = [
+    pose("Straight"),
+    pose("Relaxed"),
+    Pose { hands: Some(Hands::OnHips), ..pose("Hands on hips") },
+    Pose { hands: Some(Hands::Crossed), ..pose("Arms crossed") },
+    Pose { ready: true, ..pose("Ready to fight") },
+    Pose { clip: Some(&gestures::THINK), ..pose("Thinking") },
+    Pose { clip: Some(&clips::WAVE), ..pose("Waving") },
+    Pose { clip: Some(&gestures::BOW), ..pose("Bowing") },
+    Pose { clip: Some(&clips::CHEER), ..pose("Cheering") },
+    Pose { clip: Some(&clips::LAUGH), ..pose("Laughing") },
+    Pose { clip: Some(&gestures::KNEELING), ..pose("Kneeling") },
+    Pose { speed: fighter::WALK, ..pose("Walking") },
+    Pose { speed: fighter::JOG, ..pose("Jogging") },
+    Pose { speed: fighter::RUN, ..pose("Sprinting") },
+];
+/// Where the buttons for them stand, from the right edge. In a narrow window there is only one, which goes on to the next.
+const POSE_W: f32 = 150.0;
+const POSE_TOP: f32 = 92.0;
+const POSE_STEP: f32 = 37.0;
 /// Dark glass in front of the painting, with a thread of gold around it.
 pub fn glass(ui: &mut Ui, r: Rect) {
     ui.glow(r, 4., 26., tint(0x05060f, 0.45));
@@ -406,6 +439,7 @@ pub struct Maker {
     z: f32,
     model: Option<(Person, Look)>,
     armed: bool,
+    pub pose: usize,
     show: Show,
     rng: Rng,
     time: f32,
@@ -485,7 +519,7 @@ impl Maker {
         let (coat, cape, _) = dyes("swordsman");
         let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[12]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
         look.wear = wardrobe::base_layer(true);
-        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, library: false, sure: None, kept: Vec::new(), sections:[0,2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
+        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, library: false, sure: None, kept: Vec::new(), sections:[0,2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.0, pitch: 0.0, tilt: 0.0, zoom: 0.0, z: 0.0, model: None, armed: false, pose: 0, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
     /// The mirror as it is after some choices, for whoever wants to look at a page of it.
     pub fn open_at(people: &str, female: bool, page: usize, part: u8) -> Maker {
@@ -571,11 +605,18 @@ impl Maker {
                 let name = crate::play::scene::weapon_of(c.id, 0);
                 if a.models.has(&name) { m.anim.handle = a.models.get(&name).handle.max(0.012); }
             }
-            if armed != self.armed && armed {
-                m.anim.play(if c.id == "swordsman" { &clips::TWIRL } else if matches!(c.id, "mage" | "alchemist") { &clips::INSPECT } else { &clips::LOOK }, 1.0);
+            let q = &POSES[self.pose];
+            let same = |c: Option<&'static crate::actors::anim::Clip>| c.zip(q.clip).is_some_and(|(a, b)| std::ptr::eq(a, b));
+            if q.clip.is_some() && !same(m.anim.clip) {
+                m.anim.play(q.clip.unwrap(), 1.0);
+            } else if q.clip.is_none() && m.anim.clip.is_some() {
+                m.anim.clip = None;
             }
-            let speed = if self.page == 2 { self.closet.speed() } else { 0.0 };
-            m.update(dt, time, Gait { speed, ready: armed, ..Default::default() }, self.closet.wind(time), true);
+            // for as long as it is chosen
+            m.anim.again = true;
+            (m.anim.plain, m.anim.hands) = (self.pose == 0, q.hands.filter(|_| !armed));
+            let speed = if self.page == 2 && self.closet.speed() > 0.0 { self.closet.speed() } else { q.speed };
+            m.update(dt, time, Gait { ready: q.ready, ..Gait::of(speed, want.stature_ratio()) }, self.closet.wind(time), true);
         }
         self.armed = armed;
     }
@@ -626,7 +667,7 @@ impl Maker {
             m.draw(&mut s, self.time, eye);
             if self.armed {
                 let c = CLASSES[self.cls].id;
-                arms(a, &mut s, m, c, 0, Arms { out: c != "hunter", ready: true, held: true, only_hands: false, aside: Vec3::ZERO });
+                arms(a, &mut s, m, c, 0, Arms { out: c != "hunter", ready: true, held: true });
             }
         }
         // sparks that rise around the pedestal
@@ -647,7 +688,11 @@ impl Maker {
     }
     pub fn covers(p: [f32; 2], width:f32) -> bool {
         let r = Self::bounds(width);
-        p[0] <= r.x+r.w+4. || p[1] >= 807.
+        p[0] <= r.x+r.w+4. || p[1] >= 807. || Self::poses_fit(width) && p[0] >= width - POSE_W - 24. && (POSE_TOP - 34.0..POSE_TOP + POSE_STEP * POSES.len() as f32).contains(&p[1])
+    }
+    fn poses_fit(width: f32) -> bool {
+        let r = Self::bounds(width);
+        width - r.x - r.w > 640.
     }
     fn switch_to(&mut self, page:usize) {
         self.page=page;
@@ -933,8 +978,24 @@ impl Maker {
                     0=>self.zoom=0.,
                     1=>self.zoom=1.,
                     2=>self.yaw+=PI*0.5,
-                    _=>{self.yaw=0.; self.pitch=0.; self.zoom=if self.page==1 {1.}else{0.};}
+                    _=>{self.yaw=0.; self.pitch=0.; self.pose=0; self.zoom=if self.page==1 {1.}else{0.};}
                 }
+            }
+        }
+        // how the figure stands. In a narrow window one button goes through them all
+        if Self::poses_fit(ui.w) {
+            let x = ui.w - POSE_W - 18.0;
+            ui.label(x + POSE_W * 0.5, POSE_TOP - 12.0, HEAD_F, 17.0, Align::Mid, tint(PAPER, 1.0), "Poses");
+            for (i, q) in POSES.iter().enumerate() {
+                let r = rect(x, POSE_TOP + i as f32 * POSE_STEP, POSE_W, POSE_STEP - 5.0);
+                if press(ui, r, q.name, i == self.pose) {
+                    self.pose = i;
+                }
+            }
+        } else {
+            let r = rect(centre - 95.0, 772.0, 190.0, 38.0);
+            if press(ui, r, &format!("Pose · {}", POSES[self.pose].name), false) {
+                self.pose = (self.pose + 1) % POSES.len();
             }
         }
         if free>385. {

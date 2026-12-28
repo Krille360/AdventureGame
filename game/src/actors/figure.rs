@@ -89,7 +89,15 @@ impl Model {
         for t in self.idx.chunks_exact(3) {
             let [a, b, c] = [t[0], t[1], t[2]].map(|i| map[i as usize]);
             if a != b && b != c && a != c {
-                o.idx.extend([a, b, c]);
+                // where corners have been drawn together a small piece may have turned its back to the eye. It is turned
+                // round again, or it would be lit from the wrong side and get a dark dot of ink
+                let outwards = |m: &Model, t: [u32; 3]| {
+                    let [p, q, r] = t.map(|i| &m.verts[i as usize].v);
+                    let n = [p, q, r].iter().fold(Vec3::ZERO, |n, v| n + v3(v.normal[0] as f32, v.normal[1] as f32, v.normal[2] as f32));
+                    (q.pos - p.pos).cross(r.pos - p.pos).dot(n) >= 0.0
+                };
+                let same = outwards(self, [t[0], t[1], t[2]]) == outwards(&o, [a, b, c]);
+                o.idx.extend(if same { [a, b, c] } else { [a, c, b] });
             }
         }
         o

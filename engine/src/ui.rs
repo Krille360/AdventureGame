@@ -139,6 +139,15 @@ impl Ui {
         let t = Texture::new(w, h, Kind::Rgba8, Some(px), true, true);
         self.put_picture(name, t);
     }
+    /// Some rows of a picture that is painted a little at a time. The first of them make the picture, as high as it is wide.
+    pub fn patch_picture(&mut self, name: &str, side: u32, row: u32, rows: u32, px: &[u8]) {
+        if !self.has_picture(name) {
+            self.put_picture(name, Texture::new(side, side, Kind::Rgba8, None, true, false));
+        }
+        if let Some((_, t)) = self.pictures.iter().find(|p| p.0 == name) {
+            t.patch(0, row, side, rows, px);
+        }
+    }
     pub fn put_picture(&mut self, name: &str, t: Texture) {
         match self.pictures.iter_mut().find(|p| p.0 == name) {
             Some(p) => p.1 = t,

@@ -1,13 +1,20 @@
 //! What townsfolk have in their hands: a cloth, a pen, a ladle, a small hammer and a lute. Local +Y is along the handle.
 
 use super::scene::contact;
-use crate::actors::{person::Person, rig::*};
+use crate::actors::{anim::Plays, person::Person, rig::*};
 use ink::{gl, mesh::*, render::*, *};
 
 /// Closes the right hand around it, or leaves it open.
 pub fn grip(p: &mut Person, name: &str) {
     p.anim.grip = !matches!(name, "" | "hand.lute" | "hand.cloth" | "hand.harp" | "hand.drum" | "hand.flute");
-    p.anim.left_grip = name == "hand.lute";
+    p.anim.plays = match name {
+        "hand.lute" => Some(Plays::Lute),
+        "hand.harp" => Some(Plays::Harp),
+        "hand.flute" => Some(Plays::Flute),
+        "hand.drum" => Some(Plays::Drum),
+        _ => None,
+    };
+    p.anim.left_grip = matches!(name, "hand.lute" | "hand.drum");
     p.anim.shaft = match name { "hand.hammer" => [-0.12, 0.27], "hand.ladle" => [-0.36, 0.17], _ => [0.0; 2] };
     p.anim.handle = match name { "hand.pen" => 0.007, "hand.ladle" | "hand.rag" => 0.010, "hand.hammer" => 0.015, "mug" => 0.0395, _ => 0.016 };
 }
@@ -16,37 +23,7 @@ pub fn put<'a>(s: &mut Scene<'a>, p: &Person, name: &str, mesh: &'a gl::Mesh) {
     let x = v3(1., 0., 0.);
     let fist = p.hold(HAND_R) * Mat4::trs(p.socket(false), Quat::axis(x, PI * 0.5), Vec3::ONE);
     let at = match name {
-        "hand.lute" => {
-            // in front of the belly, with the neck in the left hand
-            let hand = p.hold(HAND_L).point(p.socket(true));
-            let at = p.at(CHEST, v3(-0.035, -0.085, 0.212));
-            let y = (hand - at).norm();
-            let ahead = p.hold(CHEST).dir(v3(-0.1, 0.22, 1.0)).norm();
-            let z = (ahead - y * ahead.dot(y)).norm();
-            let q = Quat::between(Vec3::Y, y);
-            let was = q.rot(v3(0., 0., 1.));
-            let twist = z.dot(y.cross(was)).atan2(z.dot(was));
-            Mat4::trs(at, Quat::axis(y, twist) * q, Vec3::ONE * p.scale)
-        }
-        "hand.harp" => {
-            // upright between the hands, leaning against the shoulder
-            let at = p.at(CHEST, v3(0.0, -0.05, 0.255));
-            Mat4::trs(at, Quat::axis(Vec3::Y, p.yaw + 0.18) * Quat::axis(x, -0.16), Vec3::ONE * p.scale)
-        }
-        "hand.flute" => {
-            // from the lips to between the hands
-            let lips = p.at(HEAD, v3(0., 0.045, 0.118));
-            let mid = p.hold(HAND_L).point(p.socket(true)).lerp(p.hold(HAND_R).point(p.socket(false)), 0.5);
-            Mat4::trs(lips, Quat::between(Vec3::Y, (lips - mid).norm()), Vec3::ONE * p.scale)
-        }
-        "hand.drum" => {
-            // the left hand holds the frame from behind, and the skin is turned to the right one
-            let hand = p.hold(HAND_L).point(p.socket(true));
-            let to = (p.hold(HAND_R).point(p.socket(false)) - hand).norm();
-            let ahead = Quat::axis(Vec3::Y, p.yaw).rot(v3(-0.55, 0.10, 0.45)).norm();
-            let y = (to * 0.35 + ahead).norm();
-            Mat4::trs(hand + Vec3::Y * (0.055 * p.scale) + y * (0.050 * p.scale), Quat::between(Vec3::Y, y), Vec3::ONE * p.scale)
-        }
+        _ if p.anim.plays.is_some() => p.instrument(),
         "hand.hammer" => p.hold(WEAPON),
         // whatever the hand does, a cloth hangs straight down
         "hand.rag" => Mat4::trs(fist.pos(), Quat::axis(Vec3::Y, p.yaw), Vec3::ONE * p.scale),

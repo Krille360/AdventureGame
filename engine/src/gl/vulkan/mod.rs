@@ -1,4 +1,4 @@
-//! Vulkan 1.3, spoken to the way the rest of the engine speaks to OpenGL.
+//! Vulkan 1.3, spoken to in the few words the rest of the engine uses.
 //!
 //! What is set, such as the depth test or a number a shader is told, is only written down. When something is drawn all of
 //! it is made into what Vulkan wants: a pipeline, which is made once for each combination and kept, a set with the
@@ -6,7 +6,7 @@
 //! two may be on their way at the same time. What the card still needs is therefore not thrown away at once, but when the
 //! picture it was thrown away in has been drawn.
 //!
-//! Pictures one draws into lie as in OpenGL, with the lowest row first. Only the window has the highest first, and is
+//! Pictures one draws into have the lowest row first. Only the window has the highest first, and is
 //! drawn upside down for that.
 //!
 //! With `ELDORIA_VALIDATE` set, Khronos' own layer looks over the shoulder and says what is wrong.
@@ -256,7 +256,6 @@ fn if_there(f: impl FnOnce(&mut Card)) {
 pub fn start(w: &Window, cache: Option<Vec<u8>>) -> Res<()> {
     let c = Card::new(w, cache)?;
     CARD.with(|h| *h.borrow_mut() = Some(Box::new(c)));
-    super::VULKAN.store(true, std::sync::atomic::Ordering::Relaxed);
     with(|c| {
         for (i, k) in [Kind::Rgba8, Kind::Depth].into_iter().enumerate() {
             let t = c.new_image(1, 1, k, true, false);
@@ -303,10 +302,7 @@ pub fn stop() {
     });
 }
 
-// ---------- the same words as in OpenGL ----------
-/// Here every picture is measured, from the first order to the last.
-pub fn clock_on() {}
-pub fn clock_off() {}
+// ---------- what `gl` asks for ----------
 pub fn took() -> Option<f32> {
     with(|c| c.took)
 }
@@ -350,9 +346,6 @@ pub fn clear(what: u32) {
 }
 pub fn depth_mask(on: u8) {
     with(|c| c.state.write = on != 0)
-}
-pub fn depth_func(f: u32) {
-    assert_eq!(f, 0x0203, "only what is as near or nearer is drawn");
 }
 fn factor(f: u32) -> u32 {
     match f {
@@ -1288,7 +1281,7 @@ impl Card {
         let level = SpecializationInfo { mapEntryCount: entries.len() as u32, pMapEntries: entries.as_ptr(), dataSize: entries.len() * 4, pData: p.halves[1].constants.as_ptr().cast() };
         let stage = |i: usize| PipelineShaderStageCreateInfo { stage: if i == 0 { SHADER_STAGE_VERTEX_BIT } else { SHADER_STAGE_FRAGMENT_BIT }, module: p.modules[i], pName: c"main".as_ptr(), pSpecializationInfo: if i == 0 { null() } else { &level }, ..Default::default() };
         let stages = [stage(0), stage(1)];
-        // where each number in a vertex lies. What a shader wants and a mesh does not have is nought, as in OpenGL
+        // where each number in a vertex lies. What a shader wants and a mesh does not have is nought
         let mut attrs = Vec::new();
         for (binding, l) in [(0, &cut.attrs), (1, &cut.each)] {
             let mut offset = 0;
@@ -1445,7 +1438,7 @@ impl Card {
         let (w, h) = self.goal_size();
         let s = &self.state;
         let cut = if s.scissor { s.cut } else { [0, 0, w as i32, h as i32] };
-        // from below, as in OpenGL, or from above
+        // from below, or from above
         let (x0, x1) = (cut[0].clamp(0, w as i32), (cut[0] + cut[2]).clamp(0, w as i32));
         let (y0, y1) = (cut[1].clamp(0, h as i32), (cut[1] + cut[3]).clamp(0, h as i32));
         let top = if window { h as i32 - y1 } else { y0 };

@@ -105,12 +105,16 @@ impl Stage {
     }
 }
 fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> gl::Texture {
-    let stance = if w.kind.sample() || w.kind == Shot2::Bust || matches!(w.cls, "hunter" | "alchemist") { Stance::None } else { stance_of(crate::play::kinds::class(w.cls).stance) };
+    // a hand only closes around something that is there: a sword at the hip or on the back leaves it free
+    let armed = !w.cls.is_empty() && !w.kind.sample() && w.kind != Shot2::Bust;
+    let held = armed && (w.kind == Shot2::Class || matches!(w.cls, "mage" | "alchemist"));
+    let stance = if !held || matches!(w.cls, "hunter" | "alchemist") { Stance::None } else { stance_of(crate::play::kinds::class(w.cls).stance) };
     let (skull, k) = (cast.body.skull.y, cast.look.scale());
     let mut p = Person::new(cast, stance, 0.31);
-    p.anim.grip = !w.kind.sample() && w.kind != Shot2::Bust;
-    p.anim.bow = w.cls=="hunter" && p.anim.grip;
-    if p.anim.bow {p.anim.grip=false; p.anim.left_grip=true;}
+    p.anim.bow = armed && w.cls == "hunter";
+    p.anim.grip = held && !p.anim.bow;
+    p.anim.left_grip = p.anim.bow || held && w.cls == "knight";
+    p.anim.sheath = armed && matches!(w.cls, "swordsman" | "knight");
     p.anim.blink = 9.0;
     let ready = w.kind == Shot2::Class;
     let mut t = 1.0;
@@ -143,10 +147,10 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
             step(&mut p, (at / 0.02) as usize, 0.02);
         }
     }
-    let mut s = Scene::default();
+    let mut s = Scene { portrait: true, ..Default::default() };
     p.draw(&mut s, 1.0, v3(0., 1.5, 3.));
-    if !w.kind.sample() && w.kind != Shot2::Bust && !w.cls.is_empty() {
-        arms(a, &mut s, &p, w.cls, w.tier, Arms { out: if w.kind == Shot2::Figure { matches!(w.cls, "mage" | "alchemist") } else { w.cls != "hunter" }, ready: w.kind != Shot2::Figure || w.cls != "knight", held: true, only_hands: false, aside: Vec3::ZERO });
+    if armed {
+        arms(a, &mut s, &p, w.cls, w.tier, Arms { out: if w.kind == Shot2::Figure { matches!(w.cls, "mage" | "alchemist") } else { w.cls != "hunter" }, ready: w.kind != Shot2::Figure || w.cls != "knight", held: true });
     }
     let head = skull * k;
     let sample = |height: f32, fov| {
@@ -176,7 +180,7 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
 /// A piece of furniture as it stands in the catalogue.
 fn thing(r: &mut Renderer, a: &assets::Assets, k: usize, w: usize, c: usize) -> gl::Texture {
     let f = &furniture::FURNITURE[k];
-    let mut s = Scene::default();
+    let mut s = Scene { portrait: true, ..Default::default() };
     let yaw = if f.on_wall >= 0.0 { 0.35 } else { 0.6 };
     a.home(&mut s, k, w, c, Mat4::trs(Vec3::ZERO, Quat::axis(Vec3::Y, yaw), Vec3::ONE), Vec3::ZERO, [0.0; 4]);
     let (lo, hi) = a.models.get(&format!("home.{}", f.id)).span();

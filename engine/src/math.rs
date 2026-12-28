@@ -189,7 +189,7 @@ impl Mul for Quat {
     }
 }
 
-/// Column-major, the way WebGL wants it.
+/// Column-major, the way shaders want it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
 pub struct Mat4(pub [f32; 16]);

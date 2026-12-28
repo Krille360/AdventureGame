@@ -93,7 +93,7 @@ impl Input {
 }
 
 // Logical key, default label, action. Mouse buttons use codes outside the keyboard range.
-pub const ACTIONS: [(u16,&str,&str); 45] = [
+pub const ACTIONS: [(u16,&str,&str); 47] = [
     (201,"LMB","Primary"),
     (202,"RMB","Secondary"),
     (33,"F","Dodge / Bastion"),
@@ -124,7 +124,7 @@ pub const ACTIONS: [(u16,&str,&str); 45] = [
     (48,"B","Inventory"),
     (23,"I","Stats"),
     (37,"K","Skills"),
-    (36,"J","Journal"),
+    (36,"J","Quests"),
     (50,"M","Map"),
     (25,"P","Party"),
     (46,"C","Crafting"),
@@ -139,6 +139,8 @@ pub const ACTIONS: [(u16,&str,&str); 45] = [
     (18,"E","Interact"),
     (24,"O","Alternate"),
     (22,"U","View"),
+    (56,"Alt","Look around"),
+    (49,"N","Tome / Abilities"),
 ];
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Bindings(pub [u16; ACTIONS.len()]);

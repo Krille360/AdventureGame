@@ -60,6 +60,12 @@ pub mod mat {
     pub const BARK: u8 = 34;
     /// A stone as it lies in the field.
     pub const ROCK: u8 = 35;
+    /// The glass of a lamp out in the street, which is dark until evening.
+    pub const LAMP: u8 = 36;
+    /// Grows on the bed of a lake and goes to and fro with the water.
+    pub const WEED: u8 = 37;
+    /// A fish, which bends as it swims.
+    pub const FISH: u8 = 38;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -324,7 +330,7 @@ impl Builder {
     }
 }
 
-// Workers prepare CPU data. Delay GL allocation until a camera needs this mesh.
+// Workers prepare CPU data. The card gets it when a camera needs this mesh.
 enum Plan {
     Ready(Vec<Vert>, Vec<u32>),
     /// Not even built before somebody comes close enough to see it.

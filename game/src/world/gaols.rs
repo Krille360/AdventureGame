@@ -9,6 +9,10 @@ const GAOLS: [(&str, Realm, [f32; 2], [f32; 2], [f32; 2]); 4] = [
     ("human", Realm::Human, [1570.8, 85.5], [-1., 0.], [2.75, 4.0]),
     ("dwarf", Realm::Dwarf, [-1557.6, 1652.6], [-1., 0.], [4.4, 3.0]),
 ];
+/// The ground each of them takes, roof and flags and all: its middle, which way it looks, and half of it each way.
+pub(super) fn plots() -> impl Iterator<Item = (f32, f32, f32, f32, f32)> {
+    GAOLS.iter().map(|&(_, _, [x, z], [u, v], [w, d])| (x, z, v3(u, 0., v).yaw(), w + 0.45, d + 0.65))
+}
 const HIGH: f32 = 3.1;
 /// Half the way in to a cell.
 const DOOR: f32 = 0.72;
@@ -116,10 +120,10 @@ pub(super) fn build(solids: &mut Solids, signs: &mut Vec<(String, String, [f32; 
         signs.push(("Gaol".into(), String::new(), [face.x, face.y, face.z, yaw, 1.5, 0.36]));
         for s in [-1.0, 1.0] {
             let p = put(v3(s * (w - 0.1), 2.35, d + 0.24));
-            b.next().ball(p, v3(0.10, 0.15, 0.10), hex(0xffd27a), mat::GLOW, 6);
+            b.next().ball(p, v3(0.10, 0.15, 0.10), hex(0xffd27a), mat::LAMP, 6);
             b.next().cube(p + Vec3::Y * 0.19, v3(0.26, 0.05, 0.26), iron, mat::METAL);
             b.next().cube(p - Vec3::Y * 0.18, v3(0.22, 0.05, 0.22), iron, mat::METAL);
-            lamps.push(Lamp { pos: p + turn.rot(v3(0., 0., 0.3)), street: true });
+            lamps.push(Lamp::out(p + turn.rot(v3(0., 0., 0.3))));
         }
         // nothing grows in there
         solids.pave(Slab { x, z, a: w + 0.3, b: d + 0.3, side: turn.rot(v3(1., 0., 0.)), round: false });

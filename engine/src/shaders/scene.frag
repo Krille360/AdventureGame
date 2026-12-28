@@ -14,9 +14,31 @@ uniform float uThreshold;
 // For what stands in two places and has to look the same in both: how it is turned, as cosine and sine. Joints and grain
 // then follow the thing itself, and not where in the world it is.
 uniform vec2 uSpun;
-uniform vec4 uLamp[8];
-uniform float uFog, uWet, uGlass, uRain;
-uniform vec4 uMood;
+// Every lamp that shines: where it is and how far it reaches, and the room it hangs in, if any. `uGlow` says which of them
+// shine on each square of ground, the strongest first, so that a point only asks those.
+const int LAMPS=80, SQUARES=128;
+uniform vec4 uLamp[LAMPS], uRoom[LAMPS];
+uniform sampler2D uGlow;
+uniform vec2 uGlowAt;
+uniform float uDusk;
+vec4 glowing[2];
+void lamps(){
+  ivec2 q=ivec2(floor((vPos.xz-uGlowAt)*.25));
+  bool on=all(greaterThanEqual(q,ivec2(0)))&&all(lessThan(q,ivec2(SQUARES)));
+  glowing[0]=on?texelFetch(uGlow,q,0):vec4(0.);
+  glowing[1]=on&&glowing[0].w>0.?texelFetch(uGlow,q+ivec2(0,SQUARES),0):vec4(0.);
+}
+// Lamp number i on this spot, or -1 when there are no more.
+int lampAt(int i){ return int((i<4?glowing[0][i]:glowing[1][i-4])*255.+.5)-1; }
+// Light stays in its room.
+bool open(int k){
+  vec4 r=uRoom[k];
+  vec2 q=vPos.xz-r.xy;
+  return r.w<=0.||q.x>=0.&&q.y>=0.&&q.x<=floor(r.z)*.25&&q.y<=r.w*.25&&vPos.y<=uLamp[k].y+fract(r.z)*16.;
+}
+uniform float uFog, uWet, uGlass, uRain, uSea;
+uniform vec4 uMood, uEyes;
+uniform vec2 uGaze;
 uniform vec4 uCutA, uCutB, uShow;
 float lit(vec3 n){
   if(uShadows<.5) return 1.;
@@ -92,7 +114,7 @@ void main(){
     float q=length(vPos-uEye); if(q<1.9+.5*noise(vPos.xz*5.+vPos.y*3.)) discard;
     if(uShow.w>0.){ vec3 a=uShow.xyz-uEye; float l=length(a), t=dot(vPos-uEye,a)/(l*l); if(t<.93){ float r=length(vPos-uEye-a*t); if(r<uShow.w*(.35+.65*max(t,0.))*(.80+.45*noise(vPos.xz*4.+vPos.y*5.))) discard; } }
   }
-  vec3 n=dot(vNorm,vNorm)>1e-8?normalize(vNorm):vec3(0.,1.,0.); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.) n=-n;
+  vec3 n=dot(vNorm,vNorm)>1e-8?normalize(vNorm):vec3(0.,1.,0.); vec3 v=normalize(uEye-vPos); if(!gl_FrontFacing&&vMat!=6.&&vMat!=3.) n=-n; // a lock of hair is round, and nobody looks into it
   float see=uGlass>0.?clamp(vCol.a,0.,1.):1.; vec3 c=vCol.rgb; if(uFlash.a<0.){ c*=mix(vec3(1.),uFlash.rgb,step(.97,min(c.r,min(c.g,c.b)))); see=-uFlash.a; } float gloss=0., glow=0., part=vPart, pavement=0., meadow=0.;
   float range=length(vPos-uEye);
   float quality=min(uSurfaces/3.,1.);
@@ -136,7 +158,14 @@ void main(){
       float tufts=noise(fur*vec2(96.,21.)+vec2(8.,3.));
       c*=1.+fine*(strands-.5)*.32+coarse*(tufts-.5)*.24;
     }
-    if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){ vec4 f=texture(uFace,vUv*uMood.xy+uMood.zw,clamp((4.-uSurfaces)*.35,-.35,.8)); paint=f.a; c=mix(c,f.rgb,f.a); }
+    if(vUv.x>0.&&vUv.x<1.&&vUv.y>0.&&vUv.y<1.){
+      // The eyes turn: what is painted in the middle of each is moved, less and less out towards the lids, which stay.
+      vec2 at=vUv;
+      if(uEyes.z>0.){
+        vec2 q=vec2(abs(at.x-.5)-uEyes.x,at.y-.5-uEyes.y)/uEyes.zw;
+        at-=uGaze*(1.-smoothstep(.50,1.04,length(q)));
+      }
+      vec4 f=texture(uFace,at*uMood.xy+uMood.zw,clamp((4.-uSurfaces)*.35,-.35,.8)); paint=f.a; c=mix(c,f.rgb,f.a); }
   } else if(vMat==13.) c=texture(uFace,vUv).rgb;
   else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*(1.-smoothstep(.02,.10,abs(t-.55))); gloss=.35; }
   else if(vMat==7.||vMat==8.||vMat>15.5&&vMat<18.5){
@@ -462,6 +491,12 @@ void main(){
     }
   }
   else if(vMat==10.) glow=1.;
+  else if(vMat==36.){
+    // the glass of a street lamp: dull by day, and all of them are lit at once
+    glow=uDusk;
+    float edge=pow(1.-min(abs(dot(n,v)),1.),2.);
+    c=mix(mix(c*vec3(.50,.53,.60),uSkyTop*.85+.10,.35+.35*edge),c*1.10,uDusk);
+  }
   if(detail>0.){
     // Unlike screen-space grain, the weave follows the animated rest pose.
     vec2 local=vec2(vLocal.x+.47*vLocal.z,vLocal.y-.33*vLocal.z);
@@ -650,6 +685,18 @@ void main(){
       light+=uSkyTop*.085*pow(1.-clamp(dot(n,v),0.,1.),3.)*up;
     }
   }
+  if(vPos.y<uSea && uGlass<=0.){
+    // under water: the red goes first, and the waves gather the sun into a net of light on the bed
+    float under=uSea-vPos.y;
+    bool alive=vMat>36.5&&vMat<38.5;
+    light*=exp(-under*vec3(.62,.13,.015)*(alive?.35:1.))*(alive?1.22:1.-.10*smoothstep(0.,.25,under));
+    if(range<46.&&uWater>.5){
+      vec2 q=vPos.xz*1.15;
+      float s1=noise(q+vec2(uTime*.42,uTime*.19)),s2=noise(q*1.07+7.-vec2(uTime*.31,-uTime*.36));
+      float net=1.-smoothstep(.0,.16,abs(s1-s2));
+      light+=uSunCol*net*net*(.10+.34*sh)*smoothstep(0.,.35,under)*exp(-under*.34)*(1.-smoothstep(24.,46.,range))*max(n.y,0.);
+    }
+  }
   vec3 lamp=vec3(0.);
   vec3 reflected=vec3(0.);
   vec2 ripple=vec2(0.);
@@ -657,12 +704,18 @@ void main(){
     vec2 p=vPos.xz;
     ripple=vec2(noise(p*vec2(4.,12.)+uTime*.19),noise(p*vec2(7.,17.)-uTime*.23))-.5;
   }
-  for(int i=0;i<(uLighting<.5?4:8);i++) if(abs(uLamp[i].w)>.01){
-    vec3 d=uLamp[i].xyz-vPos;
-    float l=max(length(d),.001), radius=abs(uLamp[i].w);
-    bool jewel=uLamp[i].w < -32.;
+  lamps();
+  bool more=true;
+  for(int i=0;i<(uLighting<.5?4:8)&&more;i++){
+    int k=lampAt(i);
+    more=k>=0;
+    k=max(k,0);
+    if(!more||!open(k)) continue;
+    vec3 d=uLamp[k].xyz-vPos;
+    float l=max(length(d),.001), radius=max(abs(uLamp[k].w),.01);
+    bool jewel=uLamp[k].w < -32.;
     if(jewel) radius-=32.;
-    bool blue=uLamp[i].w<0. && !jewel;
+    bool blue=uLamp[k].w<0. && !jewel;
     vec3 tint=jewel?vec3(.57,1.19,1.06):blue?vec3(.11,.88,1.26):vec3(1.34,.69,.27);
     float a=1.-smoothstep(0.,radius,l);
     lamp+=tint*a*a*(.45+.55*max(dot(n,d/l),0.))*1.52;
@@ -773,7 +826,7 @@ void main(){
     vec3 back=reflect(-v,n); float e=pow(1.-clamp(dot(n,v),0.,1.),4.);
     o+=uSunCol*wax*sh*(pow(max(dot(n,h),0.),polish)+.18*pow(max(dot(n,h),0.),polish*.2));
     o+=wax*mix(uSkyLow,uSkyTop,smoothstep(-.1,.7,back.y))*(.045+.40*e)*(.35+.65*up);
-    for(int i=0;i<4;i++) if(uLamp[i].w>0.){ vec3 d=uLamp[i].xyz-vPos; float l=length(d),a=1.-smoothstep(0.,uLamp[i].w,l); o+=vec3(1.,.73,.46)*wax*a*pow(max(dot(back,d/l),0.),polish*.35)*.7; }
+    for(int i=0;i<4;i++){ int k=lampAt(i); if(k<0||uLamp[max(k,0)].w<=0.||!open(max(k,0))) continue; vec3 d=uLamp[k].xyz-vPos; float l=length(d),a=1.-smoothstep(0.,uLamp[k].w,l); o+=vec3(1.,.73,.46)*wax*a*pow(max(dot(back,d/l),0.),polish*.35)*.7; }
   }
   float rim=smoothstep(.70,.84,1.-clamp(dot(n,v),0.,1.))*(vMat==8.||vMat==7.||vMat>15.5||vMat==6.?0.:skin?.25:1.);
   o+=c*uSkyTop*rim*.35*smoothstep(-.3,.4,n.y+n.x*.3);

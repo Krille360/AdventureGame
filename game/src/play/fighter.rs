@@ -157,6 +157,8 @@ pub struct Fighter {
     pub sprint: bool,
     /// Running, which is a step above going fast.
     pub rush: bool,
+    /// How fast the feet go while somebody turns on the spot.
+    pub shuffle: f32,
     pub hurry: bool,
     pub r: f32,
     pub height: f32,
@@ -283,7 +285,7 @@ impl Fighter {
         let mut f = Fighter {
             id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], bare: [false; 2], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, stamina: 100., energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
-            slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, rush: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
+            slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, rush: false, shuffle: 0.0, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
             helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None, peer: None, net: None, key: 0, group: 0, outlaw: None, shown: (0, 0.0, false),
         };
         if ai {
@@ -1196,13 +1198,21 @@ impl Play {
         let speed = f.vel.flat();
         let locked = f.busy();
         let from = f.yaw;
-        if first && !locked {
-            f.yaw += turn(f.yaw, f.aim_yaw) * (1.0 - (-22.0 * dt).exp());
+        let (ahead, eyes) = (self.view.course, self.view.sight[0]);
+        if first && !locked && m > 0.05 {
+            f.yaw += turn(f.yaw, ahead) * (1.0 - (-14.0 * dt).exp());
         } else if f.guard > 0.0 || f.draw.is_some() {
             f.yaw += turn(f.yaw, f.aim_yaw) * (1.0 - (-14.0 * dt).exp());
         } else if m > 0.05 && !locked {
             f.yaw += turn(f.yaw, want.yaw()) * (1.0 - (-13.0 * dt).exp());
+        } else if me && !locked && f.alive && f.mount.is_none() && f.action.is_none() {
+            // whoever stands still turns only when the neck does not reach
+            let d = turn(f.yaw, eyes);
+            f.yaw += d.signum() * (d.abs() - NECK).max(0.0) * (1.0 - (-11.0 * dt).exp());
         }
+        // small steps on the spot when the body turns under somebody who stands
+        let steps = if m > 0.05 || locked || !me { 0.0 } else { (turn(from, f.yaw).abs() / dt.max(0.001) * 0.30).min(1.5) };
+        f.shuffle = damp(f.shuffle, steps, if steps > f.shuffle { 20.0 } else { 7.0 }, dt);
         let spin = turn(from, f.yaw) / dt.max(0.001);
         f.hop.x = damp(f.hop.x, (-spin * 0.02 * speed / 7.0).clamp(-0.22, 0.22), 9.0, dt);
         let big = k(f.buff("giant"), 1.55) * k(f.buff("tiny") && !f.buff("giant"), 0.42);
@@ -1213,7 +1223,7 @@ impl Play {
         let wade = submerged && f.air == 0.;
         let mut splash = if wade && dust.take().is_some() { 1.0_f32 } else { 0. };
         if speed > 1.5 && f.air == 0.0 {
-            f.step_t += dt * if horse { speed / 9.0 } else { cadence(speed / f.look.stature_ratio()) * 0.3 / PI };
+            f.step_t += dt * if horse { speed / 9.0 } else { cadence(speed) * (1.0 + Gait::of(speed, f.look.stature_ratio()).haste) * 0.3 / PI };
             if f.step_t > 0.3 {
                 f.step_t -= 0.3;
                 let stone = in_city(p.x, p.z, 0.0) && street(p.x, p.z) < 0.3;
@@ -1270,6 +1280,7 @@ impl Play {
         let time = self.time;
         let wind = self.wind;
         let eye = self.fx.eye;
+        let (eyes, first) = (self.view.sight, self.first);
         let a = self.a.clone();
         let at = self.m(id).pos;
         let walls = if up && (at - eye).flat() < 24.0 { self.w.solids.beside(at, 1.7) } else { Default::default() };
@@ -1293,9 +1304,9 @@ impl Play {
             }
         }
         let fighting = f.calm < 5.0;
-        let speed = if f.mount.is_some() || !up { 0.0 } else { f.vel.flat() };
+        let speed = if f.mount.is_some() || !up { 0.0 } else { f.vel.flat().max(f.shuffle) };
         let (pos, yaw, vel, big, lean) = (f.pos, f.yaw, f.vel, if f.hop.y == 0.0 { 1.0 } else { f.hop.y }, f.hop.x);
-        let gait = Gait { speed: speed / f.look.stature_ratio(), air: f.air > 0.25 && f.mount.is_none() && !f.buff("skywalk"), guard: f.guard, ready: fighting && f.tool.is_empty() && f.mount.is_none() };
+        let gait = Gait { air: f.air > 0.25 && f.mount.is_none() && !f.buff("skywalk"), guard: f.guard, ready: fighting && f.tool.is_empty() && f.mount.is_none(), ..Gait::of(speed, f.look.stature_ratio()) };
         let stance = stance_of(f.cls.stance);
         let mut lift = 0.0;
         if let Some(h) = &mut f.mount {
@@ -1331,8 +1342,14 @@ impl Play {
             p.anim.bow=class.id=="hunter" && !riding && !brolly && !p.anim.stowed() && up;
             let target=f.aim_at-pos-v3(0.,1.55*p.scale,0.);
             p.anim.pitch=damp(p.anim.pitch,target.y.atan2(target.flat()).clamp(-0.85,0.85),18.,dt);
-            p.anim.stance = if knife {Stance::Sword} else if !f.eats.is_empty() || sheathed || class.id == "alchemist" || class.id == "hunter" { Stance::None } else { stance };
-            p.anim.grip = !f.eats.is_empty() || !(sheathed && f.tool.is_empty()) || p.anim.clip.is_some_and(|c| c.hit > 0.0);
+            p.anim.stance = if knife {Stance::Sword} else if !f.eats.is_empty() || sheathed || matches!(class.id, "alchemist" | "hunter") || riding && class.id == "mage" { Stance::None } else { stance };
+            // the hand closes around what is in it, and is a hand like any other when nothing is
+            let weapon = match class.id {
+                "alchemist" => f.calm < 3.0 || f.draw.is_some() || f.guard > 0.02,
+                "mage" => !riding,
+                _ => !p.anim.stowed(),
+            };
+            p.anim.grip = !f.eats.is_empty() || !f.tool.is_empty() || weapon || p.anim.clip.is_some_and(|c| c.hit > 0.0);
             let handle = if !f.tool.is_empty() { format!("tool.{}", f.tool.trim_start_matches("tool.")) }
                 else if !f.eats.is_empty() { format!("held.{}", f.eats) }
                 else { super::scene::weapon_of(class.id, tier) };
@@ -1360,6 +1377,17 @@ impl Play {
                 p.anim.stance = Stance::None;
                 (p.anim.grip, p.anim.left_grip, p.anim.bow, p.anim.sheath, p.anim.load) = (false, false, false, false, 0);
                 (p.anim.shaft, p.anim.cane) = ([0.0; 2], 0.0);
+            }
+            // The hero looks where the player does, and so do the others' heroes. The camera hangs a little above and looks down
+            // at them, which is no reason to look at the ground.
+            let to = if !up || p.anim.clip.is_some_and(|c| c.fall != 0.0 || c.flip != 0.0 || c.spin[2] != 0.0) { None }
+                else if id == 0 { Some((eyes[0], -(eyes[1] + if first { 0.0 } else { 0.22 }) * if first { 1.0 } else { 0.7 })) }
+                else if f.peer.is_some() { let d = f.aim_at - pos - v3(0., 1.55 * p.scale, 0.); Some((f.aim_yaw, (-d.y).atan2(d.flat().max(0.5)) * 0.7)) }
+                else { None };
+            // nobody looks over their shoulder at what is right behind them
+            let look = to.map(|(to, down)| (turn(yaw, to), down)).filter(|l| l.0.abs() < 2.0).map_or([0.0; 2], |(d, down)| [d.clamp(-NECK, NECK), down.clamp(-0.55, 0.60)]);
+            for k in 0..2 {
+                p.anim.look[k] = damp(p.anim.look[k], look[k], if to.is_some() { 24.0 } else { 6.0 }, dt);
             }
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;

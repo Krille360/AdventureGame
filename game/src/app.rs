@@ -31,7 +31,7 @@ use settings::Settings;
 
 /// A window for the workbench.
 pub fn window(w: u32, h: u32) -> Window {
-    canvas::open(w, h, 0).unwrap()
+    canvas::open(w, h).unwrap()
 }
 /// How finely the picture is drawn: the middle is exactly the size of the window.
 pub fn scale(fine: f32) -> f32 {
@@ -137,7 +137,7 @@ impl App {
     fn new(trial: bool) -> Result<App, String> {
         let set = Settings::read();
         let (w, h) = if trial { (1600, 900) } else { set.frame.size };
-        let mut win = canvas::open(w, h, set.api)?;
+        let mut win = canvas::open(w, h)?;
         if !trial {
             win.restore(&set.frame);
         }
@@ -501,6 +501,7 @@ impl App {
         bare.extra.helm = false;
         self.stage.want("face", &bare, "", 0, Shot2::Bust);
         self.atlas.update(&mut self.ui, p.men[0].pos, p.deep.as_ref());
+        self.hud.sheet = self.atlas.sheet;
         match self.hud.draw(&mut self.ui, p, dt, self.free) {
             Push::Go(q) => {
                 p.go(q);
@@ -562,7 +563,7 @@ impl App {
             } else if hit(key::BACKSPACE) && !p.trail.is_empty() {
                 p.back();
             }
-            for (k, page) in [(key::I, Page::Stats), (key::K, Page::Skills), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::M, Page::Map), (key::C, Page::Camp)] {
+            for (k, page) in [(key::I, Page::Stats), (key::K, Page::Skills), (key::N, Page::Spells), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::M, Page::Map), (key::C, Page::Camp)] {
                 if hit(k) && !must && p.open != Page::None {
                     if p.open == page { p.close() } else { p.turn_to(page) }
                     p.snd("page", None, 0.7);
@@ -718,9 +719,7 @@ impl Heart {
             let made = if made.is_empty() { String::new() } else { format!(" Being made meanwhile: {}.", made.join(" and ")) };
             say(k, &format!("{l}.{made} {}", a.play.as_ref().map_or("On the front page".to_string(), |p| p.bearings())));
         }
-        gl::clock_on();
         a.frame(self.even.step(dt), input);
-        gl::clock_off();
         if a.set.show > 0 {
             a.whole = a.set.show;
         }
@@ -739,7 +738,11 @@ impl Heart {
 pub fn run() {
     let mut a = match App::new(false) {
         Ok(a) => a,
-        Err(e) => panic!("Eldoria could not start: {e}"),
+        Err(e) => {
+            // there is no window yet, and perhaps nobody reads what is printed
+            ink::platform::tell("Eldoria could not start", &format!("{e}.\n\nEldoria draws with Vulkan 1.3. A newer driver for the graphics card usually helps."));
+            panic!("Eldoria could not start: {e}")
+        }
     };
     introduce("Eldoria", "A hand-inked adventure", crate::ICON);
     let mut input = Input::default();
@@ -767,7 +770,7 @@ pub fn demo(script: &str) {
         "W" => key::W, "A" => key::A, "S" => key::S, "D" => key::D, "E" => key::E, "F" => key::F, "Z" => key::Z, "X" => key::X, "C" => key::C, "M" => key::M,
         "R" => key::R, "G" => key::G, "V" => key::V, "T" => key::T, "Q" => key::Q, "Y" => key::Y, "U" => key::U, "O" => key::O, "I" => key::I, "K" => key::K, "B" => key::B, "J" => key::J, "P" => key::P,
         "0" => 11, "H" => 35, "1" => key::N1, "5" => key::N5, "6" => key::N6, "7" => key::N7, "9" => key::N9,
-        "SPACE" => key::SPACE, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "UP" => key::UP, "DOWN" => key::DOWN, "L" => key::L, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE, "TAB" => key::TAB,
+        "SPACE" => key::SPACE, "ALT" => key::ALT, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "UP" => key::UP, "DOWN" => key::DOWN, "L" => key::L, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE, "TAB" => key::TAB,
         _ => panic!("no key {s}"),
     };
     let text = std::fs::read_to_string(script).unwrap();
@@ -896,8 +899,10 @@ pub fn demo(script: &str) {
                 continue;
             }
             "mirror" => {
-                // people, f or m, which page, and which part of it
-                a.lobby.maker = Some(Box::new(lobby::Maker::open_at(w[1], w[2] == "f", n(3) as usize, n(4) as u8)));
+                // people, f or m, which page, which part of it, and how the figure stands
+                let mut m = lobby::Maker::open_at(w[1], w[2] == "f", n(3) as usize, n(4) as u8);
+                m.pose = w.get(5).map_or(0, |v| v.parse().unwrap());
+                a.lobby.maker = Some(Box::new(m));
             }
             "new" => {
                 // class, people, name
@@ -929,7 +934,7 @@ pub fn demo(script: &str) {
             "open" => {
                 let p = a.play.as_mut().unwrap();
                 p.open = match w[1] {
-                    "stats" => Page::Stats, "skills" => Page::Skills, "bag" => Page::Bag, "journal" => Page::Journal, "party" => Page::Party, "map" => Page::Map, "menu" => Page::Menu,
+                    "stats" => Page::Stats, "skills" => Page::Skills, "spells" => Page::Spells, "bag" => Page::Bag, "journal" => Page::Journal, "party" => Page::Party, "map" => Page::Map, "menu" => Page::Menu,
                     "board" => Page::Board, "reception" => Page::Reception, "maps" => Page::Maps, "story" => Page::Story, "knight" => Page::Knight, "master" => Page::Master, "tomes" => Page::Tomes, "trainer" => Page::Trainer,
                     "weapons" => Page::Smithy(true), "armour" => Page::Smithy(false), "inn" => Page::Inn, "kitchen" => Page::Kitchen, "arena" => Page::Arena, "stable" => Page::Stable, "camp" => Page::Camp,
                     "draper" => Page::Draper, "angler" => Page::Angler, "brew" => Page::Brew, "forge" => Page::Forge(0, true), "lot" => Page::Lot(0), "decor" => Page::Decor(0), "steward" => Page::Steward,

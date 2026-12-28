@@ -18,6 +18,7 @@ float contact(float d, vec3 normal){
   int count=uContactRays>1.5?16:8;
   float reach=clamp(.14*d,.055,.65);
   float bias=.0015+d*uPx.y*1.6;
+  float found=0.;
   for(int i=1;i<=count;i++){
     float t=float(i)/float(count), travel=reach*t*(.35+.65*t);
     float z=d+dir.w*travel;
@@ -25,11 +26,12 @@ float contact(float d, vec3 normal){
     vec2 edge=min(uv,1.-uv);
     if(min(edge.x,edge.y)<=0. || z<=uNear) break;
     float gap=z-lin(uv);
-    if(gap>bias && gap<bias+.22*reach)
-      return smoothstep(.08,.38,facing)*smoothstep(0.,.025,min(edge.x,edge.y))
-        *(1.-smoothstep(.62,1.,t))*(1.-smoothstep(14.,28.,d))*uDay;
+    if(gap>bias && gap<bias+.22*reach){
+      found=smoothstep(0.,.025,min(edge.x,edge.y))*(1.-smoothstep(.62,1.,t));
+      break;
+    }
   }
-  return 0.;
+  return min(found*smoothstep(.08,.38,facing)*(1.-smoothstep(14.,28.,d))*uDay,1.);
 }
 vec3 highlights(vec2 uv){
   vec3 c=texture(uCol,uv).rgb;

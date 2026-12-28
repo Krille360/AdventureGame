@@ -22,6 +22,9 @@ The [JavaScript version](https://github.com/Krille360/AdventureGame/tree/36cdded
 - Saves from the browser version cannot be read.
 - Touch controls are left out.
 - The game is always played on a server, with accounts at GLic and heroes that are kept on the server: see [docs/server.md](docs/server.md). Playing alone, and two at one keyboard, are only left for the scripts of `--demo`, which try the game out without a server.
+- Sylvanor, Lunareth and Khazrun have a house of the Adventure Guild and an inn each, and no house in any town stands in another any more.
+- Lakes and the sea are clear and blue, with weeds and shoals of fish in them. They are the same for everybody, since they go by the hour.
+- What one has learned is laid on keys in a tome, or under Abilities, and any of it goes on any key. The journal has become a page of quests.
 
 ## Known flaws
 

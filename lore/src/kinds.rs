@@ -184,9 +184,12 @@ pub fn secondary(cls: &str) -> &'static str {
     }
 }
 impl Tome {
+    /// The keys it may lie on: any of them, but for the two of the mouse. Those that suit it best come first, and that is
+    /// where it goes when it is learned and they are free.
     pub fn bindings(&self) -> impl Iterator<Item = &'static str> + '_ {
-        let extra = !self.slots.is_empty() && !self.skill.passive;
-        self.slots.iter().copied().chain(EXTRA_SLOTS.into_iter().filter(move |_| extra)).filter(move |k| *k != "rmb" && *k != "lmb").filter(move |_| self.id != secondary(self.cls))
+        let active = !self.slots.is_empty() && !self.skill.passive && self.id != secondary(self.cls);
+        let rest = EXTRA_SLOTS.into_iter().chain(BINDINGS).enumerate().filter(|(i, k)| *i < EXTRA_SLOTS.len() || !EXTRA_SLOTS.contains(k)).map(|k| k.1);
+        self.slots.iter().copied().chain(rest.filter(|k| !self.slots.contains(k))).filter(move |k| active && *k != "rmb" && *k != "lmb")
     }
 }
 pub fn tome(id: &str) -> Option<&'static Tome> {

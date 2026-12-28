@@ -105,7 +105,7 @@ impl Play {
     }
     /// One of the pages behind the tabs.
     pub fn tab_page(i: usize) -> Page {
-        [Page::Stats, Page::Skills, Page::Bag, Page::Journal, Page::Party, Page::Map, Page::Camp][i].clone()
+        [Page::Stats, Page::Skills, Page::Spells, Page::Bag, Page::Journal, Page::Party, Page::Map, Page::Camp][i].clone()
     }
     /// Takes the price, or says how much is missing.
     pub fn pay(&mut self, n: u32) -> bool {
@@ -192,9 +192,10 @@ impl Play {
             Page::None | Page::Decor(_) => return None,
             Page::Stats => self.stats(),
             Page::Skills => self.skills_page(),
+            Page::Spells => self.spells_page(),
             Page::Bag => self.bag_page(),
             Page::Camp => self.craft_page(),
-            Page::Journal => self.journal(),
+            Page::Journal => self.quests_page(),
             Page::Party => self.party_page(),
             Page::Player(id) => self.player_page(id)?,
             Page::Map => self.map_page(),
@@ -449,25 +450,73 @@ impl Play {
         let w = self.s.word(&format!("gift.{id}"));
         needs::RANKS.iter().find(|r| r.0 == w).map(|r| (r.0, r.2))
     }
-    /// Puts a skill on a key. What lay there trades places if it may. The same key again takes it off.
-    fn assign(&mut self, t: &'static Tome, key: &'static str) {
+    /// Puts an ability on a key. What lay there goes where the other came from.
+    fn lay_on(&mut self, id: &str, key: &'static str) {
+        let Some(t) = tome(id).filter(|t| t.cls == self.men[0].cls.id && self.s.knows(t.id)) else { return };
+        if !t.bindings().any(|k| k == key) {
+            return self.tell(format!("{} always works by itself, or on its own key.", t.skill.name));
+        }
         let slot = |k: &str| format!("slot.{}.{k}", t.cls);
-        let keys = BINDINGS;
-        let was = keys.iter().copied().find(|k| self.s.word(&slot(k)) == t.id);
+        let was = BINDINGS.iter().copied().find(|k| self.s.word(&slot(k)) == t.id);
+        if was == Some(key) {
+            return;
+        }
         let other = self.s.word(&slot(key)).to_string();
+        self.s.say(&slot(key), t.id);
         if let Some(w) = was {
-            self.s.say(&slot(w), "");
+            self.s.say(&slot(w), &other);
         }
-        if was != Some(key) {
-            self.s.say(&slot(key), t.id);
-            if let Some(w) = was {
-                if tome(&other).is_some_and(|o| o.bindings().any(|k| k == w)) {
-                    self.s.say(&slot(w), &other);
-                }
-            }
-        }
+        self.snd("click", None, 0.6);
         self.refit();
         self.store();
+    }
+    /// Takes whatever lies on a key off it. It is still known, and can be laid on again.
+    fn lay_off(&mut self, key: &str) {
+        let k = format!("slot.{}.{key}", self.men[0].cls.id);
+        self.s.say(&k, "");
+        self.snd("click", None, 0.5);
+        self.refit();
+        self.store();
+    }
+    /// What a hero keeps their skills in: a mage has a tome, and everybody else has abilities.
+    pub fn book(&self) -> &'static str {
+        if self.men[0].is("mage") { "Tome" } else { "Abilities" }
+    }
+    /// Everything one has learned, and the keys to lay it on.
+    fn spells_page(&mut self) -> Sheet {
+        let c = self.men[0].cls;
+        let s = &self.s;
+        let mage = c.id == "mage";
+        let on = |id: &str| BINDINGS.iter().copied().find(|k| s.word(&format!("slot.{}.{k}", c.id)) == id);
+        let chosen = self.bag_selection.as_str();
+        let one = |id: &'static str, k: &Skill, key: Option<&str>, fixed: bool| Spell {
+            id, icon: k.icon, name: k.name.into(), grade: self.letter(id), level: s.mastery(id), text: k.desc.into(), fixed, on: chosen == id,
+            key: key.map_or(String::new(), |k| self.bindings.label(key_name(k))),
+            cost: if k.passive { "Works by itself".into() } else { [(k.cost > 0.0).then(|| format!("{} {}", self.men[0].spell_cost(k.cost), c.res)), (k.cd > 0.0).then(|| format!("{} s", k.cd)), k.ult.then(|| "Ultimate".into())].into_iter().flatten().collect::<Vec<_>>().join(" · ") },
+        };
+        let mut known: Vec<Spell> = LIBRARY.iter().filter(|t| t.cls == c.id && t.id != secondary(c.id) && s.knows(t.id)).map(|t| one(t.id, &t.skill, on(t.id), t.bindings().next().is_none())).collect();
+        let learned = known.len();
+        // what every one of them can from the beginning has keys of its own
+        known.push(one(fighter::basic(c.id), &c.basic, Some("lmb"), true));
+        if let Some((id, k)) = fighter::secondary_skill(c.id) {
+            known.push(one(id, &k, Some("rmb"), true));
+        }
+        known.push(one(fighter::dodge(c.id), &c.dodge, Some("dodge"), true));
+        // the same places as in the corner of the screen
+        let keys = [["f1", "f2", "f3", "f4", "f5", "f6", "f7", "v", "t"], ["r", "g", "dodge", "z", "x", "c", "q", "rmb", "lmb"]].into_iter().flatten().map(|k| {
+            let own = match k { "lmb" => Some(fighter::basic(c.id)), "rmb" => fighter::secondary_skill(c.id).map(|q| q.0), "dodge" => Some(fighter::dodge(c.id)), _ => None };
+            let id = own.or_else(|| tome(s.word(&format!("slot.{}.{k}", c.id))).filter(|t| s.knows(t.id)).map(|t| t.id));
+            let face = id.and_then(|i| known.iter().find(|q| q.id == i));
+            SpellKey { at: k, label: self.bindings.label(key_name(k)), id: id.unwrap_or(""), icon: face.map_or("", |q| q.icon), fixed: own.is_some() }
+        }).collect();
+        let word = if mage { "a spell" } else { "an ability" };
+        let hint = if learned == 0 {
+            format!("You have not learned any {} yet. {} All of them end up here.", if mage { "spells" } else { "abilities" }, if mage { "Magic tomes are sold in the towns." } else { "A master-at-arms teaches them, and so do books." })
+        } else {
+            format!("Drag {word} to a key, or press it and then the key. Shift and a press puts it on the first free one. Drag it off a key to clear that.")
+        };
+        let title = if mage { format!("{}’s tome", s.name) } else { format!("{} abilities", c.name) };
+        Sheet::new(title, vec![Block::Spells(Box::new(Spells { keys, known, learned, hint }))], vec![]).tab(2)
     }
     fn skills_page(&mut self) -> Sheet {
         let c = self.men[0].cls;
@@ -479,13 +528,13 @@ impl Play {
             known.push(one(id, &skill, "RMB"));
         }
         for t in LIBRARY.iter().filter(|t| t.cls == c.id && t.id != secondary(c.id) && s.knows(t.id)) {
-            let mut a = one(t.id, &t.skill, "");
-            a.acts = t.bindings().map(|k| button(self.bindings.label(key_name(k)), move |p| p.assign(t, k)).on(s.word(&format!("slot.{}.{k}", c.id)) == t.id)).collect();
+            let key = BINDINGS.iter().find(|k| s.word(&format!("slot.{}.{k}", c.id)) == t.id);
+            let a = one(t.id, &t.skill, key.map_or("", |k| key_name(k)));
             known.push(a);
         }
         known.push(one(fighter::dodge(c.id), &c.dodge, "F"));
         let later: Vec<Art> = LIBRARY.iter().filter(|t| t.cls == c.id && !s.knows(t.id)).map(|t| Art { icon: t.skill.icon, title: t.skill.name.into(), text: format!("{} {}", t.skill.desc, faint(self.where_from(t))), faded: true, ..Default::default() }).collect();
-        let mut body = vec![Block::Head("Skills you know".into()), Block::Soft("Every hit is practice. Each level makes the skill 7 % stronger. Choose which key a skill sits on. Click the lit key again to clear it. F1–F7 hold extra active skills. A letter marks a skill you were born with: F is weakest, S is one in ten million. What teachers give you counts as rank D.".into()), Block::Arts(known, false), Block::Head("Still to learn".into())];
+        let mut body = vec![Block::Head("Skills you know".into()), Block::Soft("Every hit is practice. Each level makes the skill 7 % stronger. A letter marks a skill you were born with: F is weakest, S is one in ten million. What teachers give you counts as rank D.".into()), Block::Tabs(vec![button(format!("Choose which key each of them lies on · {} ({})", self.book(), self.bindings.label("N")), |p| p.go(Page::Spells))]), Block::Arts(known, false), Block::Head("Still to learn".into())];
         body.push(if later.is_empty() { Block::P("You know everything your class can teach. Now practise.".into()) } else { Block::Arts(later, true) });
         Sheet::new(format!("{} skills", c.name), body, vec![]).tab(1)
     }
@@ -505,6 +554,20 @@ impl Play {
             },
             Moved::Wear(id) => return self.don(&id),
             Moved::Strip(place) => return self.take_off(place),
+            Moved::Key(key, id) => {
+                self.bag_selection.clear();
+                return self.lay_on(&id, key);
+            }
+            Moved::Unkey(key) => return self.lay_off(key),
+            Moved::FreeKey(id) => {
+                let c = self.men[0].cls.id;
+                let Some(t) = tome(&id) else { return };
+                let free = t.bindings().find(|k| self.s.word(&format!("slot.{c}.{k}")).is_empty());
+                return match free {
+                    Some(k) => self.lay_on(&id, k),
+                    None => self.tell("Every key is taken. Drag something off one of them first."),
+                };
+            }
         }
         self.store();
     }
@@ -623,7 +686,7 @@ impl Play {
         if self.inn_key() {
             body.push(Block::Soft(format!("Guest lodging · brass key · {:.1} game hours left", self.inn_hours())));
         }
-        Sheet::new("Bag", body, vec![]).tab(2)
+        Sheet::new("Bag", body, vec![]).tab(3)
     }
 
     // ---------- crafting ----------
@@ -663,7 +726,7 @@ impl Play {
                 opts.push(button("Pack forge",|p|{p.close();p.pack_forge();}));
             }
         }
-        Sheet::new("Crafting", body, opts).tab(6)
+        Sheet::new("Crafting", body, opts).tab(7)
     }
 
     // ---------- the Guild ----------
@@ -701,11 +764,11 @@ impl Play {
         let desk = if self.outcast() { "Rook" } else { "Elsie at the Guild" };
         let body = vec![Block::Rank(q.rank, format!("{}, {have}{}", q.action, q.n)), Block::P(format!("{} {}", b(format!("{}:", q.npc)), q.text)), Block::Soft(format!("Reward: {} gold and {} XP{}", money(q.gold as f64), money(q.xp() as f64), if done { format!(". Finished! Hand it in to {desk}.") } else { String::new() }))];
         let opts = if on {
-            vec![button("Track on the map", move |p| {
+            vec![button("Focus on this one", move |p| {
                 p.s.set("track", id as f64 + 1.0);
                 p.way = None;
                 p.close();
-            }), button("Abandon", move |p| {
+            }), button("Give it up", move |p| {
                 p.abandon(id);
                 p.back();
             })]
@@ -735,22 +798,48 @@ impl Play {
         }
         self.snd("quest", None, 1.0);
         let n = self.accepted().len();
-        self.tell(format!("Accepted: {}. {} in the journal (J).", q.title, if n == 1 { "Your note is".into() } else { format!("All your {n} notes are") }));
+        self.tell(format!("Accepted: {}. {} under Quests (J).", q.title, if n == 1 { "Your note is".into() } else { format!("All your {n} notes are") }));
         true
     }
-    fn journal(&mut self) -> Sheet {
+    /// What one has taken on: how far one has come with it, where it is, and which of it the marker on the map follows.
+    fn quests_page(&mut self) -> Sheet {
         let track = self.s.u("track");
-        let mut l = vec![row("Main story", if self.outcast() { "Follow Rook and his letters" } else { "Follow Mira and Sir Leon" }, if self.s.on("adventurer") { format!("Rank {}", self.rank()) } else { "No rank yet".into() }, |p| {
-            p.s.set("track", 0.0);
-            p.close();
-        }).now(track == 0)];
-        for q in self.accepted() {
+        let me = self.men[0].pos;
+        let way = |p: Option<Vec3>| p.map_or(String::new(), |g| {
+            let m = (g - me).flat();
+            if m < 995.0 { format!(" · {} m away", m.round()) } else { format!(" · {:.1} km away", m / 1000.0) }
+        });
+        let focus = |on: bool, id: u32| button(if on { "In focus" } else { "Focus" }, move |p| {
+            p.s.set("track", id as f64);
+            p.way = None;
+            p.snd("click", None, 0.6);
+            p.store();
+        }).on(on);
+        let (title, line) = self.chapter();
+        let main = Art { icon: "flag", title: format!("Main story · {title}"), text: line, soft: format!("From {}{}", if self.outcast() { "Rook, and his letters" } else { "Mira and Sir Leon" }, way(self.target_of(None))), acts: vec![focus(track == 0, 0)], small: true, boxed: true, have: track == 0, ..Default::default() };
+        let l = self.accepted();
+        let n = l.len();
+        let taken: Vec<Art> = l.into_iter().map(|q| {
             let id = q.id;
-            let right = if self.ready(&q) { "Finished".into() } else { format!("{} / {}", self.count(&q), q.n) };
-            l.push(row(q.title.clone(), self.action(&q), right, move |p| p.go(Page::Quest(id))).now(track == id + 1));
+            let (have, done) = (self.count(&q), self.ready(&q));
+            let part = (have as f32 / q.n.max(1) as f32).min(1.0) * 10.0;
+            let c = needs::RANKS.iter().find(|r| r.0 == q.rank).map_or(0x8fb8f0, |r| r.2);
+            let state = if done { good("Finished. Hand it in at any desk of the Adventure Guild") } else if have > 0 { format!("Under way: {have} of {}", q.n) } else { format!("Not begun: 0 of {}", q.n) };
+            Art {
+                icon: if q.bounty { "sword" } else { "quest" }, title: q.title.clone(), grade: Some((q.rank, c)), pips: Some((part as u32, part.fract())),
+                text: format!("{}. {state}{}", self.action(&q), way(self.target_of(Some(&q)))),
+                soft: format!("For {} · {} gold and {} XP", q.npc, money(q.gold as f64), money(q.xp() as f64)),
+                acts: vec![focus(track == id + 1, id + 1), button("Read", move |p| p.go(Page::Quest(id))), button("Give up", move |p| p.abandon(id))],
+                small: true, boxed: true, have: track == id + 1, ..Default::default()
+            }
+        }).collect();
+        let member = self.s.on("adventurer");
+        let mut body = vec![Block::Soft("The one in focus is written in the corner of the screen, and the marker and the map show the way to it.".into()), Block::Arts(vec![main], false), Block::Head(if member { format!("Notes you have taken · {n} of 5") } else { "Notes from the Guild".into() })];
+        body.push(if n > 0 { Block::Arts(taken, false) } else if member { Block::P("None yet. They hang on the board in any house of the Adventure Guild.".into()) } else { Block::P("The Adventure Guild has a board full of them. Join at any of its desks to take one down.".into()) });
+        if member {
+            body.push(Block::Soft(self.standing_line()));
         }
-        let hint = if !self.s.on("adventurer") { self.standing_line() } else { format!("{} of 5 notes. More hang on the board in any Adventure Guild. Choose one to follow it, or to give it up.", self.accepted().len()) };
-        Sheet::new("Journal", vec![Block::Soft(hint), Block::List(l)], vec![]).tab(3)
+        Sheet::new("Quests", body, vec![]).tab(4)
     }
     /// Money, quests and what is left to the next rank.
     pub fn standing_line(&self) -> String {
@@ -1509,11 +1598,11 @@ impl Play {
             let v = !p.s.on("pvp");
             p.s.set("pvp", v as u32 as f64);
             p.store();
-        })]).tab(4)
+        })]).tab(5)
     }
     fn map_page(&mut self) -> Sheet {
         let title = self.deep.as_ref().map_or("The Known World".to_string(), |d| format!("{}, floor {}", d.def().name, d.f + 1));
-        Sheet::new(title, vec![Block::World, Block::Soft("It fills in where you walk, and the Guild sells road maps. Scroll to zoom, drag to move, click a blue waystone to travel. Stars are capitals, red triangles dragon peaks, arches dungeons and dashed circles enemy camps.".into())], vec![]).tab(5)
+        Sheet::new(title, vec![Block::World, Block::Soft("It fills in where you walk, and the Guild sells road maps. Scroll to zoom, drag to move, click a blue waystone to travel. Stars are capitals, red triangles dragon peaks, arches dungeons and dashed circles enemy camps.".into())], vec![]).tab(6)
     }
     /// A waystone was chosen on the map.
     pub fn travel_by_map(&mut self, i: usize) {
@@ -1567,5 +1656,99 @@ impl Play {
             p.retired = true;
             p.quit = true;
         })]).must().wide().skin(Skin::Grave)
+    }
+}
+
+#[cfg(test)]
+mod pages {
+    use super::*;
+    fn play(class: &str, people: &str) -> Box<Play> {
+        ink::gl::blind();
+        let f = crate::ui::fonts();
+        let w = World::new(&f[2], &f[0], &mut |_| {});
+        let mut p = Box::new(Play::new(Save::fresh("Nobody", class, people), w, Rc::new(assets::Assets::new())));
+        p.update(1.0 / 60.0);
+        p
+    }
+    #[test]
+    fn what_one_has_learned_goes_on_any_key_and_trades_places() {
+        let mut p = play("mage", "elf");
+        let on = |p: &Play, k: &str| p.s.word(&format!("slot.mage.{k}")).to_string();
+        assert_eq!((p.book(), play("knight", "dwarf").book()), ("Tome", "Abilities"));
+        // whatever they were born with
+        for t in LIBRARY.iter() {
+            p.s.set(&format!("learned.{}", t.id), 0.0);
+            p.s.say(&format!("gift.{}", t.id), "");
+        }
+        BINDINGS.iter().for_each(|k| p.lay_off(k));
+        p.lay_on("mage.z", "f3");
+        assert!(on(&p, "f3").is_empty(), "nobody casts what they have not learned");
+        for id in ["mage.z", "mage.x"] {
+            p.s.set(&format!("learned.{id}"), 1.0);
+            p.shift(Moved::FreeKey(id.into()));
+        }
+        assert_eq!((on(&p, "z"), on(&p, "x")), ("mage.z".into(), "mage.x".into()), "each has a key it would rather have");
+        // on every key there is, and in the hands at once
+        for k in ["f3", "t", "q", "r", "x"] {
+            p.shift(Moved::Key(k, "mage.z".into()));
+            assert_eq!(on(&p, k), "mage.z");
+            assert_eq!(p.skill_at(0, k).map(|s| s.0), Some("mage.z"));
+            assert_eq!(BINDINGS.iter().filter(|b| on(&p, b) == "mage.z").count(), 1, "it lies on one key at a time");
+        }
+        assert_eq!(on(&p, "r"), "mage.x", "what lay there goes where the other came from");
+        p.shift(Moved::Unkey("x"));
+        assert!(on(&p, "x").is_empty() && p.s.knows("mage.z") && p.skill_at(0, "x").is_none());
+        // the mouse keeps its own
+        p.shift(Moved::Key("rmb", "mage.z".into()));
+        assert!(on(&p, "rmb").is_empty());
+        p.spells_page();
+    }
+    #[test]
+    fn one_chooses_which_quest_to_follow() {
+        let mut p = play("hunter", "human");
+        p.s.set("adventurer", 1.0);
+        p.s.set("rank", 4.0);
+        for id in [8, 9] {
+            let q = p.find_quest(id).unwrap();
+            assert!(p.accept(&q));
+        }
+        assert_eq!((p.accepted().len(), p.active().map(|q| q.id)), (2, Some(9)));
+        for (focus, want) in [(9.0, Some(8)), (0.0, None), (10.0, Some(9))] {
+            p.s.set("track", focus);
+            assert_eq!(p.active().map(|q| q.id), want);
+            // the marker goes where the one in focus says
+            let q = p.active();
+            assert_eq!(p.goal().map(|g| (g.x, g.z)), p.target_of(q.as_ref()).map(|g| (g.x, g.z)));
+        }
+        let Block::Arts(l, false) = &p.quests_page().body[3] else { panic!("no notes on the page") };
+        assert_eq!((l.len(), l.iter().filter(|a| a.have).count()), (2, 1));
+    }
+    #[test]
+    fn a_bed_is_rented_at_an_inn_and_slept_in_there_and_nowhere_else() {
+        let mut p = play("hunter", "elf");
+        p.s.set("gold", 100.0);
+        let inns: Vec<_> = lore::places::HOUSES.iter().filter(|h| h.inn).collect();
+        let stand = |p: &mut Play, h: &lore::places::House, u: f32, v: f32| {
+            let q = h.at(u, v);
+            p.men[0].pos = v3(q[0], p.height(q[0], q[1]), q[1]);
+        };
+        stand(&mut p, inns[0], -1.0, -0.8);
+        assert_eq!(p.lodging().map(|l| l.1), Some("The Silver Bough"));
+        let sheet = p.market_sheet(Page::Lodge).unwrap();
+        let rent = sheet.opts.into_iter().next().unwrap().act.unwrap();
+        rent(&mut p);
+        assert_eq!(p.s.get("gold"), 60.0);
+        assert!(p.inn_key() && !p.at_rented_bed(), "not at the counter");
+        let bed = lore::places::BEDS[0];
+        stand(&mut p, inns[0], bed[0] - 1.6, bed[1]);
+        assert!(p.at_rented_bed());
+        stand(&mut p, inns[2], bed[0] - 1.6, bed[1]);
+        assert!(!p.at_rented_bed(), "that one belongs to somebody else");
+        // the desk of the Guild is close enough for the server as well
+        for h in lore::places::HOUSES.iter().filter(|h| !h.inn) {
+            stand(&mut p, h, 0.0, -0.9);
+            let me = p.men[0].pos;
+            assert!(lore::places::BRANCHES.iter().any(|b| (b.2 - me.x).hypot(b.3 - me.z) < 1.0));
+        }
     }
 }

@@ -1,30 +1,35 @@
-//! What draws. The rest of the engine speaks to it the way one speaks to OpenGL 3.3, and one of two answers: OpenGL
-//! itself, or Vulkan, which has all of it worked out beforehand and does not guess. Which one it is is decided once,
-//! when the window opens.
+//! What draws: Vulkan, with everything worked out beforehand. The rest of the engine asks for it in a few simple words
+//! (a program, a mesh, a picture, draw), and knows nothing of pipelines and memory. The shaders are written in GLSL and
+//! translated beforehand: see `vulkan::spirv`.
+//!
+//! A program that shows nothing, such as the server, says so with `blind`. Then nothing is made here at all, no driver is
+//! needed, and everything one asks for is an empty shell.
 
-mod open;
 pub mod vulkan;
 use crate::math::{Mat4, Vec3};
-pub use open::{blind, is_blind, load};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-static VULKAN: AtomicBool = AtomicBool::new(false);
-pub fn is_vulkan() -> bool {
-    VULKAN.load(Ordering::Relaxed)
+static BLIND: AtomicBool = AtomicBool::new(false);
+/// For a program that shows nothing. Whoever makes something large only to have it drawn asks `is_blind` first.
+pub fn blind() {
+    BLIND.store(true, Ordering::Relaxed);
 }
-macro_rules! either {
-    ($($(#[$doc:meta])* $f:ident($($p:ident: $t:ty),*) $(-> $r:ty)?;)*) => {
-        $($(#[$doc])* #[inline] pub fn $f($($p: $t),*) $(-> $r)? { if is_vulkan() { vulkan::$f($($p),*) } else { open::$f($($p),*) } })*
+/// Whether nobody will ever see what is made here.
+pub fn is_blind() -> bool {
+    BLIND.load(Ordering::Relaxed)
+}
+macro_rules! words {
+    ($($(#[$doc:meta])* $f:ident($($p:ident: $t:ty),*) $(-> $r:ty = $nothing:expr)?;)*) => {
+        $($(#[$doc])* #[inline] pub fn $f($($p: $t),*) $(-> $r)? { if is_blind() { $($nothing)? } else { vulkan::$f($($p),*) } })*
     };
 }
-either! {
+words! {
     enable(what: u32);
     disable(what: u32);
     scissor(x: i32, y: i32, w: i32, h: i32);
     clear(what: u32);
     clear_color(r: f32, g: f32, b: f32, a: f32);
     depth_mask(on: u8);
-    depth_func(f: u32);
     blend_func(a: u32, b: u32);
     blend_separate(a: u32, b: u32, c: u32, d: u32);
     polygon_offset(f: f32, u: f32);
@@ -34,16 +39,14 @@ either! {
     /// Only a part of the window, counted from its left edge.
     screen_part(x: u32, w: u32, h: u32);
     /// Reads the window as rows of RGB from the top down.
-    capture(w: u32, h: u32) -> Vec<u8>;
-    /// What draws: who made it, what it is and which version it speaks.
-    driver() -> String;
-    /// How long the card works at a picture is measured from the one to the other.
-    clock_on();
-    clock_off();
-    /// How long it took for the last picture that it is done with, in milliseconds. Nothing where it does not say.
-    took() -> Option<f32>;
+    capture(w: u32, h: u32) -> Vec<u8> = Vec::new();
+    /// What draws: what it is and which version it speaks.
+    driver() -> String = "nothing".into();
+    /// How long the card worked at the last picture that it is done with, from the first order to the last, in
+    /// milliseconds. Nothing where it does not say.
+    took() -> Option<f32> = None;
     /// How much memory there is on the card and how much of it is taken, in megabytes, where the driver tells.
-    memory() -> Option<(u32, u32)>;
+    memory() -> Option<(u32, u32)> = None;
 }
 /// What has been asked of the card since the last time somebody wanted to know.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
@@ -69,36 +72,22 @@ pub const BLEND: u32 = 0x0BE2;
 pub const SCISSOR: u32 = 0x0C11;
 pub const OFFSET: u32 = 0x8037;
 
-/// The same thing as one of the two has it.
-enum Side<A, B> {
-    Open(A),
-    Vulkan(B),
-}
-macro_rules! side {
-    ($s:expr, $p:pat => $e:expr) => {
-        match $s {
-            Side::Open($p) => $e,
-            Side::Vulkan($p) => $e,
-        }
-    };
-}
-pub struct Program(Side<open::Program, vulkan::Program>);
+pub struct Program(Option<vulkan::Program>);
 impl Program {
-    /// OpenGL translates the shaders itself. For Vulkan it has been done already: see `vulkan::spirv`.
     pub fn new(name: &str, vertex: &str, fragment: &str) -> Program {
         note(3, 1);
-        Program(if is_vulkan() { Side::Vulkan(vulkan::Program::new(name, vertex, fragment)) } else { Side::Open(open::Program::new(name, vertex, fragment)) })
+        Program((!is_blind()).then(|| vulkan::Program::new(name, vertex, fragment)))
     }
     pub fn bind(&self) -> &Program {
-        side!(&self.0, p => p.bind());
+        if let Some(p) = &self.0 { p.bind() }
         self
     }
     pub fn int(&self, n: &str, v: i32) -> &Program {
-        side!(&self.0, p => p.int(n, v));
+        if let Some(p) = &self.0 { p.int(n, v) }
         self
     }
     fn floats(&self, n: &str, v: &[f32]) -> &Program {
-        side!(&self.0, p => p.floats(n, v));
+        if let Some(p) = &self.0 { p.floats(n, v) }
         self
     }
     pub fn float(&self, n: &str, v: f32) -> &Program {
@@ -114,14 +103,14 @@ impl Program {
         self.floats(n, &v)
     }
     pub fn vec4s(&self, n: &str, v: &[[f32; 4]]) -> &Program {
-        side!(&self.0, p => p.fours(n, v));
+        if let Some(p) = &self.0 { p.fours(n, v) }
         self
     }
     pub fn mat(&self, n: &str, m: &Mat4) -> &Program {
         self.mats(n, std::slice::from_ref(m))
     }
     pub fn mats(&self, n: &str, m: &[Mat4]) -> &Program {
-        side!(&self.0, p => p.mats(n, m));
+        if let Some(p) = &self.0 { p.mats(n, m) }
         self
     }
 }
@@ -142,21 +131,21 @@ pub enum Attr {
 /// Vertices and indices on the graphics card, with optional instances.
 pub struct Mesh {
     pub count: usize,
-    side: Side<open::Mesh, vulkan::Mesh>,
+    side: Option<vulkan::Mesh>,
 }
 impl Mesh {
     pub fn new<V: Copy>(verts: &[V], idx: &[u32], attrs: &[Attr]) -> Mesh {
         note(2, (std::mem::size_of_val(verts) + std::mem::size_of_val(idx)) as u64);
-        Mesh { count: idx.len(), side: if is_vulkan() { Side::Vulkan(vulkan::Mesh::new(verts, idx, attrs)) } else { Side::Open(open::Mesh::new(verts, idx, attrs)) } }
+        Mesh { count: idx.len(), side: (!is_blind()).then(|| vulkan::Mesh::new(verts, idx, attrs)) }
     }
     /// Adds a second buffer that steps once per instance.
     pub fn instanced<I: Copy>(mut self, attrs: &[Attr]) -> Mesh {
-        side!(&mut self.side, m => m.instanced::<I>(attrs));
+        if let Some(m) = &mut self.side { m.instanced::<I>(attrs) }
         self
     }
     /// Replaces the vertices, for things that change shape every frame.
     pub fn refill<V: Copy>(&mut self, verts: &[V], idx: Option<&[u32]>) {
-        side!(&mut self.side, m => m.refill(verts, idx));
+        if let Some(m) = &mut self.side { m.refill(verts, idx) }
         self.count = idx.map_or(self.count, <[u32]>::len);
     }
     pub fn draw(&self) {
@@ -166,18 +155,18 @@ impl Mesh {
         if n > 0 {
             note(0, 1);
             note(1, n as u64 / 3);
-            side!(&self.side, m => m.draw(first, n));
+            if let Some(m) = &self.side { m.draw(first, n) }
         }
     }
     /// The instances for the next `draw_many`. They are not kept until the next picture.
     pub fn fill_instances<I: Copy>(&self, inst: &[I]) {
-        side!(&self.side, m => m.fill_instances(inst));
+        if let Some(m) = &self.side { m.fill_instances(inst) }
     }
     pub fn draw_many(&self, n: usize) {
         if n > 0 && self.count > 0 {
             note(0, 1);
             note(1, (self.count / 3 * n) as u64);
-            side!(&self.side, m => m.draw_many(self.count as u32, n as u32));
+            if let Some(m) = &self.side { m.draw_many(self.count as u32, n as u32) }
         }
     }
 }
@@ -201,32 +190,32 @@ impl Kind {
 pub struct Texture {
     pub w: u32,
     pub h: u32,
-    side: Side<open::Texture, vulkan::Texture>,
+    side: Option<vulkan::Texture>,
 }
 impl Texture {
     pub fn new(w: u32, h: u32, kind: Kind, data: Option<&[u8]>, smooth: bool, mips: bool) -> Texture {
         // the driver reads all of it, whatever it was given
         assert!(data.is_none_or(|d| d.len() >= (w * h) as usize * kind.size()), "a picture of {w} by {h} has too few points");
         note(2, data.map_or(0, |d| d.len()) as u64);
-        Texture { w, h, side: if is_vulkan() { Side::Vulkan(vulkan::Texture::new(w, h, kind, data, smooth, mips)) } else { Side::Open(open::Texture::new(w, h, kind, data, smooth, mips)) } }
+        Texture { w, h, side: (!is_blind()).then(|| vulkan::Texture::new(w, h, kind, data, smooth, mips)) }
     }
     /// Lets the card compare depths itself, which gives soft shadow edges for free.
     pub fn compare(self) -> Texture {
-        side!(&self.side, t => t.compare());
+        if let Some(t) = &self.side { t.compare() }
         self
     }
     pub fn patch(&self, x: u32, y: u32, w: u32, h: u32, data: &[u8]) {
-        side!(&self.side, t => t.patch(x, y, w, h, data));
+        if let Some(t) = &self.side { t.patch(x, y, w, h, data) }
     }
     pub fn bind(&self, unit: u32) {
-        side!(&self.side, t => t.bind(unit));
+        if let Some(t) = &self.side { t.bind(unit) }
     }
 }
 
 /// A picture to draw into: some colour layers and perhaps a depth layer.
 pub struct Target {
     // goes before the layers it is made of
-    side: Side<open::Target, vulkan::Target>,
+    side: Option<vulkan::Target>,
     pub colour: Vec<Texture>,
     pub depth: Option<Texture>,
     pub w: u32,
@@ -235,19 +224,12 @@ pub struct Target {
 impl Target {
     pub fn new(colour: Vec<Texture>, depth: Option<Texture>) -> Target {
         let (w, h) = colour.first().or(depth.as_ref()).map(|t| (t.w, t.h)).unwrap();
-        let side = if is_vulkan() {
-            let of = |t: &Texture| if let Side::Vulkan(t) = &t.side { t.id() } else { unreachable!() };
-            Side::Vulkan(vulkan::Target::new(colour.iter().map(of).collect(), depth.as_ref().map(of)))
-        } else {
-            fn of(t: &Texture) -> &open::Texture {
-                if let Side::Open(t) = &t.side { t } else { unreachable!() }
-            }
-            Side::Open(open::Target::new(&colour.iter().map(of).collect::<Vec<_>>(), depth.as_ref().map(of)))
-        };
+        let of = |t: &Texture| t.side.as_ref().map(vulkan::Texture::id);
+        let side = (!is_blind()).then(|| vulkan::Target::new(colour.iter().filter_map(of).collect(), depth.as_ref().and_then(of)));
         Target { side, colour, depth, w, h }
     }
     pub fn bind(&self) {
-        side!(&self.side, t => t.bind(self.w, self.h));
+        if let Some(t) = &self.side { t.bind(self.w, self.h) }
     }
     /// Takes the first colour layer out and throws the rest away.
     pub fn into_colour(mut self) -> Texture {

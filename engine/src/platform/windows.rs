@@ -1,8 +1,8 @@
-//! Win32, WGL and waveOut.
+//! Win32 and waveOut.
 
 use super::{Event, Frame, Show};
 use std::cell::{Cell, RefCell};
-use std::ffi::{c_char, c_int, c_long, c_uint, c_void, CString};
+use std::ffi::{c_char, c_int, c_long, c_uint, c_void};
 use std::ptr::{null, null_mut};
 
 type Handle = *mut c_void;
@@ -41,22 +41,6 @@ struct Rect {
     r: c_long,
     b: c_long,
 }
-/// PIXELFORMATDESCRIPTOR, field by field.
-#[repr(C)]
-struct Format {
-    size: u16,
-    version: u16,
-    flags: u32,
-    kind: u8,
-    colour: u8,
-    parts: [u8; 13],
-    depth: u8,
-    stencil: u8,
-    aux: u8,
-    layer: u8,
-    reserved: u8,
-    masks: [u32; 3],
-}
 #[repr(C)]
 struct RawDevice {
     page: u16,
@@ -93,11 +77,11 @@ extern "system" {
     fn RegisterClassExW(c: *const Class) -> u16;
     fn CreateWindowExW(ex: u32, class: *const u16, name: *const u16, style: u32, x: c_int, y: c_int, w: c_int, h: c_int, parent: Handle, menu: Handle, inst: Handle, param: Handle) -> Handle;
     fn DestroyWindow(w: Handle) -> c_int;
+    fn MessageBoxW(w: Handle, text: *const u16, title: *const u16, how: u32) -> c_int;
     fn DefWindowProcW(w: Handle, m: u32, a: usize, b: isize) -> isize;
     fn PeekMessageW(m: *mut Msg, w: Handle, lo: u32, hi: u32, remove: u32) -> c_int;
     fn TranslateMessage(m: *const Msg) -> c_int;
     fn DispatchMessageW(m: *const Msg) -> isize;
-    fn GetDC(w: Handle) -> Handle;
     fn GetClientRect(w: Handle, r: *mut Rect) -> c_int;
     fn GetSystemMetrics(i: c_int) -> c_int;
     fn AdjustWindowRect(r: *mut Rect, style: u32, menu: c_int) -> c_int;
@@ -116,19 +100,6 @@ extern "system" {
     fn SetWindowPos(w: Handle, after: Handle, x: c_int, y: c_int, cx: c_int, cy: c_int, flags: u32) -> c_int;
     fn MonitorFromWindow(w: Handle, flags: u32) -> Handle;
     fn GetMonitorInfoW(m: Handle, i: *mut Monitor) -> c_int;
-}
-#[link(name = "gdi32")]
-extern "system" {
-    fn ChoosePixelFormat(dc: Handle, f: *const Format) -> c_int;
-    fn SetPixelFormat(dc: Handle, n: c_int, f: *const Format) -> c_int;
-    fn SwapBuffers(dc: Handle) -> c_int;
-}
-#[link(name = "opengl32")]
-extern "system" {
-    fn wglCreateContext(dc: Handle) -> Handle;
-    fn wglMakeCurrent(dc: Handle, rc: Handle) -> c_int;
-    fn wglDeleteContext(rc: Handle) -> c_int;
-    fn wglGetProcAddress(name: *const c_char) -> *const c_void;
 }
 #[link(name = "kernel32")]
 extern "system" {
@@ -236,6 +207,10 @@ pub fn vulkan() -> Option<*const c_void> {
         (!p.is_null()).then_some(p)
     }
 }
+/// Says something important when there is no window to say it in.
+pub fn tell(title: &str, text: &str) {
+    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), 0x10) };
+}
 /// This thread comes after the others when there is not room for everybody.
 pub fn give_way() {
     unsafe { SetThreadPriority(GetCurrentThread(), -1) };
@@ -293,9 +268,6 @@ fn put_back(win: Handle, f: &Frame) {
 
 pub struct Window {
     win: Handle,
-    dc: Handle,
-    /// Only for OpenGL. Vulkan finds its own way to the window.
-    gl: Option<Handle>,
     size: (u32, u32),
     grabbed: bool,
     how: Show,
@@ -303,8 +275,8 @@ pub struct Window {
     before: Placement,
 }
 impl Window {
-    /// The icon is not needed here: it lies in the program. A window for Vulkan is not one that OpenGL can draw in.
-    pub fn open(title: &str, _icon: &[u8], w: u32, h: u32, vulkan: bool) -> Result<Window, String> {
+    /// The icon is not needed here: it lies in the program.
+    pub fn open(title: &str, _icon: &[u8], w: u32, h: u32) -> Result<Window, String> {
         unsafe {
             SetProcessDPIAware();
             let (w, h) = super::fit(w, h, GetSystemMetrics(0), GetSystemMetrics(1));
@@ -312,7 +284,7 @@ impl Window {
             let (class, name) = (wide("eldoria"), wide(title));
             let c = Class {
                 size: std::mem::size_of::<Class>() as u32,
-                style: 0x20 | 3,
+                style: 3,
                 proc_: on_message,
                 extra: 0,
                 extra_win: 0,
@@ -327,87 +299,33 @@ impl Window {
             RegisterClassExW(&c);
             let mut r = Rect { l: 0, t: 0, r: w as c_long, b: h as c_long };
             AdjustWindowRect(&mut r, WINDOWED, 0);
-            let make = |style, w, h| CreateWindowExW(0, class.as_ptr(), name.as_ptr(), style, c_int::MIN, c_int::MIN, w, h, null_mut(), null_mut(), inst, null_mut());
-            let open = || {
-                let win = make(WINDOWED, r.r - r.l, r.b - r.t);
-                if win.is_null() { Err("could not open a window".to_string()) } else { Ok((win, GetDC(win))) }
-            };
-            let (win, dc, gl) = if vulkan {
-                let (win, dc) = open()?;
-                (win, dc, None)
-            } else {
-                let format = Format { size: 40, version: 1, flags: 0x25, kind: 0, colour: 32, parts: [0; 13], depth: 24, stencil: 8, aux: 0, layer: 0, reserved: 0, masks: [0; 3] };
-                // a hidden window with an old context, only to find the function that makes a new one
-                let tmp = make(0, 64, 64);
-                let tdc = GetDC(tmp);
-                SetPixelFormat(tdc, ChoosePixelFormat(tdc, &format), &format);
-                let old = wglCreateContext(tdc);
-                wglMakeCurrent(tdc, old);
-                let create = wglGetProcAddress(c"wglCreateContextAttribsARB".as_ptr());
-                wglMakeCurrent(null_mut(), null_mut());
-                wglDeleteContext(old);
-                DestroyWindow(tmp);
-                if create.is_null() {
-                    return Err("OpenGL 3.3 is not available. Update the graphics driver.".into());
-                }
-                let (win, dc) = open()?;
-                if SetPixelFormat(dc, ChoosePixelFormat(dc, &format), &format) == 0 {
-                    return Err("could not open a window".into());
-                }
-                let create: unsafe extern "system" fn(Handle, Handle, *const c_int) -> Handle = std::mem::transmute(create);
-                let rc = create(dc, null_mut(), [0x2091, 3, 0x2092, 3, 0x9126, 1, 0].as_ptr());
-                if rc.is_null() || wglMakeCurrent(dc, rc) == 0 {
-                    return Err("could not create an OpenGL 3.3 context. Update the graphics driver.".into());
-                }
-                (win, dc, Some(GetModuleHandleW(wide("opengl32.dll").as_ptr())))
-            };
+            let win = CreateWindowExW(0, class.as_ptr(), name.as_ptr(), WINDOWED, c_int::MIN, c_int::MIN, r.r - r.l, r.b - r.t, null_mut(), null_mut(), inst, null_mut());
+            if win.is_null() {
+                return Err("could not open a window".into());
+            }
             RegisterRawInputDevices(&RawDevice { page: 1, usage: 2, flags: 0, target: win }, 1, std::mem::size_of::<RawDevice>() as u32);
             let mut c = Rect::default();
             GetClientRect(win, &mut c);
-            Ok(Window { win, dc, gl, size: (c.r.max(1) as u32, c.b.max(1) as u32), grabbed: false, how: Show::Framed, before: placed(win) })
+            Ok(Window { win, size: (c.r.max(1) as u32, c.b.max(1) as u32), grabbed: false, how: Show::Framed, before: placed(win) })
         }
     }
     /// What Vulkan has to know to draw in it.
     pub fn handles(&self) -> (Handle, Handle) {
         (unsafe { GetModuleHandleW(null()) }, self.win)
     }
-    /// Closes it, so that another can be opened in its place.
+    /// Takes it away, if there turned out to be nothing to draw in it with.
     pub fn close(self) {
         ALONE.set(false);
         unsafe { DestroyWindow(self.win) };
-        QUEUE.with(|q| q.borrow_mut().clear());
-    }
-    pub fn proc_address(&self, name: &str) -> *const c_void {
-        let Some(gl) = self.gl else { return null() };
-        let n = CString::new(name).unwrap();
-        unsafe {
-            // functions from OpenGL 1.1 live in the library itself
-            match wglGetProcAddress(n.as_ptr()) {
-                p if p as usize <= 3 || p as isize == -1 => GetProcAddress(gl, n.as_ptr()),
-                p => p,
-            }
-        }
     }
     pub fn size(&self) -> (u32, u32) {
         self.size
     }
     pub fn set_vsync(&self, enabled: bool) -> bool {
-        if self.gl.is_none() {
-            return crate::gl::vulkan::set_vsync(enabled);
-        }
-        let ptr = self.proc_address("wglSwapIntervalEXT");
-        if ptr.is_null() { return false; }
-        unsafe {
-            let set: unsafe extern "system" fn(c_int) -> c_int = std::mem::transmute(ptr);
-            set(enabled as c_int) != 0
-        }
+        crate::gl::vulkan::set_vsync(enabled)
     }
     pub fn swap(&mut self) {
-        if self.gl.is_some() {
-            unsafe { SwapBuffers(self.dc) };
-        } else {
-            crate::gl::vulkan::present(self.size);
-        }
+        crate::gl::vulkan::present(self.size);
     }
     pub fn grab(&mut self, on: bool) {
         if on != self.grabbed {

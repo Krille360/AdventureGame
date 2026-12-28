@@ -14,5 +14,6 @@ pub mod render;
 pub mod sculpt;
 pub mod svg;
 pub mod ui;
+pub mod veil;
 
 pub use math::*;

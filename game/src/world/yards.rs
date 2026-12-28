@@ -104,7 +104,7 @@ pub(super) fn build(solids: &mut Solids, signs: &mut Vec<(String, String, [f32; 
             b.next().cube(v3(0., 1.72, 0.), v3(0.52, 1.35, 0.03), hex(c), mat::CLOTH);
             b.next().cube(v3(0., 1.72, 0.02), v3(0.10, 1.05, 0.02), hex(0xe9d9a8), mat::CLOTH);
             b.pop();
-            lamps.push(Lamp { pos: p + Vec3::Y * 2.7 - out * 0.3, street: true });
+            lamps.push(Lamp::out(p + Vec3::Y * 2.7 - out * 0.3));
         }
         let m = y.at(0.0, d) + Vec3::Y * 2.72;
         b.push(Mat4::trs(m, Quat::axis(Vec3::Y, yaw), Vec3::ONE));

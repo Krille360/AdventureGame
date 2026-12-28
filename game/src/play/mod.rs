@@ -50,7 +50,7 @@ pub mod yard;
 use wire::log::put;
 use crate::actors::{anim::*, body::*, clips, hair::Style, models::*, outfit::Outfit, person::*, rig::{CHEST, HAND_L, HAND_R, HEAD, HIPS, WEAPON}};
 use crate::save::*;
-use crate::world::{built::*, data::*, flora::{Flora, Kind as Plant}, ground::*, map::*};
+use crate::world::{built::*, data::*, flora::{Flora, Kind as Plant}, ground::*, map::*, shoals::Shoals};
 use combat::*;
 use data::*;
 use fighter::*;
@@ -69,12 +69,13 @@ pub struct World {
     pub solids: Solids,
     pub ground: Ground,
     pub flora: Flora,
+    pub shoals: Shoals,
     pub ways: nav::Ways,
 }
 impl World {
     /// Another one just like it, for a program that shows nothing. Only made from one that nothing has happened in.
     pub fn again(&self) -> World {
-        World { solids: self.solids.clone(), ground: Ground::new(), flora: Flora::new(self.flora.city.clone()), ways: nav::Ways::new(), built: self.built.again() }
+        World { solids: self.solids.clone(), ground: Ground::new(), flora: Flora::new(self.flora.city.clone()), shoals: Shoals::new(), ways: nav::Ways::new(), built: self.built.again() }
     }
     /// `tell` hears how much of it is done, from 0 to 1.
     pub fn new(title: &font::Font, plain: &font::Font, tell: &mut dyn FnMut(f32)) -> World {
@@ -88,12 +89,23 @@ impl World {
         }
         solids.settle();
         let trees = std::mem::take(&mut built.trees);
-        World { solids, ground: Ground::new(), flora: Flora::new(trees), ways: nav::Ways::new(), built }
+        World { solids, ground: Ground::new(), flora: Flora::new(trees), shoals: Shoals::new(), ways: nav::Ways::new(), built }
     }
 }
 /// Which way the camera looks and how far away it is.
 pub struct View {
     pub yaw: f32,
+    /// Which way is ahead for whoever walks. It stays where it is while only the eyes and the head turn, and comes along
+    /// when the body does.
+    pub course: f32,
+    /// What `yaw` was when that was last looked at. If it is something else now, somebody has been put somewhere.
+    turned: f32,
+    /// Looking around without the body minding it.
+    pub free: bool,
+    /// Where the hero looks: the same way as the player, but for when they walk around their hero to look at them.
+    pub sight: [f32; 2],
+    /// How far down the camera goes when one looks up: the greatest pitch it takes its place by.
+    low: f32,
     pub pitch: f32,
     pub far: f32,
     pub now: f32,
@@ -103,6 +115,40 @@ pub struct View {
     pub fov: f32,
     /// The camera as it was last worked out.
     pub cam: Camera,
+}
+/// How near the ground the camera goes.
+const LOWEST: f32 = 0.16;
+/// How far one can look aside before the body has to come along, eyes and neck together.
+pub const NECK: f32 = 1.15;
+impl View {
+    /// How far to the right of one's shoulder the camera is. From below one stands in the middle of the picture.
+    fn beside(&self, solo: bool, aims: bool) -> f32 {
+        if !solo { 0.0 } else if aims { 1.0 } else { 0.62 * (1.0 - 0.80 * ease(0.40, 0.95, self.pitch.min(self.low))) }
+    }
+    /// It was one's own hand that turned the view.
+    pub(crate) fn looked(&mut self) {
+        self.turned = self.yaw;
+        if !self.free {
+            self.sight = [self.yaw, self.pitch];
+        }
+    }
+    /// Takes the course along after the eyes: at once when one looks farther aside than the neck goes, a little later when
+    /// one walks, and right away when one fights and has to face what one looks at. Whoever stands and looks about does
+    /// not turn at all.
+    pub(crate) fn steer(&mut self, walks: bool, faces: bool, dt: f32) {
+        if turn(self.turned, self.yaw).abs() > 0.0001 {
+            // somebody else has turned the view: it is where one stands now that is ahead
+            self.course = self.yaw;
+        }
+        self.turned = self.yaw;
+        if self.free {
+            return;
+        }
+        let d = turn(self.course, self.yaw);
+        let over = d.signum() * (d.abs() - NECK).max(0.0);
+        let pull = if faces { 26.0 } else if walks { 5.5 } else { 0.0 };
+        self.course += over * (1.0 - (-16.0 * dt).exp()) + (d - over) * (1.0 - (-pull * dt).exp());
+    }
 }
 /// Follows something that was at one place and is at another now. As long as that moves evenly this stays exactly as far
 /// behind it, however long each picture took. Otherwise whoever runs would jerk to and fro in the picture, and the more the
@@ -133,6 +179,8 @@ pub enum Page {
     Player(u32),
     Stats,
     Skills,
+    /// What one has learned, and on which key it lies: a tome for a mage, abilities for everybody else.
+    Spells,
     // ---------- the Guild ----------
     Board,
     Quest(u32),
@@ -399,10 +447,10 @@ impl Play {
             fit: Default::default(),
             studied: false, graphics: Default::default(), comfort: Default::default(), aspect: 16./9., views: [None; 2],
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), talks: Vec::new(), crowd: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
-            view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
+            view: View { course: PI, turned: PI, free: false, sight: [0.0; 2], low: 0.42, yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, knocked: None, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
-            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, coming: None, came_up: None, rooms: Vec::new(),
+            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { course: 0.0, turned: 0.0, free: false, sight: [0.0; 2], low: 0.42, yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, coming: None, came_up: None, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, host_t: 0.0, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
@@ -879,6 +927,7 @@ impl Play {
         if p.x < DEPTH {
             self.w.ground.update(p, false);
             self.w.flora.update(p, &mut self.w.solids, 1);
+            self.w.shoals.update(self.view.cam.eye, p, (self.s.get("day") + self.s.get("clock")) * needs::DAY as f64);
         }
         self.report(raw);
     }
@@ -1186,7 +1235,9 @@ impl Play {
         if self.first && !p.buff("giant") && friend.is_none() {
             let head = p.person().map_or(p.pos.y + 1.6 * p.look.stature_ratio(), |q| q.at(HEAD, v3(0., 0.13, 0.)).y);
             let y = if (v.pivot.y - head).abs() > 0.6 { head } else { damp(v.pivot.y, head, 26.0, dt) };
-            v.pivot = v3(p.pos.x, y, p.pos.z) + Vec3::heading(v.yaw) * (0.24 + 0.14 * (-v.pitch).clamp(0., 1.)) * p.look.stature_ratio();
+            // the eyes sit a hand's breadth in front of the neck, and come forward over the chest when one bends the head
+            let out = 0.15 + 0.10 * ease(0.3, 1.2, -v.pitch) + 0.05 * (p.vel.flat() / 7.0).min(1.0);
+            v.pivot = v3(p.pos.x, y, p.pos.z) + Vec3::heading(v.yaw) * out * p.look.stature_ratio();
             v.now = 0.0;
             v.fov = damp(v.fov, 1.29 + if rush { 0.09 } else { 0.0 } - if p.draw.is_some() { 0.24 } else { 0.0 }, 9.0, dt);
         } else {
@@ -1209,17 +1260,27 @@ impl Play {
             if let Some(d) = shaft {
                 want = lerp(want, want.min(3.4), ease(0.0, 4.5, d));
             }
-            // looking up, the camera stays down by the ground and turns towards the sky instead
-            let pitch = v.pitch.min(0.42);
+            // Looking up, the camera goes down in front of one's feet and sees one from below. Whoever takes aim has the sky
+            // free instead: then it stays down by the ground and only turns upwards.
+            v.low = damp(v.low, if p.draw.is_some() || boss || p.calm < 2.0 || !solo { 0.42 } else { 1.18 }, 5.0, dt);
+            let pitch = v.pitch.min(v.low);
             let d = v3(v.yaw.sin() * pitch.cos(), pitch.sin(), v.yaw.cos() * pitch.cos());
             let right = v3(-v.yaw.cos(), 0., v.yaw.sin());
-            let out = if !solo { 0.0 } else if p.draw.is_some() { 1.0 } else { 0.62 };
+            let out = v.beside(solo, p.draw.is_some());
             let t = self.w.solids.clear(v.pivot, v.pivot + right * out, 0.18);
             let side = v.pivot + right * out * t;
             want = want.max(1.0);
             let mut len = want * self.w.solids.clear(side, side - d * want, 0.22);
             if let Some(r) = roof.filter(|_| d.y < -0.01) {
                 len = len.min(((r - 0.5 - side.y) / -d.y).max(0.7));
+            }
+            // and it comes nearer rather than going into the ground
+            if d.y > 0.05 {
+                let (x, z) = (side.x - d.x * len, side.z - d.z * len);
+                let ground = self.w.solids.height(x, z).min(p.pos.y + 0.6);
+                // nor under the water, unless one is all the way down there oneself
+                let ground = if x < DEPTH && ground < WATER && p.pos.y + 1.2 > WATER { WATER } else { ground };
+                len = len.min(((side.y - ground - LOWEST) / d.y).max(0.9));
             }
             v.now = if len < v.now { len } else { damp(v.now, len, 4.0, dt) };
             v.fov = damp(v.fov, 0.98 + fast * 0.157 + if !calm && p.mount.is_some() && p.vel.flat() > 13.0 { 0.14 } else if rush { 0.07 } else { 0.0 }, 9.0, dt);
@@ -1228,7 +1289,7 @@ impl Play {
         let v = &self.view;
         let d = v3(v.yaw.sin() * v.pitch.cos(), v.pitch.sin(), v.yaw.cos() * v.pitch.cos());
         let right = v3(-v.yaw.cos(), 0., v.yaw.sin());
-        let low = v.pitch.min(0.42);
+        let low = v.pitch.min(v.low);
         let back = v3(v.yaw.sin() * low.cos(), low.sin(), v.yaw.cos() * low.cos());
         let k = (self.shake * self.shake * 0.9 + self.shake * 0.12) * self.comfort.shake;
         let t = self.time * 61.0;
@@ -1238,12 +1299,12 @@ impl Play {
         let eye = if first {
             v.pivot + jolt * 0.5
         } else {
-            let out = if !solo { 0.0 } else if self.men[0].draw.is_some() { 1.0 } else { 0.62 };
+            let out = v.beside(solo, self.men[0].draw.is_some());
             let offset = right * (out * (v.now / 2.0).min(1.0));
             let side = v.pivot + offset * self.w.solids.clear(v.pivot, v.pivot + offset, 0.18);
             side - back * v.now + jolt + breath
         };
-        let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
+        let floor = self.w.solids.height(eye.x, eye.z) + LOWEST;
         let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
         self.view.cam = Camera { eye, to: eye + d, fov: self.comfort.wide(self.view.fov) };
         self.look_after(dt);
@@ -1348,5 +1409,40 @@ pub fn land_of(id: &str) -> (&'static str, &'static str, u32) {
         "beast" => ("Rukhara", "Clans of the Beastfolk", 0xedbb7a),
         "human" => ("Lastlight", "Kingdom at the Edge of the World", 0xa5bde4),
         _ => ("The Eldorian Empire", "Welcome back across the border", 0xe0a79a),
+    }
+}
+
+#[cfg(test)]
+mod view_tests {
+    use super::*;
+    fn view() -> View {
+        View { yaw: 0.0, course: 0.0, turned: 0.0, free: false, sight: [0.0; 2], low: 0.42, pitch: 0.0, far: 4.0, now: 4.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.0, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 1.0 } }
+    }
+    fn look(v: &mut View, by: f32, walks: bool, faces: bool, t: f32) {
+        // as the mouse does it: the view turns, and whoever turned it says so
+        (v.yaw, v.turned) = (v.yaw + by, v.turned + by);
+        for _ in 0..(t * 60.0) as usize {
+            v.steer(walks, faces, 1.0 / 60.0);
+        }
+    }
+    #[test]
+    fn eyes_and_head_turn_first_and_the_body_comes_after() {
+        let mut v = view();
+        // one who stands looks aside without turning, as far as the neck goes
+        look(&mut v, NECK * 0.9, false, false, 2.0);
+        assert_eq!(v.course, 0.0);
+        // and from there on the body comes along, and what is ahead with it
+        look(&mut v, 1.0, false, false, 2.0);
+        assert!((turn(v.course, v.yaw) - NECK).abs() < 0.02, "{} behind {}", v.course, v.yaw);
+        // walking one ends up going where one looks, and in a fight that takes no time at all
+        look(&mut v, 0.0, true, false, 2.0);
+        assert!(turn(v.course, v.yaw).abs() < 0.01);
+        look(&mut v, 1.0, false, true, 0.2);
+        assert!(turn(v.course, v.yaw).abs() < 0.02);
+        // with the key held down one looks round without the body minding
+        v.free = true;
+        let before = v.course;
+        look(&mut v, 2.5, true, false, 1.0);
+        assert_eq!(v.course, before);
     }
 }

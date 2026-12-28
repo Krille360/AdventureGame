@@ -13,6 +13,10 @@ pub mod yards;
 pub mod stairwell;
 #[path = "gaols.rs"]
 mod gaols;
+#[path = "houses.rs"]
+pub mod houses;
+#[path = "plots.rs"]
+pub mod plots;
 use super::map::*;
 use super::joinery;
 use super::wares::{self, Trade};
@@ -21,12 +25,14 @@ use ink::font::Font;
 use ink::mesh::*;
 use ink::paint::*;
 use ink::render::*;
+use ink::veil::{Veil, Walls};
+use plots::Plot;
 use ink::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 // Keep the regular model visible while the CPU builds nearby detail.
-// GL uploads stay on the drawing thread, one new detailed mesh per view.
+// What is sent to the card stays on the drawing thread, one new detailed mesh per view.
 type Sculpt = Box<dyn FnOnce() -> Builder + Send>;
 type Request = (Sculpt, std::sync::mpsc::Sender<Builder>);
 struct DetailMesh {
@@ -96,11 +102,21 @@ pub struct Still {
     /// How far away it is still worth drawing.
     pub reach: f32,
     pub two_sided: bool,
+    /// Its large, flat sides, which hide what is behind them.
+    pub walls: Walls,
 }
 impl Still {
     fn new(b: Builder, reach: f32, two_sided: bool) -> Still {
         let (lo, hi) = b.verts.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), v| (l.min(v.pos), h.max(v.pos)));
-        Still { mesh: Pending::new((b.verts,b.idx)), coarse: None, fine: None, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
+        let walls = Walls::of(&b.verts, &b.idx, two_sided);
+        Still { walls, mesh: Pending::new((b.verts,b.idx)), coarse: None, fine: None, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, reach, two_sided }
+    }
+    /// Hangs up what others are hidden by. From afar a wall covers too little to be worth it, and curved things are drawn
+    /// in another shape there.
+    pub fn veil(&self, v: &mut Veil, f: &Frustum, eye: Vec3, but: &impl Fn(Vec3) -> bool) {
+        if !self.walls.is_empty() && self.coarse.is_none() && (self.centre - eye).len() - self.radius < self.reach.min(130.0) && f.sees(self.centre, self.radius) {
+            v.hang(&self.walls, but);
+        }
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, far: f32, upload: &mut bool) {
         let distance = (self.centre - eye).len() - self.radius;
@@ -179,7 +195,25 @@ pub struct Basin {
 #[derive(Clone)]
 pub struct Lamp {
     pub pos: Vec3,
+    /// Out in the open, where it is lit when it grows dark. Those in houses always are.
     pub street: bool,
+    /// The room it hangs in, as `ink::render::Lamp` has it.
+    pub room: [f32; 5],
+}
+impl Lamp {
+    pub fn out(pos: Vec3) -> Lamp {
+        Lamp { pos, street: true, room: [0.0; 5] }
+    }
+    fn within(pos: Vec3) -> Lamp {
+        // a hand's breadth into the walls, so that what hangs on them is lit as well
+        let of = |x0: f32, z0: f32, w: f32, d: f32, top: f32| [x0 - 0.15, z0 - 0.15, w + 0.3, d + 0.3, (top - pos.y).max(0.3)];
+        let hall = hall_at(pos.x, pos.z).map(|h| {
+            let (a, b) = h.half();
+            of(h.x - a, h.z - b, a * 2.0, b * 2.0, CITY.h + h.h)
+        });
+        let room = hall.or_else(|| room_at(pos.x, pos.z).map(|r| of(r.x0, r.z0, r.x1 - r.x0, r.z1 - r.z0, r.y + r.h)));
+        Lamp { pos, street: false, room: room.unwrap_or_default() }
+    }
 }
 /// A shape waiting to be placed many times.
 struct Form {
@@ -285,6 +319,7 @@ pub fn room_at(x: f32, z: f32) -> Option<&'static Room> {
 /// Under a roof: the height of its floor and how far up the ceiling is.
 pub fn indoors(x: f32, z: f32) -> Option<(f32, f32)> {
     if frontier::shelter(x,z) { return Some((soil(x,z),3.7)); }
+    if let Some(h) = houses::shelter(x, z) { return Some(h); }
     hall_at(x, z).map(|h| (CITY.h, h.h)).or_else(|| room_at(x, z).map(|r| (r.y, r.h)))
 }
 
@@ -309,6 +344,8 @@ pub struct Built {
     pub signs: Vec<(gl::Mesh, Vec3, f32)>,
     pub paint: gl::Texture,
     pub hangs: Vec<(Vec3, f32, gl::Mesh)>,
+    /// The ground under everything in the towns.
+    pub plots: Vec<Plot>,
     /// The stairs of each dungeon, from the middle of their upper door.
     pub stairs: [Pending; lore::wells::GATES.len()],
 }
@@ -516,7 +553,7 @@ fn rounded(b: &mut Builder, prof: &[(f32, f32)], sides: usize, c: Rgb, m: u8) {
     }
 }
 /// Builds shapes into the squares they stand in.
-fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
+fn pieces(h: Heap, lamps: &[Lamp], cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
     let Heap { kind, tint, place, turn, size } = h;
     let n = kind.len();
     // Only curved pieces have duplicate geometry. Keep boxes and boards shared.
@@ -609,8 +646,10 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
             b.pop();
             continue;
         }
-        let m = stuff(k, lit, c, s);
-        if k == 0 && q.x.abs()+q.z.abs() < 0.001 {
+        // what glows right where a street lamp hangs is its glass
+        let lantern = lit && top < 1.2 && lamps.iter().any(|l| l.street && (l.pos - p).len() < 0.9);
+        let m = if lantern { mat::LAMP } else { stuff(k, lit, c, s) };
+        if k == 0 && !lantern && q.x.abs()+q.z.abs() < 0.001 {
             if let Some(item) = joinery::module(s, lit, c) {
                 extras.entry(((p.x/CELL).floor() as i32,(p.z/CELL).floor() as i32)).or_default().push((item,p,q));
             }
@@ -692,7 +731,7 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
             mesh: Pending::later(move || joinery::make(&kit,false)),
             fine: Some(DetailMesh::new(move || joinery::make(&near,true))),
             coarse: None, centre: (lo+hi)*0.5, radius: (hi-lo).len()*0.5,
-            reach: 122., two_sided: true,
+            reach: 122., two_sided: true, walls: Walls::default(),
         }
     });
     trim.chain(curves.into_iter().map(|(key, b)| {
@@ -710,7 +749,7 @@ impl Built {
         Built {
             still: Vec::new(), solids: Solids::default(), spots: self.spots.clone(), lamps: self.lamps.clone(), fires: self.fires.clone(), chimneys: self.chimneys.clone(), porches: self.porches.clone(), trees: Vec::new(),
             doors: self.doors.clone(), door_mesh: Vec::new(), mills: self.mills.clone(), sails: nothing(), beam: self.beam, ray: nothing(), basins: self.basins.clone(), pools: Vec::new(), signs: Vec::new(),
-            paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), stairs: stairs(),
+            paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), plots: self.plots.clone(), stairs: stairs(),
         }
     }
     pub fn spot(&self, k: &str) -> Spot {
@@ -730,44 +769,9 @@ impl Built {
         let mut spire = Form { v: (0..np).map(|_| (v3(f.f32(), f.f32(), f.f32()), Vec3::ZERO)).collect(), i: Vec::new(), turn: Vec::new() };
         spire.v.iter_mut().for_each(|v| v.1 = v3(f.f32(), f.f32(), f.f32()));
         spire.i = f.list(|f| f.i16() as u16 as u32);
-        let roof = frontier::model(include_bytes!("../../assets/leaf_vault.mesh"), None);
-        for (v, c) in f.list(|f| (f.floats::<5>(), f.rgb())) {
-            if sylvanor::old_spire(&v) { continue; }
-            let b = cell(&mut cells, v3(v[0], v[1], v[2]), false);
-            b.next();
-            // The imported 14-sided spire has an open underside.
-            let p = v3(v[0],v[1],v[2]);
-            let r = v[3]*0.5;
-            b.next().lathe(p, &[(0.,-0.09),(r,-0.09),(r+0.035,-0.04),(r,0.015),(0.,0.015)], 14, GOLD, mat::METAL);
-            b.next();
-            if v[3] > 3. && v[0] > 700. && v[2] < 190. {
-                b.push(Mat4::trs(p, Quat::ID, v3(r*1.04,v[4],r*1.04)));
-                b.append(&roof.verts,&roof.idx);
-                b.pop();
-                continue;
-            }
-            spire.put(b, v3(v[0], v[1], v[2]), Quat::ID, v3(v[3], v[4], v[3]), c, mat::ROOF);
-        }
-        tell(0.02);
+        let mut spires = f.list(|f| (f.floats::<5>(), f.rgb()));
         // flags on their poles
-        let mut cloth = Cells::new();
-        for (v, c) in f.list(|f| (f.floats::<5>(), f.rgb())) {
-            let p = v3(v[0], v[1], v[2]);
-            let b = cell(&mut cloth, p, false);
-            b.next().push(Mat4::trs(p, Quat::axis(Vec3::Y, v[3]), Vec3::ONE * v[4]));
-            // hangs in soft folds and ends in two tails
-            let at = |i: usize, j: usize| {
-                let (x, y) = (i as f32 / 8.0, j as f32 / 6.0);
-                let tail = 1.40 - 0.35 * (1.0 - (2.0 * x - 1.0).abs());
-                v3(x * 1.2, -0.05 * x - y * tail, (x * 7.0 + y * 1.5).sin() * 0.07 * x)
-            };
-            for i in 0..8 {
-                for j in 0..6 {
-                    b.quad([at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), at(i, j)], if j == 0 || i == 0 { c.lit(0.82) } else { c }, mat::CLOTH);
-                }
-            }
-            b.pop();
-        }
+        let mut flags = f.list(|f| (f.floats::<5>(), f.rgb()));
         let mut signs = f.list(|f| (f.text(), f.text(), f.floats::<6>()));
         let hangs = f.list(|f| (f.text(), f.floats::<4>(), f.rgb()));
         let mut solids = Solids::default();
@@ -786,10 +790,10 @@ impl Built {
             Room { key, name, court, x0: v[0], x1: v[1], z0: v[2], z1: v[3], y: v[4], h: v[5] }
         });
         let _ = ROOMS.set(rooms);
-        let mut lamps: Vec<Lamp> = f.list(|f| f.floats::<5>()).into_iter().map(|l| Lamp { pos: v3(l[0], l[1], l[2]), street: l[3] > 0.0 }).collect();
-        let fires = f.list(|f| (f.floats::<6>(), f.text())).into_iter().map(|(v, camp)| Fire { pos: v3(v[0], v[1], v[2]), size: v[3], hearth: v[4] > 0.0, village: v[5] > 0.0, camp }).collect();
+        let mut lamps: Vec<Lamp> = f.list(|f| f.floats::<5>()).into_iter().map(|l| if l[3] > 0.0 { Lamp::out(v3(l[0], l[1], l[2])) } else { Lamp::within(v3(l[0], l[1], l[2])) }).collect();
+        let mut fires: Vec<Fire> = f.list(|f| (f.floats::<6>(), f.text())).into_iter().map(|(v, camp)| Fire { pos: v3(v[0], v[1], v[2]), size: v[3], hearth: v[4] > 0.0, village: v[5] > 0.0, camp }).collect();
         let points = |f: &mut Bin| f.list(|f| v3(f.f32(), f.f32(), f.f32()));
-        let (chimneys, porches) = (points(&mut f), points(&mut f));
+        let (mut chimneys, mut porches) = (points(&mut f), points(&mut f));
         let trees = f.list(|f| f.floats::<2>());
         let (mut doors, mut door_mesh, mut made) = (Vec::new(), Vec::new(), Vec::new());
         for (v, c, m) in f.list(|f| (f.floats::<8>(), f.rgb(), f.floats::<3>())) {
@@ -835,15 +839,55 @@ impl Built {
         let removed: Vec<_> = heap.place.iter().zip(&heap.size)
             .map(|(&p, &size)| frontier::replaced(p.x,p.z) || sylvanor::old_part(p,size)).collect();
         discard(&mut heap,&removed);
+        let mut plots = plots::sort_out(&mut heap, &mut solids, plots::Rest { spires: &mut spires, flags: &mut flags, lamps: &mut lamps, chimneys: &mut chimneys, porches: &mut porches });
+        let roof = frontier::model(include_bytes!("../../assets/leaf_vault.mesh"), None);
+        for (v, c) in spires {
+            if v[3] == 0.0 || sylvanor::old_spire(&v) { continue; }
+            let b = cell(&mut cells, v3(v[0], v[1], v[2]), false);
+            b.next();
+            // The imported 14-sided spire has an open underside.
+            let p = v3(v[0],v[1],v[2]);
+            let r = v[3]*0.5;
+            b.next().lathe(p, &[(0.,-0.09),(r,-0.09),(r+0.035,-0.04),(r,0.015),(0.,0.015)], 14, GOLD, mat::METAL);
+            b.next();
+            if v[3] > 3. && v[0] > 700. && v[2] < 190. {
+                b.push(Mat4::trs(p, Quat::ID, v3(r*1.04,v[4],r*1.04)));
+                b.append(&roof.verts,&roof.idx);
+                b.pop();
+                continue;
+            }
+            spire.put(b, v3(v[0], v[1], v[2]), Quat::ID, v3(v[3], v[4], v[3]), c, mat::ROOF);
+        }
+        tell(0.02);
+        let mut cloth = Cells::new();
+        for (v, c) in flags {
+            if v[4] == 0.0 { continue; }
+            let p = v3(v[0], v[1], v[2]);
+            let b = cell(&mut cloth, p, false);
+            b.next().push(Mat4::trs(p, Quat::axis(Vec3::Y, v[3]), Vec3::ONE * v[4]));
+            // hangs in soft folds and ends in two tails
+            let at = |i: usize, j: usize| {
+                let (x, y) = (i as f32 / 8.0, j as f32 / 6.0);
+                let tail = 1.40 - 0.35 * (1.0 - (2.0 * x - 1.0).abs());
+                v3(x * 1.2, -0.05 * x - y * tail, (x * 7.0 + y * 1.5).sin() * 0.07 * x)
+            };
+            for i in 0..8 {
+                for j in 0..6 {
+                    b.quad([at(i, j + 1), at(i + 1, j + 1), at(i + 1, j), at(i, j)], if j == 0 || i == 0 { c.lit(0.82) } else { c }, mat::CLOTH);
+                }
+            }
+            b.pop();
+        }
         let gates = open_gates(&mut heap, &mut solids, &mut lamps, &mut signs, &mut spots);
         ground_ruins(&mut heap);
         follow_the_ground(&mut heap);
         pave(&heap, &mut solids);
         sylvanor::walls(&mut cells, &mut solids);
         let tree = sylvanor::tree(&mut solids);
-        masonry(&mut cells, &mut solids, &mut lamps);
+        masonry(&mut cells, &mut solids, &mut lamps, &mut plots);
         tell(0.04);
         let mut laid = lay_out(&mut heap);
+        laid.extend(houses::build(&mut solids, &mut signs, &mut lamps, &mut fires, &mut chimneys, &mut spots));
         laid.extend(frontier::build(&mut solids,&mut signs,&mut lamps,&mut spots));
         laid.extend(gates);
         laid.extend(gaols::build(&mut solids, &mut signs, &mut lamps, &mut spots));
@@ -856,9 +900,9 @@ impl Built {
         if gl::is_blind() {
             // where everything stands is all that matters when nobody looks
             let nothing = || Builder::new().upload();
-            return Built { still: Vec::new(), solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails: nothing(), beam, ray: nothing(), basins, pools: Vec::new(), signs: Vec::new(), paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), stairs: stairs() };
+            return Built { still: Vec::new(), solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails: nothing(), beam, ray: nothing(), basins, pools: Vec::new(), signs: Vec::new(), paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), plots, stairs: stairs() };
         }
-        let mut still = pieces(heap, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
+        let mut still = pieces(heap, &lamps, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
         still.extend(laid);
         assert!(f.done(), "the world does not add up");
         still.extend(stills(cells));
@@ -885,7 +929,7 @@ impl Built {
         b.pop();
         let ray = b.upload();
         let (paint, signs, hangs) = painted(title, plain, signs, hangs, &mut |k| tell(0.36 + 0.64 * k));
-        Built { still, solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails, beam, ray, basins, pools, signs, paint, hangs, stairs: stairs() }
+        Built { still, solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails, beam, ray, basins, pools, signs, paint, hangs, plots, stairs: stairs() }
     }
 }
 /// The gates to the dungeons came with a black board where the way down should be, and steps that led nowhere. The hill
@@ -1240,14 +1284,14 @@ fn canopy(cells: &mut Cells, solids: &mut Solids, p: Vec3, i: usize) {
         let at=crown+d*3.36;
         b.next().bar(at,at+Vec3::Y,0.063,0.046,6,GOLD,mat::METAL);
         if k%2==0 {
-            b.next().ball(crown+d*2.15+Vec3::Y*1.52,v3(0.35,0.78,0.35),hex(0x94ecdc),mat::GLOW,5);
+            b.next().ball(crown+d*2.15+Vec3::Y*1.52,v3(0.35,0.78,0.35),hex(0x94ecdc),mat::LAMP,5);
         }
     }
     b.next().lathe(crown,&[(3.36,0.94),(3.42,1.),(3.36,1.06),(3.3,1.),(3.36,0.94)],12,GOLD,mat::METAL);
 }
 
 /// Use the same stone profile on straight streets, end caps and ring roads.
-fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
+fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>, plots: &mut Vec<Plot>) {
     for [x, z, end_x, end_z, width] in super::data::STREETS {
         let delta = v3(end_x - x, 0., end_z - z);
         let dir = delta.norm();
@@ -1289,12 +1333,25 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
             }
         }
         if s.realm==Realm::Elf {
+            let mut trees: Vec<Vec3> = Vec::new();
+            // the palace and its towers
+            let tall: Vec<Block> = solids.all().filter(|b| b.h > 5.7 && !b.round && b.a.max(b.b) > 1.2 && (b.x-x).hypot(b.z-z) < r-1.0).collect();
             for i in 0..40 {
                 let (ring, count, slot) = if i<16 {(0.43,16,i)} else {(0.81,24,i-16)};
-                let p=origin+Vec3::heading((slot as f32+0.5)*TAU/count as f32)*r*ring;
-                if seat_street(s,p.x as f64,p.z as f64)<3.6 || solids.blocked(p.x,p.z,3.5) || solids.paved(p.x,p.z,2.8) {continue;}
+                // a crown reaches far out, and it does not grow through a roof or into the next one
+                let free = |p: Vec3| {
+                    let me = Plot { what: "", at: p, yaw: 0., half: [0.; 2], round: 7.1 };
+                    (p-origin).flat() < r-7.5 && seat_street(s,p.x as f64,p.z as f64) > 3.6 && !solids.blocked(p.x,p.z,3.5) && !solids.paved(p.x,p.z,2.8)
+                        && trees.iter().all(|t| (*t-p).flat() > 12.8) && plots.iter().all(|q| q.gap(&me) > if q.what == "a yard" { -1.5 } else { 0. })
+                        && tall.iter().all(|b| ((b.x-p.x).abs()-b.a).max(0.).hypot(((b.z-p.z).abs()-b.b).max(0.)) > 7.6)
+                };
+                let slot = (slot as f32+0.5)*TAU/count as f32;
+                let Some(p) = [0.,1.,-1.,2.,-2.,3.,-3.].iter().flat_map(|a| [0.,3.,-3.,6.,-6.].map(|o| origin+Vec3::heading(slot+a*0.05)*(r*ring+o))).find(|p| free(*p)) else {continue};
+                trees.push(p);
                 canopy(cells,solids,v3(p.x,soil(p.x,p.z),p.z),i);
+                if i%3 != 0 { lamps.push(Lamp::out(v3(p.x,soil(p.x,p.z)+7.9+(i%4) as f32*0.86,p.z))); }
             }
+            plots.extend(trees.into_iter().map(|p| Plot { what: "a tree house", at: p, yaw: 0., half: [0.; 2], round: 3.5 }));
         }
     }
 
@@ -1306,13 +1363,13 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
             let iron = hex(0x46323a);
             let b = cell(cells, p, false);
             b.next().lathe(p, &[(0.31,0.),(0.31,0.2),(0.17,0.4),(0.1,0.9),(0.07,2.42),(0.34,2.54)], 8, iron, mat::METAL);
-            b.next().lathe(p, &[(0.22,2.54),(0.29,3.21)], 6, hex(0xffba57), mat::GLOW);
+            b.next().lathe(p, &[(0.22,2.54),(0.29,3.21)], 6, hex(0xffba57), mat::LAMP);
             b.next().lathe(p, &[(0.4,3.21),(0.4,3.28),(0.09,3.56),(0.,3.8)], 6, iron, mat::METAL);
             for j in 0..6 {
                 let q = p + Vec3::heading(j as f32 * TAU / 6.) * 0.26;
                 b.next().cube(q + Vec3::Y * 2.88, v3(0.044,0.68,0.044), iron, mat::METAL);
             }
-            lamps.push(Lamp { pos: p + Vec3::Y * 2.86, street: true });
+            lamps.push(Lamp::out(p + Vec3::Y * 2.86));
             solids.block(Block { x: p.x, z: p.z, a: 0.22, b: 0.22, h: 3.5, round: true });
         }
     }
@@ -1333,13 +1390,16 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
             let angle = (i as f32 + 0.5) * TAU / count as f32;
             let p = centre + Vec3::heading(angle) * radius;
             if seat_street(city,p.x as f64,p.z as f64)<6.1 || solids.blocked(p.x,p.z,6.1) {continue;}
+            let plot = Plot { what: "a copper hall", at: v3(p.x, 0., p.z), yaw: angle + PI, half: [4.8, 4.45], round: 0. };
+            if plots.iter().any(|q| q.gap(&plot) < 0.8) { continue; }
+            plots.push(plot);
             let scale = 0.87 + (i % 3) as f32 * 0.095;
             let b = cell(cells, p, false);
             b.push(Mat4::trs(p, Quat::axis(Vec3::Y, angle + PI), v3(1.,scale,1.)));
             b.append(&hall.verts,&hall.idx);
             b.pop();
             solids.block(Block { x:p.x, z:p.z, a:5.4, b:5.4, h:8.4*scale, round:true });
-            lamps.push(Lamp { pos:p - Vec3::heading(angle) * 5. + Vec3::Y * 3., street:true });
+            lamps.push(Lamp::out(p - Vec3::heading(angle) * 5. + Vec3::Y * 3.));
         }
     }
     for sign in [-1., 1.] {
@@ -1357,8 +1417,8 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>) {
             b.next().cube(q + Vec3::Y * 0.81, v3(0.78, 0.09, 3.8), copper, mat::METAL);
             solids.block(Block { x: q.x, z: q.z, a: 0.34, b: 1.8, h: 0.85, round: false });
             let light = q + v3(0., 2.13, 1.4);
-            b.next().cube(light, v3(0.26, 0.6, 0.26), ember, mat::GLOW);
-            lamps.push(Lamp { pos: light, street: true });
+            b.next().cube(light, v3(0.26, 0.6, 0.26), ember, mat::LAMP);
+            lamps.push(Lamp::out(light));
         }
     }
     let b = cell(cells, centre, false);

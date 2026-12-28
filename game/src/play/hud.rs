@@ -30,6 +30,8 @@ pub enum Push {
 /// Values that glide after the true ones.
 #[derive(Default)]
 pub struct Hud {
+    /// What the map in the corner is cut out of.
+    pub sheet: Option<super::atlas::Sheet>,
     lag: HashMap<&'static str, f32>,
     shown: HashMap<&'static str, f32>,
     boss: String,
@@ -272,7 +274,7 @@ impl Hud {
     // ---------- corners ----------
     fn corner(&mut self, ui: &mut Ui, p: &Play, free: bool, push: &mut Push) {
         let cx = ui.w - 22.0 - 78.0;
-        p.dial(ui, cx, 98.0);
+        p.dial(ui, cx, 98.0, self.sheet);
         if free && ui.pressed(rect(cx - 78.0, 20.0, 156.0, 156.0)) {
             *push = Push::Go(Page::Map);
         }
@@ -360,7 +362,7 @@ impl Hud {
             x += 52.0;
         }
         let mut x = 24.0;
-        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("C", "Crafting"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Jog · twice to sprint")] {
+        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("N", p.book()), ("B", "Bag"), ("C", "Crafting"), ("J", "Quests"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Jog · twice to sprint")] {
             x += cap(ui, x, ui.h - 36.0, 11.0, &p.bindings.label(k), false) + 4.0;
             x += ui.label(x, ui.h - 23.5, BODY, 12.5, Align::Left, paper, t) + 12.0;
         }
@@ -387,7 +389,7 @@ impl Hud {
                 let cd = h.cd.get(k).copied().unwrap_or(0.0);
                 let short = sk.as_ref().is_some_and(|s| h.energy < h.exertion(k,s.1.ult) || h.res < h.spell_cost(s.1.cost) || super::fighter::Fighter::ammo(s.0) > p.s.arrows());
                 let held = h.held.contains_key(k);
-                let full = k == "q" && sk.is_some() && !short && cd <= 0.0;
+                let full = sk.as_ref().is_some_and(|s| s.1.ult) && !short && cd <= 0.0;
                 let back = if sk.is_none() { tint(INKED, 0.66) } else if held { tint(RED, 1.0) } else if full { tint(GOLD, 1.0) } else { tint(if size > 60.0 { 0x362c42 } else { INKED }, 1.0) };
                 if sk.is_none() {
                     ui.plate_frame(r, 0.08, 2.0, tint(0x8d8490, 1.0));
@@ -404,8 +406,10 @@ impl Hud {
                         _ => 0x9fc84f,
                     }, 1.0);
                 }
-                c[3] = if sk.is_none() { 0.4 } else if short { 0.35 } else { 1.0 };
-                ui.icon(r.inset(10.0), icons::line(sk.as_ref().map_or("lock", |s| s.1.icon)), 2.2, c);
+                c[3] = if short { 0.35 } else { 1.0 };
+                if let Some(s) = &sk {
+                    ui.icon(r.inset(10.0), icons::line(s.1.icon), 2.2, c);
+                }
                 if cd > 0.15 && k != "lmb" {
                     ui.plate(r.inset(2.0), 0.08, tint(0x120d18, 0.8));
                     let t = if cd > 1.0 { format!("{}", cd.ceil()) } else { format!("{cd:.1}") };

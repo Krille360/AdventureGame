@@ -189,6 +189,8 @@ impl Play {
 impl View {
     fn carried(&mut self, c: &Carry) {
         self.yaw += c.yaw();
+        self.course += c.yaw();
+        self.turned += c.yaw();
         (self.pivot, self.goal) = (c.point(self.pivot), c.point(self.goal));
         (self.cam.eye, self.cam.to) = (c.point(self.cam.eye), c.point(self.cam.to));
     }

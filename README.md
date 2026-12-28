@@ -12,7 +12,7 @@ It is the whole game: the same continent, towns, people, monsters, dungeons, dra
 
 ## Run it
 
-You need Rust 1.87 or later and a graphics card with OpenGL 3.3. With a driver for Vulkan 1.3 the game can draw with that instead.
+You need Rust 1.87 or later and a graphics card with a driver for Vulkan 1.3. That is roughly NVIDIA's GTX 900 series and later, AMD's RX 400 series and later and Intel's newer ones, with a driver from 2022 or later.
 
 **Windows:** install Rust from [rustup.rs](https://rustup.rs), then
 
@@ -23,7 +23,7 @@ cargo run --release
 **Arch Linux:**
 
 ```sh
-sudo pacman -S --needed rust libx11 libxi libglvnd mesa alsa-lib
+sudo pacman -S --needed rust libx11 libxi vulkan-icd-loader alsa-lib   # and nvidia-utils, vulkan-radeon or vulkan-intel for the card
 cargo run --release
 ```
 
@@ -33,7 +33,7 @@ The finished program is a single file, `target/release/eldoria` or `eldoria.exe`
 
 The game starts in fullscreen the first time. Under *Settings*, *Display*, one chooses between a window, borderless and fullscreen, and `F11` changes to the whole screen and back. The next time it starts the way it was: the same choice, the same size and, on Windows, the same place, and filling the desktop if it did. If the screen it was on is gone, it opens where there is one.
 
-Under *Settings*, *Display*, one also chooses between OpenGL and Vulkan, from the next time the game starts. OpenGL is the one it begins with. If Vulkan cannot be had, or the game broke right after it had been started with it, OpenGL is taken instead, and the log says why. `ELDORIA_GRAPHICS=vulkan` or `opengl` says more than the setting, and with `ELDORIA_VALIDATE=1` Khronos' own layer tells on standard error what is wrong with how Vulkan is used.
+Everything is drawn with Vulkan 1.3. There is nothing else to fall back on: without a driver for it the game says so and stops, and the reason stands in the log. With `ELDORIA_VALIDATE=1` Khronos' own layer tells on standard error what is wrong with how Vulkan is used. What the driver works out is kept in `vulkan.cache` among the settings, and thrown away if the game broke right after it had been started.
 
 Settings are saved in `%APPDATA%\Eldoria` on Windows and `~/.local/share/eldoria` on Linux. What happens while one plays is written in `logs/latest.log` where the game is installed, and the time before that in `previous.log`. Now and then it says there how it runs: how long the pictures take, on the processor and on the graphics card, how much is drawn and how much of the card's memory is taken, and at once when a picture took far longer than usual. With *Detailed log* under *Settings*, *Display*, it says so more often, for whoever wants to find out what is slow. What the card does not tell is said not to be known. If the game stops with an error, the reason stands last in it, and in `crash.txt` among the settings. There are no passwords in them.
 
@@ -59,12 +59,13 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | `Space` / `F` | jump, twice for a flip or to get over a fence / dodge or brace behind a Heavy Knight’s shield for seven seconds |
 | `Shift` | held: jog, or gallop. Twice while `W` is down: sprint. `Shift` again, or letting go of `W`, stops the sprint. Points in agility make the sprint faster and longer, and leave the jog alone. Out of breath one walks, until one strikes `Shift` anew |
 | Left and right button | attack and second skill. Heavy Knights always have shield block on the right button |
-| `Z` `X` `H` `R` `G` `V` `T`, `Q` | skills, and the ultimate |
+| `Z` `X` `H` `R` `G` `V` `T` `Q`, `F1`–`F7` | whatever one has laid there under `N`: a mage has a tome for it, and everybody else has abilities |
 | `E` / `O` | talk, read, carve, gather / chop, fish, second choice |
 | `C` | crafting: everything that needs no workbench. Kits, what is cooked over a fire, and potions for alchemists. Pack up a tent within two hours |
 | `1`–`9` / `0` | use what lies there / umbrella. In the bag, drag things to these nine places, or `Shift` and click for the lowest free one. What lies there lies nowhere else |
 | `Y` / `U` | horse / first or third person |
-| `I` `K` `B` `J` `P` `M` | stats, skills, bag with everything one wears and holds, journal, party, map |
+| `I` `K` `N` `B` `J` `P` `M` | stats, skills, tome or abilities, bag with everything one wears and holds, quests, party, map |
+| `Alt` | held: look around without turning. Without it the eyes turn first, then the head, and then the body and the way one walks |
 | Wheel | camera distance |
 | `F11` / `Esc` | the whole screen and back / menu |
 | `Enter` / `Tab` | chat / who is here |
@@ -88,8 +89,8 @@ A character one likes can be kept as a preset, with the bookmark in the creator 
 ## How it is built
 
 - `engine/` (`ink`) knows nothing about Eldoria.
-  - `platform/` talks to Win32 or X11 directly: window, OpenGL, raw mouse, sound.
-  - `gl/` is what draws: OpenGL in `open.rs`, and Vulkan in `vulkan/`. Everything else speaks to both in the same words.
+  - `platform/` talks to Win32 or X11 directly: window, raw mouse, sound.
+  - `gl.rs` is what everything that is drawn goes through, and `gl/vulkan/` does it. The shaders are written in GLSL in `shaders/` and translated beforehand.
   - `sculpt.rs` turns distance formulas into triangles. A body is one formula. A garment is the same formula a little farther out, cut where the cloth ends, so there are no seams between body parts and clothes follow the body exactly.
   - `render.rs` and `shaders/` draw shadows, light in two tones, sky and water, and lay the ink lines from depth, direction and part.
   - `paint.rs`, `font.rs`, `ui.rs` and `audio.rs` draw faces and letters, read TrueType, build menus and mix sound.

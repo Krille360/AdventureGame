@@ -51,17 +51,19 @@ void main(){
   vec3 v=normalize(uEye-vPos), n=normalize(vec3(slope.x,1.,slope.y));
   vec3 reflection=reflect(-v,n);
   float fr=pow(1.-clamp(mix(v.y,dot(n,v),near),0.,1.),4.);
-  vec3 shoal=mix(vec3(.55,.95,.87),vec3(.025,.82,.83),smoothstep(.0,1.42,depth));
-  vec3 c=mix(shoal,vec3(.018,.28,.59),1.-exp(-.36*depth));
-  c+=vec3(.02,.07,.07)*(a-b)*near;
+  // Clear blue water. How much of it one looks through decides how blue it is and how much of the bed is left: little
+  // straight down by the shore, more far out and at a slant.
+  float through_=depth*mix(1.,1./max(abs(v.y),.16),.42);
+  vec3 shoal=mix(vec3(.36,.88,1.),vec3(.05,.63,1.),smoothstep(.0,1.3,depth));
+  vec3 c=mix(shoal,vec3(.012,.30,.80),1.-exp(-.27*through_));
+  c+=vec3(.02,.06,.08)*(a-b)*near;
   float caustic=1.-smoothstep(.012,.065,abs(a-b));
-  if(uWater>2.5) caustic+=.7*(1.-smoothstep(.01,.07,abs(noise(p*2.8+t*.3)-a)));
-  c+=vec3(.17,.24,.21)*caustic*near*exp(-depth*.64);
+  c+=vec3(.10,.15,.17)*caustic*near*exp(-depth*.64);
   c*=mix(uShade,uSunCol,.77);
   // The finest wave normals would alias to white flecks on the horizon.
   float fade=1.-smoothstep(48.,190.,d);
   reflection=normalize(mix(reflect(-v,vec3(0.,1.,0.)),reflection,fade));
-  c=mix(c,sky(reflection),.13+.73*fr);
+  c=mix(c,sky(reflection),.06+.66*fr);
   // Incoming broken wave fronts follow bottom contours, even in coves.
   float wave=noise(p*2.2+t*.4)+.44*sin(9.*depth+t*2.+3.*a);
   float surge=.16+.096*sin(1.63*t+3.*a)+.064*(b-.5);
@@ -86,6 +88,6 @@ void main(){
   float sun=clamp(dot(reflection,uSun),0.,1.);
   c+=uSunCol*(.21*pow(sun,40.)+1.15*pow(sun,450.))*(1.-uNight)*(1.-.7*uCloud);
   c=mix(c,uSkyLow,1.-exp(-pow(d*uFog,1.6)));
-  oCol=vec4(c,min(1.,mix(.22,.97,1.-exp(-1.3*depth))+foam*.56+.26*fr));
+  oCol=vec4(c,min(1.,mix(.13,.95,1.-exp(-.46*through_))+foam*.56+.40*fr));
   oNorm=vec4(n*.5+.5,.31);
 }

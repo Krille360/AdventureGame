@@ -204,6 +204,36 @@ pub struct Slot {
     pub key: String,
     pub on: bool,
 }
+/// Something one has learned, on the page where it is laid on a key.
+pub struct Spell {
+    pub id: &'static str,
+    pub icon: &'static str,
+    pub name: String,
+    pub grade: Option<(&'static str, u32)>,
+    pub level: (u32, f32),
+    pub text: String,
+    pub cost: String,
+    /// The key it lies on, if it lies on one.
+    pub key: String,
+    /// It has a key of its own, or needs none.
+    pub fixed: bool,
+    pub on: bool,
+}
+pub struct SpellKey {
+    pub at: &'static str,
+    pub label: String,
+    pub id: &'static str,
+    pub icon: &'static str,
+    pub fixed: bool,
+}
+pub struct Spells {
+    /// Two rows of nine, as in the corner of the screen.
+    pub keys: Vec<SpellKey>,
+    pub known: Vec<Spell>,
+    /// How many of them were learned. Those after that came with the class.
+    pub learned: usize,
+    pub hint: String,
+}
 /// What came of pressing, dragging or Shift-clicking something that is carried.
 pub enum Moved {
     Pick(String),
@@ -213,12 +243,19 @@ pub enum Moved {
     Wear(String),
     /// What is worn is dragged off.
     Strip(&'static str),
+    /// An ability is laid on a key, taken off one, or laid on the first that is free.
+    Key(&'static str, String),
+    Unkey(&'static str),
+    FreeKey(String),
 }
 #[derive(Clone, Copy, PartialEq)]
 enum From {
     Bag,
     Belt(usize),
     Body(&'static str),
+    /// Out of the tome, and off one of its keys.
+    Tome,
+    Key(&'static str),
 }
 /// Something held with the mouse: what, from where, where the mouse was then, and whether it has gone from there.
 struct Held {
@@ -239,6 +276,8 @@ pub enum Block {
     /// What one carries: what one wears and holds, nine places with a key each, and the bag. Things are dragged from one
     /// to the other.
     Goods { worn: Vec<Worn>, belt: Vec<Slot>, bag: Vec<Slot> },
+    /// What one has learned, and the keys it lies on.
+    Spells(Box<Spells>),
     /// Clothes in a shop, with pictures, and the hero with what is picked on.
     Rack(Box<Rack>),
     Tabs(Vec<Button>),
@@ -290,7 +329,8 @@ impl Sheet {
         self
     }
 }
-pub const TABS: [(&str, &str); 7] = [("Stats", "I"), ("Skills", "K"), ("Bag", "B"), ("Journal", "J"), ("Party", "P"), ("Map", "M"), ("Crafting", "C")];
+/// The third is a tome for a mage: see `Play::book`.
+pub const TABS: [(&str, &str); 8] = [("Stats", "I"), ("Skills", "K"), ("Abilities", "N"), ("Bag", "B"), ("Quests", "J"), ("Party", "P"), ("Map", "M"), ("Crafting", "C")];
 /// What the sheet remembers between pictures.
 #[derive(Default)]
 pub struct Desk {
@@ -705,6 +745,9 @@ impl Pen<'_, '_> {
         let r = rect(x, y, w, h);
         if a.boxed && !a.have {
             self.ui.fill(r, self.look.box_);
+        } else if a.have && sys {
+            self.ui.fill(r, tint(0x1f9dff, 0.18));
+            self.ui.frame(r, 0.0, 1.5, tint(0x61cbff, 0.9));
         } else if a.have {
             self.ui.frame(r, 0.0, 2.0, self.look.box_);
         }
@@ -1114,6 +1157,7 @@ impl Desk {
                 }
                 high + 40.0
             }
+            Block::Spells(s) => desk.spells(p, *s, x, y + 6.0, w),
             Block::Rack(r) => {
                 if p.draw {
                     p.rack(x, y + 14.0, w, *r);
@@ -1353,6 +1397,131 @@ impl Desk {
             }
         }
     }
+    /// The keys in two rows with a word about whatever the mouse points at beside them, and under that everything one knows.
+    fn spells(&mut self, p: &mut Pen, s: Spells, x: f32, y: f32, w: f32) -> f32 {
+        const KEY: f32 = 58.0;
+        let step = KEY + 6.0;
+        let bar = step * 9.0 - 6.0;
+        let (wide, high) = ((w - 24.0) / 3.0, 92.0);
+        let rows = |n: usize| n.div_ceil(3) as f32 * (high + 10.0);
+        let top = y + 2.0 * (KEY + 22.0) + 16.0;
+        let learned = s.learned.min(s.known.len());
+        let all = 2.0 * (KEY + 22.0) + 16.0 + 30.0 + rows(learned).max(high * 0.4) + 34.0 + rows(s.known.len() - learned);
+        if !p.draw {
+            return all;
+        }
+        let (ink, soft) = (p.look.ink, p.look.soft);
+        let line = |p: &mut Pen, r: Rect, icon: &str, see: f32| p.ui.icon(r, icons::line(icon), 2.2, tint(0xbff0ff, see));
+        let mut told: Option<usize> = s.known.iter().position(|q| q.on);
+        let away = self.held.as_ref().filter(|h| h.away).map(|h| h.id.clone());
+        for (i, k) in s.keys.iter().enumerate() {
+            let r = rect(x + (i % 9) as f32 * step, y + (i / 9) as f32 * (KEY + 22.0), KEY, KEY);
+            let over = self.place(p, r, !k.fixed, false, !k.id.is_empty());
+            if !k.id.is_empty() {
+                let gone = away.as_deref() == Some(k.id) && self.held.as_ref().is_some_and(|h| h.from == From::Key(k.at));
+                line(p, r.inset(12.0), k.icon, if gone { 0.25 } else if k.fixed { 0.6 } else { 1.0 });
+                if over {
+                    told = s.known.iter().position(|q| q.id == k.id);
+                }
+            }
+            p.ui.text(r.x + KEY * 0.5, r.y + KEY + 14.0, SYSB, 11.5, Align::Mid, tint(0xbfe8ff, if k.fixed { 0.6 } else { 1.0 }), &k.label);
+            if k.fixed || !over {
+                continue;
+            }
+            // let go of here
+            if let (true, Some(h)) = (p.ui.let_go(), self.held.as_ref().filter(|h| h.away)) {
+                *p.done = moved(Moved::Key(k.at, h.id.clone()));
+                self.held = None;
+            } else if p.ui.pressed(r) {
+                let picked = s.known.iter().find(|q| q.on && !q.fixed);
+                if p.ui.mouse.shift && !k.id.is_empty() {
+                    *p.done = moved(Moved::Unkey(k.at));
+                } else if let Some(q) = picked {
+                    *p.done = moved(Moved::Key(k.at, q.id.into()));
+                } else if !k.id.is_empty() {
+                    self.held = Some(Held { id: k.id.into(), from: From::Key(k.at), at: p.ui.mouse.pos, away: false });
+                }
+            }
+        }
+        let n = s.known.len();
+        for (i, q) in s.known.iter().enumerate() {
+            let (first, from) = if i < learned { (0, top + 30.0) } else { (learned, top + 30.0 + rows(learned).max(high * 0.4) + 34.0) };
+            let r = rect(x + ((i - first) % 3) as f32 * (wide + 12.0), from + ((i - first) / 3) as f32 * (high + 10.0), wide, high);
+            let over = self.place(p, r, !q.fixed, q.on, true);
+            let gone = away.as_deref() == Some(q.id);
+            let box_ = rect(r.x + 10.0, r.y + 10.0, 44.0, 44.0);
+            p.ui.fill(box_, tint(0x0b2a4d, 1.0));
+            p.ui.frame(box_, 0.0, 1.0, tint(0x4fc3ff, 0.4));
+            line(p, box_.inset(7.0), q.icon, if gone { 0.25 } else { 1.0 });
+            let tx = r.x + 64.0;
+            let mut nx = tx + p.ui.text(tx, r.y + 24.0, SYSB, 15.0, Align::Left, tint(0xffffff, 1.0), &q.name);
+            if let Some((g, c)) = q.grade {
+                p.ui.fill(rect(nx + 8.0, r.y + 10.0, 20.0, 18.0), tint(c, 1.0));
+                p.ui.text(nx + 18.0, r.y + 24.0, HEAD_F, 13.0, Align::Mid, tint(0x1c1424, 1.0), g);
+                nx += 28.0;
+            }
+            let _ = nx;
+            if !q.key.is_empty() {
+                let cw = p.ui.width(SYSB, 11.5, &q.key) + 12.0;
+                let c = rect(r.x + r.w - 10.0 - cw, r.y + 10.0, cw, 18.0);
+                p.ui.panel(c, 3.0, tint(0x1f9dff, if q.fixed { 0.35 } else { 0.85 }));
+                p.ui.text(c.x + cw * 0.5, c.y + 13.5, SYSB, 11.5, Align::Mid, tint(0xffffff, 1.0), &q.key);
+            }
+            p.ui.text(tx, r.y + 42.0, SYS, 12.5, Align::Left, soft, &q.cost);
+            for k in 0..10u32 {
+                let b = rect(tx + k as f32 * 11.0, r.y + 49.0, 8.0, 6.0);
+                p.ui.fill(b, if k < q.level.0 { tint(0x7fe0ff, 1.0) } else { tint(0x4fc3ff, 0.16) });
+                if k == q.level.0 && q.level.1 > 0.0 {
+                    p.ui.fill(rect(b.x, b.y, b.w * q.level.1, b.h), tint(0x7fe0ff, 1.0));
+                }
+            }
+            for (l, t) in p.ui.wrap(SYS, 12.0, wide - 20.0, &q.text).iter().take(2).enumerate() {
+                p.ui.text(r.x + 10.0, r.y + 71.0 + l as f32 * 15.0, SYS, 12.0, Align::Left, soft, t);
+            }
+            if over {
+                told = Some(i);
+            }
+            if p.ui.pressed(r) {
+                if p.ui.mouse.shift && !q.fixed {
+                    *p.done = moved(Moved::FreeKey(q.id.into()));
+                } else {
+                    self.held = Some(Held { id: if q.fixed { String::new() } else { q.id.into() }, from: From::Tome, at: p.ui.mouse.pos, away: false });
+                }
+            }
+        }
+        for (t, yy, some) in [("Learned", top + 16.0, true), ("Yours from the beginning, on keys of their own", top + 30.0 + rows(learned).max(high * 0.4) + 20.0, n > learned)] {
+            if some {
+                p.ui.text(x, yy, SYSB, 15.0, Align::Left, tint(0x9fe3ff, 1.0), t);
+            }
+        }
+        // beside the keys: what the mouse points at, or how it is done
+        let side = rect(x + bar + 26.0, y, w - bar - 26.0, 2.0 * (KEY + 22.0) - 8.0);
+        p.ui.fill(side, tint(0x0d2747, 0.7));
+        p.ui.frame(side, 0.0, 1.0, tint(0x4fc3ff, 0.3));
+        let (tx, tw) = (side.x + 14.0, side.w - 28.0);
+        if let Some(q) = told.and_then(|i| s.known.get(i)) {
+            p.ui.text(tx, side.y + 26.0, SYSB, 16.0, Align::Left, tint(0xffffff, 1.0), &q.name);
+            p.ui.text(tx, side.y + 46.0, SYS, 13.0, Align::Left, tint(0x9fe3ff, 1.0), &format!("Level {}{}{}", q.level.0, if q.cost.is_empty() { "" } else { " · " }, q.cost));
+            p.rich(tx, side.y + 54.0, tw, 13.0, 1.4, ink, &q.text);
+        } else {
+            p.rich(tx, side.y + 12.0, tw, 13.5, 1.45, soft, &s.hint);
+        }
+        self.settle_spell(p, rect(x, y, bar, 2.0 * (KEY + 22.0)));
+        all
+    }
+    /// An ability is let go of beside the keys: off its key, or picked if it never went anywhere.
+    fn settle_spell(&mut self, p: &mut Pen, bar: Rect) {
+        let at = p.ui.mouse.pos;
+        if let Some(h) = &mut self.held {
+            h.away |= !h.id.is_empty() && (at[0] - h.at[0]).hypot(at[1] - h.at[1]) > 6.0;
+        }
+        let Some(h) = self.held.take_if(|_| p.ui.let_go()) else { return };
+        *p.done = moved(match h.from {
+            From::Key(k) if h.away && !p.ui.over(bar) => Moved::Unkey(k),
+            From::Key(_) | From::Tome if !h.away && !h.id.is_empty() => Moved::Pick(h.id),
+            _ => return,
+        });
+    }
     /// What is held is let go of over the body, over the bag or over nothing at all.
     fn settle(&mut self, p: &mut Pen, body: Rect, bag: Rect) {
         let at = p.ui.mouse.pos;
@@ -1488,7 +1657,9 @@ impl Desk {
             }
             if let Some(tab) = s.tab {
                 let mut x = r.x + pad;
-                for (i, (name, cap)) in TABS.iter().enumerate() {
+                for (i, &(name, cap)) in TABS.iter().enumerate() {
+                    let (name, cap) = (if i == 2 { play.book() } else { name }, play.bindings.label(cap));
+                    let cap = cap.as_str();
                     let w = ui.width(SYSB, 14.0, name) + ui.width(SYS, 11.0, cap) + 49.0;
                     let q = rect(x, y, w, 36.0);
                     let over = ui.over(q);
@@ -1567,7 +1738,11 @@ impl Desk {
         // what is held goes with the mouse, over everything else
         if let Some(h) = self.held.as_ref().filter(|h| h.away) {
             let [x, y] = ui.mouse.pos;
-            goods(ui, rect(x - 23.0, y - 23.0, 46.0, 46.0), &h.id, 0.95);
+            let q = rect(x - 23.0, y - 23.0, 46.0, 46.0);
+            match tome(&h.id).filter(|_| matches!(h.from, From::Tome | From::Key(_))) {
+                Some(t) => ui.icon(q.inset(5.0), icons::line(t.skill.icon), 2.4, tint(0xffffff, 1.0)),
+                None => goods(ui, q, &h.id, 0.95),
+            }
         }
         if matches!(done, Done::Nothing) { inside } else { done }
     }

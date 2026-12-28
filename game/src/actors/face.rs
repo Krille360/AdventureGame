@@ -38,6 +38,27 @@ pub struct Paint {
     pub beard: u8,
 }
 const INK: Rgb = hex(0x2a1a28);
+impl Paint {
+    /// Where the eyes are, in millimetres from the middle of the face, and how large.
+    fn eyes_at(&self) -> ([f32; 2], f32) {
+        let f = self.female;
+        let hewn = if self.race != Race::Dwarf { 0.0 } else if f { 0.5 } else { 1.0 };
+        let size = (0.84 + self.eyes * 0.31) * if f { 1.49 } else { 1.45 } * (1.0 - 0.08 * hewn);
+        ([if f { 32.0 } else { 31.6 } + self.gap, if f { 21.5 } else { 18.5 } - self.eye_y], size)
+    }
+    /// The same as parts of the picture, with how wide and high they are: what can move when somebody looks aside.
+    pub fn eyes_in(&self) -> [f32; 4] {
+        let ([x, y], size) = self.eyes_at();
+        let (w, h) = if self.female { (16.4, 10.0) } else { (15.4, 7.3) };
+        [x, y - size, w * size, h * size].map(|v| v / 170.0)
+    }
+}
+/// How far the eyes can turn, in radians, and how far that moves them in the picture.
+pub const TURNS: [f32; 2] = [0.38, 0.26];
+pub fn gaze(look: [f32; 2], eyes: [f32; 4]) -> [f32; 2] {
+    let k = |i: usize, far: f32| (look[i] / TURNS[i]).clamp(-1.0, 1.0) * far * eyes[2 + i];
+    [k(0, 0.32), k(1, 0.24)]
+}
 
 /// How fair skin is: 0 for the darkest there is and 1 for everybody pale.
 pub fn fairness(c: Rgb) -> f32 {
@@ -89,9 +110,7 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
     let soft = |x: f32, y: f32, rx: f32, ry: f32, col: Rgb, a: f32| Fill::Radial([x, y], [rx, ry], vec![(0.0, col, a), (0.45, col, a * 0.6), (1.0, col, 0.0)]);
     let lash = p.brow.mix(INK, 0.80);
     let hewn = if p.race != Race::Dwarf { 0.0 } else if f { 0.5 } else { 1.0 };
-    let size = (0.84 + p.eyes * 0.31) * if f { 1.49 } else { 1.45 } * (1.0 - 0.08 * hewn);
-    let ex = if f { 32.0 } else { 31.6 } + p.gap;
-    let ey = if f { 21.5 } else { 18.5 } - p.eye_y;
+    let ([ex, ey], size) = p.eyes_at();
     for side in [-1.0f32, 1.0] {
         c.scale = [k * side, k];
         c.origin = [mid, mid];

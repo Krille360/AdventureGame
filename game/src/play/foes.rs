@@ -1557,7 +1557,7 @@ impl Play {
             }
         }
         let stride = k.stride.max(1.0);
-        let gait = Gait { speed: speed / stride, air: f.c.air > 0.6 && atk.is_none(), guard: 0.0, ready: f.state == State::Fight };
+        let gait = Gait { speed: speed / stride, air: f.c.air > 0.6 && atk.is_none(), ready: f.state == State::Fight, ..Default::default() };
         let (up, stun, howl, dead, fight) = (f.fly.is_some(), f.c.st.stun > 0.0, f.howl > 0.0, f.c.dead, f.state == State::Fight);
         let mut blade = None;
         match &mut f.form {

@@ -118,7 +118,7 @@ pub fn run(args: &[String]) {
     let mut g = Builder::new();
     g.cube(v3(0., -0.5, 0.), v3(60., 1., 60.), hex(0x9fae9a), mat::PLAIN);
     let ground = g.upload();
-    let e = Env { moon: false, sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: num("t", 1.), wind: [0.5*num("wind", 1.), 0.2*num("wind", 1.)], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0., hurt: 0., lamps: vec![], push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2], show: [0.; 4] };
+    let e = Env { moon: false, sun: v3(0.45, 0.62, 0.55).norm(), sun_col: v3(1.04, 1.0, 0.94), top: v3(0.45, 0.62, 0.8), low: v3(0.7, 0.8, 0.88), shade: v3(0.66, 0.62, 0.78), night: 0., fog: 0.001, time: num("t", 1.), wind: [0.5*num("wind", 1.), 0.2*num("wind", 1.)], rain: 0., waves: [[0.; 4]; 3], wakes: [[0.; 4]; 6], wet: 0., hurt: 0., lamps: vec![], dusk: 0., sea: -1e9, push: [0.; 4], ink: 1., cloud: 0., flash: 0., speed: 0., dim: 0., cut: [[0.; 4]; 2], show: [0.; 4] };
     let yaws: Vec<f32> = get("yaw").map_or(if matches!(view.as_str(), "hand" | "grip") { vec![0.] } else if casts.len() > 1 { vec![0.35] } else { vec![0.0, 0.7, 1.57, PI] }, |v| v.split(',').map(|x| x.parse().unwrap()).collect());
     let prop = get("prop");
     let tool = prop.as_ref().map(|k| k.strip_prefix("hand.").map_or_else(|| crate::world::wares::held(k, 2).unwrap().mesh, crate::play::props::make).upload());
@@ -131,9 +131,16 @@ pub fn run(args: &[String]) {
             let mut p = Person::new(c.clone(), if get("ready").is_some() { Stance::Sword } else { Stance::None }, 0.3);
             p.pos = v3(((i * yaws.len() + j) as f32 - (n - 1) as f32 * 0.5) * gap, 0., 0.);
             p.yaw = *y;
+            // one for each picture of the same person: how far to the left they look, and how far down
+            if let Some(l) = get("look") {
+                let l: Vec<f32> = l.split(',').map(|v| v.parse().unwrap()).collect();
+                p.anim.look = [l[j * 2 % l.len()], l[(j * 2 + 1) % l.len()]];
+            }
             if let Some(m) = get("mood") {
                 p.anim.humour = m.parse().unwrap();
             }
+            p.anim.plain = get("plain").is_some();
+            p.anim.hands = match get("hands").as_deref() { Some("hips") => Some(Hands::OnHips), Some("crossed") => Some(Hands::Crossed), _ => None };
             if let Some(c) = get("clip") {
                 use crate::actors::gestures as g;
                 let c = match c.as_str() {
@@ -200,7 +207,7 @@ pub fn run(args: &[String]) {
         p.draw(&mut s, time, v3(0., 1., 3.));
         if let Some(assets) = &archery {
             use crate::play::scene::{arms, Arms};
-            arms(assets, &mut s, p, "hunter", 1, Arms { out: true, ready: true, held: true, only_hands: false, aside: Vec3::ZERO });
+            arms(assets, &mut s, p, "hunter", 1, Arms { out: true, ready: true, held: true });
         }
         if let (Some(m), Some(k)) = (&tool, &prop) {
             crate::play::props::put(&mut s, p, k, m);
@@ -210,7 +217,7 @@ pub fn run(args: &[String]) {
         for (i, p) in people.iter().enumerate() {
             let c = crate::play::kinds::class(&gear[i / yaws.len() / sexes.len()]).id;
             let out = !p.anim.stowed();
-            crate::play::scene::arms(a, &mut s, p, c, num("tier", 0.0) as usize, crate::play::scene::Arms { out: out && c != "hunter", ready: if c == "knight" { out } else { how == "ready" }, held: out, only_hands: false, aside: Vec3::ZERO });
+            crate::play::scene::arms(a, &mut s, p, c, num("tier", 0.0) as usize, crate::play::scene::Arms { out: out && c != "hunter", ready: if c == "knight" { out } else { how == "ready" }, held: out });
         }
     }
     let b = &casts[0].body;
@@ -257,7 +264,8 @@ pub fn view(args: &[String]) {
     let mut e = sky::env(n[3], 20.0);
     let mut l: Vec<Vec3> = world.built.lamps.iter().map(|l| l.pos).collect();
     l.sort_by(|a, b| (*a - p).len().total_cmp(&(*b - p).len()));
-    e.lamps = l.iter().take(8).map(|q| [q.x, q.y, q.z, 9.0 * (0.25 + 0.75 * e.night)]).collect();
+    e.lamps = l.iter().take(8).map(|q| Lamp::new(*q, 9.0 * (0.25 + 0.75 * e.night))).collect();
+    e.dusk = e.night;
     let mut s = Scene { focus: p, ..Default::default() };
     let eye = p + v3(0., n.get(4).copied().unwrap_or(1.7), 0.);
     let d = Vec3::heading(n[2]);

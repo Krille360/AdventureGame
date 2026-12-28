@@ -21,8 +21,19 @@ const TILE_M: f64 = 130.0;
 const TILE_PX: usize = 200;
 /// From this close on the great map shows those pieces instead of the painted world.
 const CLOSE: f32 = 5.0;
-/// Pixels of the map in the corner.
-const DIAL: usize = 312;
+/// The map in the corner is cut out of a sheet: points to a side, and metres to each of them. The sheet reaches further
+/// than one sees, so that a new one is only needed now and then. It is laid out in the background and sent to the card a
+/// few rows at a time, into the one of two that is not shown: a picture that is made anew under the driver's hands makes
+/// it wait for everything it has not drawn yet, and that was felt at every other step.
+const SHEET: usize = 512;
+const SHEET_M: f32 = 0.4;
+const SHEETS: [&str; 2] = ["dial 0", "dial 1"];
+const ROWS: usize = 48;
+/// Signs from here on are for floors of dungeons.
+const FLOORS: usize = 10000;
+/// How far from the middle of a sheet one goes before the next is laid, and how far it is worth showing.
+const ONWARD: f32 = 18.0;
+const EDGE_OF_SHEET: f32 = SHEET as f32 * SHEET_M * 0.5 - DIAL_R / DIAL_K;
 /// Radius of the map in the corner, and pixels for each metre on it.
 pub const DIAL_R: f32 = 78.0;
 const DIAL_K: f32 = 1.25;
@@ -37,15 +48,36 @@ pub struct Paint {
     solids: Solids,
     city: Vec<[f32; 2]>,
 }
+/// A painted piece of the world, shared with whoever cuts the map in the corner out of it.
+type Piece = Arc<Vec<[u8; 3]>>;
+/// What a sheet is laid out from.
+enum Under {
+    World(HashMap<(i32, i32), Piece>),
+    /// Which kind of dungeon, and what has been seen of it.
+    Floor(usize, Vec<Vec<bool>>),
+    Stairs,
+}
+/// A sheet for the map in the corner: its middle and its points.
+struct Laid {
+    at: [f32; 2],
+    px: Vec<u8>,
+}
+/// Which sheet to show, and where its middle is.
+pub type Sheet = (&'static str, [f32; 2]);
 pub struct Atlas {
     ask: Sender<(i32, i32)>,
     made: Receiver<Made>,
+    lay: Sender<([f32; 2], Under)>,
+    laid: Receiver<Laid>,
+    /// What was ordered last, what is on its way to the card with how many rows are there, and what is shown.
+    ordered: Option<([f32; 2], usize)>,
+    coming: Option<(Laid, usize)>,
+    pub sheet: Option<Sheet>,
     asked: HashSet<(i32, i32)>,
-    tiles: HashMap<(i32, i32), Vec<[u8; 3]>>,
+    tiles: HashMap<(i32, i32), Piece>,
     /// Which of them have been made into pictures for the great map, and which of them it shows just now.
     shown: HashSet<(i32, i32)>,
     view: Option<[i32; 4]>,
-    drawn: Option<(Vec3, usize)>,
     /// What the great map shows: middle and how much closer than all of it.
     pub at: [f32; 2],
     pub zoom: f32,
@@ -276,7 +308,16 @@ impl Atlas {
                 }
             }
         });
-        Atlas { ask, made, asked: HashSet::new(), tiles: HashMap::new(), shown: HashSet::new(), view: None, drawn: None, at: [0.0; 2], zoom: 1.0, grip: None, paper: 0 }
+        let (lay, orders) = channel();
+        let (hand, laid) = channel();
+        ink::platform::aside(move || {
+            for (at, under) in orders {
+                if hand.send(Laid { at, px: sheet(at, &under) }).is_err() {
+                    return;
+                }
+            }
+        });
+        Atlas { ask, made, lay, laid, ordered: None, coming: None, sheet: None, asked: HashSet::new(), tiles: HashMap::new(), shown: HashSet::new(), view: None, at: [0.0; 2], zoom: 1.0, grip: None, paper: 0 }
     }
     /// Takes in what has been painted, and paints the map in the corner anew when one has moved.
     pub fn update(&mut self, ui: &mut Ui, p: Vec3, deep: Option<&Deep>) {
@@ -284,16 +325,12 @@ impl Atlas {
             match m {
                 Made::Whole(px) => ui.set_picture("world", WHOLE as u32, WHOLE as u32, &px),
                 Made::Tile(k, px) => {
-                    self.tiles.insert(k, px);
+                    self.tiles.insert(k, Arc::new(px));
                 }
             }
         }
-        let sig = deep.map_or(self.tiles.len(), |d| d.seen.iter().flatten().filter(|s| **s).count() + 9000);
-        if self.drawn.is_some_and(|d| (d.0 - p).flat() < 0.35 && d.1 == sig) {
-            return;
-        }
-        self.drawn = Some((p, sig));
-        let r = DIAL_R / DIAL_K + 8.0;
+        let half = SHEET as f32 * SHEET_M * 0.5;
+        let r = half + ONWARD;
         let key = |v: f32| (v as f64 / TILE_M).floor() as i32;
         if deep.is_none() && p.x < DEPTH {
             for i in key(p.x - r)..=key(p.x + r) {
@@ -312,34 +349,75 @@ impl Atlas {
             }
             self.view = None;
         }
-        let n = DIAL;
-        let step = 2.0 * DIAL_R / DIAL_K / n as f32;
-        let mut px = vec![0u8; n * n * 4];
-        let mut last: Option<((i32, i32), &Vec<[u8; 3]>)> = None;
-        let floor = deep.map(|d| hex([0x8a6a50, 0x6a7290, 0x80506a][d.d.min(2)]));
-        for j in 0..n {
-            for i in 0..n {
-                let (u, v) = (i as f32 + 0.5 - n as f32 / 2.0, j as f32 + 0.5 - n as f32 / 2.0);
-                let l = u.hypot(v);
-                if l > n as f32 / 2.0 {
-                    continue;
-                }
-                let (x, z) = (p.x + u * step, p.z + v * step);
-                let c = if let (Some(d), Some(f)) = (deep, floor) {
+        // rows go to the sheet that is not shown, and when all of them are there the two change places
+        while let Ok(l) = self.laid.try_recv() {
+            self.coming = Some((l, 0));
+        }
+        if let Some((l, rows)) = &mut self.coming {
+            let name = SHEETS[self.sheet.is_some_and(|s| s.0 == SHEETS[0]) as usize];
+            let first = self.sheet.is_none_or(|s| v3(s.1[0] - p.x, 0.0, s.1[1] - p.z).len() > EDGE_OF_SHEET);
+            let n = if first { SHEET - *rows } else { ROWS.min(SHEET - *rows) };
+            ui.patch_picture(name, SHEET as u32, *rows as u32, n as u32, &l.px[*rows * SHEET * 4..][..n * SHEET * 4]);
+            *rows += n;
+            if *rows == SHEET {
+                self.sheet = Some((name, l.at));
+                self.coming = None;
+            }
+        }
+        // still good as long as one is near its middle and nothing more has been painted or seen of what is on it
+        let old = self.ordered.filter(|(q, _)| (q[0] - p.x).hypot(q[1] - p.z) < ONWARD);
+        let sign = match deep {
+            Some(d) => FLOORS + (d.d * 100 + d.f) * 10000 + d.seen.iter().flatten().filter(|s| **s).count(),
+            None if p.x > DEPTH => FLOORS - 1,
+            None => {
+                let q = old.map_or([p.x, p.z], |o| o.0);
+                let across = |v: f32| key(v - half)..=key(v + half);
+                across(q[0]).flat_map(|i| across(q[1]).map(move |j| (i, j))).filter(|k| self.tiles.contains_key(k)).count()
+            }
+        };
+        if self.coming.is_some() || old.is_some_and(|(_, s)| s == sign || s.max(sign) < FLOORS - 1 && s > sign) {
+            return;
+        }
+        // whole steps, so that a new sheet lies exactly where the old one did
+        let at = [p.x, p.z].map(|v| (v / SHEET_M).round() * SHEET_M);
+        self.ordered = Some((at, sign));
+        let under = match deep {
+            Some(d) => Under::Floor(d.d, d.seen.clone()),
+            None if p.x > DEPTH => Under::Stairs,
+            None => Under::World(self.tiles.iter().filter(|(k, _)| {
+                let near = |k: i32, v: f32| (k as f64 * TILE_M + TILE_M * 0.5 - v as f64).abs() < half as f64 + TILE_M * 0.5 + 1.0;
+                near(k.0, at[0]) && near(k.1, at[1])
+            }).map(|(k, t)| (*k, t.clone())).collect()),
+        };
+        let _ = self.lay.send((at, under));
+    }
+}
+/// The points of a sheet, from the pieces that have been painted or from what has been seen of a floor.
+fn sheet(at: [f32; 2], under: &Under) -> Vec<u8> {
+    let n = SHEET;
+    let mut px = vec![255u8; n * n * 4];
+    let mut last: Option<((i32, i32), &Piece)> = None;
+    let key = |v: f32| (v as f64 / TILE_M).floor() as i32;
+    for j in 0..n {
+        for i in 0..n {
+            let (x, z) = (at[0] + (i as f32 + 0.5 - n as f32 / 2.0) * SHEET_M, at[1] + (j as f32 + 0.5 - n as f32 / 2.0) * SHEET_M);
+            let c = match under {
+                Under::Floor(d, seen) => {
+                    let f = hex([0x8a6a50, 0x6a7290, 0x80506a][(*d).min(2)]);
                     let near = |m: f32| {
                         let (a, b) = (((x - PIT) / TILE), ((z - Z0) / TILE));
                         [(-m, 0.0), (m, 0.0), (0.0, -m), (0.0, m), (0.0, 0.0)].iter().any(|(da, db)| {
                             let (i, j) = ((a + da).floor(), (b + db).floor());
-                            i >= 0.0 && j >= 0.0 && (i as usize) < SIDE && (j as usize) < SIDE && d.seen[i as usize][j as usize]
+                            i >= 0.0 && j >= 0.0 && (i as usize) < SIDE && (j as usize) < SIDE && seen[i as usize][j as usize]
                         })
                     };
                     if near(0.0) { [f.0, f.1, f.2] } else if near(0.3) { [0x8d, 0x7f, 0x96] } else { [0x1d, 0x18, 0x26] }
-                } else if p.x > DEPTH {
-                    [0xb0, 0x8e, 0x6d]
-                } else {
+                }
+                Under::Stairs => [0xb0, 0x8e, 0x6d],
+                Under::World(tiles) => {
                     let k = (key(x), key(z));
                     if last.is_none_or(|l| l.0 != k) {
-                        last = self.tiles.get(&k).map(|t| (k, t));
+                        last = tiles.get(&k).map(|t| (k, t));
                     }
                     match last {
                         Some((_, t)) => {
@@ -347,17 +425,17 @@ impl Atlas {
                             let b = ((z as f64 / TILE_M - k.1 as f64) * TILE_PX as f64) as usize;
                             t[b.min(TILE_PX - 1) * TILE_PX + a.min(TILE_PX - 1)]
                         }
-                        None => [0x7d, 0x9a, 0x62],
+                        None => UNPAINTED,
                     }
-                };
-                let o = (j * n + i) * 4;
-                px[o..o + 3].copy_from_slice(&c);
-                px[o + 3] = 255;
-            }
+                }
+            };
+            px[(j * n + i) * 4..][..3].copy_from_slice(&c);
         }
-        ui.set_picture("dial", n as u32, n as u32, &px);
     }
+    px
 }
+/// What is shown where nothing has been painted yet.
+const UNPAINTED: [u8; 3] = [0x7d, 0x9a, 0x62];
 const INK: Col = [0.141, 0.114, 0.180, 1.0];
 const PAPER: Col = [0.937, 0.902, 0.824, 1.0];
 fn dot(ui: &mut Ui, x: f32, y: f32, r: f32, c: Col, ring: Col) {
@@ -415,11 +493,17 @@ fn dashes(ui: &mut Ui, x: f32, y: f32, r: f32, keep: impl Fn(f32, f32) -> bool) 
 
 impl Play {
     /// The map in the corner, around a point on the screen.
-    pub fn dial(&self, ui: &mut Ui, cx: f32, cy: f32) {
+    pub fn dial(&self, ui: &mut Ui, cx: f32, cy: f32, sheet: Option<Sheet>) {
         let p = self.men[0].pos;
         ui.disc(cx, cy, DIAL_R + 6.0, tint(0xefe6d2, 1.0));
         ui.disc(cx, cy, DIAL_R + 3.0, INK);
-        ui.round_picture(cx, cy, DIAL_R, "dial", [0.0, 0.0, 1.0, 1.0], 0.0);
+        let Rgb(r, g, b) = Rgb(UNPAINTED[0], UNPAINTED[1], UNPAINTED[2]);
+        ui.disc(cx, cy, DIAL_R, [r, g, b, 255].map(|v| v as f32 / 255.0));
+        if let Some((name, q)) = sheet.filter(|s| (s.1[0] - p.x).abs().max((s.1[1] - p.z).abs()) < EDGE_OF_SHEET) {
+            let (side, r) = (SHEET as f32 * SHEET_M, DIAL_R / DIAL_K);
+            let uv = |v: f32, m: f32| (v - m) / side + 0.5;
+            ui.round_picture(cx, cy, DIAL_R, name, [uv(p.x - r, q[0]), uv(p.z - r, q[1]), uv(p.x + r, q[0]), uv(p.z + r, q[1])], 0.0);
+        }
         let at = |x: f32, z: f32| (cx + (x - p.x) * DIAL_K, cy + (z - p.z) * DIAL_K);
         let inside = move |x: f32, y: f32| (x - cx).hypot(y - cy) < DIAL_R - 2.0;
         let near = |x: f32, z: f32, m: f32| ((x - p.x).hypot(z - p.z)) * DIAL_K < DIAL_R + m;
@@ -472,7 +556,7 @@ impl Play {
                     "potions" => (0x4d7a5a, "P"),
                     "weapons" => (0x7a3f3a, "W"),
                     "armour" => (0x5b6577, "A"),
-                    "inn" | "cook" | "stewpot" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" => (0xb75c22, "F"),
+                    "inn" | "lodge" | "cook" | "stewpot" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" => (0xb75c22, "F"),
                     "reception" | "broker" => (0xa93a3f, "G"),
                     "yard" => (0x8a6a3c, "Y"),
                     "arena" => (0x8a6a3c, "×"),
@@ -550,6 +634,7 @@ impl Play {
         l.extend(lore::places::BRANCHES.iter().map(|b|("guild",b.2,b.3)));
         l.extend(lore::places::YARDS.iter().map(|y| ("yard", y[0], y[1])));
         l.push(("inn",-435.,123.));
+        l.extend(lore::places::HOUSES.iter().filter(|h| h.inn).map(|h| ("inn", h.x, h.z)));
         l.retain(|q| self.chart.knows(q.1, q.2));
         l.extend(self.known_shops().map(|f| (f.shop, f.x, f.z)));
         l
@@ -792,7 +877,7 @@ impl Play {
         if z >= 4.0 {
             for f in self.known_shops() {
                 let (x, y) = at(f.x, f.z);
-                let food = matches!(f.shop, "cook" | "stewpot" | "inn" | "bakery" | "fishery" | "fruit" | "greens" | "dairy");
+                let food = matches!(f.shop, "cook" | "stewpot" | "inn" | "lodge" | "bakery" | "fishery" | "fruit" | "greens" | "dairy");
                 dot(ui, x, y, 4., tint(if food { 0xffaa44 } else { 0x74cde7 }, 1.), INK);
                 if (m.pos[0]-x).hypot(m.pos[1]-y) < 9. || z > 32. {
                     mark(ui, if f.title.is_empty() { f.shop } else { f.title }, x, y - 9., 11.5, 0xffe6be);

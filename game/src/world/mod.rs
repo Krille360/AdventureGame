@@ -5,5 +5,6 @@ pub use lore::lands as data;
 pub mod flora;
 pub mod ground;
 pub mod map;
+pub mod shoals;
 pub mod wares;
 pub mod sky;

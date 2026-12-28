@@ -3,6 +3,7 @@
 use crate::gl::{self, Attr, Kind, Mesh, Program, Target, Texture};
 use crate::math::*;
 use crate::mesh::{Inst, INSTANCE};
+use crate::veil::Veil;
 
 const COMMON: &str = include_str!("shaders/common.glsl");
 const SCENE: &str = include_str!("shaders/scene.vert");
@@ -124,6 +125,137 @@ fn every_choice_has_a_shadow_map_and_a_horizon_inside_the_view() {
 const NEAR: f32 = 0.12;
 const FAR: f32 = 1400.0;
 
+/// Something that throws light: where it is and how far it reaches. A reach below nought is the cool light of a fountain,
+/// and below minus 32 that of the elves' lanterns, which reach as far as is left of it.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Lamp {
+    pub at: [f32; 4],
+    /// The room it hangs in, which its light does not leave: the first corner, how wide it is both ways, and how far above
+    /// the lamp the ceiling is. Out in the open it is nought wide.
+    pub room: [f32; 5],
+}
+impl Lamp {
+    pub fn new(p: Vec3, reach: f32) -> Lamp {
+        Lamp { at: [p.x, p.y, p.z, reach], room: [0.0; 5] }
+    }
+    pub fn reach(&self) -> f32 {
+        let r = self.at[3].abs();
+        if self.at[3] < -32.0 { r - 32.0 } else { r }
+    }
+    /// The room as the shader takes it: the widths in quarters of a metre, and the ceiling as what is left of the first.
+    fn walls(&self) -> [f32; 4] {
+        let r = self.room;
+        let quarters = |v: f32| (v * 4.0).round().clamp(0.0, 4000.0);
+        [r[0], r[1], quarters(r[2]) + (r[4] / 16.0).clamp(0.0, 0.98), quarters(r[3])]
+    }
+}
+/// How many lamps shine at the same time, and how many of them on the same spot. The numbers stand in the shader as well.
+pub const LAMPS: usize = 80;
+const ON_ONE: usize = 8;
+/// The ground around the eye in squares, so many to a side and so many metres each. Each knows which lamps shine on it, so
+/// that no point has to ask all of them.
+const SQUARES: usize = 128;
+const SQUARE: f32 = 4.0;
+/// Which lamps shine where. It is only sent to the card when that changes.
+#[derive(Default)]
+struct Glow {
+    map: Option<Texture>,
+    at: [f32; 2],
+    lamps: Vec<[i32; 5]>,
+    lit: Vec<[f32; 4]>,
+    rooms: Vec<[f32; 4]>,
+    which: Vec<u8>,
+}
+/// Which lamps shine on each square of ground, the strongest first: numbers from 1, eight to a square, in two sheets of four.
+fn shine(at: [f32; 2], lamps: &[[i32; 5]]) -> Vec<u8> {
+    let mut best = vec![[(f32::MIN, 0u8); ON_ONE]; SQUARES * SQUARES];
+    for (i, l) in lamps.iter().enumerate().take(LAMPS) {
+        let (x, z) = (l[0] as f32 * 0.5 - at[0], l[2] as f32 * 0.5 - at[1]);
+        // as far as it shines, and as far as it shows in wet stones
+        let (r, far) = (l[3] as f32, l[3].max(l[4]) as f32 + SQUARE * 0.71 + 0.5);
+        let to = |v: f32| (v / SQUARE).floor().clamp(0.0, SQUARES as f32) as usize;
+        for b in to(z - far)..to(z + far + SQUARE) {
+            for a in to(x - far)..to(x + far + SQUARE) {
+                let d = ((a as f32 + 0.5) * SQUARE - x).hypot((b as f32 + 0.5) * SQUARE - z);
+                if d > far {
+                    continue;
+                }
+                let mut one = (r - d, i as u8 + 1);
+                for q in &mut best[b * SQUARES + a] {
+                    if one.0 > q.0 {
+                        std::mem::swap(&mut one, q);
+                    }
+                }
+            }
+        }
+    }
+    let mut px = vec![0u8; SQUARES * SQUARES * ON_ONE];
+    let (first, second) = px.split_at_mut(SQUARES * SQUARES * 4);
+    for (i, b) in best.iter().enumerate() {
+        for k in 0..4 {
+            first[i * 4 + k] = b[k].1;
+            second[i * 4 + k] = b[k + 4].1;
+        }
+    }
+    px
+}
+impl Glow {
+    fn lay(&mut self, cam: &Camera, e: &Env) {
+        // most of it lies in front of the eye, and it moves in whole steps
+        let f = v3(cam.to.x - cam.eye.x, 0., cam.to.z - cam.eye.z);
+        let mid = cam.eye + if f.flat() > 0.01 { f.norm() * (SQUARES as f32 * SQUARE * 0.34) } else { Vec3::ZERO };
+        let step = SQUARE * 8.0;
+        let at = [mid.x, mid.z].map(|v| (v / step).round() * step - SQUARES as f32 * SQUARE * 0.5);
+        let shown = if e.wet > 0.02 { 30 } else { 0 };
+        let lamps: Vec<[i32; 5]> = e.lamps.iter().take(LAMPS).map(|l| [(l.at[0] * 2.0).round() as i32, 0, (l.at[2] * 2.0).round() as i32, l.reach().ceil() as i32, if l.at[1] > -900.0 { shown } else { 0 }]).collect();
+        self.lit = e.lamps.iter().take(LAMPS).map(|l| l.at).collect();
+        self.rooms = e.lamps.iter().take(LAMPS).map(Lamp::walls).collect();
+        self.lit.resize(LAMPS, [0.0; 4]);
+        self.rooms.resize(LAMPS, [0.0; 4]);
+        if self.map.is_some() && self.at == at && self.lamps == lamps {
+            return;
+        }
+        let which = shine(at, &lamps);
+        let map = self.map.get_or_insert_with(|| Texture::new(SQUARES as u32, SQUARES as u32 * 2, Kind::Rgba8, None, false, false));
+        // only the rows that have changed
+        let row = SQUARES * 4;
+        let new = self.which.is_empty();
+        let mut changed = (0..SQUARES * 2).filter(|j| new || self.which[j * row..][..row] != which[j * row..][..row]).peekable();
+        while let Some(from) = changed.next() {
+            let mut to = from + 1;
+            while changed.next_if_eq(&to).is_some() {
+                to += 1;
+            }
+            map.patch(0, from as u32, SQUARES as u32, (to - from) as u32, &which[from * row..to * row]);
+        }
+        (self.which, self.at, self.lamps) = (which, at, lamps);
+    }
+}
+#[test]
+fn every_square_knows_the_lamps_that_shine_on_it() {
+    let lamps: Vec<[i32; 5]> = (0..40).map(|i| [i * 24 % 700, 0, i * 38 % 500, 9 + i % 8, 0]).collect();
+    let px = shine([0.0; 2], &lamps);
+    let on = |x: f32, z: f32| {
+        let i = (z / SQUARE) as usize * SQUARES + (x / SQUARE) as usize;
+        let mut l = px[i * 4..][..4].to_vec();
+        l.extend(&px[SQUARES * SQUARES * 4 + i * 4..][..4]);
+        l
+    };
+    let mut r = Rng::new(3);
+    let mut lit = 0;
+    for _ in 0..4000 {
+        let (x, z) = (r.range(0., 360.), r.range(0., 260.));
+        let here = on(x, z);
+        let mut want: Vec<u8> = lamps.iter().enumerate().filter(|(_, l)| (l[0] as f32 * 0.5 - x).hypot(l[2] as f32 * 0.5 - z) < l[3] as f32).map(|(i, _)| i as u8 + 1).collect();
+        lit += want.len();
+        want.retain(|w| !here.contains(w));
+        assert!(want.is_empty() || here.iter().all(|h| *h > 0), "{want:?} do not shine at {x} {z}, only {here:?}");
+        // none stands after an empty place
+        assert!(here.windows(2).all(|w| w[0] > 0 || w[1] == 0));
+    }
+    assert!(lit > 500);
+}
+
 /// The light and the weather.
 #[derive(Clone)]
 pub struct Env {
@@ -149,7 +281,12 @@ pub struct Env {
     pub speed: f32,
     /// Everything grows dark, as before a mighty blow.
     pub dim: f32,
-    pub lamps: Vec<[f32; 4]>,
+    /// The first `LAMPS` of them shine. Whoever makes the list puts the ones that matter most first.
+    pub lamps: Vec<Lamp>,
+    /// How far the lamps along the streets have been lit, from 0 to 1.
+    pub dusk: f32,
+    /// How high the water stands. Far below everything where there is none.
+    pub sea: f32,
     /// Where grass bends away: a point and how far around it.
     pub push: [f32; 4],
     pub ink: f32,
@@ -165,7 +302,7 @@ impl Env {
         Env {
             sun: self.sun.lerp(o.sun, k).norm(), sun_col: self.sun_col.lerp(o.sun_col, k), top: self.top.lerp(o.top, k), low: self.low.lerp(o.low, k),
             shade: self.shade.lerp(o.shade, k), night: f(self.night, o.night), fog: f(self.fog, o.fog), wet: f(self.wet, o.wet), rain: f(self.rain, o.rain),
-            cloud: f(self.cloud, o.cloud), flash: f(self.flash, o.flash), ..self.clone()
+            cloud: f(self.cloud, o.cloud), flash: f(self.flash, o.flash), dusk: f(self.dusk, o.dusk), ..self.clone()
         }
     }
 }
@@ -205,9 +342,20 @@ pub struct Figure<'a> {
     pub face: Option<&'a Texture>,
     /// Which part of the face picture to show: scale and offset.
     pub mood: [f32; 4],
+    /// Where the eyes are in the face picture, to either side of its middle, and how wide and high. Nothing without any.
+    pub eyes: [f32; 4],
+    /// How far they have moved from looking straight ahead, in the same picture: to the left as they see it, and down.
+    pub gaze: [f32; 2],
+    /// Only its shadow is seen, or only the figure itself.
+    pub only: Option<Seen>,
     pub flash: [f32; 4],
     pub centre: Vec3,
     pub radius: f32,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Seen {
+    Shadow,
+    Body,
 }
 /// Contiguous groups in a dense instance buffer, bounded once when it changes.
 pub struct Cluster {
@@ -218,10 +366,14 @@ pub struct Cluster {
 pub struct Crowd<'a> {
     pub clusters: &'a [Cluster],
     pub mesh: &'a Mesh,
+    /// Another shape for the shadow they cast, with fewer corners.
+    pub caster: Option<&'a Mesh>,
     pub instances: &'a [Inst],
     pub height: f32,
     pub radius: f32,
     pub shadow: bool,
+    /// From how far away and up to how far away from the eye they are drawn in this shape.
+    pub apart: [f32; 2],
 }
 /// A corner of something painted on the ground or in the air: circles, warnings, pools, pillars, arcs.
 #[repr(C)]
@@ -237,6 +389,8 @@ const MARK: [Attr; 4] = [Attr::F32(0, 3), Attr::F32(1, 2), Attr::U8n(2, 4), Attr
 #[derive(Default)]
 pub struct Scene<'a> {
     pub frustum: Option<Frustum>,
+    /// What stands in the way of the rest.
+    pub veil: Option<Veil>,
     pub light: Option<Frustum>,
     pub fixed: Vec<Fixed<'a>>,
     pub doorway: Option<Doorway>,
@@ -245,6 +399,8 @@ pub struct Scene<'a> {
     /// How many of the first of `fixed` belong to the world. The rest goes along with those who live in it, through doors too.
     pub world: usize,
     pub casters: Vec<Fixed<'a>>,
+    /// The ground. It is drawn after everything that stands on it, so that nothing is painted where one cannot see it.
+    pub land: Vec<Fixed<'a>>,
     pub figures: Vec<Figure<'a>>,
     pub crowds: Vec<Crowd<'a>>,
     pub water: Vec<(&'a Mesh, Vec3, f32)>,
@@ -256,6 +412,8 @@ pub struct Scene<'a> {
     pub focus: Vec3,
     pub graphics: Graphics,
     pub preview: bool,
+    /// A portrait: everything in it is looked at from close by, however far away the camera stands.
+    pub portrait: bool,
 }
 
 pub struct Renderer {
@@ -286,6 +444,8 @@ pub struct Renderer {
     /// Where in the window to draw when it is shared by two: left edge and width.
     pane: Option<(u32, u32)>,
     half: Option<(Target, Target)>,
+    /// Where the lamps shine: where one stands, and on either side of a door.
+    glow: [Glow; 3],
     pub view: Mat4,
     /// Triangles in the last picture, shadows included.
     pub count: std::cell::Cell<usize>,
@@ -352,6 +512,12 @@ impl Frustum {
         seen(&self.0, centre, radius)
     }
 }
+impl Camera {
+    /// An empty picture of what stands in the way for this camera.
+    pub fn veil(&self, aspect: f32) -> Veil {
+        Veil::new(Mat4::perspective(self.fov, aspect, NEAR, FAR) * Mat4::look(self.eye, self.to), self.eye)
+    }
+}
 #[cfg(test)]
 mod visibility_tests {
     use super::*;
@@ -374,7 +540,7 @@ impl Scene<'_> {
         self.graphics.shadows > 0 && self.light.is_none_or(|f| f.sees(centre,radius))
     }
     pub fn sees(&self, centre: Vec3, radius: f32) -> bool {
-        self.frustum.is_none_or(|f| f.sees(centre, radius))
+        self.frustum.is_none_or(|f| f.sees(centre, radius)) && self.veil.as_ref().is_none_or(|v| !v.hides(centre, radius))
     }
 }
 /// The six planes that bound what the camera sees.
@@ -427,6 +593,7 @@ impl Renderer {
             out: None,
             pane: None,
             half: None,
+            glow: Default::default(),
             view: Mat4::ID,
             count: Default::default(),
             eye: Default::default(),
@@ -514,12 +681,14 @@ impl Renderer {
         p.vec3("uSkyTop", e.top).vec3("uSkyLow", e.low).vec3("uShade", e.shade).vec3("uEye", eye).float("uFog", e.fog).float("uCloud", e.cloud).float("uBolt", e.flash).vec4("uCutA", e.cut[0]).vec4("uCutB", e.cut[1]).vec4("uShow", e.show);
     }
     /// The light for one of the programs that draw solid things.
-    fn lit_by(&self, p: &Program, e: &Env) {
+    fn lit_by(&self, p: &Program, e: &Env, glow: usize) {
         Self::light(p, e, self.eye.get());
-        p.float("uWet", e.wet).float("uRain", e.rain);
-        let mut l = [[0f32; 4]; 8];
-        l.iter_mut().zip(&e.lamps).for_each(|(a, b)| *a = *b);
-        p.vec4s("uLamp", &l);
+        p.float("uWet", e.wet).float("uRain", e.rain).float("uDusk", e.dusk).float("uSea", e.sea);
+        let g = &self.glow[glow];
+        p.vec4s("uLamp", &g.lit).vec4s("uRoom", &g.rooms).vec2("uGlowAt", g.at[0], g.at[1]).int("uGlow", 2);
+        if let Some(t) = &g.map {
+            t.bind(2);
+        }
     }
     /// Everything that casts a shadow or has a colour, drawn with one of two sets of programs.
     fn solid(&self, s: &Scene, prog: [&Program; 3], view: &Mat4, e: &Env, shadow: bool) {
@@ -544,60 +713,30 @@ impl Renderer {
         };
         let extra = if shadow { s.casters.as_slice() } else { &[] };
         let all = |f: &&Fixed| (!shadow || f.shadow) && seen(&pl, f.centre, f.radius);
-        if let Some(d) = s.doorway.as_ref().filter(|_| !shadow) {
+        let door = s.doorway.as_ref().filter(|_| !shadow);
+        if let Some(d) = door {
             // which pixels are seen through the door: 1 keeps the others, 2 keeps those, 0 keeps all
             let (world, living) = s.fixed.split_at(s.world.min(s.fixed.len()));
-            self.lit_by(fixed, &d.outer);
+            self.lit_by(fixed, &d.outer, 1);
             fixed.vec3("uDoor", d.at).vec3("uInward", if d.inside { d.dir * -1.0 } else { d.dir }).float("uThreshold", if d.inside { 2.0 } else { 1.0 });
             world.iter().filter(all).for_each(&mut put);
-            self.lit_by(fixed, &d.within);
+            self.lit_by(fixed, &d.within, 2);
             fixed.float("uThreshold", if d.inside { 0.0 } else { 2.0 }).vec2("uSpun", d.spun.cos(), d.spun.sin());
             s.beyond.iter().filter(all).for_each(&mut put);
-            self.lit_by(fixed, e);
+            self.lit_by(fixed, e, 0);
             fixed.float("uThreshold", 0.0).vec2("uSpun", 0.0, 0.0);
             living.iter().filter(all).for_each(&mut put);
-            self.lit_by(crowd, &d.outer);
         } else {
             s.fixed.iter().chain(extra).filter(all).for_each(&mut put);
         }
-        crowd.bind().mat("uView", view).vec2("uWind", e.wind[0], e.wind[1]).float("uClock", e.time).vec4("uPush", e.push);
-        if !shadow {
-            crowd.vec4("uFlash", [0.0; 4]);
-        }
         gl::disable(gl::CULL);
-        // Filter separately for each eye and the light. An off-screen tree
-        // can still cast a visible shadow, or be visible to player two.
-        let mut visible = self.visible.borrow_mut();
-        for c in s.crowds.iter().filter(|c| !shadow || c.shadow) {
-            visible.clear();
-            let mut add = |batch: &[Inst]| {
-                visible.extend(batch.iter().copied().filter(|i| {
-                    let centre = i.pos + Vec3::Y * (c.height * i.scale);
-                    seen(&pl, centre, c.radius * i.scale)
-                }));
-            };
-            if c.clusters.is_empty() {
-                add(c.instances);
-            } else {
-                for part in c.clusters {
-                    if seen(&pl,part.centre,part.radius) {
-                        add(&c.instances[part.range.clone()]);
-                    }
-                }
-            }
-            if !visible.is_empty() {
-                c.mesh.fill_instances(&visible);
-                self.count.set(self.count.get() + c.mesh.count / 3 * visible.len());
-                c.mesh.draw_many(visible.len());
-            }
-        }
         figure.bind().mat("uView", view).vec2("uWind", e.wind[0], e.wind[1])
             .float("uClock", e.time).float("uHair", self.graphics.hair as f32);
-        for f in s.figures.iter().filter(|f| seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < self.graphics.shadow_reach() * 0.52)) {
+        for f in s.figures.iter().filter(|f| f.only.is_none_or(|o| (o == Seen::Shadow) == shadow) && seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < self.graphics.shadow_reach() * 0.52)) {
             figure.mats("uBones", &f.bones);
             figure.vec4s("uContact", &f.contact);
             if !shadow {
-                figure.vec4("uFlash", f.flash).vec4("uMood", f.mood);
+                figure.vec4("uFlash", f.flash).vec4("uMood", f.mood).vec4("uEyes", f.eyes).vec2("uGaze", f.gaze[0], f.gaze[1]);
                 if let Some(t) = f.face {
                     t.bind(1);
                 }
@@ -606,7 +745,62 @@ impl Renderer {
             self.count.set(self.count.get() + mesh.count / 3);
             mesh.draw();
         }
+        if let Some(d) = door {
+            self.lit_by(crowd, &d.outer, 1);
+        }
+        crowd.bind().mat("uView", view).vec2("uWind", e.wind[0], e.wind[1]).float("uClock", e.time).vec4("uPush", e.push);
+        if !shadow {
+            crowd.vec4("uFlash", [0.0; 4]);
+        }
+        // Filter separately for each eye and the light. An off-screen tree
+        // can still cast a visible shadow, or be visible to player two.
+        let mut visible = self.visible.borrow_mut();
+        let hidden = |c: Vec3, r: f32| !shadow && s.veil.as_ref().is_some_and(|v| v.hides(c, r));
+        let eye = self.eye.get();
+        for c in s.crowds.iter().filter(|c| !shadow || c.shadow) {
+            visible.clear();
+            let [from, to] = c.apart;
+            let apart = |i: &Inst| shadow || (from..to).contains(&(i.pos - eye).flat());
+            if c.clusters.is_empty() {
+                visible.extend(c.instances.iter().copied().filter(|i| {
+                    let (centre, r) = (i.pos + Vec3::Y * (c.height * i.scale), c.radius * i.scale);
+                    apart(i) && seen(&pl, centre, r) && !hidden(centre, r)
+                }));
+                // the nearest first, so that less is painted over
+                if !shadow {
+                    visible.sort_unstable_by_key(|i| ((i.pos - eye).flat() * 4.0) as u32);
+                }
+            } else {
+                let mut parts: Vec<(u32, &Cluster)> = c.clusters.iter().filter(|p| seen(&pl, p.centre, p.radius) && !hidden(p.centre, p.radius)).map(|p| (((p.centre - eye).flat() * 4.0) as u32, p)).collect();
+                parts.sort_unstable_by_key(|p| p.0);
+                for (_, p) in parts {
+                    visible.extend(c.instances[p.range.clone()].iter().copied().filter(|i| apart(i) && seen(&pl, i.pos + Vec3::Y * (c.height * i.scale), c.radius * i.scale)));
+                }
+            }
+            if !visible.is_empty() {
+                let mesh = c.caster.filter(|_| shadow).unwrap_or(c.mesh);
+                mesh.fill_instances(&visible);
+                self.count.set(self.count.get() + mesh.count / 3 * visible.len());
+                mesh.draw_many(visible.len());
+            }
+        }
         gl::enable(gl::CULL);
+        if !shadow && !s.land.is_empty() {
+            fixed.bind();
+            if let Some(d) = door {
+                self.lit_by(fixed, &d.outer, 1);
+                fixed.float("uThreshold", if d.inside { 2.0 } else { 1.0 });
+            }
+            fixed.mat("uModel", &Mat4::ID).vec4("uFlash", [0.0; 4]);
+            for f in s.land.iter().filter(|f| seen(&pl, f.centre, f.radius)) {
+                self.count.set(self.count.get() + f.mesh.count / 3);
+                f.mesh.draw();
+            }
+            if door.is_some() {
+                self.lit_by(fixed, e, 0);
+                fixed.float("uThreshold", 0.0);
+            }
+        }
     }
     pub fn frame(&mut self, cam: &Camera, e: &Env, s: &Scene) {
         self.count.set(0);
@@ -619,7 +813,6 @@ impl Renderer {
         let open = s.doorway.as_ref().map_or(e, |d| &d.outer);
         let sv = shadow_view(open.sun, s.focus, self.shadow.w, reach);
         gl::enable(gl::DEPTH_TEST);
-        gl::depth_func(0x0203);
         gl::depth_mask(1);
         gl::disable(gl::BLEND);
         let gfx = self.graphics;
@@ -634,12 +827,17 @@ impl Renderer {
             gl::disable(gl::OFFSET);
 
         }
+        self.glow[0].lay(cam, e);
+        if let Some(d) = &s.doorway {
+            self.glow[1].lay(cam, &d.outer);
+            self.glow[2].lay(cam, &d.within);
+        }
         self.scene.bind();
         gl::clear_color(0.0, 0.0, 0.0, 0.0);
         gl::clear(0x4100);
         self.shadow.depth.as_ref().unwrap().bind(0);
         for p in [&self.fixed, &self.figure, &self.crowd] {
-            self.lit_by(p, e);
+            self.lit_by(p, e, 0);
             // points of a shadow that are larger than usual need more room before they fall on what throws them
             p.float("uShadows", shadows as f32).float("uGrain", (2. * reach / self.shadow.w as f32 / 0.0755).clamp(1., 2.5));
             p.float("uMirror", if gfx.mirrors > 2 { 1. } else { 0. });

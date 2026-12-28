@@ -55,15 +55,11 @@ jobs:
             # the gem is blue, and the picture Windows gives programs without one is not
             if ($gem.A -lt 200 -or $gem.B -lt 150 -or $gem.B -lt $gem.R + 30) { throw "that is not the crest" }
           }
-      - name: Smoke test archery and both camera directions in software OpenGL
+      - name: Smoke test archery and both camera directions, drawn by the processor
         if: runner.os == 'Linux'
-        env:
-          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          if ! command -v xvfb-run >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y xvfb xauth libgl1-mesa-dri
-          fi
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libvulkan1 mesa-vulkan-drivers
           export XDG_DATA_HOME="$RUNNER_TEMP/eldoria-test"
           mkdir -p "$XDG_DATA_HOME/eldoria"
           printf 'fine 0\nshadows 0\nocclusion 0\nfps 2\n' > "$XDG_DATA_HOME/eldoria/settings.txt"
@@ -90,9 +86,6 @@ jobs:
           say Release
           END
           timeout 240 xvfb-run -a -s '-screen 0 1024x768x24' target/release/eldoria --demo smoke.txt
-          # and once more with Vulkan, drawn by the processor as well
-          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
-          ELDORIA_GRAPHICS=vulkan timeout 240 xvfb-run -a -s '-screen 0 1024x768x24' target/release/eldoria --demo smoke.txt
           grep -rh 'screen .*Vulkan' target/release/logs "$XDG_DATA_HOME" | head -1 | grep .
       - name: The server starts, answers and stops
         shell: bash

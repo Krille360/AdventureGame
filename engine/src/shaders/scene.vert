@@ -80,9 +80,18 @@ void main(){
   }
 #elif defined(INST)
   float c=cos(iYaw),s=sin(iYaw); mat3 r=mat3(c,0,-s,0,1,0,s,0,c);
-  vec4 p=vec4(r*aPos*iPos.w+iPos.xyz,1.); vNorm=r*aNorm.xyz; if(vMat==6.||vMat==0.||vMat==35.) vCol.rgb*=iTint.rgb*2.;
+  vec4 p=vec4(r*aPos*iPos.w+iPos.xyz,1.); vNorm=r*aNorm.xyz; if(vMat==6.||vMat==0.||vMat==35.||vMat==37.||vMat==38.) vCol.rgb*=iTint.rgb*2.;
   float a=uClock*1.7+iPos.x*.35+iPos.z*.27, k=aPos.y;
-  if(iTint.a<.5) vPart=-1.; // grass and flowers get no ink
+  if(iTint.a<.5&&vMat!=38.) vPart=-1.; // grass and flowers get no ink
+  if(vMat==37.){ // what grows in water goes slowly to and fro with it, the tip after the root
+    float w=uClock*.95+iPos.x*.62+iPos.z*.47-k*1.9;
+    p.xz+=vec2(sin(w)+.4*sin(w*1.7+iYaw),cos(w*.83+iYaw))*(.17*k*k*iPos.w);
+  }
+  if(vMat==38.){ // fish: the body goes in waves, most at the tail. How fast is in the tint
+    float w=uClock*(7.+9.*iTint.a)+iPos.w*40.+iYaw*.0;
+    float side=sin(w+aPos.z*5.2)*(.045+.15*max(.22-aPos.z,0.));
+    p.xyz+=r*vec3(side*iPos.w,0.,0.);
+  }
   if(vMat==6.){ // leaves and grass bend with the wind, grass also away from feet
     // Keep roots fixed and bound tip deflection in a storm.
     bool blade=iTint.a<.5;

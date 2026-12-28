@@ -36,8 +36,8 @@ GLic takes every release that is marked as a prerelease for an alpha, whatever i
 
 GLic does not mind what a product is written in, but its launchers do not do the same:
 
-- **On Windows** the launcher sees to .NET 11, Vulkan and the Visual C++ runtime before it installs anything, for every product. That cannot be turned off for one of them. Eldoria only uses the last.
-- **On Linux** the launcher installs nothing. The game carries everything inside but what a desktop has already: `libGL`, `libX11` and `libcurl`, and `libXi` and `libasound` if they are there. Nothing may be added to that list without telling players.
+- **On Windows** the launcher sees to .NET 11, Vulkan and the Visual C++ runtime before it installs anything, for every product. That cannot be turned off for one of them. Eldoria uses the last two: it draws with Vulkan 1.3 and nothing else. The runtime is not enough by itself, the driver of the graphics card has to know Vulkan too.
+- **On Linux** the launcher installs nothing. The game carries everything inside but what a desktop has already: `libvulkan` with a driver for the card, `libX11` and `libcurl`, and `libXi` and `libasound` if they are there. Nothing may be added to that list without telling players.
 
 ## What the launcher does with the game's folder
 

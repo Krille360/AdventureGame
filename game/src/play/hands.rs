@@ -8,7 +8,7 @@ use crate::input::Input;
 use ink::platform::key;
 
 const SKILLS: [(u16, &str); 16] = [(key::F, "dodge"), (key::Z, "z"), (key::X, "x"), (35, "c"), (key::R, "r"), (key::G, "g"), (key::V, "v"), (key::T, "t"), (key::Q, "q"), (59, "f1"), (60, "f2"), (61, "f3"), (62, "f4"), (63, "f5"), (64, "f6"), (65, "f7")];
-const PAGES: [(u16, Page); 7] = [(key::C, Page::Camp), (key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills)];
+const PAGES: [(u16, Page); 8] = [(key::N, Page::Spells), (key::C, Page::Camp), (key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills)];
 
 /// What the second player holds: arrows to walk, and these five.
 const SORA: [(u16, &str); 5] = [(key::K, "lmb"), (key::L, "z"), (key::O, "x"), (key::U, "q"), (key::I, "dodge")];
@@ -75,10 +75,16 @@ impl Play {
             (self.men[0].sprint, self.men[0].rush) = (false, false);
             return;
         }
+        // nothing else has been turned since the last time when this is still the same
+        self.view.free = input.held.contains(&key::ALT) && self.buddy.is_none();
+        let h = &self.men[0];
+        let (walks, faces) = (h.wish.is_some(), h.draw.is_some() || h.guard > 0.0 || h.busy() || h.calm < 1.5);
+        self.view.steer(walks, faces, dt);
         let sens = self.s.f("sens").clamp(0.2, 3.0);
         let slow = if self.men[0].draw.is_some() { 0.6 } else { 1.0 };
         self.view.yaw -= input.look[0] * 0.0024 * sens * slow;
         self.view.pitch = (self.view.pitch - input.look[1] * 0.0021 * sens * slow).clamp(-1.5, 1.5);
+        self.view.looked();
         if input.wheel != 0.0 {
             if self.first {
                 if input.wheel < 0.0 {
@@ -92,7 +98,9 @@ impl Play {
             }
         }
         let [x, z] = input.axis();
-        let (f, r) = (Vec3::heading(self.view.yaw), v3(-self.view.yaw.cos(), 0., self.view.yaw.sin()));
+        // ahead is where the body points, which comes along with the eyes: see `View::steer`
+        let ahead = self.view.course;
+        let (f, r) = (Vec3::heading(ahead), v3(-ahead.cos(), 0., ahead.sin()));
         let alive = self.men[0].alive;
         let wish = f * z + r * x;
         let run = input.held.contains(&key::LSHIFT);
@@ -355,6 +363,17 @@ impl Play {
             offer(spot("guild.board"), 3.2, "Read the quest board", Deed::Board, false);
             for &(_,town,x,z) in &lore::places::BRANCHES {
                 offer(v3(x,0.,z),2.65,&format!("Adventure Guild · {town}"),Deed::Branch,false);
+            }
+            if let Some(h) = lore::places::house_at(p.x, p.z) {
+                if h.inn {
+                    for b in lore::places::BEDS {
+                        let q = h.at(b[0], b[1]);
+                        offer(v3(q[0], 0., q[1]), 2.2, if self.inn_key() { "Your bed · rest" } else { "A bed for the night" }, Deed::Lodge, false);
+                    }
+                } else {
+                    let q = h.at(-5.2, -1.3);
+                    offer(v3(q[0], 0., q[1]), 2.2, "Read the quest board", Deed::Board, false);
+                }
             }
             offer(v3(-435.,0.,123.),2.9,"Guest tent · rent or rest",Deed::Lodge,false);
             offer(v3(-425.,0.,123.),2.9,"Mess tent · food and drink",Deed::Mess,false);

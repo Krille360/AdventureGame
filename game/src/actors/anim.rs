@@ -51,15 +51,38 @@ pub enum Stance {
     Axe,
     Spear,
 }
+/// What somebody makes music on.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Plays {
+    Lute,
+    Harp,
+    Flute,
+    Drum,
+}
+/// Where the hands are when somebody has put them somewhere on themselves.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Hands {
+    OnHips,
+    Crossed,
+}
 /// What the legs are up to.
 #[derive(Clone, Copy, Default)]
 pub struct Gait {
     pub speed: f32,
+    /// How much quicker the steps go round than for somebody of usual height: short legs take more of them. Whether it is
+    /// a walk, a jog or a run is told by the speed alone, however long the legs are.
+    pub haste: f32,
     pub air: bool,
     /// 0 at ease, 1 behind a raised guard.
     pub guard: f32,
     /// Ready to fight.
     pub ready: bool,
+}
+impl Gait {
+    /// How somebody goes who is so many times as tall as most.
+    pub fn of(speed: f32, stature: f32) -> Gait {
+        Gait { speed, haste: stature.clamp(0.4, 2.5).powf(-0.6) - 1.0, ..Default::default() }
+    }
 }
 /// How often the legs go round at a speed, in radians a second. One step is half a turn.
 pub fn cadence(speed: f32) -> f32 {
@@ -169,10 +192,20 @@ pub struct Anim {
     /// The one it goes back to.
     pub humour: usize,
     pub talking: f32,
-    /// Where to look, in radians away from straight ahead.
+    /// Where to look, in radians away from straight ahead: to the left, and down.
     pub look: [f32; 2],
+    /// How far the head has turned for that, and what is left for the eyes. They are there first.
+    turned: [f32; 2],
+    pub gaze: [f32; 2],
     pub grip: bool,
     pub left_grip: bool,
+    /// The instrument they hold. Where it is and where the hands go on it is said in `Person::instrument`.
+    pub plays: Option<Plays>,
+    /// Hands on the hips or arms crossed, and how far they have come there.
+    pub hands: Option<Hands>,
+    pub put: f32,
+    /// Stands straight, with the weight on both feet and both arms alike.
+    pub plain: bool,
     pub bow: bool,
     pub quiver_empty: bool,
     pub pitch: f32,
@@ -206,7 +239,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], grip: stance != Stance::None, left_grip: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, stow: 0.0, rest: Rest::Hip, cane: 0.0, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], turned: [0.0; 2], gaze: [0.0; 2], grip: stance != Stance::None, left_grip: false, plays: None, hands: None, put: 0.0, plain: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, stow: 0.0, rest: Rest::Hip, cane: 0.0, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         if std::ptr::eq(c,&super::clips::LOOSE) {
@@ -302,7 +335,7 @@ impl Anim {
         let run = ((v - 3.0) / 4.0).clamp(0.0, 1.0);
         let before = self.phase;
         if v > 0.15 && !g.air {
-            self.phase += dt * cadence(v);
+            self.phase += dt * cadence(v) * (1.0 + g.haste);
         }
         // a heel comes down each time a leg has gone round
         self.step = v > 0.5 && !g.air && ((before + PI * 0.5) / PI).floor() != ((self.phase + PI * 0.5) / PI).floor();
@@ -326,7 +359,7 @@ impl Anim {
         add(FORE_R, -0.29, 0.0, 0.0);
         // Slow, independent shifts keep relaxed shoulders and wrists alive.
         let idle = (1.0 - m) * if g.ready || g.air { 0.0 } else { 1.0 };
-        let relax = (time * 0.83 + self.own).sin();
+        let relax = if self.plain { 0.0 } else { (time * 0.83 + self.own).sin() };
         add(ARM_L, idle * (0.035 + 0.025 * relax), 0.0, idle * 0.025 * relax);
         add(ARM_R, idle * (0.035 - 0.020 * relax), 0.0, idle * 0.025 * relax);
         add(HAND_L, 0.0, idle * 0.035 * relax, idle * 0.025);
@@ -375,7 +408,7 @@ impl Anim {
         let (stride, bob) = self.stride(v, run, m, g.ready);
         // at rest the weight is on one leg, the hip goes out and the other knee softens
         let mut sway = 0.0;
-        if m < 1.0 && !g.air && !g.ready && g.guard == 0.0 {
+        if m < 1.0 && !g.air && !g.ready && g.guard == 0.0 && !self.plain {
             let to = if (time * 0.13 + self.own).sin() > 0.0 { 1.0 } else { -1.0 };
             self.side = damp(self.side, to, 1.6, dt);
             let q = (1.0 - m) * if self.female { 1.0 } else { 0.5 };
@@ -415,9 +448,17 @@ impl Anim {
             t[ARM_L][2] += 0.75;
             t[ARM_R][2] -= 0.45;
         }
-        t[HEAD][1] += self.look[0] * 0.65;
-        t[NECK][1] += self.look[0] * 0.35;
-        t[HEAD][0] += self.look[1];
+        // The eyes go first and as far as is comfortable, and the head does the rest a little later.
+        for i in 0..2 {
+            let ease = [0.27, 0.17][i];
+            let head = self.look[i] - ease * (self.look[i] / ease).tanh();
+            self.turned[i] = damp(self.turned[i], head, 8.5, dt);
+            self.gaze[i] = (self.look[i] - self.turned[i]).clamp(-super::face::TURNS[i], super::face::TURNS[i]);
+        }
+        t[HEAD][1] += self.turned[0] * 0.62;
+        t[NECK][1] += self.turned[0] * 0.38;
+        t[HEAD][0] += self.turned[1] * 0.80;
+        t[NECK][0] += self.turned[1] * 0.20;
         // hands: at ease, or closed around something
         let run_hand = 0.8 * ease(0.2, 1.0, run).max(0.7 * ease(3.1, 3.9, v));
         for (h, sgn, grip) in [(HAND_L, 1.0, self.left_grip), (HAND_R, -1.0, self.grip)] {
@@ -425,7 +466,7 @@ impl Anim {
             let cycle = (clock / 9.0).floor();
             let peak = 2.0 + 5.0 * (cycle * 37.17 + self.own + sgn).sin().abs();
             let close = (1.0 - ((clock - cycle * 9.0 - peak) / 0.94).powi(2)).max(0.0).powi(2);
-            let curl = idle * (0.15 + 0.07 * (clock * 1.7).sin() + 0.74 * close);
+            let curl = idle * if self.plain { 0.15 } else { 0.15 + 0.07 * (clock * 1.7).sin() + 0.74 * close };
             let spread = if h == HAND_R { ((self.handle - 0.012) / 0.024).clamp(0.,1.) } else { 0.2 };
             let (a, b) = if grip { (1.25 - 0.47 * spread, 1.48 - 0.29 * spread) } else { (0.31 + run_hand + curl, 0.42 + run_hand + curl * 0.93) };
             // fingers bend towards the palm, which looks inwards

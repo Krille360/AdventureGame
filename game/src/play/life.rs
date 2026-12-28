@@ -423,7 +423,7 @@ impl Play {
         first + Vec3::heading(yaw) * (n as f32 * 1.15)
     }
     fn shops(&mut self, i: usize) -> bool {
-        let l: Vec<(u32, Vec3, f32)> = self.folk.iter().filter(|k| k.d.keeper && k.c.active && !k.c.dead && !k.hidden() && !k.d.shop.is_empty() && !matches!(k.d.shop, "steward" | "master" | "arena" | "trainer" | "lessons" | "reception" | "stable"))
+        let l: Vec<(u32, Vec3, f32)> = self.folk.iter().filter(|k| k.d.keeper && k.c.active && !k.c.dead && !k.hidden() && !k.d.shop.is_empty() && !matches!(k.d.shop, "steward" | "master" | "arena" | "trainer" | "lessons" | "reception" | "stable" | "lodge" | "broker"))
             .filter(|k| self.within(i, k.c.home) && (k.c.pos - k.c.home).flat() < 0.8)
             .filter(|k| self.folk.iter().filter(|o| o.life.plan.as_ref().is_some_and(|q| q.aim == Aim::Shop(k.c.id))).count() < 3).map(|k| (k.c.id, k.c.home, k.life.front)).collect();
         if l.is_empty() {

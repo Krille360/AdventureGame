@@ -85,10 +85,7 @@ fn camp(solids: &mut Solids, signs: &mut Signs, lamps: &mut Vec<Lamp>) -> Builde
                 .cube(v3(0., 2.74, 3.42), v3(3.12, 0.64, 0.12), hex(0x513427), mat::WOOD);
             signs.push((name.into(), String::new(), [p.x, p.y, p.z, yaw, 3. * s, 0.55 * s]));
         }
-        lamps.push(Lamp {
-            pos: at(v3(0., 2.12, 2.77)),
-            street: true,
-        });
+        lamps.push(Lamp::out(at(v3(0., 2.12, 2.77))));
         if name == "Guest tent" || name.is_empty() {
             for side in [-1., 1.] {
                 let p = v3(side * 1.52, 0., -0.35);
@@ -165,7 +162,8 @@ pub(super) fn build(
     spots: &mut HashMap<String, Spot>,
 ) -> Vec<Still> {
     let mut out = vec![Still::new(camp(solids, signs, lamps), 230., true)];
-    for (kind, _, x, z) in BRANCHES {
+    // where the Guild has a house of its own, the board hangs in there
+    for (kind, _, x, z) in BRANCHES.into_iter().filter(|b| lore::places::house_at(b.2, b.3).is_none()) {
         let yaw = if kind == "orc" { -PI / 2. } else { 0. };
         let p = v3(x, soil(x, z), z);
         let front = Vec3::heading(yaw);
@@ -179,10 +177,11 @@ pub(super) fn build(
                 v3(side * 1.12, 2.77, 0.),
                 v3(0.13, 0.25, 0.13),
                 hex(0xffce73),
-                mat::GLOW,
+                mat::LAMP,
                 5,
             );
         }
+        lamps.push(Lamp::out(at + front * 0.3 + Vec3::Y * 2.77));
         b.next()
             .cube(v3(0., 1.55, 0.), v3(2.28, 1.48, 0.12), hex(0x603824), mat::WOOD);
         for j in 0..6 {

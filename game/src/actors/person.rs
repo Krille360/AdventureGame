@@ -214,9 +214,13 @@ pub struct Cast {
     pub rig: Rig,
     pub mesh: Rc<gl::Mesh>,
     medium: Option<Rc<gl::Mesh>>,
+    /// For across the street, where a point of the screen is a centimetre.
+    small: Rc<gl::Mesh>,
     /// The same figure with far fewer corners, for a distance.
     pub low: Rc<gl::Mesh>,
     pub face: Rc<gl::Texture>,
+    /// Where the eyes are in that picture.
+    eyes: [f32; 4],
     /// Made in a hurry, and only shown until there is a better one.
     pub hurried: bool,
     /// Horns, ears, tails and hats, each on its bone.
@@ -233,6 +237,7 @@ pub struct Draft {
     hurry: bool,
     model: Model,
     medium: Option<Model>,
+    small: Model,
     low: Model,
     strands: Vec<Vec<Vec3>>,
     /// The loose clothes as they were cut. Everybody who looks like this gets their own of the same kind.
@@ -387,20 +392,20 @@ impl Draft {
         // Preserve the full sculpt at portrait distances. Only the densest
         // casts justify an extra buffer for normal third-person distances.
         let half = || (!how.hurry && model.idx.len() > 3 * 170_000).then(|| model.thin(0.0075));
-        let (medium, low) = if how.hands == 1 { (half(), model.thin(0.027)) } else {
+        let (medium, small, low) = if how.hands == 1 { (half(), model.thin(0.014), model.thin(0.027)) } else {
             std::thread::scope(|t| {
                 let m = t.spawn(|| {
                     ink::platform::give_way();
                     half()
                 });
-                let low = model.thin(0.027);
-                (m.join().unwrap(), low)
+                let (small, low) = (model.thin(0.014), model.thin(0.027));
+                (m.join().unwrap(), small, low)
             })
         };
         if std::env::var("COUNT").is_ok() {
-            eprintln!("all after {:?}, {} triangles from afar", time.elapsed(), low.idx.len() / 3);
+            eprintln!("all after {:?}, {} triangles close by, {} across the street and {} from afar", time.elapsed(), medium.as_ref().map_or(0, |m: &Model| m.idx.len() / 3), small.idx.len() / 3, low.idx.len() / 3);
         }
-        Some((Draft { look, asked, hurry: how.hurry, model, medium, low, strands: chains.points, drapes }, Kept { look, fine, pieces }))
+        Some((Draft { look, asked, hurry: how.hurry, model, medium, small, low, strands: chains.points, drapes }, Kept { look, fine, pieces }))
     }
     /// Blender workbench with the game’s hair, face and attachments.
     pub fn scout(data: &[u8], sample: &Look, shape: [f32; 6], tunic: bool, belt: bool) -> std::io::Result<Self> {
@@ -415,8 +420,8 @@ impl Draft {
         let mut model = super::scout::load(data, &body, shape, tunic, belt)?;
         if extra.kin > 0 { super::ears::add(&mut model, &body, &look, look.skin); }
         let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, 1.0, extra.horns, extra.kin, look.fringe);
-        let low = model.thin(0.027);
-        Ok(Self { asked, look, model, medium: None, low, hurry: false, strands: chains.points, drapes: Vec::new() })
+        let (small, low) = (model.thin(0.014), model.thin(0.027));
+        Ok(Self { asked, look, model, medium: None, small, low, hurry: false, strands: chains.points, drapes: Vec::new() })
     }
     pub fn finish(self, face_px: usize) -> Cast {
         let pixels = face::pixels(&self.look.paint(), face_px, 1);
@@ -426,7 +431,7 @@ impl Draft {
     pub fn bare(look: Look) -> Cast {
         let nothing = || Model { verts: Vec::new(), idx: Vec::new() };
         let whole = look.whole();
-        let mut c = Draft { look: whole, asked: look, hurry: false, model: nothing(), medium: None, low: nothing(), strands: Vec::new(), drapes: Vec::new() }.upload(&[], 0);
+        let mut c = Draft { look: whole, asked: look, hurry: false, model: nothing(), medium: None, small: nothing(), low: nothing(), strands: Vec::new(), drapes: Vec::new() }.upload(&[], 0);
         c.worn = Rc::default();
         c
     }
@@ -441,7 +446,7 @@ impl Draft {
         let y = body.at.hip.y + 0.075;
         let belt = v3(body.ring(y, PI * 0.5, 0.012).x, 1.0, body.ring(y, 0.0, 0.014).z.max(-body.ring(y, PI, 0.014).z));
         let spine = [body.at.chest + 0.07, body.at.hip.y + 0.16].map(|y| body.ring(y, PI, 0.022).z);
-        Cast { belt, spine, tail_root: super::extras::tail_root(&body), worn: Rc::new(super::extras::worn(&body, l)), mesh: Rc::new(self.model.upload()), medium: self.medium.map(|m| Rc::new(m.upload())), low: Rc::new(self.low.upload()), face, hurried: self.hurry, body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
+        Cast { belt, spine, tail_root: super::extras::tail_root(&body), worn: Rc::new(super::extras::worn(&body, l)), mesh: Rc::new(self.model.upload()), medium: self.medium.map(|m| Rc::new(m.upload())), small: Rc::new(self.small.upload()), low: Rc::new(self.low.upload()), face, eyes: self.look.paint().eyes_in(), hurried: self.hurry, body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
     }
 }
 impl Cast {
@@ -449,7 +454,7 @@ impl Cast {
     pub fn repainted(&self, asked: Look, face: Rc<gl::Texture>) -> Cast {
         let look = asked.whole();
         let body = Body::new(look.build);
-        Cast { look, asked, belt: self.belt, spine: self.spine, tail_root: self.tail_root, rig: Rig::new(body.at), body, mesh: self.mesh.clone(), medium: self.medium.clone(), low: self.low.clone(), face, hurried: self.hurried, worn: self.worn.clone(), strands: self.strands.clone(), drapes: self.drapes.iter().map(|d| d.twin()).collect() }
+        Cast { look, asked, belt: self.belt, spine: self.spine, tail_root: self.tail_root, rig: Rig::new(body.at), body, mesh: self.mesh.clone(), medium: self.medium.clone(), small: self.small.clone(), low: self.low.clone(), face, eyes: asked.whole().paint().eyes_in(), hurried: self.hurried, worn: self.worn.clone(), strands: self.strands.clone(), drapes: self.drapes.iter().map(|d| d.twin()).collect() }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -506,6 +511,8 @@ pub struct Person {
     /// Extra turn of the whole body, for rolls and falls.
     pub m: [Mat4; LOOSE],
     afar: bool,
+    /// Worked out down to the fingers even when nobody sees anything, for tests.
+    pub whole: bool,
     /// Whoever is some way off has their clothes and hair moved thirty times a second: how long since it was done, and
     /// where their head was then.
     metres: f32,
@@ -565,7 +572,136 @@ fn fist(along: Vec3, knuckles: Vec3) -> Quat {
     let (was, to) = (q.rot(v3(0., -1., 0.)), knuckles - y * knuckles.dot(y));
     Quat::axis(y, to.dot(y.cross(was)).atan2(to.dot(was))) * q
 }
+/// How a hand is turned that lies against something: which way its palm looks, and which way the fingers point.
+fn palm(left: bool, looks: Vec3, fingers: Vec3) -> Quat {
+    let y = fingers.norm() * -1.0;
+    let n = (looks - y * looks.dot(y)).norm();
+    let x = if left { n * -1.0 } else { n };
+    let q = Quat::between(Vec3::Y, y);
+    let was = q.rot(v3(1., 0., 0.));
+    Quat::axis(y, x.dot(y.cross(was)).atan2(x.dot(was))) * q
+}
+/// Something with its Y and its Z that way round, as nearly as can be.
+fn stood(at: Vec3, y: Vec3, z: Vec3) -> Mat4 {
+    let y = y.norm();
+    let q = Quat::between(Vec3::Y, y);
+    let was = q.rot(v3(0., 0., 1.));
+    let z = z - y * z.dot(y);
+    Mat4::trs(at, Quat::axis(y, z.dot(y.cross(was)).atan2(z.dot(was))) * q, Vec3::ONE)
+}
+/// Where a hand goes on an instrument: the wrist and how it is turned.
+type Touch = (Vec3, Quat);
 impl Person {
+    /// Where the lips are, seen from the head.
+    fn lips(&self) -> Vec3 {
+        let b = &self.cast.body;
+        b.skull - v3(0., self.cast.rig.at.head, 0.) + v3(0., -0.062 + (b.b.mouth_y - 0.5) * 0.013 - if b.b.female { 0. } else { 0.005 }, if b.b.muzzle { 0.137 } else { 0.084 }) * b.big
+    }
+    /// The instrument somebody plays, in the world.
+    pub fn instrument(&self) -> Mat4 {
+        let Some(i) = self.anim.plays else { return self.hold(CHEST) };
+        Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale) * self.strung(i, &self.m)
+    }
+    /// The same, as large as everybody is before they are given their height. It hangs from the body, or from the lips, and
+    /// the hands come to it.
+    fn strung(&self, i: Plays, m: &[Mat4; LOOSE]) -> Mat4 {
+        let body = &self.cast.body;
+        let c = &m[CHEST];
+        // how far out the clothes reach at a height above the hips
+        let front = |y: f32| body.ring(self.cast.rig.at.hip.y + y, 0.0, 0.020).z.max(0.10);
+        let up = self.cast.rig.at.chest - self.cast.rig.at.hip.y;
+        match i {
+            Plays::Lute => {
+                // against the belly on the right, with the neck up to the left
+                let low = -0.115;
+                stood(c.point(v3(-0.070, low, front(up + low) + 0.098)), c.dir(v3(0.84, 0.46, 0.13)), c.dir(v3(-0.06, 0.20, 1.0)))
+            }
+            Plays::Harp => {
+                // on the left hand, leaning against the breast, and turned a little so that one sees the strings
+                let y = 0.035;
+                let z = front(up + 0.10).max(front(up + 0.02)) + 0.135;
+                stood(c.point(v3(0.045, y, z)), c.dir(v3(0.04, 0.98, -0.16)), c.dir(v3(0.42, 0.14, 1.0)))
+            }
+            Plays::Flute => {
+                let h = &m[HEAD];
+                stood(h.point(self.lips()) + h.dir(v3(0., 0., 0.006)), h.dir(v3(0., 0.80, -0.60)), h.dir(v3(0., -0.60, -0.80)))
+            }
+            Plays::Drum => {
+                let y = 0.02;
+                stood(c.point(v3(0.115, y, front(up + y) + 0.170)), c.dir(v3(-0.78, 0.10, 0.60)), c.dir(v3(0., 1., 0.)))
+            }
+        }
+    }
+    /// The left hand and the right one when they lie on oneself, whatever shape one has.
+    fn rests(&self, h: Hands, m: &[Mat4; LOOSE]) -> [(Touch, Vec3); 2] {
+        let (body, at) = (&self.cast.body, &self.cast.rig.at);
+        let touch = |on: Vec3, spot: Vec3, q: Quat| (on - q.rot(spot), q);
+        match h {
+            Hands::OnHips => [1.0f32, -1.0].map(|s| {
+                let left = s > 0.0;
+                let y = at.hip.y + 0.095;
+                let side = body.ring(y, PI * 0.5 * s, 0.014);
+                let b = &m[HIPS];
+                let q = palm(left, b.dir(v3(-s, 0.10, 0.15)), b.dir(v3(-0.20 * s, -0.42, 0.90)));
+                (touch(b.point(v3(side.x, 0.095, side.z + 0.020)), v3(-s * 0.026, -0.070, 0.), q), v3(s, -0.25, -0.60))
+            }),
+            Hands::Crossed => {
+                let c = &m[CHEST];
+                let front = |y: f32| body.ring(at.chest + y, 0.0, 0.016).z.max(0.10);
+                // the right arm lies over the left one. Whoever has a bosom crosses them below it
+                let y = if body.b.female { -0.105 } else { -0.045 };
+                let z = front(y).max(front(y - 0.04));
+                let under = palm(true, c.dir(v3(-0.10, 0.10, -1.0)), c.dir(v3(-1.0, 0.16, -0.18)));
+                let over = palm(false, c.dir(v3(-0.10, -0.10, -1.0)), c.dir(v3(1.0, 0.20, -0.30)));
+                [(touch(c.point(v3(-0.115, y - 0.022, z + 0.022)), v3(-0.020, -0.050, 0.), under), v3(0.9, -1.0, 0.10)),
+                    (touch(c.point(v3(0.135, y + 0.026, z + 0.066)), v3(0.020, -0.050, 0.), over), v3(-0.9, -1.0, 0.10))]
+            }
+        }
+    }
+    /// The left hand and the right one on an instrument, and which way the elbows go, seen from the chest. `t` is how long they have been at it
+    /// in this turn of the movement, and nothing at all when they only hold it.
+    fn fingering(&self, i: Plays, at: &Mat4, t: Option<f32>) -> [(Touch, Vec3); 2] {
+        let d = |x: f32, y: f32, z: f32| at.dir(v3(x, y, z)).norm();
+        let p = |x: f32, y: f32, z: f32| at.point(v3(x, y, z));
+        // where on the hand it is touched, and the wrist that brings that there
+        let touch = |on: Vec3, spot: Vec3, q: Quat| (on - q.rot(spot), q);
+        let pads = |left: bool| v3(if left { -0.026 } else { 0.026 }, -0.140, 0.);
+        match i {
+            Plays::Lute => {
+                // the thumb behind the neck and the fingers on the strings, up and down it now and then
+                let go = t.map_or(0.0, |t| (t * TAU).sin() * 0.018);
+                let neck = touch(p(0., 0.372 + go, 0.008), self.socket(true), fist(d(0., 1., 0.), d(0.15, 0., 1.)));
+                let sway = t.map_or(0.0, |t| (t * 2.0 * TAU).cos());
+                let q = palm(false, d(0.10, 0.12, -1.), d(0.62 + 0.10 * sway, 0.74, -0.16));
+                [(neck, v3(0.55, -1.0, 0.05)), (touch(p(0.034 * sway, -0.055, 0.036), pads(false), q), v3(-0.9, -0.75, -0.30))]
+            }
+            Plays::Harp => {
+                // the left hand carries it, and the right one is among the strings
+                let foot = touch(p(0.004, -0.262, 0.070), v3(-0.034, -0.085, 0.), palm(true, d(0., 1., 0.), d(-0.75, 0.05, 0.62)));
+                let (reach, pull) = t.map_or((0.0, 0.0), |t| ((t / 1.6 * TAU).sin(), (t / 0.4 * TAU).cos().max(0.0)));
+                let q = palm(false, d(1., 0.05, -0.12), d(0.20, 0.42, 1.0));
+                [(foot, v3(0.7, -1.0, -0.4)), (touch(p(-0.010 - 0.018 * pull, 0.045 + 0.035 * reach, 0.028 + 0.030 * reach), pads(false), q), v3(-0.9, -1.0, -0.2))]
+            }
+            Plays::Flute => {
+                // the fingers lie over it from either side, the left hand nearest to the mouth, and the thumbs are behind
+                let go = t.map_or(0.0, |t| (t / 1.4 * TAU).sin() * 0.05);
+                let left = palm(true, d(0., 0.05, 1.), d(1., 0.30 + go, 0.12));
+                let right = palm(false, d(0., 0.05, 1.), d(-1., 0.34 - go, 0.12));
+                let on = |y: f32| p(0., y, -0.010);
+                let spot = |left: bool| v3(if left { -0.014 } else { 0.014 }, -0.118, 0.);
+                [(touch(on(-0.135), spot(true), left), v3(0.60, -1.0, 0.05)), (touch(on(-0.245), spot(false), right), v3(-0.60, -1.0, 0.05))]
+            }
+            Plays::Drum => {
+                // the hoop stands in the left hand, and the right one beats the skin a little below its middle
+                let (n, r) = (v3(0., 1., 0.), v3(0.45, 0., -0.89));
+                let t0 = r.cross(n);
+                let hoop = touch(at.point(r * 0.150), self.socket(true), fist(at.dir(t0).norm(), at.dir(n * -1.0).norm()));
+                let off = t.map_or(0.06, |t| 0.075 * (1.0 - ease(0.01, 0.13, t) * (1.0 - ease(0.15, 0.36, t))));
+                let q = palm(false, d(0., -1., 0.), d(-0.25, 0.10 + 1.6 * off, 1.0));
+                [(hoop, v3(0.8, -1.0, -0.3)), (touch(p(0.0, 0.032 + off, -0.035), pads(false), q), v3(-0.9, -1.0, -0.2))]
+            }
+        }
+    }
     pub fn new(cast: std::rc::Rc<Cast>, stance: Stance, seed: f32) -> Person {
         let l = &cast.look;
         let drapes: Vec<Drape> = cast.drapes.iter().map(|d| d.twin()).collect();
@@ -582,7 +718,7 @@ impl Person {
             let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
             anim.spread = ((there + 0.064 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
         }
-        Person { anim, afar: false, metres: 0.0, rest: 1.0, head: Mat4::ID, turn: 0.012 * (seed * 7.3).fract(), springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, held: 0.0, leans: [0.0; 2], cast }
+        Person { anim, afar: false, whole: false, metres: 0.0, rest: 1.0, head: Mat4::ID, turn: 0.012 * (seed * 7.3).fract(), springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, held: 0.0, leans: [0.0; 2], cast }
     }
     pub fn caped(&self) -> bool {
         self.drapes.iter().any(|d| d.kind == Kind::Cape)
@@ -696,7 +832,7 @@ impl Person {
         let rig = &self.cast.rig;
         let root = place * turn;
         let mut m = rig.solve(&pose, shift, root);
-        if gl::is_blind() {
+        if gl::is_blind() && !self.whole {
             // where the hands are is enough for what they throw
             self.m = m;
             return;
@@ -761,9 +897,7 @@ impl Person {
                 else if seated && drink {(self.anim.t-4.6)*0.48} else {self.anim.t};
             if eat || drink {
                 let b=&self.cast.body;
-                let lip=b.skull-v3(0.,rig.at.head,0.)+
-                    v3(0.,-0.062+(b.b.mouth_y-0.5)*0.013-if b.b.female {0.}else{0.005},if b.b.muzzle {0.137}else{0.084})*b.big;
-                let mouth=m[HEAD].point(lip);
+                let mouth=m[HEAD].point(self.lips());
                 // The hand takes hold in front of the belt, and what is in it stays upright all the way up to the lips.
                 // Only there is it tipped, around the lips and not around the hand, so that nothing is spilt.
                 let end=if drink {1.5}else{1.32};
@@ -812,6 +946,27 @@ impl Person {
                 }
             }
             m=rig.solve(&pose,shift,root);
+        }
+        // the hands come to the instrument, wherever the body has taken it
+        if let Some(i) = self.anim.plays.filter(|_| !self.afar && self.anim.felled < 0.02) {
+            let world = Quat::axis(Vec3::Y, self.yaw) * whole;
+            let chest = world * pose[HIPS] * pose[CHEST];
+            let on = self.strung(i, &m);
+            let plays = self.anim.clip.filter(|c| c.repeat).map(|_| self.anim.t);
+            for (arm, ((wrist, turn), elbow)) in [ARM_L, ARM_R].into_iter().zip(self.fingering(i, &on, plays)) {
+                let joint = m[arm].pos();
+                reach(&mut pose, arm, chest, [rig.at.upper, rig.at.fore], wrist - joint, chest.rot(elbow), turn, 1.0);
+            }
+            m = rig.solve(&pose, shift, root);
+        }
+        self.anim.put = damp(self.anim.put, self.anim.hands.is_some() as u8 as f32, 7.0, dt);
+        if let Some(h) = self.anim.hands.filter(|_| !self.afar && self.anim.put > 0.01) {
+            let chest = Quat::axis(Vec3::Y, self.yaw) * whole * pose[HIPS] * pose[CHEST];
+            for (arm, ((wrist, turn), elbow)) in [ARM_L, ARM_R].into_iter().zip(self.rests(h, &m)) {
+                let joint = m[arm].pos();
+                reach(&mut pose, arm, chest, [rig.at.upper, rig.at.fore], wrist - joint, chest.rot(elbow), turn, ease(0., 1., self.anim.put));
+            }
+            m = rig.solve(&pose, shift, root);
         }
         // heel and ball of each foot: whichever is lowest stands on the ground, and how far it is from it now
         let low = if g.air || fallen || whole.w.abs() <= 0.999 { 0.0 } else {
@@ -1148,6 +1303,11 @@ impl Person {
         Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale) * self.m[bone]
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, time: f32, eye: Vec3) {
+        self.draw_as(s, time, eye, false);
+    }
+    /// Somebody, or one's own body as one sees it when one looks down: without the head one looks out of, and closed where
+    /// the neck begins. The shadow on the ground still has a head.
+    pub fn draw_as<'a>(&'a self, s: &mut Scene<'a>, time: f32, eye: Vec3, own: bool) {
         let k = Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale);
         let rig = &self.cast.rig;
         let mut bones: Vec<Mat4> = self.m.iter().zip(&rig.inv).map(|(m, i)| k * *m * *i).collect();
@@ -1156,17 +1316,34 @@ impl Person {
         let centre = self.pos + v3(0., 1.0, 0.);
         let distance = (centre - eye).len() / self.scale.max(0.1);
         let lod = s.graphics.people.min(3) as usize + s.graphics.surfaces.saturating_sub(4).min(2) as usize;
-        let mesh = if s.preview {
+        let mesh = if s.preview || s.portrait {
             &self.cast.mesh
-        } else if distance > [8., 11., 14., 19., 21., 24.][lod] {
+        } else if distance > [8., 11., 13., 15., 18., 22.][lod] {
             &self.cast.low
-        } else if distance > [3.1, 3.9, 4.8, 6.8, 8.2, 10.][lod] {
+        } else if distance > [3.5, 4.2, 5.0, 6.0, 6.8, 7.6][lod] {
+            &self.cast.small
+        } else if distance > [2.0, 2.3, 2.6, 2.9, 3.2, 3.6][lod] {
             self.cast.medium.as_ref().unwrap_or(&self.cast.mesh)
         } else {
             &self.cast.mesh
         };
-        s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(self.anim.face(time)), flash: self.flash, centre, radius: 3.0 });
-        for (b, mesh) in self.cast.worn.iter() {
+        let look = self.anim.face(time);
+        // eyes that are shut do not look anywhere
+        let gaze = if matches!(look, face::SHUT | face::GLAD) { [0.0; 2] } else { face::gaze(self.anim.gaze, self.cast.eyes) };
+        let figure = |bones, only| Figure { contact: [[0.;4];4], eyes: self.cast.eyes, gaze, only, shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(look), flash: self.flash, centre, radius: 3.0 };
+        if own {
+            s.figures.push(figure(bones.clone(), Some(Seen::Shadow)));
+            // all of the head and the neck is drawn together into one point between the shoulders
+            let at = self.hold(CHEST).point(self.cast.rig.rest[NECK] - v3(0., 0.028, 0.012));
+            let gone = Mat4::trs(at, Quat::ID, Vec3::ZERO);
+            for (i, b) in bones.iter_mut().enumerate() {
+                if matches!(i, NECK | HEAD) || i >= LOOSE {
+                    *b = gone;
+                }
+            }
+        }
+        s.figures.push(figure(bones, own.then_some(Seen::Body)));
+        for (b, mesh) in self.cast.worn.iter().filter(|w| !own || !matches!(w.0, NECK | HEAD)) {
             let mut m = self.m[*b];
             if *b == HIPS && (self.cast.look.extra.tail() || self.cast.look.build.race == Race::Demon) {
                 // tails swing
@@ -1175,7 +1352,7 @@ impl Person {
             }
             s.fixed.push(Fixed { mesh, model: k * m, centre, radius: 2.5, shadow: true, two_sided: false, flash: self.flash });
         }
-        for (d, mesh) in self.drapes.iter().filter_map(|d| Some((d, d.mesh.as_ref()?))) {
+        for (d, mesh) in self.drapes.iter().filter(|d| !own || d.kind != Kind::Scarf).filter_map(|d| Some((d, d.mesh.as_ref()?))) {
             s.fixed.push(Fixed { mesh, model: k * d.place(&self.m), centre, radius: 2.5, shadow: true, two_sided: true, flash: self.flash });
         }
     }

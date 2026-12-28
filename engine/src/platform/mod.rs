@@ -1,15 +1,15 @@
-//! One window, its input and an OpenGL 3.3 context, on Windows and Linux.
+//! One window and its input, on Windows and Linux.
 
 #[cfg(target_os = "linux")]
 #[allow(non_snake_case)]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{audio_thread, give_way, introduce, vulkan, Window};
+pub use linux::{audio_thread, give_way, introduce, tell, vulkan, Window};
 #[cfg(windows)]
 #[allow(non_snake_case)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{audio_thread, give_way, has_icon, introduce, vulkan, Window};
+pub use windows::{audio_thread, give_way, has_icon, introduce, tell, vulkan, Window};
 
 /// How many can work beside the one who draws: one for every core there is, except the one that needs for itself.
 pub fn hands() -> usize {
@@ -65,7 +65,9 @@ pub mod key {
     pub const C: u16 = 46;
     pub const V: u16 = 47;
     pub const B: u16 = 48;
+    pub const N: u16 = 49;
     pub const M: u16 = 50;
+    pub const ALT: u16 = 56;
     pub const SPACE: u16 = 57;
     pub const F11: u16 = 87;
     pub const F12: u16 = 88;

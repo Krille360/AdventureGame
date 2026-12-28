@@ -313,9 +313,18 @@ impl Play {
         self.inn_walk = 1;
         self.tell("Follow Old Tam around the counter. Pay 40 gold when he hands you the key.");
     }
-    pub fn at_lodge(&self) -> bool {
-        let p=self.men[0].pos;
-        (p.x+435.).hypot(p.z-123.)<3.0
+    /// Where one can rent a bed for the night outside of the capital: 1 for the tent at Cinderhollow, and then the inns
+    /// of the other towns in their order. That is what stands in `inn.camp` about the one that is rented.
+    pub fn lodging(&self) -> Option<(f64, &'static str)> {
+        let p = self.men[0].pos;
+        if (p.x + 435.0).hypot(p.z - 123.0) < 3.0 { return Some((1.0, "Cinderhollow guest tent")); }
+        let h = lore::places::house_at(p.x, p.z).filter(|h| h.inn)?;
+        Some((2.0 + lore::places::HOUSES.iter().position(|q| std::ptr::eq(q, h))? as f64, h.name))
+    }
+    /// Beside a bed that one has rented in such a place.
+    pub fn at_rented_bed(&self) -> bool {
+        let p = self.men[0].pos;
+        self.inn_key() && self.lodging().is_some_and(|l| l.0 == self.s.get("inn.camp") && (l.0 == 1.0 || lore::places::by_a_bed(p.x, p.z).is_some()))
     }
     pub fn at_inn_bed(&self) -> bool {
         let p = self.men[0].pos;
@@ -326,7 +335,7 @@ impl Play {
         if !self.hands_free() || self.men[0].in_bout || self.foes.iter().any(|e| !e.c.dead && e.c.active && e.fighting()) {
             return self.tell("You cannot rest during a fight or another action.");
         }
-        if guest && !(self.at_inn_bed() || self.at_lodge() && self.s.on("inn.camp") && self.inn_key()) { return self.tell("You need a valid room key and must stand beside the guest bed."); }
+        if guest && !(self.at_inn_bed() || self.at_rented_bed()) { return self.tell("You need a valid room key and must stand beside the guest bed."); }
         let bonus = guest && !self.s.on("inn.used");
         self.close();
         if bonus {

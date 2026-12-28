@@ -62,7 +62,7 @@ pub(super) fn build(solids: &mut Solids, signs: &mut Vec<(String, String, [f32; 
         // high enough that the name of whoever stands below does not lie over it
         let board = at + Vec3::Y * 3.22 + out * 0.36;
         signs.push((name.into(), "Food and drink".into(), [board.x, board.y, board.z, yaw, 2.5, 0.44]));
-        lamps.push(Lamp { pos: at + Vec3::Y * 2.15 + out * 0.3, street: true });
+        lamps.push(Lamp::out(at + Vec3::Y * 2.15 + out * 0.3));
         let mut s = Still::new(made(1), 130.0, true);
         let far = made(0);
         s.coarse = Some(Pending::new((far.verts, far.idx)));

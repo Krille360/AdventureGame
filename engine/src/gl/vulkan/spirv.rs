@@ -1,5 +1,5 @@
-//! The shaders as Vulkan wants them. They are written once, in the language of OpenGL, and translated beforehand by
-//! Khronos' own `glslangValidator`, so that nobody who plays has to have it. What comes out lies in `shaders/vulkan.bin`,
+//! The shaders as Vulkan wants them. They are written in GLSL and translated beforehand by Khronos' own
+//! `glslangValidator`, so that nobody who plays has to have it. What comes out lies in `shaders/vulkan.bin`,
 //! each under a number worked out from what it was translated from: if a shader is changed and not translated again, it is
 //! simply not found, and a test says so.
 //!
@@ -27,7 +27,7 @@ fn level(src: &str) -> (String, Vec<f32>) {
     } + "\n").collect();
     (text, n)
 }
-/// What is given to the translator. Depth goes from nought to one here, and from minus one in OpenGL. On Windows git ends
+/// What is given to the translator. Depth goes from nought to one here, and from minus one to one in the matrices the engine works with. On Windows git ends
 /// the lines in another way, and it has to be the same text all the same: that is what a translation is found by.
 fn text(src: &str, vertex: bool) -> String {
     let src = src.replace('\r', "");
@@ -209,7 +209,7 @@ mod tests {
         let (v, f) = (Shader::new("scene", v, true).unwrap(), Shader::new("scene", f, false).unwrap());
         // a matrix after 96 others, four numbers of four, and one that takes up as much room as four
         assert!(v.places["uBones"] == 0 && v.places["uContact"] == 96 * 64 && v.size >= 96 * 64 + 4 * 16 + 64);
-        assert_eq!(f.pictures.iter().map(|p| (p.0.as_str(), p.1)).collect::<std::collections::BTreeSet<_>>(), [("uFace", false), ("uShadow", true)].into());
+        assert_eq!(f.pictures.iter().map(|p| (p.0.as_str(), p.1)).collect::<std::collections::BTreeSet<_>>(), [("uFace", false), ("uGlow", false), ("uShadow", true)].into());
         assert_eq!(f.constants.len(), 3);
         assert!(v.inputs.iter().find(|i| i.name == "aBone").unwrap().whole);
         assert_eq!(level("a\nconst float uLighting=2., uSurfaces=6., uWater=0.;\nb").1, [2., 6., 0.]);

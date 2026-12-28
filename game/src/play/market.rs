@@ -2,6 +2,7 @@
 
 use super::craft::*;
 use super::furniture::LOTS;
+use lore::places::HOUSES;
 use super::kinds::*;
 use super::panels::*;
 use super::party::*;
@@ -74,6 +75,7 @@ impl Play {
             "weapons" => Page::Smithy(true),
             "armour" => Page::Smithy(false),
             "inn" => Page::Inn,
+            "lodge" => Page::Lodge,
             "stable" => Page::Stable,
             "trainer" => Page::Trainer,
             "arena" => Page::Arena,
@@ -110,8 +112,9 @@ impl Play {
                 Page::Trainer | Page::Techniques => Some(self.master_at_arms()),
                 Page::Smithy(w) => Some(self.host_name(if *w { "Hakon" } else { "Madame Plume" })),
                 Page::Inn => Some(self.host_name("Old Tam")),
+                Page::Lodge => Some(self.host_name("The innkeeper")),
                 Page::Stable => Some("Fenna".into()),
-                Page::Broker => Some("Rook".into()),
+                Page::Broker => Some(self.host_name("Rook")),
                 Page::Teacher | Page::Steward => Some(self.host_name("Steward")),
                 Page::Draper => Some("Draper".into()),
                 Page::Angler => Some("Fishmonger".into()),
@@ -240,23 +243,37 @@ impl Play {
                 Sheet::new("A short tour", l.iter().map(|t| Block::P(t.to_string())).collect(), vec![])
             }
             Page::Lodge => {
-                let rented=self.inn_key() && self.s.on("inn.camp");
-                let action=if rented {
-                    button("Rest and log out",|p|p.go(Page::Rest(true)))
+                let (place, name) = self.lodging().unwrap_or((0.0, "A bed for the night"));
+                let rented = self.inn_key() && self.s.get("inn.camp") == place;
+                let host = place > 1.0;
+                let mut opts = vec![if rented {
+                    button("Rest and log out", |p| p.go(Page::Rest(true))).off(!self.at_rented_bed())
                 } else {
-                    button("Rent a bed · 40 gold",|p| {
-                        if !p.at_lodge() || p.inn_key() || !p.hands_free() || !p.pay(40) {return;}
-                        let until=p.s.get("day")+p.s.get("clock")+1.;
-                        p.s.set("inn.camp",1.);
-                        p.s.set("inn.until",until);
-                        p.s.set("inn.used",0.);
+                    button("Rent a bed · 24 game hours · 40 gold", |p| {
+                        let Some((place, _)) = p.lodging() else { return };
+                        if p.inn_key() || !p.hands_free() || !p.pay(40) { return; }
+                        let until = p.s.get("day") + p.s.get("clock") + 1.0;
+                        p.s.set("inn.camp", place);
+                        p.s.set("inn.until", until);
+                        p.s.set("inn.used", 0.0);
                         p.store();
-                    }).off(self.inn_key())
-                };
-                Sheet::new("Cinderhollow guest tent",vec![self.wallet(),Block::P(if rented {
-                    format!("Your bed is yours for another {:.1} hours.",self.inn_hours())
-                } else if self.inn_key() { "Your room at the Sleeping Griffin is still reserved.".into() }
-                else { "One bed for 24 game hours. Rest here to log out and wake refreshed.".into() })],vec![action])
+                    }).off(self.inn_key() || place == 0.0)
+                }];
+                if host {
+                    opts.push(button("Sit down · stew and water · 12 gold", Play::dine));
+                    opts.push(button("Food and drink", move |p| p.go(Page::Trade("kitchen", format!("The kitchen at {name}"), "“What the land gives, and what the hunters bring. Bring me meat and I will pay for it.”".into(), false))));
+                    opts.push(button("Use the kitchen · 5 gold", |p| {
+                        if p.pay(5) {
+                            p.go(Page::Kitchen);
+                        }
+                    }));
+                }
+                Sheet::new(name, vec![self.wallet(), Block::P(if rented {
+                    format!("Your bed is yours for another {:.1} hours.{}", self.inn_hours(), if host { " The beds are behind the curtain. Stand beside one to rest and log out." } else { "" })
+                } else if self.inn_key() {
+                    let other = self.s.get("inn.camp") as usize;
+                    format!("You still have a bed at {}.", if other == 0 { "the Sleeping Griffin" } else if other == 1 { "Cinderhollow" } else { HOUSES.get(other - 2).map_or("another inn", |h| h.name) })
+                } else { "One bed for 24 game hours. Rest there to log out and wake refreshed.".into() })], opts)
             }
             Page::Broker => self.broker(),
             Page::Guard => self.guard_page(),

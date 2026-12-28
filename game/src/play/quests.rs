@@ -243,13 +243,17 @@ impl Play {
         }
     }
     fn target(&self) -> Option<Vec3> {
+        self.target_of(self.active().as_ref())
+    }
+    /// Where one has to go for a note, or for the story.
+    pub fn target_of(&self, note: Option<&Quest>) -> Option<Vec3> {
         let me = self.men[0].pos;
         let close = |l: &mut dyn Iterator<Item = Vec3>| l.min_by(|a, b| (*a - me).flat().total_cmp(&(*b - me).flat()));
         let spot = |k: &str| self.w.built.spot(k).pos;
         let desk = self.branch().map_or_else(||spot("guild.desk"), |b|b.1);
         let chest = || close(&mut CHESTS.iter().enumerate().filter(|(i, _)| !self.s.on(&format!("chest.{i}"))).map(|(_, c)| v3(c[0], 0., c[1])));
-        if let Some(c) = self.active() {
-            if self.ready(&c) {
+        if let Some(c) = note {
+            if self.ready(c) {
                 return Some(desk);
             }
             return match c.key {
@@ -305,11 +309,15 @@ impl Play {
         }).collect()
     }
     pub fn tracker(&self) -> (String, String) {
-        let hollow = self.outcast();
         if let Some(c) = self.active() {
             let line = if !self.ready(&c) { format!("{}  {} / {}", self.action(&c), self.count(&c), c.n) } else if let Some((town,_))=self.branch() { format!("Collect your reward at the Guild in {town}") } else { "Collect your reward from Elsie at the Guild".into() };
             return (c.title, line);
         }
+        self.chapter()
+    }
+    /// The chapter one is in, and what is to be done in it.
+    pub fn chapter(&self) -> (String, String) {
+        let hollow = self.outcast();
         let s = &self.s;
         let q = s.u("quest").min(4) as usize;
         let title = ["A Zero at the Guild", "Three Stolen Crowns", "The Knight’s Secret", "Wrath of the Dragon", "Hero of Eldoria"][q];

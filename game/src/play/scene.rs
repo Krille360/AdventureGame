@@ -4,6 +4,8 @@ use super::depths::*;
 use super::folk::Role;
 use super::*;
 use crate::world::sky;
+use ink::render::{Frustum, Lamp};
+use ink::veil::Veil;
 use lore::wells;
 
 fn still(mesh: &gl::Mesh, model: Mat4, centre: Vec3, radius: f32) -> Fixed<'_> {
@@ -28,6 +30,11 @@ pub fn weapon_of(cls: &str, tier: usize) -> String {
 }
 
 impl World {
+    /// Hangs up the walls and hills that hide what is behind them.
+    fn veil(&self, v: &mut Veil, f: &Frustum, eye: Vec3, but: &impl Fn(Vec3) -> bool) {
+        self.built.still.iter().for_each(|q| q.veil(v, f, eye, but));
+        self.ground.veil(v, f, eye, but);
+    }
     /// Everything built, with doors ajar and sails turning.
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3, time: f32, night: f32, deep: bool) {
         let b = &self.built;
@@ -36,7 +43,7 @@ impl World {
         b.still.iter().for_each(|q| q.draw(s, eye, horizon, &mut upload));
         let mut sheet = |mesh, p: Vec3, q: Quat, far: f32| {
             if s.sees(p, 7.) && (p - eye).flat() < far {
-                s.figures.push(Figure { contact: [[0.;4];4], shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
+                s.figures.push(Figure { contact: [[0.;4];4], eyes: [0.;4], gaze: [0.;2], only: None, shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
             }
         };
         for (m, p, yaw) in &b.signs {
@@ -57,6 +64,7 @@ impl World {
         }
         self.ground.draw(s);
         self.flora.draw(s);
+        self.shoals.draw(s);
         for p in b.mills.iter().filter(|p| (**p - eye).flat() < horizon.min(560.0)) {
             s.fixed.push(still(&b.sails, Mat4::trs(*p, Quat::axis(v3(0., 0., 1.), time * 0.5), Vec3::ONE), *p, 7.0));
         }
@@ -84,10 +92,6 @@ pub struct Arms {
     pub out: bool,
     pub ready: bool,
     pub held: bool,
-    /// For whoever looks out of their own eyes: what hangs on the body is left out, as the body is.
-    pub only_hands: bool,
-    /// And how far to the side of what they look at they see what they hold, since nobody sees the arm it is held in.
-    pub aside: Vec3,
 }
 /// The weapon of a class, in the hand or where it rests, and what belongs to it.
 pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str, tier: usize, w: Arms) {
@@ -116,10 +120,9 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
     let anchor = |sign: f32, y: f32| p.hold(CHEST).point(v3(sign*0.104, y, p.cast.spine[0]));
     let belt = p.hold(HIPS) * Mat4::trs(Vec3::ZERO, Quat::ID, v3(p.cast.belt.x / 0.23, 1., p.cast.belt.z / 0.145));
     match cls {
-        _ if w.only_hands && !(w.out || w.held || w.ready) => {}
         "swordsman" | "knight" => {
             let heavy = cls == "knight";
-            if heavy && (w.ready || !w.only_hands) {
+            if heavy {
                 let mount = p.hold(CHEST) * p.knight_shield();
                 put(&a.shield, if w.ready { shield } else { mount });
                 if !w.ready {
@@ -129,7 +132,7 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
                 }
             }
             let hips = p.hold(HIPS);
-            if !w.only_hands { put(&a.suspension, belt); }
+            put(&a.suspension, belt);
             let long = a.sword_length(tier);
             let length = p.sword_length(heavy);
             let width = if heavy { 1.0 } else { 0.79 };
@@ -138,35 +141,28 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
             // the flat of it against the thigh, so that neither the edge nor the guard stands out where the arm swings
             let rest = hips * p.sheath(scale);
             let wide = (a.sword_width(tier) * width + 0.007) / 0.038;
-            if !w.only_hands {
-                let scabbard = rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(wide.max(0.85), scale, 1.10));
-                put(&a.scabbard, scabbard);
-                for (z, y) in [(0.036, 0.175), (-0.052, 0.43)] {
-                    put(&a.hanger, strap(belt.point(v3(0.223,0.081,z)), scabbard.point(v3(0.,y,0.017))));
-                }
+            let scabbard = rest * Mat4::trs(Vec3::ZERO, Quat::ID, v3(wide.max(0.85), scale, 1.10));
+            put(&a.scabbard, scabbard);
+            for (z, y) in [(0.036, 0.175), (-0.052, 0.43)] {
+                put(&a.hanger, strap(belt.point(v3(0.223,0.081,z)), scabbard.point(v3(0.,y,0.017))));
             }
-            if w.out || !w.only_hands { put(mesh, (if w.out { p.hold(WEAPON) } else { rest }) * sword); }
+            put(mesh, (if w.out { p.hold(WEAPON) } else { rest }) * sword);
         }
         "hunter" => {
             let quiver = p.hold(CHEST)*p.quiver_mount();
-            if !w.only_hands {
-                put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, quiver);
-                put(&a.knife_belt, belt);
-            }
+            put(if p.anim.quiver_empty {&a.empty_quiver} else {&a.quiver}, quiver);
+            put(&a.knife_belt, belt);
             let hip = p.hold(HIPS)*p.knife_rest();
-            if !w.only_hands {
-                put(&a.hanger, strap(belt.point(v3(-0.232,0.083,0.)), hip.point(v3(-0.019,0.103,0.))));
-                for sign in [-1.,1.] {
-                    put(&a.hanger, strap(anchor(sign, sign*0.110), quiver.point(v3(0.,-sign*0.18,0.))));
-                    if !p.anim.bow {
-                        let mount = p.hold(CHEST)*p.bow_rest();
-                        put(&a.hanger, strap(quiver.pos(), mount.point(v3(0.,sign*0.083*p.bow_ratio(),0.))));
-                    }
+            put(&a.hanger, strap(belt.point(v3(-0.232,0.083,0.)), hip.point(v3(-0.019,0.103,0.))));
+            for sign in [-1.,1.] {
+                put(&a.hanger, strap(anchor(sign, sign*0.110), quiver.point(v3(0.,-sign*0.18,0.))));
+                if !p.anim.bow {
+                    let mount = p.hold(CHEST)*p.bow_rest();
+                    put(&a.hanger, strap(quiver.pos(), mount.point(v3(0.,sign*0.083*p.bow_ratio(),0.))));
                 }
             }
-            if p.anim.knife || !w.only_hands { put(&a.knife,if p.anim.knife {p.hold(WEAPON)}else{hip}); }
-            if !w.only_hands { put(&a.knife_sheath,hip); }
-            if w.only_hands && !p.anim.bow { return; }
+            put(&a.knife,if p.anim.knife {p.hold(WEAPON)}else{hip});
+            put(&a.knife_sheath,hip);
             let bow = (if p.anim.bow {left} else {p.hold(CHEST)*p.bow_rest()})
                 * Mat4::trs(Vec3::ZERO,Quat::ID,Vec3::ONE*p.bow_ratio());
             let (raise,draw,_)=p.anim.archery();
@@ -195,21 +191,21 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         "smith" => {
             let size = super::forge::size(tier);
             let rest = p.hold(CHEST) * p.hammer_rest(size);
-            if !w.only_hands && !w.out {
+            if !w.out {
                 for (sign, y) in [(-1., 0.12), (1., 0.50)] {
                     put(&a.hanger, strap(anchor(sign, sign*0.116), rest.point(v3(-0.046,y,0.))));
                 }
             }
             // empty, they lie under a cape
-            if !w.only_hands && !(w.out && p.caped()) { put(&a.hammer_loops, rest); }
-            if w.out || !w.only_hands { put(mesh, if w.out { Mat4::at(w.aside) * p.hold(WEAPON) } else { rest }); }
+            if !(w.out && p.caped()) { put(&a.hammer_loops, rest); }
+            put(mesh, if w.out { p.hold(WEAPON) } else { rest });
         }
         "alchemist" => {
             if w.out && w.ready {
                 put(mesh, p.hold(HAND_R) * Mat4::trs(p.socket(false), axis(side,PI*0.5),Vec3::ONE));
             }
         }
-        _ if w.out || w.held => put(mesh, Mat4::at(w.aside) * p.hold(WEAPON)),
+        _ if w.out || w.held => put(mesh, p.hold(WEAPON)),
         _ => put(mesh, back(0.10, 0.10, -0.20, axis(z, 0.4))),
     }
 }
@@ -242,12 +238,10 @@ impl Play {
         let inner = self.env_in(door);
         let reach = ease(-5.0, -0.5, deep) * (1.0 - if deep < 0.0 { ease(wells::HALF, 3.0, aside) } else { 0.0 });
         let outer = 1.0 - ease(0.5, 5.0, deep);
-        let mut l: Vec<[f32; 4]> = e.lamps.iter().map(|l| [l[0], l[1], l[2], l[3] * outer]).collect();
-        l.extend(inner.lamps.iter().map(|l| [l[0], l[1], l[2], l[3] * reach]));
-        l.retain(|l| l[3].abs() > 0.1);
-        let p = self.men[0].pos;
-        l.sort_by(|a, b| ((v3(a[0], a[1], a[2]) - p).len() - a[3].abs()).total_cmp(&((v3(b[0], b[1], b[2]) - p).len() - b[3].abs())));
-        l.truncate(8);
+        let dim = |l: &Lamp, k: f32| Lamp { at: [l.at[0], l.at[1], l.at[2], l.at[3] * k], ..*l };
+        let mut l: Vec<Lamp> = inner.lamps.iter().map(|l| dim(l, reach)).collect();
+        l.extend(e.lamps.iter().map(|l| dim(l, outer)));
+        l.retain(|l| l.at[3].abs() > 0.1);
         e = e.towards(&inner, ease(0.1, 3.4, deep));
         e.lamps = l;
         if deep > 0.3 {
@@ -268,11 +262,11 @@ impl Play {
         let day = if s.place == 0 { (1.0 - self.night) * (1.0 - 0.45 * self.sky.cloud) } else { 0.0 };
         e.lamps = crate::world::built::stairwell::lamps().iter().enumerate().map(|(i, q)| {
             let w = at(*q);
-            [w[0], w[1], w[2], 6.2 + (self.time * 9.0 + i as f32 * 2.1).sin() * 0.35]
+            Lamp::new(v3(w[0], w[1], w[2]), 6.2 + (self.time * 9.0 + i as f32 * 2.1).sin() * 0.35)
         }).collect();
         if day > 0.05 {
             let w = at(v3(0., 2.7, -0.7));
-            e.lamps.push([w[0], w[1], w[2], -5.0 * day]);
+            e.lamps.push(Lamp::new(v3(w[0], w[1], w[2]), -5.0 * day));
         }
         e
     }
@@ -301,6 +295,7 @@ impl Play {
             e.shade = f * 1.5 + v3(0.24, 0.24, 0.29);
             e.sun = v3(0.3, 0.9, 0.2).norm();
         } else {
+            e.sea = WATER;
             let (c, r) = (self.sky.cloud, self.sky.rain);
             let grey = v3(0.46, 0.52, 0.60) * ((1.0 - 0.72 * self.night) * (1.0 - 0.34 * r));
             e.top = e.top.lerp(grey, c * 0.85);
@@ -327,39 +322,59 @@ impl Play {
                 e.shade += v3(0.5, 0.52, 0.6) * self.sky.flash * if inside { 0.25 } else { 0.8 };
             }
         }
-        // the nearest lamps and fires throw light
-        let mut l: Vec<(f32, [f32; 4])> = Vec::new();
-        let by_day: f32 = if inside { 0.62 } else { 0.0 };
-        let dark = by_day.max(e.night).max(e.rain * 0.93);
-        let near = |q: Vec3| (q - p).flat() < 46.0 && (q.y - p.y).abs() < 14.0;
+        // every lamp and fire that one can see throws light, and those along the streets are all lit at the same time
+        let dark = e.night.max(e.rain * 0.93);
+        e.dusk = ease(0.05, 0.22, dark);
+        let lit = |k: f32| 0.45 * ease(0.05, 0.22, k) + 0.55 * k;
+        const SEEN: f32 = 230.0;
+        let ahead = Vec3::heading(self.view.yaw);
+        let alone = self.buddy.is_none();
+        let near = |q: Vec3| {
+            let d = q - p;
+            d.flat() < SEEN && d.y.abs() < 60.0 && !(alone && d.x * ahead.x + d.z * ahead.z < -40.0)
+        };
+        // the farthest ones fade into the haze, so that nobody sees them being lit
+        let mut l: Vec<(f32, Lamp)> = Vec::new();
+        let mut put = |q: Vec3, reach: f32, first: f32, room: [f32; 5]| {
+            let d = (q - p).len();
+            let k = 1.0 - ease(SEEN - 40.0, SEEN, d);
+            // the lanterns of the elves have their own way of saying how far they reach
+            let reach = if reach < -32.0 { -32.0 + (reach + 32.0) * k } else { reach * k };
+            if reach.abs() > 0.1 && !(-32.1..-31.9).contains(&reach) {
+                l.push((d - first, Lamp { room, ..Lamp::new(q, reach) }));
+            }
+        };
+        const OPEN: [f32; 5] = [0.0; 5];
         if let Some(d) = deep {
-            l.extend(d.lamps.iter().filter(|q| near(**q)).map(|q| ((*q - p).len(), [q.x, q.y, q.z, 13.0 + (self.time * 9.0 + q.x).sin() * 0.6])));
+            d.lamps.iter().filter(|q| near(**q)).for_each(|q| put(*q, 13.0 + (self.time * 9.0 + q.x).sin() * 0.6, 0.0, OPEN));
         } else {
-            l.extend(self.w.built.lamps.iter().filter(|q| near(q.pos)).map(|q| {
-                let elven = q.street && lore::lands::SEATS.iter().any(|s| s.realm==lore::places::Realm::Elf && (q.pos.x as f64-s.x).hypot(q.pos.z as f64-s.z)<s.r+5.);
-                let radius = if inside {13.} else {16.} * dark;
-                let lamp = if elven && radius>0.01 { [q.pos.x,q.pos.y+0.3,q.pos.z,-32.-radius] }
-                           else { [q.pos.x,q.pos.y,q.pos.z,radius] };
-                ((q.pos-p).len()+if q.street==inside {9.} else {0.},lamp)
-            }));
-            l.extend(self.room_lights().filter(|q| near(q.0)).map(|(q, fire)| ((q - p).len(), [q.x, q.y, q.z, if fire { 9.0 } else { 8.0 } * dark.max(0.35)])));
+            for q in self.w.built.lamps.iter().filter(|q| near(q.pos)) {
+                if !q.street {
+                    // a house is lit around the clock, and its light stays in it
+                    let k = if inside || q.room[2] > 0.0 { dark.max(0.62) } else { lit(dark) };
+                    put(q.pos, 13.0 * k, if inside { 9.0 } else { 0.0 }, q.room);
+                    continue;
+                }
+                let elven = lore::lands::SEATS.iter().any(|s| s.realm==lore::places::Realm::Elf && (q.pos.x as f64-s.x).hypot(q.pos.z as f64-s.z)<s.r+5.);
+                let radius = 16.0 * lit(dark);
+                if elven && radius > 0.01 { put(q.pos + Vec3::Y * 0.3, -32.0 - radius, 0.0, OPEN) } else { put(q.pos, radius, 0.0, OPEN) }
+            }
+            for (q, fire) in self.room_lights().filter(|q| near(q.0)) {
+                put(q, if fire { 9.0 } else { 8.0 } * dark.max(if inside { 0.62 } else { 0.35 }), 0.0, OPEN);
+            }
         }
         for (q, size) in self.fires().filter(|q| near(q.0)) {
-            l.push(((q - p).len() - 5.0, [q.x, q.y + 1.0, q.z, (6.0 + size * 4.0) * (0.35 + 0.65 * e.night) * (0.93 + 0.07 * (self.time * 9.0).sin() * (self.time * 5.3).sin())]));
+            put(q + Vec3::Y, (6.0 + size * 4.0) * (0.35 + 0.65 * e.night) * (0.93 + 0.07 * (self.time * 9.0).sin() * (self.time * 5.3).sin()), 5.0, OPEN);
         }
-        for s in &self.shots {
-            if !s.trail.is_empty() {
-                l.push((0.0, [s.pos.x, s.pos.y, s.pos.z, 5.0]));
-            }
+        for s in self.shots.iter().filter(|s| !s.trail.is_empty()) {
+            put(s.pos, 5.0, 500.0, OPEN);
         }
         // Negative radius identifies the cool light of a fountain.
         for pool in self.w.built.basins.iter().filter(|b| near(b.pos) && b.r > 2.0) {
-            let q = pool.pos + Vec3::Y * (pool.level + 2.25);
-            l.push(((q - p).len() - 15., [q.x, q.y, q.z, -(pool.r + 6.)]));
+            put(pool.pos + Vec3::Y * (pool.level + 2.25), -(pool.r + 6.), 15.0, OPEN);
         }
-        l.retain(|l| l.1[3].abs() > 0.1);
         l.sort_by(|a, b| a.0.total_cmp(&b.0));
-        e.lamps = l.into_iter().take(8).map(|l| l.1).collect();
+        e.lamps = l.into_iter().take(ink::render::LAMPS).map(|l| l.1).collect();
         if inside {
             // light that has bounced around a room
             e.shade = e.shade.lerp(v3(0.93, 0.85, 0.78), 0.75);
@@ -390,7 +405,18 @@ impl Play {
         let focus = focus.unwrap_or(if self.showing.is_some() { camera.to } else { me.pos });
         let doorway = self.doorway(eye);
         let light = ink::render::Frustum::light(doorway.as_ref().map_or(sun, |d| d.0.outer.sun),focus,self.graphics);
-        let mut s = Scene { frustum: Some(view), light: Some(light), graphics: self.graphics, focus, ..Default::default() };
+        // What large walls and hills hide is not drawn. Where there is a door to some stairs one sees through the hillside.
+        let veil = self.showing.is_none().then(|| {
+            let mut v = camera.veil(self.aspect);
+            let door = doorway.as_ref().map(|d| d.0.at);
+            let but = |q: Vec3| door.is_some_and(|d| (q - d).len() < 14.0);
+            match &self.deep {
+                Some(d) => d.still.iter().for_each(|q| q.veil(&mut v, &view, eye, &but)),
+                None => self.w.veil(&mut v, &view, eye, &but),
+            }
+            v
+        });
+        let mut s = Scene { frustum: Some(view), veil, light: Some(light), graphics: self.graphics, focus, ..Default::default() };
         self.w.draw(&mut s, eye, self.time, self.night, deep);
         if let Some(d) = &self.deep {
             self.dungeon(&mut s, d, eye);
@@ -402,6 +428,20 @@ impl Play {
             s.beyond.push(stairs);
         }
         self.draw_rooms(&mut s, eye);
+        // what stands in the inns and the houses of the Guild, for whoever is close enough to see in
+        if !deep {
+            use crate::world::built::houses;
+            for h in lore::places::HOUSES.iter().filter(|h| h.has(eye.x, eye.z, 26.0)) {
+                let y = houses::floor(h);
+                for i in houses::inside(h) {
+                    let q = h.at(i.x, i.z);
+                    let p = v3(q[0], y + i.y, q[1]);
+                    if s.sees(p + Vec3::Y * 0.8, 1.8) {
+                        self.a.home(&mut s, i.k, i.w, i.c, Mat4::trs(p, Quat::axis(Vec3::Y, h.yaw() + i.r), Vec3::ONE), p, [0.0; 4]);
+                    }
+                }
+            }
+        }
         let bed = self.ground(v3(27.27,0.,25.31));
         if (eye - bed).flat() < 65.0 {
             let base = Mat4::at(v3(0.,bed.y,0.));
@@ -415,10 +455,10 @@ impl Play {
             b.draw(&mut s, eye);
         }
         s.world = s.fixed.len();
-        // whoever stands in the way of the camera is not drawn
-        let veiled = |p: Vec3| (p - eye).flat() < 1.1 && (p.y + 1.4 - eye.y).abs() < 1.8;
+        // only whoever the eye is inside of is not drawn
+        let inside = |p: Vec3, k: f32| (p - eye).flat() < 0.17 * k && (-0.2..1.9 * k).contains(&(eye.y - p.y));
         for f in &self.men {
-            if !view.sees(f.pos + Vec3::Y, 4.) || f.gone || f.hidden > 0.0 && f.id > 0 || (f.pos - eye).flat() > 120.0 || f.id > 0 && veiled(f.pos) {
+            if !s.sees(f.pos + Vec3::Y, 4.) || f.gone || f.hidden > 0.0 && f.id > 0 || (f.pos - eye).flat() > 120.0 || f.id > 0 && inside(f.pos, if let Form::Person(p) = &f.form { p.scale } else { 1.0 }) {
                 continue;
             }
             if f.id == 0 && (!self.first && self.view.now < 1.0 || self.showing.is_some()) {
@@ -427,7 +467,7 @@ impl Play {
             self.man(&mut s, f, eye);
         }
         for f in &self.folk {
-            if !view.sees(f.c.pos + Vec3::Y, 2.5) || (f.c.pos - eye).flat() > 90.0 || veiled(f.c.pos) {
+            if !s.sees(f.c.pos + Vec3::Y, 2.5) || (f.c.pos - eye).flat() > 90.0 || inside(f.c.pos, 1.0) {
                 continue;
             }
             if let Form::Person(p) = &f.form {
@@ -437,7 +477,7 @@ impl Play {
                 } else {
                     let cls = match f.d.stance { "sword" => "swordsman", "bow" => "hunter", "staff" => "mage", "hammer" if f.prop().is_empty() => "smith", _ => "" };
                     if !cls.is_empty() {
-                        arms(&self.a, &mut s, p, cls, super::folk::TIER, Arms { out: false, ready: false, held: cls == "mage", only_hands: false, aside: Vec3::ZERO });
+                        arms(&self.a, &mut s, p, cls, super::folk::TIER, Arms { out: false, ready: false, held: cls == "mage" });
                     }
                     match f.prop() {
                         "" => {}
@@ -458,7 +498,7 @@ impl Play {
             }
             let radius = if matches!(f.sort, super::foes::Sort::Dragon(_)) { 24. }
                 else { f.c.height + f.c.r + 1. };
-            if !view.sees(f.c.pos + Vec3::Y, radius) { continue; }
+            if !s.sees(f.c.pos + Vec3::Y, radius) { continue; }
             let t = f.c.tint();
             match &f.form {
                 Form::Person(p) => {
@@ -472,14 +512,14 @@ impl Play {
             }
         }
         for q in &self.shots {
-            if !view.sees(q.pos, 1.5 * q.size.max(1.)) { continue; }
+            if !s.sees(q.pos, 1.5 * q.size.max(1.)) { continue; }
             let c = hex(q.colour);
             let d = q.vel.norm();
             let m = Mat4::trs(q.pos, Quat::axis(Vec3::Y, d.yaw()) * Quat::axis(v3(1., 0., 0.), -d.y.clamp(-1.0, 1.0).asin()) * Quat::axis(v3(0., 0., 1.), q.spin * q.t), Vec3::ONE * q.size);
             self.a.put(&mut s, q.prop, m, q.pos, 1.5, c, 1.0);
         }
         for t in &self.fx.things {
-            if !view.sees(t.p, 6.) { continue; }
+            if !s.sees(t.p, 6.) { continue; }
             self.a.put(&mut s, t.prop, t.model(), t.p, 6.0, t.c, t.see());
         }
         self.camping(&mut s);
@@ -495,11 +535,11 @@ impl Play {
         }
         self.falling(&mut s, eye);
         // Keep off-camera architecture only as potential shadow casters.
-        let casters = &mut s.casters;
+        let (casters, veil) = (&mut s.casters, s.veil.as_ref());
         let (mut i, mut world) = (0, 0);
         s.fixed.retain(|f| {
             i += 1;
-            if view.sees(f.centre, f.radius) {
+            if view.sees(f.centre, f.radius) && !veil.is_some_and(|v| v.hides(f.centre, f.radius)) {
                 world += (i <= s.world) as usize;
                 return true;
             }
@@ -510,7 +550,7 @@ impl Play {
         // Those who go through doors stay apart from what stands on either side of one.
         s.world = if s.doorway.is_some() { world } else { s.fixed.len() };
         let (world, living) = s.fixed.split_at_mut(s.world);
-        for l in [world, living] {
+        for l in [world, living, &mut s.land] {
             l.sort_unstable_by_key(|f| {
                 let d = f.centre - eye;
                 d.dot(d) as u32
@@ -529,11 +569,9 @@ impl Play {
             Form::None => return,
         };
         let glass = matches!(f.helper, Some(Helper::Mirage));
-        // The local body would surround the first-person camera. Keep held items.
+        // whoever looks out of their own eyes sees their body, but not the head they look out of
         let own = f.id == 0 && self.first && !f.buff("giant") && self.buddy.is_none();
-        if !own {
-            p.draw(s, self.time, eye);
-        }
+        p.draw_as(s, self.time, eye, own);
         if glass {
             return;
         }
@@ -559,11 +597,9 @@ impl Play {
             return;
         }
         let tier = self.tier_of(f);
-        let far = match f.cls.id { _ if !own => 0.0, "mage" => 0.24, "knight" | "smith" => 0.12, _ => 0.0 };
-        let aside = v3(-self.view.yaw.cos(), 0., self.view.yaw.sin()) * (far * p.scale);
         let riding = f.mount.is_some();
         let busy = !f.tool.is_empty() || !f.eats.is_empty();
-        arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: !busy && !riding && if f.cls.id == "knight" { !p.anim.stowed() } else { f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0 }, held: !riding && !busy, only_hands: own, aside });
+        arms(&self.a, s, p, f.cls.id, tier, Arms { out: p.anim.grip && !busy && !riding, ready: !busy && !riding && if f.cls.id == "knight" { !p.anim.stowed() } else { f.draw.is_some() || f.guard > 0.02 || f.calm < 3.0 }, held: !riding && !busy });
     }
     /// An umbrella in the left hand: the shaft goes through the fist, and leans a little into the wind with it.
     fn parasol<'a>(&'a self, s: &mut Scene<'a>, p: &Person, id: &'static str, open: f32) {
