@@ -38,7 +38,14 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
     let k: f32 = if f { 1.0 } else { 1.02 };
     // The tapered collision rod must still clear the thigh at 13.5 cm
     // below the hip, including the space taken up by the pleats.
-    let knee = 0.064 * k;
+    let knee = (0.064 * k).max(b.leg_reach(at.thigh) + 0.004);
+    // Keep a tapered rod outside the calf even on short, stocky legs.
+    let ankle = (0.050 * k).max(b.leg_reach(at.thigh + at.shin - 0.035) + 0.004);
+    let mut shin = knee;
+    for fraction in [0.2, 0.3, 0.4, 0.5, 0.6] {
+        let radius = b.leg_reach(at.thigh + fraction * at.shin) + 0.004;
+        shin = shin.max((radius - fraction * ankle) / (1. - fraction));
+    }
     let t = 0.135 / at.thigh;
     let thigh = b.thigh_radius();
     let hip = (0.098 * k).max((thigh + 0.004 - t * knee) / (1.0 - t));
@@ -46,7 +53,7 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
     for (leg, s) in [(LEG_L, 1.0), (LEG_R, -1.0)] {
         let (h, n, a) = (m[leg].pos(), m[leg + 1].pos(), m[leg + 2].pos());
         o.push(Limb { a: h, b: n, r0: hip, r1: knee });
-        o.push(Limb { a: n, b: a, r0: 0.066 * k, r1: 0.050 * k });
+        o.push(Limb { a: n, b: a, r0: shin, r1: ankle });
         // the bottom, which lies a little behind
         o.push(Limb { a: m[if leg == LEG_L { SEAT_L } else { SEAT_R }].point(v3(s * b.rump().0.x, b.rump().0.y, b.rump().0.z)), b: m[leg].point(v3(0., -0.10, -0.030)), r0: b.rump().1 * 1.05 + 0.004, r1: thigh.max(0.084) });
     }
@@ -58,7 +65,7 @@ pub fn limbs(b: &Body, m: &[Mat4; LOOSE]) -> Vec<Limb> {
     o.push(Limb { a: m[ARM_L].point(v3(-0.02, 0.0, 0.0)), b: m[ARM_R].point(v3(0.02, 0.0, 0.0)), r0: if f { 0.066 } else { 0.082 }, r1: if f { 0.066 } else { 0.082 } });
     for arm in [ARM_L, ARM_R] {
         // sleeves and bracers are wider than the arm
-        o.push(Limb { a: m[arm + 1].pos(), b: m[arm + 2].point(v3(0., -0.06, 0.)), r0: b.arm_at(at.upper) + 0.016, r1: 0.045 });
+        o.push(Limb { a: m[arm + 1].pos(), b: m[arm + 2].point(v3(0., -0.06, 0.)), r0: b.arm_at(at.upper).max(b.arm_at(at.upper+0.07)) + 0.016, r1: (b.arm_at(at.upper+at.fore)+0.01).max(0.045) });
     }
     o
 }
@@ -172,6 +179,7 @@ impl Cover {
 /// A skirt, a cape or a scarf: columns of points hanging from a line on the body.
 pub struct Drape {
     pattern: Option<super::tailor::Pattern>,
+    vent: Option<(usize, f32)>,
     cols: usize,
     rows: usize,
     closed: bool,
@@ -234,7 +242,7 @@ impl Drape {
         let across = if c.closed { c.cols } else { c.cols - 1 };
         let rest: Vec<Vec3> = (0..c.rows).flat_map(|r| (0..c.cols).map(move |q| (q, r))).map(|(q, r)| f(q as f32 / across as f32, r as f32 / (c.rows - 1) as f32)).collect();
         // front, back and hem, with a finer weave than the threads
-        let mut d = Drape { pattern: None, cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: None, idx: Vec::new(), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: c.part };
+        let mut d = Drape { vent: None, pattern: None, cols: c.cols, rows: c.rows, closed: c.closed, pins: rest[..c.cols].to_vec(), p: rest.clone(), old: rest.clone(), rest, bone: c.bone, stiff: c.stiff, kind: c.kind, mesh: None, idx: Vec::new(), verts: Vec::new(), colour: c.colour, trim: c.trim, pleats: c.pleats, check: None, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: c.part };
         d.idx = d.indices();
         d.weave();
         d
@@ -247,6 +255,9 @@ impl Drape {
     }
     pub(super) fn design(&mut self, default: super::tailor::Pattern) {
         let pattern = *self.pattern.get_or_insert(default);
+        if let Some(panel) = pattern.piece(self.part) {
+            panel.hang(&mut self.rest, self.cols, self.closed);
+        }
         let across = if self.closed {self.cols} else {self.cols-1};
         for (i,p) in self.rest.iter_mut().enumerate().skip(self.cols) {
             let u = (2.*(i%self.cols) as f32/across as f32-1.).abs();
@@ -259,7 +270,7 @@ impl Drape {
     }
     /// Another one of the same cut, for somebody else.
     pub fn twin(&self) -> Drape {
-        Drape { pattern: self.pattern, cols: self.cols, rows: self.rows, closed: self.closed, pins: self.pins.clone(), rest: self.rest.clone(), bone: self.bone, p: self.rest.clone(), old: self.rest.clone(), stiff: self.stiff, kind: self.kind, mesh: None, idx: self.idx.clone(), verts: self.verts.clone(), colour: self.colour, trim: self.trim, pleats: self.pleats, check: self.check, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: self.part }
+        Drape { vent: self.vent, pattern: self.pattern, cols: self.cols, rows: self.rows, closed: self.closed, pins: self.pins.clone(), rest: self.rest.clone(), bone: self.bone, p: self.rest.clone(), old: self.rest.clone(), stiff: self.stiff, kind: self.kind, mesh: None, idx: self.idx.clone(), verts: self.verts.clone(), colour: self.colour, trim: self.trim, pleats: self.pleats, check: self.check, fresh: true, laid: None, due: 0.0, moved: Mat4::ID, part: self.part }
     }
     /// Far away nobody sees cloth move, so it is not woven anew for every picture.
     pub fn hang(&mut self) {
@@ -334,6 +345,17 @@ impl Drape {
         }).collect();
         Some(Cover { rows })
     }
+    /// A bound centre vent starts above the tail and follows the fabric
+    /// down to the hem. Short shoulder capes do not need an opening.
+    pub(super) fn cape_vent(&mut self, hip: f32, radius: f32) {
+        let centre = self.cols/2;
+        let y = |r:usize| self.rest[r*self.cols+centre].y;
+        if y(self.rows-1) > hip+0.12 { return; }
+        let start = (1..self.rows).find(|&r|y(r)<=hip+0.19).unwrap_or(self.rows-1);
+        self.vent = Some(((start-1)*Self::FINE, radius));
+        self.idx = self.indices();
+        self.weave();
+    }
     pub fn tail_opening(&mut self, radius: f32) {
         // Cut both faces in the rest pose. Keep the same opening while the cloth moves.
         let mut idx = Vec::new();
@@ -390,13 +412,21 @@ impl Drape {
             let h = r1 - r0 + 1;
             let f = |r: usize, c: usize| ((base + r) * w + c % w) as u32;
             for r in 0..h - 1 {
+                let split = self.vent.is_some_and(|(start,_)| r0+r>=start);
                 for c in 0..last {
+                    if split && (w/2-1..=w/2).contains(&c) {
+                        if self.vent.is_some_and(|(start,_)| r0+r == start) {
+                            let (a,b) = (f(r,c),f(r,c+1));
+                            o.extend([a,a+n,b,b,a+n,b+n]);
+                        }
+                        continue;
+                    }
                     let (a, b, d, e) = (f(r, c), f(r, c + 1), f(r + 1, c), f(r + 1, c + 1));
                     o.extend([a, d, b, b, d, e]);
                     o.extend([a + n, b + n, d + n, b + n, e + n, d + n]);
                 }
                 if !self.closed {
-                    for c in [0, w - 1] {
+                    for c in [0, w - 1].into_iter().chain([w/2-1,w/2+1].into_iter().filter(|_|split)) {
                         let (a, b) = (f(r, c), f(r + 1, c));
                         o.extend([a, a + n, b, b, a + n, b + n]);
                     }
@@ -405,12 +435,18 @@ impl Drape {
             base += h;
         }
         for c in 0..last {
+            if self.vent.is_some() && (w/2-1..=w/2).contains(&c) { continue; }
             let (a, b) = (((base - 1) * w + c) as u32, ((base - 1) * w + (c + 1) % w) as u32);
             o.extend([a, a + n, b, b, a + n, b + n]);
         }
         o
     }
     pub fn step(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32, under: Option<&Shell>, pack: Option<Pack>) {
+        self.simulate(dt,bones,solid,wind,floor,under,pack);
+        self.weave();
+        self.put();
+    }
+    fn simulate(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32, under: Option<&Shell>, pack: Option<Pack>) {
         self.loosen(bones);
         let m = &bones[self.bone];
         let (w, h) = (self.cols, self.rows);
@@ -566,8 +602,6 @@ impl Drape {
 
             }
         }
-        self.weave();
-        self.put();
     }
     /// Follows the bone without moving on its own, for people far away.
     pub fn settle(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: impl Fn() -> Vec<Limb>) {
@@ -656,6 +690,22 @@ impl Drape {
                 }
             }
         }
+        if let Some((start,radius)) = self.vent {
+            // Spread the two edges along the moving row, in world or bone
+            // space. Keep the outside edges and the shoulder pins fixed.
+            let mid = w/2;
+            for r in start+1..h {
+                let row = &mut g[r*w..][..w];
+                let axis = (row[w-1]-row[0]).norm();
+                let open = ease(0., 1.6*k as f32, (r-start) as f32);
+                let width = radius * open * lerp(1.,0.58,ease(0.65,1.,r as f32/h as f32));
+                for j in 1..mid {
+                    let shift = axis * (width * (mid-j) as f32 / mid as f32);
+                    row[mid-j] -= shift;
+                    row[mid+j] += shift;
+                }
+            }
+        }
         let mut front = Vec::with_capacity((h + 1) * w * 2);
         let mut back = Vec::with_capacity((h + 1) * w);
         for (r0, r1, trim) in self.ribbons() {
@@ -679,6 +729,8 @@ impl Drape {
                         point += n*stitch.relief;
                         stitch.dye(col, if trim {0.26}else{0.95})
                     } else {col};
+                    let bound = self.vent.is_some_and(|(start,_)| r>=start && c.abs_diff(w/2)==1);
+                    let col = if bound { self.trim.unwrap_or(self.colour.lit(1.35)) } else { col };
                     let mut outer = vert(point, n, col, mat::CLOTH, part);
                     if !trim && self.trim.is_some() && self.kind != Kind::Scarf {
                         // Distance to the hem and centre fold in panel space. Mirroring
@@ -927,6 +979,72 @@ mod tests {
         skirt.wait();
         skirt.loosen(&a);
         assert!(skirt.p == before && skirt.laid.is_none() && skirt.place(&a) == Mat4::ID);
+    }
+
+    #[test]
+    fn cape_vent_leaves_a_clear_path_through_both_faces() {
+        use super::super::{outfit::dress,person::Look};
+        let mut look = Look::default();
+        look.extra.kin = 3;
+        look.wear.chosen = true;
+        look.wear.cape = Some(look.main);
+        look.wear.cape_cut = 2;
+        let b = Body::new(look.build);
+        let cape = dress(&b,&look).drapes.into_iter().find(|d| d.kind==Kind::Cape).unwrap();
+        let (w,h) = cape.grid();
+        let (start,_) = cape.vent.unwrap();
+        assert_eq!(cape.idx,cape.twin().indices());
+        for tri in cape.idx.chunks_exact(3) {
+            assert!(tri.iter().all(|i| (*i as usize)<cape.verts.len()));
+            let row = |i:u32| (i as usize % (cape.verts.len()/2))/w;
+            if tri.iter().all(|i|row(*i)>start) {
+                assert!(tri.iter().all(|i| (*i as usize)%w!=w/2));
+            }
+        }
+        let i=(h/2)*w+w/2;
+        assert!((cape.verts[i-1].pos-cape.verts[i+1].pos).len()>0.16);
+    }
+
+    #[test]
+    fn fitted_layers_stay_attached_in_turns_and_gusts() {
+        use super::super::{body::RACES, outfit::dress, person::{Look,Wear}};
+        for race in RACES {
+            for female in [false,true] {
+                let mut look = Look::default();
+                look.build.female = female;
+                look.build.race = race;
+                look.build.muscle = if female {0.1} else {1.};
+                look.build.hips = if female {1.} else {0.};
+                look.build.calf_width = 1.;
+                look.build.thigh_width = 1.;
+                look.wear = Wear { chosen:true, own:2, top:35, bottom:11, jacket:3,
+                    cape:Some(look.main), scarf:Some(look.main), cape_cut:2, scarf_cut:2, ..Wear::default() };
+                let look = look.whole();
+                let b = Body::new(look.build);
+                let rig = Rig::new(b.at);
+                let mut dressed = dress(&b,&look);
+                assert!(dressed.drapes.len()>=4);
+                for frame in 0..12 {
+                    let t = frame as f32 * 0.21;
+                    let mut pose = [Quat::ID;LOOSE];
+                    pose[ARM_L] = Quat::axis(v3(1.,0.,0.),0.8*t.sin());
+                    pose[LEG_R] = Quat::axis(v3(1.,0.,0.),0.72*t.sin());
+                    let bones = rig.solve(&pose, Vec3::ZERO, Mat4::trs(Vec3::ZERO,Quat::axis(Vec3::Y,t),Vec3::ONE));
+                    let rods = limbs(&b,&bones);
+                    for f in [0.2,0.3,0.4,0.5,0.6] {
+                        assert!(lerp(rods[1].r0, rods[1].r1, f) >= b.leg_reach(b.at.thigh+f*b.at.shin)+0.0039);
+                    }
+                    let wind = v3([0.,3.,12.,-7.][frame/3],0.,0.);
+                    for d in &mut dressed.drapes {
+                        d.simulate(1./30.,&bones,&rods,wind,0.,None,None);
+                        for (i,p) in d.pins.iter().enumerate() {
+                            assert!((d.p[i]-bones[d.bone].point(*p)).len()<0.0001);
+                        }
+                        assert!(d.p[d.cols..].iter().all(|p|p.y>=0.019 && p.len()<3.));
+                    }
+                }
+            }
+        }
     }
 
     #[test]

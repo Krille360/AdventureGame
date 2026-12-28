@@ -230,7 +230,13 @@ pub fn dress(b: &Body, l: &Look) -> Dressed {
     let wear = make(b, l, &mut |f| d.push(f()));
     for piece in &mut d { piece.design(tailor::Pattern::hanging(l,piece.kind)); }
     if let Some(r) = tail_gap(l) {
-        for piece in &mut d { if piece.kind == Kind::Skirt { piece.tail_opening(r); } }
+        for piece in &mut d {
+            match piece.kind {
+                Kind::Skirt => piece.tail_opening(r),
+                Kind::Cape => piece.cape_vent(b.at.hip.y-b.at.chest, r*1.9+0.012),
+                Kind::Scarf => (),
+            }
+        }
     }
     // skirts first, so that a cape knows what it lies on
     d.sort_by_key(|q| q.kind == Kind::Cape);

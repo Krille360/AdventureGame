@@ -152,24 +152,20 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
         let (cloth, edge) = (l.main, hex(0xdba544));
         let (c, r) = top(0.62, 0.030);
         let tilt = |p: Vec3| Mat4::trs(c, Quat::axis(v3(1., 0., 0.), -0.13), Vec3::ONE).point(p);
-        // (radius, height, how far back) from the brim to the tip, which bends over
-        let prof = [(r * 0.99, -0.004, 0.0), (r * 2.02, -0.026, 0.0), (r * 2.06, -0.018, 0.0), (r * 2.02, -0.012, 0.0), (r * 1.02, 0.014, 0.0), (r * 0.98, 0.060, 0.0), (r * 0.80, 0.130, -0.004), (r * 0.58, 0.195, -0.016), (r * 0.37, 0.250, -0.044), (r * 0.20, 0.285, -0.086), (r * 0.02, 0.292, -0.138)];
-        let n = 30;
+        let hat = super::tailor::HAT.piece(0).expect("Blender hat");
+        let n = hat.cols;
         let pt = |j: usize, i: usize| {
-            let (q, y, z) = prof[j];
-            let a = i as f32 / n as f32 * TAU;
-            // the brim waves, the crown has dents
-            let wave = if (1..4).contains(&j) { 0.013 * (a * 2.0 + 0.8).sin() + 0.006 * (a * 3.0).cos() } else { 0.0 };
-            let q = q * if j > 5 { 1.0 + 0.05 * (a * 3.0 + j as f32).sin() } else { 1.0 };
-            let stitch = super::tailor::HAT.sample(a.sin().atan2(a.cos()).abs()/PI,j as f32/(prof.len()-1) as f32);
-            let q = q + stitch.relief;
-            tilt(v3(a.sin() * q, y + wave + stitch.hem, a.cos() * q + z))
+            let p = hat.point(j, i);
+            let u = (2.*i as f32/n as f32).min(2.-2.*i as f32/n as f32);
+            let stitch = super::tailor::HAT.sample(u,j as f32/(hat.rows()-1) as f32);
+            let a = TAU*i as f32/n as f32;
+            tilt(v3(p.x*r/0.12 + stitch.relief*a.sin(), p.y+stitch.hem, p.z*r/0.12+stitch.relief*a.cos()))
         };
         h.next();
-        for j in 0..prof.len() - 1 {
+        for j in 0..hat.rows() - 1 {
             for i in 0..n {
-                let u = (2.*(i as f32+0.5)/n as f32-1.).abs();
-                let fabric = super::tailor::HAT.sample(u,j as f32/(prof.len()-1) as f32).dye(cloth,0.8);
+                let u = 1.-(2.*(i as f32+0.5)/n as f32-1.).abs();
+                let fabric = super::tailor::HAT.sample(u,j as f32/(hat.rows()-1) as f32).dye(cloth,0.8);
                 h.quad([pt(j, i), pt(j, i + 1), pt(j + 1, i + 1), pt(j + 1, i)], fabric, mat::CLOTH);
             }
         }

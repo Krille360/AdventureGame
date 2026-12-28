@@ -589,6 +589,10 @@ impl Body {
         let [radius, forward] = self.leg.at(0.135);
         radius + forward.abs()
     }
+    pub(super) fn leg_reach(&self, t: f32) -> f32 {
+        let [radius, forward] = self.leg.at(t);
+        radius + forward.abs()
+    }
     pub fn leg(&self, q: Vec3) -> f32 {
         let t = -q.y;
         let k = self.at.thigh;

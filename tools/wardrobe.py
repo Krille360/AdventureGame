@@ -83,14 +83,21 @@ def create(slot, i, key, collection):
     accent = (IVORY, SILVER if i%2==0 else GOLD, IVORY, COPPER, GOLD)[shape]
     name = f"{slot}.{i:02d}"
     mesh = bpy.data.meshes.new(name)
+    layers = []
     if slot == "Hat":
         points,faces,uv = [],[],[]
-        for row in range(V+1):
-            v = row/V
+        # Editable rolled brim and swept crown, in units of head radius.
+        profile = [(0.99,-.004,0),(2.02,-.026,0),(2.06,-.018,0),(2.02,-.012,0),
+                   (1.02,.014,0),(.98,.060,0),(.8,.13,-.004),(.58,.195,-.016),
+                   (.37,.25,-.044),(.20,.285,-.086),(.02,.292,-.138)]
+        layers=[[0,0,0,0,U*2,1,0]]
+        for row,(radius,height,back) in enumerate(profile):
+            v = row/(len(profile)-1)
             for col in range(U*2):
                 a = col*math.pi/U
-                radius = .008+.11*(1-v)+.122*max(0,1-7*v)
-                points.append((radius*math.sin(a),-radius*math.cos(a),.32*v))
+                wave = .013*math.sin(2*a+.8)+.006*math.cos(3*a) if 1<=row<=3 else 0
+                r=.12*radius*(1+.05*math.sin(3*a+row) if row>5 else 1)
+                points.append((r*math.sin(a),-r*math.cos(a)-back,height+wave))
                 uv.append((min(col,2*U-col)/U,v))
                 if row:
                     j = len(points)-1
@@ -98,7 +105,9 @@ def create(slot, i, key, collection):
                     faces.append((j-2*U,k-2*U,k,j))
         mesh.from_pydata(points,[],faces)
     else:
-        raw = (Path(sys.argv[sys.argv.index("--build")+1])/f"{key}.bin").read_bytes()
+        root=Path(sys.argv[sys.argv.index("--build")+1])
+        layers=[[float(v) for v in line.split()] for line in (root/f"{key}.layers").read_text().splitlines()]
+        raw = (root/f"{key}.bin").read_bytes()
         count, = struct.unpack_from("<I",raw)
         vertices = list(struct.iter_unpack("<5f",raw[4:4+count*20]))
         faces = list(struct.iter_unpack("<3I",raw[4+count*20:]))
@@ -107,20 +116,62 @@ def create(slot, i, key, collection):
     for j,label in enumerate(("Around","Height")):
         attr=mesh.attributes.new(label,"FLOAT","POINT")
         attr.data.foreach_set("value",[v[j] for v in uv])
+    labels=[]
+    for j,(start,layer,mat,trim,cols,closed,origin) in enumerate(layers):
+        end=int(layers[j+1][0]) if j+1<len(layers) else len(uv)
+        labels.extend([int(layer)]*(end-int(start)))
+    mesh.attributes.new("Piece","INT","POINT").data.foreach_set("value",labels)
     mesh.update()
     obj = bpy.data.objects.new(name,mesh)
     collection.objects.link(obj)
-    if len(uv)>2300:
+    for _,layer,mat,trim,cols,closed,origin in layers:
+        obj[f"Piece{int(layer)}"]=[mat,trim,cols,closed,origin]
+    if len(uv)>2300 and slot!="Hat":
         bpy.context.view_layer.objects.active=obj
         mod=obj.modifiers.new("Fitting resolution","DECIMATE")
-        mod.ratio=max(.23,2100/len(uv))
+        mod.ratio=max(.28,2300/len(uv))
+        first=next((int(row[0]) for row in layers if row[4]),len(uv))
+        if first<len(uv):
+            group=obj.vertex_groups.new(name="Rigid")
+            group.add(list(range(first)),1.,"REPLACE")
+            mod.vertex_group=group.name
+            mod.vertex_group_factor=1000.
         bpy.ops.object.modifier_apply(modifier=mod.name)
         mesh=obj.data
-    mask,sculpt=[],[]
+        for start,layer,mat,trim,cols,closed,origin in layers:
+            if cols:
+                assert sum(p.value==layer for p in mesh.attributes["Piece"].data)==labels.count(layer),name
+    mask,sculpt,cut=[],[],[]
+    labels=mesh.attributes["Piece"].data
     for p,(u,v) in zip(mesh.vertices,coordinates(mesh)):
         dx,dy,thread,contrast=stitch(shape,i,u,v)
         angle=math.pi*u
         side=1 if p.co.x>=0 else -1
+        layer=labels[p.index].value
+        # Broader hems with a centre point on capes, bias-cut scarf ends,
+        # and a gathered bell below the fitted seam of each skirt.
+        x,y,z=p.co
+        fall=(1-v)**2
+        if layer==110:
+            x*=1+.075*fall
+            y+=.012*fall
+            z-=.045*(1-u*u)*fall
+        elif layer==120:
+            z-=.029*u*fall
+            y-=.005*fall
+        elif layer>=100:
+            flare=(.009+.003*(key%4))*fall
+            x+=flare*math.sin(math.atan2(x,-y))
+            y-=flare*math.cos(math.atan2(p.co.x,-p.co.y))
+            z-=.006*fall*math.cos(4*angle)
+        elif slot!="Hat":
+            # Room for the lining along the lower edge, taper at the collar.
+            room=(.001+.0015*(i%3))*fall
+            if slot in ("Bra","Briefs","Leg"): room*=.18
+            if slot=="Boot": room*=v*v
+            x+=side*room*math.sin(angle)
+            y-=room*math.cos(angle)
+        cut.append((x,y,z))
         sculpt.append((p.co.x+side*dx*math.sin(angle),p.co.y-dx*math.cos(angle),p.co.z-dy))
         mask.append((thread,contrast))
     obj.location = ((key%12)*1.58,0,-(key//12)*1.86)
@@ -131,6 +182,10 @@ def create(slot, i, key, collection):
     for p,co in zip(design.data,sculpt):
         p.co = co
     design.value = 1.
+    silhouette=obj.shape_key_add(name="Cut",from_mix=False)
+    for p,co in zip(silhouette.data,cut):
+        p.co=co
+    silhouette.value=1.
     for j,label in enumerate(("Braid","Inset")):
         group = obj.vertex_groups.new(name=label)
         for ix,w in enumerate(mask):
@@ -167,13 +222,39 @@ def build():
     bpy.ops.wm.save_as_mainfile(filepath=str(ART/"Wardrobe.blend"),compress=True)
 
 
+def geometry(obj, key, out):
+    mesh=obj.data
+    basis=mesh.shape_keys.key_blocks["Fit"].data
+    cut=mesh.shape_keys.key_blocks["Cut"].data
+    groups={}
+    for j,label in enumerate(mesh.attributes["Piece"].data):
+        groups.setdefault(label.value,[]).append(j)
+    triangles={layer:[] for layer in groups}
+    for face in mesh.loop_triangles:
+        a,b,c=face.vertices
+        triangles[mesh.attributes["Piece"].data[a].value].extend((a,b,c))
+    for layer,ids in groups.items():
+        mat,trim,cols,closed,origin=obj[f"Piece{layer}"]
+        indices=triangles[layer] if not cols else []
+        local={index:j for j,index in enumerate(ids)}
+        out.extend(struct.pack("<6BHI",key,layer,int(mat),int(trim),int(cols),int(closed),len(ids),len(indices)))
+        for j in ids:
+            p=basis[j].co
+            d=cut[j].co-p
+            out.extend(struct.pack("<6h",*(round(x*16000) for x in (p.x,p.z-origin,-p.y)),
+                                    *(round(x*32000) for x in (d.x,d.z,-d.y))))
+        out.extend(struct.pack(f"<{len(indices)}H",*(local[ix] for ix in indices)))
+
+
 def bake():
+    shapes=bytearray()
     stride = 4+4*(U+1)*(V+1)
     data = bytearray(stride*126)
     for slot,base,ids in RACKS:
         for i in ids:
             obj = bpy.data.objects[f"{slot}.{i:02d}"]
             mesh = obj.data
+            geometry(obj,base+i,shapes)
             assert obj["slot"] == base+i
             offset = stride*(base+i)
             struct.pack_into("<I",data,offset,obj["accent"])
@@ -208,6 +289,7 @@ def bake():
                 struct.pack_into("<bbBB",data,offset+4+j*4,pack(dx*40000),pack(-dy*4000),
                                  dye(braid),dye(inset))
     (ART/"wardrobe.mesh").write_bytes(data)
+    (ART/"cuts.mesh").write_bytes(shapes)
 
 
 if "--build" in sys.argv:

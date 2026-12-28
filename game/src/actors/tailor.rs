@@ -9,7 +9,7 @@ const SIZE: usize = 4 + 4 * (U + 1) * (V + 1);
 const FILE: &[u8; 126 * SIZE] = include_bytes!("../../../art/wardrobe.mesh");
 
 #[derive(Clone, Copy)]
-pub(super) struct Pattern(usize);
+pub(super) struct Pattern(pub(super) usize);
 pub(super) const HAT: Pattern = Pattern(125);
 pub(super) const CAPE: Pattern = Pattern(119);
 pub(super) const SCARF: Pattern = Pattern(122);
@@ -56,7 +56,8 @@ impl Pattern {
         )
     }
     pub fn set(self, garments: &mut [Garment]) {
-        for g in garments {
+        for (i, g) in garments.iter_mut().enumerate() {
+            g.layer = i as u8;
             g.pattern = Some(self);
         }
     }
@@ -191,6 +192,38 @@ mod tests {
         l.wear.bra = false;
         assert!(outfit::dress_only(&Body::new(l.build), &l).is_empty());
     }
+    #[test]
+    fn cut_follows_both_body_types_after_remeshing() {
+        use super::super::fitting;
+        for female in [true, false] {
+            for k in [12, 53, 66, 87, 94] {
+                let mut l = look(k);
+                l.build.female = female;
+                l.build.wide = if female { 0. } else { 1. };
+                let b = Body::new(l.build);
+                let pieces = outfit::dress_only(&b, &l);
+                let g = pieces
+                    .iter()
+                    .find(|g| g.pattern.map(|p| p.0) == Some(k) && !g.trim)
+                    .unwrap();
+                let mut mesh = ink::sculpt::carve(
+                    |p| cloth_piece(&b, g, p),
+                    v3(-0.74, -0.03, -0.30),
+                    v3(0.74, b.at.neck + 0.12, 0.34),
+                    0.015,
+                );
+                let before = mesh.pos.clone();
+                fitting::transfer(g, &mut mesh);
+                let mut moved = 0;
+                for ((p, q), n) in mesh.pos.iter().zip(&before).zip(&mesh.normal) {
+                    let delta = *p - *q;
+                    assert!(delta.len() < 0.006 && delta.dot(*n) > -0.00001);
+                    moved += usize::from(delta.len() > 0.00001);
+                }
+                assert!(moved > 0, "{k} {female}");
+            }
+        }
+    }
     // Export reference linings only on explicit request. No Blender dependency in the game.
     #[test]
     #[ignore]
@@ -210,7 +243,15 @@ mod tests {
                         let wear = outfit::make(&b, &l, &mut |f| cloth.push(f()));
                         let mut points = vec![];
                         let mut indices = vec![];
+                        let mut layers = String::new();
                         for g in wear.iter().filter(|g| g.pattern.map(|p| p.0) == Some(key)) {
+                            layers.push_str(&format!(
+                                "{} {} {} {} 0 0 0\n",
+                                points.len(),
+                                g.layer,
+                                g.mat,
+                                g.trim as u8
+                            ));
                             let step = if key >= 97 {
                                 0.009
                             } else if g.trim {
@@ -250,6 +291,18 @@ mod tests {
                                 continue;
                             }
                             let (rest, cols, closed) = d.template();
+                            layers.push_str(&format!(
+                                "{} {} 0 0 {} {} {}\n",
+                                points.len(),
+                                d.part,
+                                cols,
+                                closed as u8,
+                                if d.kind == Kind::Skirt {
+                                    b.at.hip.y
+                                } else {
+                                    b.at.chest
+                                }
+                            ));
                             let span = if closed { cols } else { cols - 1 };
                             let start = points.len() as u32;
                             for (j, p) in rest.iter().enumerate() {
@@ -274,6 +327,7 @@ mod tests {
                             }
                         }
                         assert!(!indices.is_empty(), "blank {key}");
+                        std::fs::write(format!("{dir}/{key}.layers"), layers).unwrap();
                         let mut data = (points.len() as u32).to_le_bytes().to_vec();
                         for f in points.into_iter().flatten() {
                             data.extend(f.to_le_bytes());

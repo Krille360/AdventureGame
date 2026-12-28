@@ -169,15 +169,28 @@ Fit. Förskjutningar ut från kroppen ger relief och lodräta förskjutningar
 styr fållen. Måla Braid för broderi och Inset för skuggning. Egenskapen
 accent anger trådens färg. Attributen Around och Height placerar detaljerna
 på spelets kroppsanpassade snitt. Båda sidorna delar mönster. Flera lager
-i en uniform delar samma mönster. Spelet läser inte in hela referensnätet.
-Grundsnitt, plaggens inbördes avstånd och tygfysik hanteras fortfarande i Rust.
+i en uniform delar samma mönster.
+
+Ändra silhuetten i formnyckeln Cut. Fit är referensformen. Behåll
+attributet Piece och dess numrering för att hålla isär plaggens lager.
+Ändra inte ordningen på punkterna i hängande tyg. Den första raden utgör
+sömmen mot kroppen. På hatten löper raderna från brättet till spetsen.
+Exporten skriver både `wardrobe.mesh` för mönstren och `cuts.mesh` för
+geometrin. Spelet läser de båda filerna.
+
+Spelet passar in Blendernätet efter karaktärens kroppsdelar och kontrollerar
+hur trianglarna förändras vid projektionen. Vid stora avvikelser, andra
+öppningar, tunna kanter eller extra delar bygger spelet ett kroppsanpassat
+nät och överför Cut från Blenderlagret. Grundsnitten i Rust behövs därför
+fortfarande. För hängande tyg överförs Cut till tygsimuleringens viloläge
+med fästena kvar. Hattens form skalas efter huvudet.
 
 Spara i Blender och exportera från projektets rot med Blender 5.3.
 
 ```sh
 blender -b -noaudio art/Ears.blend --python-exit-code 1 -P tools/ears.py
 blender -b -noaudio art/Wardrobe.blend --python-exit-code 1 -P tools/wardrobe.py
-cargo test -p eldoria --lib wardrobe_coverage
+cargo test -p eldoria --lib actors::
 ```
 
 Versionshantera både källfilen och motsvarande .mesh. Exporten ovan behåller

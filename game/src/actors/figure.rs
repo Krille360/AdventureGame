@@ -107,6 +107,7 @@ fn from_navel(q: Vec3) -> [f32; 2] {
 
 /// One layer of clothing: how far out from the body, and where it ends.
 pub struct Garment {
+    pub(super) layer: u8,
     pub(super) pattern: Option<super::tailor::Pattern>,
     pub colour: Rgb,
     pub mat: u8,
@@ -124,7 +125,7 @@ pub struct Garment {
     pub detail: f32,
 }
 pub fn garment(colour: Rgb, out: f32, edge: impl Fn(&Spot) -> f32 + Send + Sync + 'static) -> Garment {
-    Garment { pattern: None, colour, mat: mat::CLOTH, out: Box::new(move |_| out), edge: Box::new(edge), snug: 0.022, relief: 0.0, extra: None, trim: false, detail: 1.0 }
+    Garment { layer: 0, pattern: None, colour, mat: mat::CLOTH, out: Box::new(move |_| out), edge: Box::new(edge), snug: 0.022, relief: 0.0, extra: None, trim: false, detail: 1.0 }
 }
 impl Garment {
     pub fn loose(mut self, f: impl Fn(&Spot) -> f32 + Send + Sync + 'static) -> Self {
@@ -319,12 +320,20 @@ pub fn carved(b: &Body, wear: &[Garment], how: &Carving) -> Pieces {
         let wear: Vec<_> = wear.iter().enumerate().map(|(i, g)| t.spawn(move || {
             give_way();
             let kept = old.filter(|o| o.dressed && (o.built || o.but_face && untouched(&o.pieces.wear[i], at.neck, |p| cloth_piece(b, g, p), |p| cloth_piece(o.body, &o.wear[i], p))));
-            kept.map_or_else(|| Arc::new(carve_with(|p| cloth_piece(b, g, p), v3(-reach, -0.03, -0.30), v3(reach, at.neck + 0.12, 0.34), {
+            kept.map_or_else(|| {
+                if let Some(shape) = super::fitting::fit(b, g, fine(false), how.stop) {
+                    return Arc::new(shape);
+                }
                 let fine = fine(false);
                 let s = 0.00535 * fine * g.detail;
-                // narrow trims fall to pieces when they are carved too coarsely
-                if g.detail < 0.8 && fine < 2.0 { s.min(0.0044) } else if g.detail < 0.8 && fine < 3.0 { s.min(0.0060) } else { s }
-            }, how.hands, how.stop)), |o| o.pieces.wear[i].clone())
+                // Narrow trims fall to pieces when carved too coarsely.
+                let step = if g.detail < 0.8 && fine < 2.0 { s.min(0.0044) } else if g.detail < 0.8 && fine < 3.0 { s.min(0.0060) } else { s };
+                let mut shape = carve_with(|p| cloth_piece(b, g, p), v3(-reach, -0.03, -0.30), v3(reach, at.neck + 0.12, 0.34), step, how.hands, how.stop);
+                if !(how.stop)() {
+                    super::fitting::transfer(g, &mut shape);
+                }
+                Arc::new(shape)
+            }, |o| o.pieces.wear[i].clone())
         })).collect();
         Pieces { skin: skin.map(|h| h.join().unwrap()), wear: wear.into_iter().map(|h| h.join().unwrap()).collect() }
     })

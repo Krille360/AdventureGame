@@ -75,5 +75,5 @@ Grundmodeller och topologi, därefter riggning och deformation, ansikts- och kro
 
 - Välj folk och hudton först, därefter ansikte och hår, klass och sist klädsel. Behåll tidigare hudtoner när en figur läses in. Låt spelaren ta av och på varje underplagg separat.
 - Kontrollera både öronstorlek och öronlängd för människor, alver, orcher, dvärgar, demoner och alla varianter av beastfolk. Granska även gobliner. Öronen ska sitta kvar vid tinningen eller uppe på huvudet när huvudets bredd och höjd ändras.
-- [Blenderbiblioteken](art/README.md) innehåller öron och plagg. Spelet använder öronens geometri direkt. För kläder används Blenderformernas relief, fållar och färgvikter tillsammans med spelets befintliga grundsnitt och tygsimulering. Fullständig ersättning av grundsnitten återstår.
+- [Blenderbiblioteken](art/README.md) innehåller öron och plagg. Spelet använder öronens geometri direkt. Kläderna har separata Blenderformer för passform, snitt och ytdekoration. Spelet anpassar lagren efter kroppen och låser sömmarna i tygsimuleringen. Rusts grundsnitt används för passform och för att bygga om nät som behöver andra öppningar eller inte kan projiceras säkert.
 - Prova även uniformerna på stadsbor, vakter, rövare och humanoida demoner i grottor. Granska hur plaggen möter hår, svans, vingar, vapenremmar och mantel i rörelse.
