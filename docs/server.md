@@ -86,6 +86,14 @@ A hero is kept by the server and not on the player's computer. Log in on any com
 
 The game tells the server about the hero every second while there are changes and when it leaves. If the game, the connection or the server fails, a few seconds are lost at most. Death is final: the server crosses the hero out and writes down how they fell.
 
+### Presets
+
+How a character looks can be kept as a preset, to make new heroes after. Press the bookmark where a hero is made, or **Save as preset** beside a hero one has. A preset has the figure, the clothes, the class and the name, but nothing the hero owns or can do.
+
+Presets are kept in two places: on this server, by account, and on the player's computer, in `presets/` among the game's other files. When one comes in, each place is given what it lacks. So a preset made on one computer is there on the next, and from there it comes along to every other server one joins. If the same preset has been changed in two places, the newest counts. One that is deleted leaves a trace of when that was, and goes from the other places as one comes to them.
+
+There is room to make sixty.
+
 ## Settings
 
 All settings lie in the database. Change them in the [manager](#the-manager), or with `set` where the server runs. An option on the command line comes before them, for that time only.
@@ -132,6 +140,7 @@ Signs such as `@`, `:` or a space in the password are written as in a web addres
 | `settings` | the settings above |
 | `players` | who has been here: account, gamertag, address, and when they came first and last. No e-mail addresses and no passwords |
 | `heroes` | every hero, with whose it is |
+| `presets` | how characters look, kept to make heroes after, with whose they are. One without a look has been deleted |
 | `fallen` | the heroes who are no more |
 | `banned` | accounts and addresses that are not let in |
 | `world` | the hour, the weather, the shops, the quest board and everything else that is the same for all |

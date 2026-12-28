@@ -75,6 +75,8 @@ Walking fast and running cost breath, and running most of all. In the wild, outs
 
 If the game runs slowly, press `Esc` and choose **Settings**. The preset **Fastest** or **Low** under **Graphics** changes the most at once, and a lower **Render scale** under **Display** draws the world in fewer points while the words stay sharp. Without shadows, with less grass and with a shorter view distance it gains more. Nothing is lowered by itself unless **Dynamic resolution** is on.
 
+A character one likes can be kept as a preset, with the bookmark in the creator or **Save as preset** beside a hero. Presets follow the account: they are kept on the computer and on the server, and come along to other computers and other servers.
+
 ![The creator](docs/rust-creator.jpg)
 
 ![Figures, sculpted as one formula each](docs/rust-figures.jpg)

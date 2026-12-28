@@ -40,6 +40,8 @@ const MOST: usize = 256;
 const AROUND: usize = 2000;
 /// So many wrong passwords or tickets in ten minutes from one address, and it has to wait.
 const TRIES: usize = 12;
+/// So many presets are written down for one connection in a minute. A full shelf that comes to a new server is far less.
+const PRESETS: u32 = 500;
 
 pub type Out = SyncSender<Arc<Vec<u8>>>;
 const OUT: &str = "You are not welcome here any more.";
@@ -62,8 +64,9 @@ struct Conn {
     /// Who it is at GLic, and what they are called there.
     account: String,
     tag: String,
-    /// The presets they keep here.
+    /// The presets they keep here, and how many have been written since when.
     shelf: Shelf,
+    shelved: (Instant, u32),
     stage: Stage,
     /// Too slow to listen, or asked to leave. Gone at the next opportunity.
     lost: bool,
@@ -277,7 +280,7 @@ impl Hub {
 
     // ---------- the door ----------
     pub fn open(&mut self, id: u32, ip: IpAddr, out: Out, trusted: Arc<AtomicBool>) {
-        self.conns.insert(id, Conn { out, ip, trusted, account: String::new(), tag: String::new(), shelf: Shelf::default(), stage: Stage::Knocking, lost: false });
+        self.conns.insert(id, Conn { out, ip, trusted, account: String::new(), tag: String::new(), shelf: Shelf::default(), shelved: (Instant::now(), 0), stage: Stage::Knocking, lost: false });
     }
     fn refuse(&mut self, id: u32, why: impl Into<String>) -> Option<String> {
         self.tell(id, &Hear::Refused { why: why.into() });
@@ -1069,9 +1072,17 @@ impl Hub {
                 return name.map(|n| format!("has let go of {n}"));
             }
             Say::Preset { preset } => {
-                let shelf = &mut self.conns.get_mut(&id)?.shelf;
-                let old = shelf.sweep();
-                let new = shelf.take(preset);
+                let c = self.conns.get_mut(&id)?;
+                if c.shelved.0.elapsed().as_secs() >= 60 {
+                    c.shelved = (Instant::now(), 0);
+                }
+                // everybody's heroes wait in the same line for the database
+                if c.shelved.1 >= PRESETS {
+                    return None;
+                }
+                let old = c.shelf.sweep();
+                let new = c.shelf.take(preset);
+                c.shelved.1 += new.is_some() as u32;
                 if let Some(old) = old {
                     self.store.forget_preset(&account, &old);
                 }
@@ -1759,7 +1770,13 @@ mod tests {
         let gone = Preset { changed: 6, name: String::new(), look: String::new(), ..one };
         h.hear(2, Say::Preset { preset: gone.clone() });
         h.close(2);
-        assert_eq!(told(&login(&mut h, 4, "Anna", "").1), [gone]);
+        assert_eq!(told(&login(&mut h, 4, "Anna", "").1), [gone.clone()]);
+        // nobody can keep the database busy with them
+        for i in 0..2 * PRESETS as u64 {
+            h.hear(4, Say::Preset { preset: Preset { changed: 7 + i, ..gone.clone() } });
+        }
+        h.close(4);
+        assert_eq!(told(&login(&mut h, 5, "Anna", "").1)[0].changed, 6 + PRESETS as u64);
     }
     #[test]
     fn the_second_one_in_takes_the_place_of_the_first() {
