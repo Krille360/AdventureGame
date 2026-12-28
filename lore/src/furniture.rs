@@ -1,4 +1,4 @@
-//! Shops to let and everything one can furnish them with. Made by tools/shops.mjs.
+//! Shops to let and everything one can furnish them with.
 
 pub struct Furniture {
     pub id: &'static str,

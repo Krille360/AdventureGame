@@ -1,4 +1,4 @@
-// Written by tools/export.mjs from the key poses of the first game.
+//! The key poses of every movement.
 use super::anim::{Clip, Ease::*, Key};
 use super::rig::*;
 

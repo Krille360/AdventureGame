@@ -1,4 +1,4 @@
-// Written by tools/export.mjs. Change the numbers there, not here.
+//! The continent: where its lands, towns, camps and roads are.
 use crate::places::{Camp, Hall, Hill, Seat, Stop};
 use crate::places::Realm::*;
 

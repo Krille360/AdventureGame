@@ -1,5 +1,5 @@
-//! Everything people have put up: towns, castles, camps and what stands in them. The pieces come from
-//! tools/world.mjs, which reads them out of the first game, so every wall stands where it always stood.
+//! Everything people have put up: towns, castles, camps and what stands in them. The pieces from
+//! the first game lie in `assets/world.bin`, so every wall stands where it always stood. What came later is built here.
 
 #[path = "frontier.rs"]
 pub(crate) mod frontier;

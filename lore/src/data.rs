@@ -1,4 +1,4 @@
-// Written by tools/tables.mjs. Change the numbers there, not here.
+//! The tables: monsters and where they live, classes, skills, goods, recipes and quests.
 use crate::kinds::*;
 
 pub static TYPES: [Kind; 31] = [

@@ -1,4 +1,4 @@
-//! What people and dragons say. Made by tools/words.mjs.
+//! What people and dragons say.
 
 pub struct Topic {
     pub id: &'static str,

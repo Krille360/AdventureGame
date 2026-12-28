@@ -8,7 +8,7 @@ The game rewritten from the ground up as an ordinary desktop program for **Windo
 
 ![Lightholm](docs/rust-town.jpg)
 
-It is the whole game: the same continent, towns, people, monsters, dungeons, dragons, classes, skills, shops, menus and story as the [JavaScript original](https://github.com/Krille360/AdventureGame/tree/36cdded0767fbc81a2a4737d4a9e7f1fb20908bf). [PORT.md](PORT.md) says what differs. The original's source stays in `src/` here as reference, and [its documentation](docs/javascript-version.md) still describes the rules of the game.
+It is the whole game: the same continent, towns, people, monsters, dungeons, dragons, classes, skills, shops, menus and story as the [JavaScript original](https://github.com/Krille360/AdventureGame/tree/36cdded0767fbc81a2a4737d4a9e7f1fb20908bf). [PORT.md](PORT.md) says what differs. The original is not kept here any more, but [its documentation](https://github.com/Krille360/AdventureGame/blob/1c5f077d579f2894654f6ac28ead7a855b9dfd7d/docs/javascript-version.md) can still be read.
 
 ## Run it
 
@@ -95,7 +95,7 @@ If the game runs slowly, press `Esc` and choose **Settings**. The preset **Faste
 - `net/` (`wire`) is what the game and the server say to each other, and `server/` is the server with its manager.
 - `game/` is Eldoria.
   - `actors/` holds bones, bodies, faces, hair, outfits, movements, and the cloth and hair that hang by their own weight.
-  - `world/` holds the continent and everything built on it. `assets/*.bin`, `lore/src/lands.rs`, `lore/src/data.rs` and `actors/clips.rs` were written from the JavaScript original by the scripts in `tools/`, so houses, monsters and numbers are the same.
+  - `world/` holds the continent and everything built on it. `assets/*.bin`, `lore/src/lands.rs`, `lore/src/data.rs` and `actors/clips.rs` began as a copy of the JavaScript original, made by [scripts](https://github.com/Krille360/AdventureGame/tree/1c5f077d579f2894654f6ac28ead7a855b9dfd7d/tools) that are gone from here, and are changed by hand.
   - `play/` holds the rules: fighters and their skills, monsters, dragons, townsfolk, law, party, trade, crafts, dungeons, and the pages and HUD on top.
   - `lobby.rs` is the list of heroes and the creator, `app/cover.rs` the title page and what one sees while something loads, and `app.rs` holds it all together.
 

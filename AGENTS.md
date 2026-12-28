@@ -18,7 +18,7 @@ The details are in [docs/glic.md](docs/glic.md) (what is said between the game, 
 | `game/` | the game. Nearly all of it is a library, which the server has inside it to move the world by. `main.rs` only starts it |
 | `pelican/` | the egg that runs the server in Pelican |
 
-`src/`, `index.html` and everything about Node are the old JavaScript version. `PORT.md` tells how the two differ.
+The game began in JavaScript. That version is [in the history](https://github.com/Krille360/AdventureGame/tree/1c5f077d579f2894654f6ac28ead7a855b9dfd7d) and not here any more. `PORT.md` tells how the two differ. The tables, places and movements that came over from it are changed by hand now.
 
 ## GLic
 

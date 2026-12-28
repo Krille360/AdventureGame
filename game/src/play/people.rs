@@ -1,4 +1,4 @@
-//! Everyone who lives in the world, where they stand and what they look like. Made by tools/life.mjs.
+//! Everyone who lives in the world, where they stand and what they look like.
 
 use super::folk::{F, L, Net};
 use crate::actors::{body::Race, hair::Style, outfit::Outfit};

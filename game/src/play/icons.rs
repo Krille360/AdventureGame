@@ -1,4 +1,4 @@
-//! Small pictures. Made by tools/shops.mjs from the first game's icons.
+//! Small pictures.
 
 /// A line drawing on a grid of 32 by 32.
 pub fn line(name: &str) -> &'static str {
