@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use wire::glic::{self, Official};
 use wire::link::{Link, No, Way, Welcome};
 use wire::purse::Purse;
-use wire::{Hear, Say};
+use wire::{Hear, Preset, Say};
 
 /// What one can write, with what is asked for and a hint.
 const FIELDS: [(&str, &str); 5] = [("E-mail", "the one your GLic account has"), ("Gamertag", "what others see"), ("Password", ""), ("Address", "address, or address:port"), ("Server password", "only if the server asks for one")];
@@ -417,7 +417,7 @@ impl App {
                         // one that was added is called what it calls itself, now that it has been heard
                         j.kept.iter_mut().filter(|k| k.s.id.is_empty() && k.s.host == j.last).for_each(|k| k.s.name = wire::clean(&t.1.server, 40));
                         j.remember();
-                        self.arrive_at(t.0, t.1);
+                        self.come_in(t.0, t.1);
                         return None;
                     }
                     Did::No(why) => {
@@ -637,6 +637,44 @@ impl App {
         self.wait(&m, dt);
         true
     }
+    /// One comes to a server from outside. The presets that are kept there and those on this computer are put together, so
+    /// that both places have all of them.
+    fn come_in(&mut self, link: Link, mut w: Welcome) {
+        let theirs = std::mem::take(&mut w.presets);
+        let file = Shelf::file(&data_dir(), &self.purse.account().unwrap_or_else(|| w.tag.clone()));
+        let mut shelf = Shelf::open(&file);
+        let (here, there) = (shelf.list().len(), theirs.iter().filter(|p| !p.look.is_empty()).count());
+        let before = shelf.clone();
+        let news = shelf.meet(theirs);
+        put("presets", &format!("{here} on this computer and {there} on {}. Together they are {}", w.server, shelf.list().len()));
+        self.arrive_at(link, w);
+        news.into_iter().for_each(|preset| self.tell_host(Say::Preset { preset }));
+        let changed = shelf != before;
+        (self.shelf, self.shelf_file) = (shelf, Some(file));
+        if changed {
+            self.write_presets();
+        }
+    }
+    fn write_presets(&mut self) {
+        let Some(Err(e)) = self.shelf_file.as_ref().map(|f| self.shelf.write(f)) else { return };
+        put("presets", &format!("could not be written on this computer: {e}"));
+    }
+    /// Presets have been kept or thrown away: both this computer and the server get to know.
+    pub(super) fn shelve(&mut self, l: Vec<Preset>) {
+        if l.is_empty() {
+            return;
+        }
+        l.into_iter().for_each(|preset| self.tell_host(Say::Preset { preset }));
+        self.write_presets();
+    }
+    /// Keeps a hero one has as a preset.
+    pub(super) fn keep_look(&mut self, slot: u32) {
+        let Some(s) = self.lobby.heroes.iter().find(|s| s.slot == slot) else { return };
+        // there may be somebody else by that name, and they are not to be written over from here
+        let name = self.shelf.spare(&s.name);
+        let p = self.shelf.keep(&name, s.cls(), &look_text(&s.look));
+        self.shelve(p.into_iter().collect());
+    }
     /// One is let in: from now on the heroes on the page are those that are kept there.
     pub(super) fn arrive_at(&mut self, link: Link, w: Welcome) {
         self.stage.forget(&mut self.ui, "card.");
@@ -803,7 +841,7 @@ impl App {
             }
         }
         let slot = named(&w).unwrap() as u32;
-        self.arrive_at(link, w);
+        self.come_in(link, w);
         self.enter_there(slot);
         let t = std::time::Instant::now();
         while self.entering.is_none() {
@@ -819,7 +857,8 @@ impl App {
     }
     pub(super) fn roll_call(&self) -> String {
         let l: Vec<String> = self.lobby.heroes.iter().map(|s| format!("{} {} level {} gold {}", s.slot, s.name, s.level(), s.u("gold"))).collect();
-        format!("{}: {l:?} {:?}", self.host.as_ref().map_or("at home", |h| &h.w.server), self.lobby.note)
+        let presets: Vec<&str> = self.shelf.list().iter().map(|p| p.name.as_str()).collect();
+        format!("{}: {l:?} {:?}, presets {presets:?}", self.host.as_ref().map_or("at home", |h| &h.w.server), self.lobby.note)
     }
 }
 #[cfg(test)]

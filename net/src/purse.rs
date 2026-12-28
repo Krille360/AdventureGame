@@ -40,6 +40,11 @@ impl Purse {
     pub fn tag(&self) -> Option<String> {
         held(&self.now).as_ref().map(|s| s.tag.clone())
     }
+    /// The number their account has at GLic, which stays the same when they call themselves something else. It is known once
+    /// GLic has been asked for something in their name.
+    pub fn account(&self) -> Option<String> {
+        held(&self.now).as_ref()?.account()
+    }
     fn read(&self) -> Option<Session> {
         let t = String::from_utf8(os::open(&un64(std::fs::read_to_string(&self.file).ok()?.trim())?)?).ok()?;
         let l: Vec<&str> = t.lines().collect();

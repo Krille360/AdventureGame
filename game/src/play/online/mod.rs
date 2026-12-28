@@ -612,7 +612,7 @@ impl Play {
                     n.save_t = 0.0;
                 }
             }
-            Hear::Door { .. } | Hear::Refused { .. } | Hear::Welcome { .. } | Hear::Hero { .. } | Hear::Gone { .. } | Hear::Ready {} | Hear::Entered { .. } => {}
+            Hear::Door { .. } | Hear::Refused { .. } | Hear::Welcome { .. } | Hear::Hero { .. } | Hear::Gone { .. } | Hear::Preset { .. } | Hear::Ready {} | Hear::Entered { .. } => {}
         }
     }
     /// The server has other numbers in its books than the game, and the server is right.

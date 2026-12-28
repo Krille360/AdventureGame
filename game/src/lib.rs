@@ -13,6 +13,7 @@ mod lab;
 mod lobby;
 pub mod play;
 pub mod save;
+pub mod shelf;
 mod sound;
 mod tunes;
 pub mod ui;

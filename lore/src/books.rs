@@ -35,6 +35,15 @@ pub struct Hero {
 }
 /// The lines a figure is written in.
 const LOOK: [&str; 11] = ["body", "bust", "shape", "face", "features", "extra", "marks", "dress", "tailoring", "wear", "colours"];
+/// The lines of a figure in a text, and nothing else that stands there.
+pub fn look(t: &str) -> String {
+    t.lines().filter(|l| figure(l)).take(LINES).map(|l| format!("{l}\n")).collect()
+}
+fn figure(line: &str) -> bool {
+    LOOK.contains(&line.split(' ').next().unwrap_or_default()) && line.len() < 600
+}
+/// A figure has no more lines than this.
+const LINES: usize = 24;
 /// More names than this no hero has ever had.
 const MOST: usize = 40_000;
 
@@ -112,7 +121,7 @@ impl Hero {
                         h.say(k, v);
                     }
                 }
-                k if LOOK.contains(&k) && h.look.len() < 24 && line.len() < 600 => h.look.push(line.into()),
+                _ if figure(line) && h.look.len() < LINES => h.look.push(line.into()),
                 _ => {}
             }
             if h.n.len() + h.t.len() > MOST {

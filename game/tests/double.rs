@@ -14,7 +14,7 @@ fn a_double_moves_everybody_around_its_player() {
     std::thread::spawn(move || stage(cues, move |n| drop(tell.send(n))));
     let (ear, hears) = channel();
     let card = Card { name: "Åsa".into(), class: "mage".into(), level: 1, weapon: 0, armour: 0, might: 1.0, look: String::new() };
-    let welcome = link::Welcome { tag: String::new(), server: "here".into(), motd: String::new(), pvp: false, wild: true, vouched: true, heroes: vec![] };
+    let welcome = link::Welcome { tag: String::new(), server: "here".into(), motd: String::new(), pvp: false, wild: true, vouched: true, heroes: vec![], presets: vec![] };
     let arrival = Arrival { you: 1 | DOUBLE, name: "Åsa".into(), clock: 0.3, day: 2.0, ..Default::default() };
     ear.send(Ok(Hear::Join { id: 1, card })).unwrap();
     cue.send(Cue::Enter { id: 1, hero: "eldoria 11\nname Åsa\n= class mage\n".into(), welcome: Box::new(welcome), arrival: Box::new(arrival), ear: hears }).ok().unwrap();

@@ -12,6 +12,7 @@ use crate::play::stage::{Shot2, Stage};
 use crate::play::kinds::Who;
 use crate::play::*;
 use crate::save::*;
+use crate::shelf::Shelf;
 use crate::sound::{Around, Bank};
 use crate::ui::*;
 use crate::world::{built::*, map::*};
@@ -105,6 +106,9 @@ struct App {
     /// The page where one logs in, the server one is on, and what the game needs to know of it.
     join: Option<online::Join>,
     purse: std::sync::Arc<wire::purse::Purse>,
+    /// The presets of whoever is logged in, and the file on this computer they lie in.
+    shelf: Shelf,
+    shelf_file: Option<std::path::PathBuf>,
     host: Option<online::Host>,
     online: Option<crate::play::online::Online>,
     /// Someone has been chosen and waits for the world to be ready around them.
@@ -154,7 +158,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set, frame_t: 0.0, whole: if set.show > 0 { set.show } else { 2 }, resolution: Default::default(), setting: false, tab: 0, leaf: Default::default(), rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set, frame_t: 0.0, whole: if set.show > 0 { set.show } else { 2 }, resolution: Default::default(), setting: false, tab: 0, leaf: Default::default(), rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), shelf: Shelf::default(), shelf_file: None, host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town"]);
         if !trial {
@@ -328,7 +332,7 @@ impl App {
             return;
         }
         if self.host.is_some() {
-            match self.lobby.roster(&mut self.ui, &mut self.stage, input) {
+            match self.lobby.roster(&mut self.ui, &mut self.stage, input, &self.shelf) {
                 Wish::Play(slot) => self.enter_there(slot),
                 Wish::Leave => {
                     // to the list of servers, since one may want to go to another
@@ -336,6 +340,7 @@ impl App {
                     self.join = Some(online::Join::new(&self.purse));
                 }
                 Wish::Delete(slot) => self.drop_there(slot),
+                Wish::Keep(slot) => self.keep_look(slot),
                 Wish::Nothing => {}
             }
             return;
@@ -360,7 +365,9 @@ impl App {
         let mut e = m.env();
         e.ink = self.set.ink * 2.0;
         self.r.frame(&cam, &e, &m.scene(&self.assets, cam.eye));
-        match m.panel(&mut self.ui, &mut self.stage, input) {
+        let step = m.panel(&mut self.ui, &mut self.stage, input, &mut self.shelf);
+        self.shelve(std::mem::take(&mut m.kept));
+        match step {
             None => self.lobby.maker = Some(m),
             Some(false) => {}
             // whoever has made a hero wants to be one, and not to look at a list

@@ -34,12 +34,14 @@ pub enum Base {
     Lite(rusqlite::Connection),
     My(Box<mysql::Conn>, mysql::Opts),
 }
-const TABLES: [&str; 6] = [
+const TABLES: [&str; 7] = [
     "settings (name VARCHAR(64) NOT NULL PRIMARY KEY, value TEXT NOT NULL)",
     // everybody who has been here, by the number their account has at GLic
     "players (account VARCHAR(100) NOT NULL PRIMARY KEY, tag VARCHAR(100) NOT NULL, address VARCHAR(64) NOT NULL, first_seen BIGINT NOT NULL, last_seen BIGINT NOT NULL)",
     // `id` is the name in small letters, since no two heroes are called the same. The hero is written as in a saved game
     "heroes (id VARCHAR(80) NOT NULL PRIMARY KEY, account VARCHAR(100) NOT NULL, slot INTEGER NOT NULL, name VARCHAR(80) NOT NULL, class VARCHAR(40) NOT NULL, level INTEGER NOT NULL, saved BIGINT NOT NULL, hero LONGTEXT NOT NULL)",
+    // how somebody looks, kept to make heroes after. One without a look has been thrown away: see `eldoria::shelf`
+    "presets (account VARCHAR(100) NOT NULL, id CHAR(16) NOT NULL, name VARCHAR(80) NOT NULL, class VARCHAR(40) NOT NULL, changed BIGINT NOT NULL, look TEXT NOT NULL, PRIMARY KEY (account, id))",
     "fallen (name VARCHAR(80) NOT NULL, account VARCHAR(100) NOT NULL, level INTEGER NOT NULL, class VARCHAR(40) NOT NULL, how VARCHAR(200) NOT NULL, day BIGINT NOT NULL)",
     "banned (who VARCHAR(100) NOT NULL PRIMARY KEY, since BIGINT NOT NULL)",
     // the hour, the shops, the quest board and everything else that is the same for all

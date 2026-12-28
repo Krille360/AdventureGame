@@ -21,7 +21,7 @@ use std::io::{self, Read, Write};
 
 /// Goes up whenever the messages change. Both sides must have the same. `Hello` and `Refused` never change, so that
 /// even the oldest game can be told what is wrong with it.
-pub const PROTOCOL: u32 = 6;
+pub const PROTOCOL: u32 = 7;
 /// Which version of the game this is, exactly: the number it was given, and one worked out from its source.
 pub fn build() -> &'static str {
     env!("ELDORIA_BUILD")
@@ -274,6 +274,20 @@ record! {
         gold: u32,
     }
 }
+record! {
+    /// How somebody looks, kept to make heroes after. One that has been thrown away leaves its id and when that was,
+    /// but no look, so that it does not come back from another computer or another server.
+    Preset {
+        /// Sixteen hexadecimal digits, made up where it was first kept.
+        id: String,
+        name: String,
+        class: String,
+        /// Seconds since 1970, and always more than before. The highest counts.
+        changed: u64,
+        /// The figure, in the same lines as in a saved game.
+        look: String,
+    }
+}
 message! {
     /// From a player to the server.
     Say {
@@ -333,6 +347,8 @@ message! {
         38 Deed { why: String, list: Vec<(String, f64)>, words: Vec<(String, String)> }
         /// One has to do with somebody the server moves: `deal` tells what, and `v` how much of it.
         39 Deal { key: u32, group: u32, what: u8, v: f32 }
+        /// A preset to keep on the server as well, or one that has been thrown away.
+        40 Preset { preset: Preset }
     }
 }
 message! {
@@ -346,7 +362,7 @@ message! {
         3 Welcome { tag: String, server: String, motd: String, pvp: bool, wild: bool, receipt: String }
         4 Hero { slot: u8, text: String }
         5 Gone { slot: u8 }
-        /// All one's heroes have been told.
+        /// All one's heroes and presets have been told.
         6 Ready {}
         /// Something one asked for could not be done.
         7 Sorry { why: String }
@@ -400,6 +416,8 @@ message! {
         44 Deal { id: u32, key: u32, what: u8, v: f32 }
         /// One's share of the experience somebody else in the party has earned.
         45 Share { xp: f64 }
+        /// A preset that is kept here, or a trace of one. All of them are told when one comes in.
+        46 Preset { preset: Preset }
     }
 }
 
@@ -470,6 +488,7 @@ mod tests {
             Say::Enter { slot: 3, card: card() },
             Say::Beasts { beasts: vec![beast.clone(), beast] },
             Say::Save { text: "x".repeat(200_000) },
+            Say::Preset { preset: Preset { id: "0123456789abcdef".into(), name: "Åsa".into(), class: "mage".into(), changed: u64::MAX, look: "body 1\n".into() } },
             Say::Part {},
         ] {
             let f = frame(&m);

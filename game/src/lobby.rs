@@ -11,6 +11,7 @@ use crate::play::scene::{arms, Arms};
 use crate::play::stage::{Shot2, Stage};
 use crate::play::*;
 use crate::save::*;
+use crate::shelf::{Shelf, ROOM};
 use crate::ui::*;
 use crate::actors::anim::*;
 use ink::mesh::*;
@@ -19,7 +20,9 @@ use ink::render::*;
 use ink::ui::*;
 use ink::*;
 use std::rc::Rc;
+use wire::Preset;
 
+mod presets;
 mod wardrobe;
 
 pub const INK: u32 = 0x241d2e;
@@ -115,6 +118,8 @@ pub enum Wish {
     /// Home from the server.
     Leave,
     Delete(u32),
+    /// How they look is to be kept as a preset.
+    Keep(u32),
 }
 /// The heroes one has on a server. Nobody lives anywhere else.
 #[derive(Default)]
@@ -126,7 +131,6 @@ pub struct Lobby {
     /// Asked twice before a hero is let go.
     sure: Option<u32>,
     scroll: f32,
-    pub click: bool,
     /// Why one is back here, when it was not one's own idea.
     pub note: String,
     pub server: String,
@@ -141,11 +145,6 @@ fn text_button(ui: &mut Ui, r: Rect, t: &str, main: bool, see: f32) -> bool {
         ui.fill(rect(r.x + (r.w - w) * 0.5, r.y + r.h * 0.5 + 8.0, w, 1.2), tint(if over { RED } else { INK }, see));
     }
     ui.pressed(r)
-}
-pub fn card(ui: &mut Ui, r: Rect) {
-    ui.fill(rect(r.x + 9.0, r.y + 9.0, r.w, r.h), tint(INK, 1.0));
-    ui.fill(r, tint(INK, 1.0));
-    ui.fill(r.inset(3.0), tint(PAPER, 1.0));
 }
 /// Dark glass in front of the painting, with a thread of gold around it.
 pub fn glass(ui: &mut Ui, r: Rect) {
@@ -206,7 +205,7 @@ impl Lobby {
         self.chosen = self.heroes.first().map(|s| s.slot);
     }
     /// The heroes, beside the painting.
-    pub fn roster(&mut self, ui: &mut Ui, stage: &mut Stage, input: &Input) -> Wish {
+    pub fn roster(&mut self, ui: &mut Ui, stage: &mut Stage, input: &Input, shelf: &Shelf) -> Wish {
         const ROW: f32 = 100.;
         let mut wish = Wish::Nothing;
         let n = self.heroes.len();
@@ -254,6 +253,13 @@ impl Lobby {
             let at = s.word("at");
             ui.text(q.x + 98., q.y + 63., BODY, 14.5, Align::Left, tint(PAPER, 0.75), &format!("Level {} {}  ·  {}", s.level(), class(s.cls()).name, if at.is_empty() { "Lightholm" } else { at }));
             let sure = self.sure == Some(s.slot);
+            if on {
+                if shelf.has(s.cls(), &look_text(&s.look)) {
+                    ui.text(q.x + q.w - 18., q.y + 36., BODY, 14., Align::Right, tint(PAPER, 0.6), "Saved as a preset");
+                } else if !shelf.full() && link(ui, q.x + q.w - 18., q.y + 36., "Save as preset", GOLD) {
+                    wish = Wish::Keep(s.slot);
+                }
+            }
             if on && link(ui, q.x + q.w - 18., q.y + 63., if sure { "Really delete?" } else { "Delete" }, if sure { BAD } else { PAPER }) {
                 if sure { gone = Some(s.slot) } else { self.sure = Some(s.slot) }
             } else if ui.pressed(q) && !on {
@@ -374,6 +380,12 @@ pub struct Maker {
     people: usize,
     pub name: String,
     page: usize,
+    /// The presets lie on top of whichever page it is.
+    library: bool,
+    /// Asked twice before a preset is thrown away.
+    sure: Option<String>,
+    /// Presets that have been kept or thrown away here, and that the server has to hear of.
+    pub kept: Vec<Preset>,
     closet: wardrobe::Browser,
     sections: [u8;2],
     typing: bool,
@@ -473,14 +485,16 @@ impl Maker {
         let (coat, cape, _) = dyes("swordsman");
         let mut look = Look { build: Build { bust: 0.5, hips: 0.55, seat: 0.5, muscle: 0.2, ..Default::default() }, skin: hex(SKIN[1]), hair: hex(HAIR[1]), iris: hex(EYES[0]), outfit: uniform("swordsman"), main: hex(coat), second: hex(cape.unwrap()), ..Default::default() };
         look.wear = wardrobe::base_layer(true);
-        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, sections:[0,2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
+        Maker { look, closet: Default::default(), cls: 0, people: 0, name: String::new(), page: 0, library: false, sure: None, kept: Vec::new(), sections:[0,2], typing: false, dyed: false, furred: false, roll: 0.0, high: 0.0, err: String::new(), mix: None, orbiting: false, axis: None, drag_sum:[0.;2], yaw: 0.35, pitch: 0.04, tilt: 0.04, zoom: 0.0, z: 0.0, model: None, armed: false, show: Show::new(), rng: Rng::new((std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(7, |d| d.subsec_nanos())) | 1), time: 0.0 }
     }
     /// The mirror as it is after some choices, for whoever wants to look at a page of it.
     pub fn open_at(people: &str, female: bool, page: usize, part: u8) -> Maker {
         let mut m = Maker::new();
         m.of_sex(female);
         m.of_people(PEOPLES.iter().position(|p| p.0 == people).unwrap_or(0));
-        m.page = page;
+        // the one after the last page is the presets
+        m.library = page > 3;
+        m.page = if m.library { 0 } else { page };
         if page < 2 { m.sections[page] = part; }
         m.zoom = if page == 1 { 1.0 } else { 0.0 };
         m
@@ -637,6 +651,8 @@ impl Maker {
     }
     fn switch_to(&mut self, page:usize) {
         self.page=page;
+        self.library=false;
+        self.sure=None;
         self.roll=0.;
         self.high=0.;
         self.mix=None;
@@ -751,7 +767,7 @@ impl Maker {
     }
 
     /// Draws the panel. Gives true for a finished hero, false for one who gives up.
-    pub fn panel(&mut self, ui: &mut Ui, stage: &mut Stage, input: &Input) -> Option<bool> {
+    pub fn panel(&mut self, ui: &mut Ui, stage: &mut Stage, input: &Input, shelf: &mut Shelf) -> Option<bool> {
         let r = Self::bounds(ui.w);
         let was_typing = self.typing;
         let mut out = None;
@@ -760,10 +776,10 @@ impl Maker {
         let steps = [(0,"Body"),(1,"Face & hair"),(3,"Class"),(2,"Wardrobe")];
         let step = steps.iter().position(|q|q.0==self.page).unwrap_or(0);
         ui.text(r.x+22.,r.y+36.,HEAD_F,25.,Align::Left,tint(PAPER,1.),"Create your hero");
-        ui.text(right-21.,r.y+34.,BOLD,13.,Align::Right,tint(GOLD,1.),&format!("STEP {} / 4",step+1));
+        ui.text(right-21.,r.y+34.,BOLD,13.,Align::Right,tint(GOLD,1.),&if self.library { format!("{} / {ROOM} PRESETS",shelf.list().len()) } else { format!("STEP {} / 4",step+1) });
         ui.sideways(rect(r.x+22.,r.y+49.,r.w-44.,1.5),tint(GOLD,0.96),tint(GOLD,0.15));
         gem(ui,r.x+22.,r.y+49.,6.,1.);
-        let field = rect(r.x + 19.,r.y+62.,r.w-88.,42.);
+        let field = rect(r.x + 19.,r.y+62.,r.w-136.,42.);
         if ui.mouse.clicked {
             self.typing = ui.over(field);
         }
@@ -796,11 +812,22 @@ impl Maker {
             self.closet=Default::default();
             self.sections=[0,2];
         }
+        let book = rect(right-109.,r.y+62.,42.,42.);
+        if self.library { ui.plate(book,0.14,tint(GOLD,0.95)); }
+        ui.plate_frame(book,0.14,1.4,tint(GOLD,0.68));
+        ui.icon(book.inset(8.0), presets::MARK, 2.0, tint(if self.library {INK}else{PAPER}, 1.0));
+        if ui.pressed(book) {
+            self.library ^= true;
+            self.sure=None;
+            self.mix=None;
+            self.roll=0.;
+            self.high=0.;
+        }
         let nav = r.y+113.;
         let pitch = (r.w-16.)/4.;
         for (i,&(page,label)) in steps.iter().enumerate() {
             let q=rect(r.x+8.+i as f32*pitch,nav,pitch,41.);
-            let active = self.page == page;
+            let active = self.page == page && !self.library;
             let over = ui.over(q);
             if active || over {
                 ui.fill(q,tint(if active {PAPER} else {0x39385a},1.));
@@ -813,10 +840,14 @@ impl Maker {
         ui.fill(rect(r.x+8.,nav+41.,r.w-16.,foot-nav-41.),tint(PAPER,1.));
         if ui.over(dice) {
             ui.label(right+14.,dice.y+28.,BOLD,15.,Align::Left,tint(PAPER,1.),"Randomize hero");
+        } else if ui.over(book) {
+            ui.label(right+14.,dice.y+28.,BOLD,15.,Align::Left,tint(PAPER,1.),"Presets");
         }
         // Keep section navigation accessible while measurements scroll.
         let mut start = nav + 41.;
-        if self.page < 2 {
+        if self.library {
+            self.keeping(ui,shelf,r.x+21.,&mut start,r.w-48.);
+        } else if self.page < 2 {
             let headings: &[(u8,&str)] = match self.page {
                 0 if self.look.build.female => &[(0,"People"),(1,"Proportions"),(2,"Bust shape")],
                 0 => &[(0,"People"),(1,"Proportions")],
@@ -831,13 +862,13 @@ impl Maker {
             start+=6.;
             ui.fill(rect(r.x+18.,start,r.w-36.,1.),tint(INK,0.2));
         }
-        if self.page == 1 && self.sections[1]==2 {
+        if !self.library && self.page == 1 && self.sections[1]==2 {
             if text_button(ui, rect(r.x + 21., start + 5., r.w - 48., 30.), "Randomize face", false, 1.) {
                 randomize_face(&mut self.look, &mut self.rng);
             }
             start += 44.;
         }
-        if self.page==2 { self.rack(ui,r.x+21.,&mut start,r.w-48.); }
+        if !self.library && self.page==2 { self.rack(ui,r.x+21.,&mut start,r.w-48.); }
         let view = rect(r.x + 8.0, start, r.w - 16.0, foot - start - if self.err.is_empty() { 0.0 } else { 46.0 });
         let most = (self.high - view.h + 20.0).max(0.0);
         if view.has(ui.mouse.pos) && ui.mouse.wheel != 0.0 {
@@ -849,6 +880,7 @@ impl Maker {
         let y0 = view.y + 10.0 - self.roll;
         let mut y = y0;
         match self.page {
+            _ if self.library => self.presets(ui, stage, shelf, view, x, &mut y, w),
             0 => self.people(ui, stage, x, &mut y, w),
             1 => self.face(ui, x, &mut y, w),
             2 => self.clothes(ui, stage, x, &mut y, w),
@@ -871,10 +903,12 @@ impl Maker {
             ui.text(q.x + 12.0, q.y + 23.0, BOLD, 13.5, Align::Left, tint(PAPER, 1.0), &self.err);
         }
         let action_y = foot+13.;
-        if press(ui,rect(r.x+16.,action_y,80.,42.),if step==0 {"Cancel"}else{"Back"},false) {
-            if step==0 {out=Some(false);} else {self.switch_to(steps[step-1].0);}
+        if press(ui,rect(r.x+16.,action_y,80.,42.),if step==0 && !self.library {"Cancel"}else{"Back"},false) {
+            if self.library {self.switch_to(self.page);} else if step==0 {out=Some(false);} else {self.switch_to(steps[step-1].0);}
         }
-        if step+1<steps.len() {
+        if self.library {
+            ui.text(r.x+112.,action_y+26.,BOLD,14.,Align::Left,tint(GOLD,1.),CLASSES[self.cls].name);
+        } else if step+1<steps.len() {
             let next=steps[step+1];
             if press(ui,rect(r.x+104.,action_y,r.w-250.,42.),&format!("Next · {}",next.1),false) {
                 self.switch_to(next.0);
@@ -909,7 +943,7 @@ impl Maker {
             ui.label(centre,884.,BOLD,13.,Align::Mid,tint(PAPER,1.),"Drag to turn or tilt   ·   Scroll to zoom");
         }
         if input.hit.contains(&key::ESC) && !was_typing && out.is_none() {
-            out = Some(false);
+            if self.library { self.switch_to(self.page); } else { out = Some(false); }
         }
         out
     }

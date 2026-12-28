@@ -253,6 +253,21 @@ impl Store {
         self.players.entry(to.into()).or_default().heroes += 1;
         Ok(())
     }
+    // ---------- presets ----------
+    pub fn presets(&self, account: &str) -> Result<Vec<Preset>, String> {
+        let a = account.to_string();
+        self.ask(move |d| Ok(d.base.rows("SELECT id, name, class, changed, look FROM $presets WHERE account = ?", &[a.as_str().into()])?.iter().map(|r| Preset { id: r[0].text(), name: r[1].text(), class: r[2].text(), changed: r[3].int() as u64, look: r[4].text() }).collect()))
+    }
+    pub fn keep_preset(&self, account: &str, p: &Preset) {
+        let v: Vec<V> = vec![account.into(), p.id.as_str().into(), p.name.as_str().into(), p.class.as_str().into(), (p.changed as i64).into(), p.look.as_str().into()];
+        self.tell(&self.line(account, "A preset"), move |d| d.base.run("REPLACE INTO $presets (account, id, name, class, changed, look) VALUES (?, ?, ?, ?, ?, ?)", &v).map(|_| ()));
+    }
+    pub fn forget_preset(&self, account: &str, id: &str) {
+        let v: Vec<V> = vec![account.into(), id.into()];
+        self.tell(&self.line(account, "A preset"), move |d| d.base.run("DELETE FROM $presets WHERE account = ? AND id = ?", &v).map(|_| ()));
+    }
+
+    // ---------- those who are no more ----------
     pub fn bury(&self, account: &str, name: &str, level: u16, class: &str, how: &str) {
         let v: Vec<V> = vec![name.into(), account.into(), (level as i64).into(), class.into(), how.into(), (now() as i64).into()];
         self.tell(&self.line(account, name), move |d| d.base.run("INSERT INTO $fallen (name, account, level, class, how, day) VALUES (?, ?, ?, ?, ?, ?)", &v).map(|_| ()));
@@ -375,10 +390,18 @@ mod tests {
         s.write_world("clock 0.5\nday 3\n# stock.a.b 4\n# stock.a.c 1\n= lot.x.name The Crooked Spoon\n");
         s.write_world("clock 0.6\nday 3\n# stock.a.b 5\n= lot.x.name The Crooked Spoon\n");
         s.bury("acc-1", "Bo", 3, "mage", "a goose");
+        let one = Preset { id: "0123456789abcdef".into(), name: "Åsa".into(), class: "mage".into(), changed: 7, look: "body 1 2\nface 😀 'x' ? $heroes\n".into() };
+        s.keep_preset("acc-1", &one);
+        s.keep_preset("acc-1", &Preset { id: "0000000000000001".into(), ..one.clone() });
+        s.keep_preset("acc-2", &Preset { name: "hers".into(), ..one.clone() });
+        s.keep_preset("acc-1", &Preset { changed: i64::MAX as u64, ..one.clone() });
+        s.forget_preset("acc-1", "0000000000000001");
         assert!(s.settle());
         drop(s);
         let mut s = Store::open(url, d).unwrap();
         assert_eq!(s.world().unwrap(), "# stock.a.b 5\n= lot.x.name The Crooked Spoon\nclock 0.6\nday 3\n");
+        assert_eq!(s.presets("acc-1"), Ok(vec![Preset { changed: i64::MAX as u64, ..one.clone() }]));
+        assert_eq!(s.presets("acc-2"), Ok(vec![Preset { name: "hers".into(), ..one }]));
         let h = s.heroes("acc-1").unwrap();
         assert!(h[&0].contains("😀 'x' ? $heroes") && h[&1].contains("gold 7") && h.len() == 2);
         assert_eq!((s.settings().unwrap(), s.banned("10.0.0.9"), s.banned("acc-9")), (vec![("motd".into(), "Hej ö".into())], true, false));
@@ -401,7 +424,7 @@ mod tests {
         let Ok(url) = std::env::var("ELDORIA_TEST_DB") else { return };
         let d = scratch("far");
         let mut b = Base::open(&url, &d).unwrap();
-        for t in ["settings", "players", "heroes", "fallen", "banned", "world"] {
+        for t in ["settings", "players", "heroes", "presets", "fallen", "banned", "world"] {
             b.run(&format!("DELETE FROM ${t}"), &[]).unwrap();
         }
         all(&url, &d);

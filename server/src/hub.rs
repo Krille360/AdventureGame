@@ -19,6 +19,7 @@ use lore::prey::{fill_board, prey, Prey, Sort, BROOD};
 use lore::trade::{lot_key, rent_day, vacate, Rent};
 use lore::{Books, Hero};
 use eldoria::play::online::{double::Cue, Arrival};
+use eldoria::shelf::Shelf;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,6 +62,8 @@ struct Conn {
     /// Who it is at GLic, and what they are called there.
     account: String,
     tag: String,
+    /// The presets they keep here.
+    shelf: Shelf,
     stage: Stage,
     /// Too slow to listen, or asked to leave. Gone at the next opportunity.
     lost: bool,
@@ -224,7 +227,7 @@ impl Hub {
         let (Some(stage), Some(p)) = (&self.stage, self.peer(id)) else { return };
         let (ear, hears) = std::sync::mpsc::channel();
         let arrival = Arrival { you: id | DOUBLE, name: p.card.name.clone(), numbers: self.realm.numbers.iter().map(|(k, v)| (k.clone(), *v)).collect(), words: self.realm.words.iter().map(|(k, v)| (k.clone(), v.clone())).collect(), clock: self.realm.clock, day: self.realm.day, sky: self.realm.sky };
-        let welcome = link::Welcome { tag: String::new(), server: self.conf.title().into(), motd: String::new(), pvp: self.conf.pvp, wild: self.conf.wild, vouched: true, heroes: Vec::new() };
+        let welcome = link::Welcome { tag: String::new(), server: self.conf.title().into(), motd: String::new(), pvp: self.conf.pvp, wild: self.conf.wild, vouched: true, heroes: Vec::new(), presets: Vec::new() };
         for (i, p) in self.peers() {
             let _ = ear.send(Ok(Hear::Join { id: i, card: p.card.clone() }));
             if !p.camp.0.is_empty() || !p.camp.1.is_empty() {
@@ -274,7 +277,7 @@ impl Hub {
 
     // ---------- the door ----------
     pub fn open(&mut self, id: u32, ip: IpAddr, out: Out, trusted: Arc<AtomicBool>) {
-        self.conns.insert(id, Conn { out, ip, trusted, account: String::new(), tag: String::new(), stage: Stage::Knocking, lost: false });
+        self.conns.insert(id, Conn { out, ip, trusted, account: String::new(), tag: String::new(), shelf: Shelf::default(), stage: Stage::Knocking, lost: false });
     }
     fn refuse(&mut self, id: u32, why: impl Into<String>) -> Option<String> {
         self.tell(id, &Hear::Refused { why: why.into() });
@@ -365,7 +368,7 @@ impl Hub {
             self.conns.get_mut(&old)?.account.clear();
             self.kick(old);
         }
-        let heroes = match self.store.heroes(&account) {
+        let (heroes, shelf) = match self.store.heroes(&account).and_then(|h| Ok((h, Shelf::of(self.store.presets(&account)?)))) {
             Ok(l) => l,
             Err(e) => {
                 self.refuse(id, "The server cannot find its books just now. Try again in a while.");
@@ -374,12 +377,15 @@ impl Hub {
         };
         self.store.greet(&account, &tag, &ip.to_string());
         let c = self.conns.get_mut(&id)?;
-        (c.account, c.tag, c.stage) = (account, tag.clone(), Stage::Home);
+        (c.account, c.tag, c.shelf, c.stage) = (account, tag.clone(), shelf.clone(), Stage::Home);
         c.trusted.store(true, Ordering::Relaxed);
         let m = Hear::Welcome { tag, server: self.conf.title().into(), motd: self.conf.motd.clone(), pvp: self.conf.pvp, wild: self.conf.wild, receipt: g.receipt };
         self.tell(id, &m);
         for (slot, text) in heroes {
             self.tell(id, &Hear::Hero { slot, text });
+        }
+        for p in shelf.all() {
+            self.tell(id, &Hear::Preset { preset: p.clone() });
         }
         self.tell(id, &Hear::Ready {});
         let odd = g.odd.map_or(String::new(), |o| format!(". {o}"));
@@ -1014,7 +1020,7 @@ impl Hub {
             let c = self.conns.get(&id).filter(|c| !c.lost)?;
             match (&c.stage, &m) {
                 (Stage::Knocking, Say::Hello { .. }) | (Stage::Asked { .. }, Say::Login { .. }) => {}
-                (Stage::Home, Say::Make { .. } | Say::Drop { .. } | Say::Enter { .. } | Say::Ping { .. }) => {}
+                (Stage::Home, Say::Make { .. } | Say::Drop { .. } | Say::Preset { .. } | Say::Enter { .. } | Say::Ping { .. }) => {}
                 // what was said on the way out of the world arrives when one is out already
                 (Stage::Home, _) => return None,
                 (Stage::World(_), Say::Hello { .. } | Say::Login { .. } | Say::Make { .. } | Say::Drop { .. } | Say::Enter { .. }) => return None,
@@ -1061,6 +1067,18 @@ impl Hub {
                 self.store.drop_hero(&account, slot);
                 self.tell(id, &Hear::Gone { slot });
                 return name.map(|n| format!("has let go of {n}"));
+            }
+            Say::Preset { preset } => {
+                let shelf = &mut self.conns.get_mut(&id)?.shelf;
+                let old = shelf.sweep();
+                let new = shelf.take(preset);
+                if let Some(old) = old {
+                    self.store.forget_preset(&account, &old);
+                }
+                if let Some(p) = new {
+                    self.store.keep_preset(&account, &p);
+                    note("preset", &format!("{}{}", self.mark(id), if p.look.is_empty() { "has thrown one away".into() } else { format!("keeps {}", p.name) }));
+                }
             }
             Say::Enter { slot, card } => return self.enter(id, slot, card),
             Say::Save { text } | Say::Quit { text } if text.len() > HERO => {
@@ -1720,6 +1738,28 @@ mod tests {
         h.hear(2, Say::Quit { text: hero("Mira") });
         assert!(heard(&e).ends_with(&[Hear::Gone { slot: 0 }, Hear::Saved { ok: true }]));
         assert!(h.store.heroes("acc-anna").unwrap().is_empty());
+    }
+    #[test]
+    fn presets_are_kept_by_the_account_and_told_when_one_comes_in() {
+        let mut h = hub("presets", |_| {});
+        let told = |l: &[Hear]| l.iter().filter_map(|m| if let Hear::Preset { preset } = m { Some(preset.clone()) } else { None }).collect::<Vec<_>>();
+        let one = Preset { id: "0123456789abcdef".into(), name: "Mira".into(), class: "mage".into(), changed: 5, look: "body 1 0.5\n".into() };
+        let (e, l) = login(&mut h, 1, "Anna", "");
+        assert!(told(&l).is_empty() && l.last() == Some(&Hear::Ready {}));
+        h.hear(1, Say::Preset { preset: Preset { look: one.look.clone() + "# gold 99\n", ..one.clone() } });
+        // an older one, and one that is none at all
+        h.hear(1, Say::Preset { preset: Preset { changed: 4, name: "old".into(), ..one.clone() } });
+        h.hear(1, Say::Preset { preset: Preset { id: "x".into(), ..one.clone() } });
+        assert!(heard(&e).is_empty());
+        h.close(1);
+        // another computer, and somebody else
+        let (_, l) = login(&mut h, 2, "Anna", "");
+        assert_eq!(told(&l), [one.clone()]);
+        assert!(told(&login(&mut h, 3, "Bo", "").1).is_empty());
+        let gone = Preset { changed: 6, name: String::new(), look: String::new(), ..one };
+        h.hear(2, Say::Preset { preset: gone.clone() });
+        h.close(2);
+        assert_eq!(told(&login(&mut h, 4, "Anna", "").1), [gone]);
     }
     #[test]
     fn the_second_one_in_takes_the_place_of_the_first() {

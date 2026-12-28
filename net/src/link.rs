@@ -51,8 +51,9 @@ pub struct Welcome {
     pub wild: bool,
     /// Whether the server could show that it was GLic who let one in.
     pub vouched: bool,
-    /// The heroes that are kept there.
+    /// The heroes that are kept there, and the presets.
     pub heroes: Vec<(u8, String)>,
+    pub presets: Vec<Preset>,
 }
 /// Why one was not let in.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,7 +134,7 @@ impl Link {
         let mut w = match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
             Hear::Welcome { tag, server, motd, pvp, wild, receipt } => {
                 let vouched = glic::key(&pass.home).is_ok_and(|k| glic::receipt(&receipt, &k, &id, &nonce, &product).is_ok());
-                Welcome { tag, server, motd, pvp, wild, vouched, heroes: Vec::new() }
+                Welcome { tag, server, motd, pvp, wild, vouched, heroes: Vec::new(), presets: Vec::new() }
             }
             Hear::Refused { why } => return Err(why.into()),
             _ => return Err(riddles()),
@@ -142,6 +143,7 @@ impl Link {
         loop {
             match read::<Hear>(&mut s, LONGEST).map_err(fail)? {
                 Hear::Hero { slot, text } => w.heroes.push((slot, text)),
+                Hear::Preset { preset } => w.presets.push(preset),
                 Hear::Ready {} => break,
                 _ => {}
             }
