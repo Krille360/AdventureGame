@@ -16,5 +16,6 @@ pub mod prey;
 pub mod rooms;
 pub mod tables;
 pub mod trade;
+pub mod wells;
 
 pub use books::{Books, Hero};

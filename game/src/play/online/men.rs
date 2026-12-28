@@ -29,6 +29,15 @@ pub fn card(s: &Save) -> wire::Card {
     wire::Card { name: s.name.clone(), class: c.into(), level: s.level() as u16, weapon: s.gear(c, 'w') as u8, armour: s.gear(c, 'a') as u8, might: s.power(c), look: look_text(&s.dressed()) }
 }
 
+/// The same movement at the other end of some stairs.
+fn carried(a: wire::Move, c: &Carry) -> wire::Move {
+    if c.turn == 0 && c.from == c.to {
+        return a;
+    }
+    let v = c.dir(v3(a.vel[0], 0., a.vel[1]));
+    wire::Move { pos: a3(c.point(vec(a.pos))), vel: [v.x, v.z], yaw: a.yaw + c.yaw(), aim_yaw: a.aim_yaw + c.yaw(), aim_at: a3(c.point(vec(a.aim_at))), ..a }
+}
+
 impl Play {
     // ---------- what is told ----------
     /// A skill somebody is about to use, as it has to be repeated elsewhere.
@@ -122,10 +131,11 @@ impl Play {
         }
     }
     pub(super) fn walks_to(&mut self, id: u32, a: wire::Move) {
-        let place = self.whereabouts();
+        let seen = self.seen_as(a.place, a.pos);
         let Some(p) = self.net.as_mut().and_then(|n| n.peers.get_mut(&id)) else { return };
         p.at = Some(a.clone());
-        if a.place == place {
+        if let Some(c) = seen {
+            let a = carried(a, &c);
             let m = p.man.unwrap_or_else(|| self.embodied(id, &a));
             self.moved(m, a);
         }
@@ -164,8 +174,7 @@ impl Play {
     }
     /// Figures are only here for those in the same place, and as long as something is heard of them.
     pub(super) fn scatter(&mut self) {
-        let place = self.whereabouts();
-        let away: Vec<u32> = self.net.as_ref().unwrap().peers.iter().filter(|p| p.1.man.is_some_and(|m| m != 0) && p.1.at.as_ref().is_none_or(|a| a.place != place)).map(|p| *p.0).collect();
+        let away: Vec<u32> = self.net.as_ref().unwrap().peers.iter().filter(|p| p.1.man.is_some_and(|m| m != 0) && p.1.at.as_ref().is_none_or(|a| self.seen_as(a.place, a.pos).is_none())).map(|p| *p.0).collect();
         away.into_iter().for_each(|id| self.vanish(id));
         self.figs_gone(|f| f.net.as_ref().is_none_or(|n| n.4 > 2.5));
     }
@@ -283,12 +292,15 @@ impl Play {
         if !self.men.iter().any(|f| f.id == m && f.alive) {
             return;
         }
+        let at = self.net.as_ref().and_then(|n| n.peers.get(&id)?.at.as_ref()).map(|a| a.place);
+        let Some(way) = self.seen_as(at.unwrap_or(self.whereabouts()), c.pos) else { return };
+        let (here, wish) = (way.point(vec(c.pos)), way.dir(v3(c.wish[0], 0., c.wish[1])));
         let on = self.inward(c.on);
         let calm = (self.shake, self.dim, self.fx.speed);
         let f = self.mm(m);
-        (f.yaw, f.aim_yaw, f.aim_at) = (c.yaw, c.aim_yaw, vec(c.aim_at));
+        (f.yaw, f.aim_yaw, f.aim_at) = (c.yaw + way.yaw(), c.aim_yaw + way.yaw(), way.point(vec(c.aim_at)));
         f.target = on;
-        f.wish = Some(v3(c.wish[0], 0., c.wish[1])).filter(|w| w.flat() > 0.01);
+        f.wish = Some(wish).filter(|w| w.flat() > 0.01);
         f.stun = 0.0;
         f.calm = 0.0;
         if c.drawn >= 0.0 {
@@ -300,8 +312,8 @@ impl Play {
             f.brew = c.brew as usize;
             f.using = k;
             f.casts += 1;
-            if (f.pos - vec(c.pos)).len() < 8.0 {
-                f.pos = vec(c.pos);
+            if (f.pos - here).len() < 8.0 {
+                f.pos = here;
             }
             self.use_skill(m, k);
         }
@@ -322,16 +334,15 @@ impl Play {
 
     // ---------- those who go about like players ----------
     pub(super) fn fig(&mut self, id: u32, g: wire::Fig) {
-        let place = self.whereabouts();
+        let seen = self.seen_as(g.at.place, g.at.pos);
         let Some(n) = &self.net else { return };
         if g.key == 0 || n.mine(g.group) {
             return;
         }
         let rival = (RIVAL..RIVAL + RIVALS.len() as u32).contains(&g.key).then(|| (g.key - RIVAL) as usize);
         let old = self.men.iter().find(|m| m.key == g.key).map(|m| m.id);
-        if g.at.place != place {
-            return self.figs_gone(|f| f.key == g.key);
-        }
+        let Some(c) = seen else { return self.figs_gone(|f| f.key == g.key) };
+        let g = wire::Fig { at: carried(g.at, &c), ..g };
         let m = old.unwrap_or_else(|| {
             let m = self.fresh();
             // everybody who goes about like this has a name that is known everywhere

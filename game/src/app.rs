@@ -609,7 +609,7 @@ impl App {
         self.ear_t -= dt;
         if self.ear_t < 0.0 {
             self.ear_t = 0.7;
-            let deep = me.x > DEPTH;
+            let deep = p.below(me);
             let inside = indoors(me.x, me.z).is_some();
             let city = in_city(me.x, me.z, 0.0);
             let mut water = 99.0f32;
@@ -617,7 +617,7 @@ impl App {
                 for i in 0..12 {
                     for r in [4.0, 10.0, 18.0] {
                         let q = me + Vec3::heading(i as f32 / 12.0 * TAU) * r;
-                        if r < water && p.w.solids.height(q.x, q.z) < WATER {
+                        if r < water && p.w.solids.flooded(q.x, q.z, 0.0) {
                             water = r;
                         }
                     }
@@ -934,6 +934,28 @@ pub fn demo(script: &str) {
                 a.play.as_mut().unwrap().rent(n(1) as usize);
             }
             "deep" => a.play.as_mut().unwrap().enter(n(1) as usize, n(2) as usize),
+            "gate" => {
+                // before the way down into a dungeon, so many metres from it, and perhaps to one side
+                let p = a.play.as_mut().unwrap();
+                let (door, out, _) = p.gate(n(1) as usize);
+                let d = (door - out).norm();
+                let at = door - d * n(2) + d.cross(Vec3::Y) * w.get(3).map_or(0.0, |v| v.parse().unwrap());
+                println!("door {door:?} out {out:?}");
+                p.place(0, at.x, at.z);
+                let yaw = (door + d - at).yaw();
+                (p.men[0].yaw, p.view.yaw, p.view.pitch) = (yaw, yaw, -0.12);
+                p.arrive();
+            }
+            // on some stairs: which, at which end (0 or 1), where on them, and which way one looks, in degrees and up or down
+            "stairs" => {
+                let p = a.play.as_mut().unwrap();
+                p.stand_on(n(1) as usize, n(2) > 0.5, [n(3), n(4)], n(5).to_radians());
+                p.view.pitch = n(6);
+            }
+            "over" => {
+                a.play.as_mut().unwrap().over();
+                continue;
+            }
             "god" => a.play.as_mut().unwrap().god = true,
             "learn" => {
                 let p = a.play.as_mut().unwrap();

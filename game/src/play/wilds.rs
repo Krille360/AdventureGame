@@ -214,8 +214,11 @@ impl Play {
         }
         let p = self.men[0].front(1.5, 0.0);
         let g = self.ground(p);
-        if g.y < WATER + 0.1 {
+        if g.y < WATER + 0.1 && !self.below(self.men[0].pos) {
             return self.tell("Fire and water. Pick one.");
+        }
+        if self.on_stairs(p) || self.on_stairs(self.men[0].pos) {
+            return self.tell("Not on the stairs.");
         }
         if in_city(g.x, g.z, 0.0) || indoors(g.x, g.z).is_some() && g.x < DEPTH {
             return self.tell("The guards take a dim view of campfires in the street.");
@@ -243,7 +246,7 @@ impl Play {
             return self.tell("You need a tent in your bag and no other tent pitched.");
         }
         let g = self.ground(self.men[0].front(2.6, 0.0));
-        if haven(g.x, g.z) < -2.0 || g.x > DEPTH || self.w.solids.blocked(g.x, g.z, 1.6) || g.y < WATER + 0.3 {
+        if haven(g.x, g.z) < -2.0 || self.below(g) || self.w.solids.blocked(g.x, g.z, 1.6) || g.y < WATER + 0.3 {
             return self.tell("There is no room for a tent here.");
         }
         self.job(Work::Tent(g), "do.tent", &GATHER, g, vec![(0.6, 0)], 0.6);
@@ -339,7 +342,7 @@ impl Play {
         if let Some(w) = self.w.built.row("wells").iter().find(|w| (w.pos - p.pos).flat() < w.r.max(1.0) + 1.9) {
             return Some((w.pos, true));
         }
-        (0..4).map(|i| p.front(0.8 + i as f32 * 0.6, 0.0)).find(|q| q.x < DEPTH && self.height(q.x, q.z) < WATER - 0.15).map(|q| (v3(q.x, WATER, q.z), false))
+        (0..4).map(|i| p.front(0.8 + i as f32 * 0.6, 0.0)).find(|q| q.x < DEPTH && self.w.solids.flooded(q.x, q.z, 0.15)).map(|q| (v3(q.x, WATER, q.z), false))
     }
     pub fn skin_max(&self) -> f64 {
         3.0 * self.s.get("skins").max(0.0)
@@ -590,7 +593,7 @@ impl Play {
         let p = self.men[0].pos;
         let y = (w - p).yaw();
         let mut d = 3.0;
-        while d < 9.0 && self.height(p.x + y.sin() * d, p.z + y.cos() * d) < WATER - 0.3 {
+        while d < 9.0 && self.w.solids.flooded(p.x + y.sin() * d, p.z + y.cos() * d, 0.3) {
             d += 0.5;
         }
         let at = v3(p.x + y.sin() * d, WATER, p.z + y.cos() * d);
@@ -784,7 +787,7 @@ impl Play {
     /// Whatever hunts by night comes for whoever is out there without a fire.
     pub(super) fn night_hunt(&mut self, dt: f32) {
         let p = self.men[0].pos;
-        let dark = self.night > 0.6 && p.x < DEPTH;
+        let dark = self.night > 0.6 && !self.below(p);
         let fires: Vec<(Vec3, f32)> = self.fires().filter(|f| (f.0 - p).flat() < 60.0).collect();
         let mut packs = 0;
         for f in &mut self.foes {

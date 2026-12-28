@@ -563,7 +563,7 @@ impl Play {
             return self.tell("You have no horse. Fenna sells them at Hoof & Halter, by the east gate.");
         };
         let p = &self.men[0];
-        if hall_at(p.pos.x, p.pos.z).is_some() || indoors(p.pos.x, p.pos.z).is_some() || p.pos.x > DEPTH {
+        if hall_at(p.pos.x, p.pos.z).is_some() || indoors(p.pos.x, p.pos.z).is_some() || self.below(p.pos) {
             return self.tell(format!("{} does not do indoors.", h.name));
         }
         if p.calm < 2.0 || p.busy() || !p.alive {

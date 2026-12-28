@@ -85,7 +85,7 @@ impl Play {
             return;
         }
         match (at.place as usize).checked_sub(1).and_then(lore::prey::floor) {
-            Some((d, f)) => self.enter(d, f),
+            Some((d, f)) => self.lay(d, f, true),
             None => self.raze(),
         }
         let p = vec(at.pos);

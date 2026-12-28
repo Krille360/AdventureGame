@@ -35,6 +35,7 @@ pub mod scene;
 pub mod sheet;
 pub mod shop;
 pub mod stage;
+pub mod stairs;
 pub mod steps;
 pub mod study;
 pub mod skills;
@@ -330,8 +331,9 @@ pub struct Play {
     pub inn_open: bool,
     pub shop_fires: Vec<(Vec3, f32)>,
     pub deep: Option<depths::Deep>,
-    next_floor: Option<(usize, depths::Raw)>,
-    stair_delay: f32,
+    /// The floor that will be needed next, and from which floor one came up the stairs one is on.
+    coming: Option<(usize, stairs::Coming)>,
+    came_up: Option<u16>,
     pub rooms: Vec<shop::Room>,
 
     // ---------- what is shown ----------
@@ -394,7 +396,7 @@ impl Play {
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, knocked: None, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, way: None,
-            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, next_floor: None, stair_delay: 0.0, rooms: Vec::new(),
+            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, coming: None, came_up: None, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, host_t: 0.0, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
@@ -901,8 +903,10 @@ impl Play {
             self.snd("door", Some(q), 1.0);
         }
         // the land and the place one walks into
-        let land = if p.x > DEPTH { self.land } else { realm_id(realm_at(p.x as f64, p.z as f64)) };
+        let land = if self.below(p) { self.land } else { realm_id(realm_at(p.x as f64, p.z as f64)) };
         let z = match &self.deep {
+            // on the way there or back one is told nothing yet
+            _ if self.on_stairs(p) => self.zone_name,
             Some(d) => d.def().name,
             None => zone(p.x, p.z),
         };
@@ -1092,7 +1096,7 @@ impl Play {
     /// Leaves, fireflies, smoke from the chimneys: small life in the air.
     fn moods(&mut self, dt: f32) {
         let p = self.men[0].pos;
-        let deep = p.x > DEPTH;
+        let deep = self.below(p);
         self.smoke_t -= dt;
         if self.smoke_t < 0.0 && !deep {
             self.smoke_t = 0.32;
@@ -1143,7 +1147,9 @@ impl Play {
 
     // ---------- the camera ----------
     pub fn look(&mut self, dt: f32) {
-        let deep = self.deep.as_ref().map(|d| d.roof(self.men[0].pos));
+        // on the stairs the ceiling slopes, and whatever looks for walls minds it as well. The way there is narrow
+        let shaft = self.w.solids.shaft(self.men[0].pos).map(|(s, q)| s.along([q.x, q.y, q.z]));
+        let deep = self.deep.as_ref().filter(|_| shaft.is_none()).map(|d| d.roof(self.men[0].pos));
         let p = &self.men[0];
         let v = &mut self.view;
         let up = if p.mount.is_some() { 1.1 } else { 0.0 } + if p.buff("giant") { 0.9 } else { 0.0 };
@@ -1176,6 +1182,9 @@ impl Play {
             }
             if hall.is_some() {
                 want = want.min(5.2);
+            }
+            if let Some(d) = shaft {
+                want = lerp(want, want.min(3.4), ease(0.0, 4.5, d));
             }
             // looking up, the camera stays down by the ground and turns towards the sky instead
             let pitch = v.pitch.min(0.42);

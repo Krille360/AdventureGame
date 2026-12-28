@@ -4,6 +4,7 @@ use super::depths::*;
 use super::folk::Role;
 use super::*;
 use crate::world::sky;
+use lore::wells;
 
 fn still(mesh: &gl::Mesh, model: Mat4, centre: Vec3, radius: f32) -> Fixed<'_> {
     Fixed { mesh, model, centre, radius, shadow: true, two_sided: true, flash: [0.0; 4] }
@@ -226,7 +227,64 @@ impl Play {
         }
         e
     }
+    /// Where the hero stands. On the stairs down to a dungeon it goes from the one light to the other.
     pub fn env(&self) -> Env {
+        let mut e = self.env_out();
+        let Some((q, door)) = self.w.solids.shafts().iter().filter(|s| s.place == self.whereabouts()).find_map(|s| {
+            let q = self.men[0].pos;
+            let l = s.frame.local([q.x, q.y, q.z]);
+            // right in front of the door the first torch already shines on whoever comes
+            let near = s.on([q.x, q.y, q.z]).is_some() || s.along(l) > -5.0 && s.along(l) < 0.0 && (l[1] - s.frame.local(s.door().0)[1]).abs() < 3.0;
+            near.then_some((l, s))
+        }) else { return e };
+        let deep = door.along(q);
+        let aside = (q[0] - if door.lower { wells::OUT[0] } else { 0.0 }).abs();
+        let inner = self.env_in(door);
+        let reach = ease(-5.0, -0.5, deep) * (1.0 - if deep < 0.0 { ease(wells::HALF, 3.0, aside) } else { 0.0 });
+        let outer = 1.0 - ease(0.5, 5.0, deep);
+        let mut l: Vec<[f32; 4]> = e.lamps.iter().map(|l| [l[0], l[1], l[2], l[3] * outer]).collect();
+        l.extend(inner.lamps.iter().map(|l| [l[0], l[1], l[2], l[3] * reach]));
+        l.retain(|l| l[3].abs() > 0.1);
+        let p = self.men[0].pos;
+        l.sort_by(|a, b| ((v3(a[0], a[1], a[2]) - p).len() - a[3].abs()).total_cmp(&((v3(b[0], b[1], b[2]) - p).len() - b[3].abs())));
+        l.truncate(8);
+        e = e.towards(&inner, ease(0.1, 3.4, deep));
+        e.lamps = l;
+        if deep > 0.3 {
+            e.show[3] = 0.0;
+        }
+        e
+    }
+    /// The light on the stairs: torches, and at the top a little of the day.
+    fn env_in(&self, s: &crate::world::map::Shaft) -> Env {
+        let mut e = self.env_out();
+        let d = &DUNGEONS[self.shaft_of(s)];
+        let (f, glow) = (hex(d.fog).vec(), hex(d.light).vec());
+        (e.top, e.low, e.night, e.fog) = (f * 0.8, f, 1.0, 0.021);
+        (e.sun_col, e.sun, e.moon) = (Vec3::ZERO, Vec3::Y, false);
+        e.shade = f * 1.5 + v3(0.25, 0.25, 0.30) + glow * 0.05;
+        (e.wet, e.rain, e.cloud, e.flash) = (0.0, 0.0, 0.0, 0.0);
+        let at = |q: Vec3| s.frame.world([q.x, q.y, q.z]);
+        let day = if s.place == 0 { (1.0 - self.night) * (1.0 - 0.45 * self.sky.cloud) } else { 0.0 };
+        e.lamps = crate::world::built::stairwell::lamps().iter().enumerate().map(|(i, q)| {
+            let w = at(*q);
+            [w[0], w[1], w[2], 6.2 + (self.time * 9.0 + i as f32 * 2.1).sin() * 0.35]
+        }).collect();
+        if day > 0.05 {
+            let w = at(v3(0., 2.7, -0.7));
+            e.lamps.push([w[0], w[1], w[2], -5.0 * day]);
+        }
+        e
+    }
+    /// Which dungeon some stairs belong to.
+    pub(super) fn shaft_of(&self, s: &crate::world::map::Shaft) -> usize {
+        match (s.place as usize).checked_sub(1).and_then(lore::prey::floor) {
+            Some((d, _)) => d,
+            None => wells::GATES.iter().position(|g| *g == s.frame).unwrap_or(0),
+        }
+    }
+    /// The light where there are no stairs.
+    fn env_out(&self) -> Env {
         let p = self.men[0].pos;
         let deep = self.deep.as_ref();
         let hour = sun_hour(self.s.f("clock"));
@@ -330,7 +388,8 @@ impl Play {
         let me = &self.men[0];
         let deep = me.pos.x > DEPTH;
         let focus = focus.unwrap_or(if self.showing.is_some() { camera.to } else { me.pos });
-        let light = ink::render::Frustum::light(sun,focus,self.graphics);
+        let doorway = self.doorway(eye);
+        let light = ink::render::Frustum::light(doorway.as_ref().map_or(sun, |d| d.0.outer.sun),focus,self.graphics);
         let mut s = Scene { frustum: Some(view), light: Some(light), graphics: self.graphics, focus, ..Default::default() };
         self.w.draw(&mut s, eye, self.time, self.night, deep);
         if let Some(d) = &self.deep {
@@ -338,7 +397,10 @@ impl Play {
         } else if !deep {
             self.things(&mut s, eye);
         }
-        self.stair_view(&mut s, eye);
+        if let Some((door, stairs)) = doorway {
+            s.doorway = Some(door);
+            s.beyond.push(stairs);
+        }
         self.draw_rooms(&mut s, eye);
         let bed = self.ground(v3(27.27,0.,25.31));
         if (eye - bed).flat() < 65.0 {
@@ -352,6 +414,7 @@ impl Play {
         if let Some(b) = &self.notes {
             b.draw(&mut s, eye);
         }
+        s.world = s.fixed.len();
         // whoever stands in the way of the camera is not drawn
         let veiled = |p: Vec3| (p - eye).flat() < 1.1 && (p.y + 1.4 - eye.y).abs() < 1.8;
         for f in &self.men {
@@ -433,16 +496,26 @@ impl Play {
         self.falling(&mut s, eye);
         // Keep off-camera architecture only as potential shadow casters.
         let casters = &mut s.casters;
+        let (mut i, mut world) = (0, 0);
         s.fixed.retain(|f| {
-            if view.sees(f.centre, f.radius) { return true; }
+            i += 1;
+            if view.sees(f.centre, f.radius) {
+                world += (i <= s.world) as usize;
+                return true;
+            }
             if self.graphics.shadows > 0 && f.shadow && light.sees(f.centre,f.radius) { casters.push(Fixed { ..*f }); }
             false
         });
         // Draw opaque surfaces front to back so depth can reject hidden fragments.
-        s.fixed.sort_unstable_by_key(|f| {
-            let d = f.centre - eye;
-            d.dot(d) as u32
-        });
+        // Those who go through doors stay apart from what stands on either side of one.
+        s.world = if s.doorway.is_some() { world } else { s.fixed.len() };
+        let (world, living) = s.fixed.split_at_mut(s.world);
+        for l in [world, living] {
+            l.sort_unstable_by_key(|f| {
+                let d = f.centre - eye;
+                d.dot(d) as u32
+            });
+        }
         s
     }
     /// Somebody who fights, with what they carry.
@@ -541,38 +614,31 @@ impl Play {
             s.fixed.push(still(self.w.flora.tree(f.kind), m, f.at.pos, 9.0));
         }
     }
-    fn stair_view<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
-        let Some((index, raw)) = &self.next_floor else { return };
-        let (door, toward) = if let Some(d) = &self.deep {
-            (d.down, d.down - d.seal)
-        } else {
-            let Some(i) = (0..DUNGEONS.len()).find(|&i| number(i,0) == *index) else { return };
-            let (door, out, _) = self.gate(i);
-            (door, door - out)
-        };
-        let inward = Vec3::heading(toward.yaw());
-        let mut at = door - inward * if self.deep.is_some() { 1.65 } else { 2.35 };
-        at.y = self.w.solids.height(at.x,at.z);
-        if (at-eye).dot(inward) < 0.1 { return; }
-        let entry = v3(raw.at[0].x, FLOOR, raw.at[0].z);
-        let forward = raw.at[1] - entry;
-        let len = forward.flat().clamp(2.0,5.0);
-        let turn = Quat::axis(Vec3::Y, inward.yaw() - forward.yaw());
-        let foot = at - Vec3::Y * 1.68;
-        let map = Mat4::trs(foot, turn, Vec3::ONE) * Mat4::at(entry * -1.0);
-        s.doorway = Some((at,inward));
-        let stairs = Mat4::trs(foot, Quat::axis(Vec3::Y, inward.yaw()+PI), v3(1.,1.,len));
-        s.beyond.push(still(&self.a.stairs,stairs,foot,7.0));
-        for part in &raw.still {
-            let centre = map.point(part.centre);
-            if (centre-eye).len() < 42.0 + part.radius && s.sees(centre,part.radius) {
-                s.beyond.push(still(part.mesh.get(),map,centre,part.radius));
-            }
+    /// The nearest way down to a dungeon, or up out of it, as it is seen from somewhere: what one sees through its door, and
+    /// from in there the world through it.
+    fn doorway(&self, eye: Vec3) -> Option<(ink::render::Doorway, Fixed<'_>)> {
+        let here = self.whereabouts();
+        let e = [eye.x, eye.y, eye.z];
+        let (s, away, inside) = self.w.solids.shafts().iter().filter(|s| s.place == here).map(|s| {
+            let q = s.frame.local(e);
+            // a little further than one can walk: the eye may hang in a corner or under the ceiling
+            let h = q[1] - wells::floor(q[0], q[2]);
+            let inside = s.has(q[0], q[2]) && (-1.0..wells::HIGH + 1.0).contains(&h);
+            let at = s.door().0;
+            (s, if inside { -1.0 } else { (v3(at[0], at[1], at[2]) - eye).len() }, inside)
+        }).min_by(|a, b| a.1.total_cmp(&b.1))?;
+        if away > self.graphics.horizon().min(420.0) {
+            return None;
         }
+        let (at, turn) = s.door();
+        let (at, dir) = (v3(at[0], at[1], at[2]), Vec3::heading(turn as f32 * PI * 0.5));
+        let turn = Quat::axis(Vec3::Y, s.frame.turn as f32 * PI * 0.5);
+        let mid = s.frame.world(wells::MID);
+        let f = s.frame.at;
+        let mesh = still(self.w.built.stairs[self.shaft_of(s)].get(), Mat4::trs(v3(f[0], f[1], f[2]), turn, Vec3::ONE), v3(mid[0], mid[1], mid[2]), 12.0);
+        Some((ink::render::Doorway { at, dir, inside, spun: s.frame.turn as f32 * PI * 0.5, outer: self.env_out(), within: self.env_in(s) }, Fixed { two_sided: false, shadow: false, ..mesh }))
     }
     fn dungeon<'a>(&'a self, s: &mut Scene<'a>, d: &'a Deep, eye: Vec3) {
-        let (top, dir, len) = d.stairs();
-        s.fixed.push(still(&self.a.stairs, Mat4::trs(top, Quat::axis(Vec3::Y, dir.yaw()), v3(1.,1.,len)), top, 7.0));
         if let Some(at) = d.relic().filter(|_| !self.s.on("spell.skywalk")) {
             let at = at + Vec3::Y * (1.25 + 0.12 * (self.time * 2.0).sin());
             self.a.put(s, Prop::Star, Mat4::trs(at, Quat::axis(Vec3::Y,self.time),Vec3::ONE * 0.65), at, 2.0, hex(0x84eaff), 1.0);
@@ -590,8 +656,8 @@ impl Play {
                 s.fixed.push(Fixed { flash: dull, ..still(self.a.mesh("coffer", 0), Mat4::trs(*p, Quat::axis(Vec3::Y, *yaw), Vec3::ONE), *p, 1.5) });
             }
         }
-        // the seal in front of the stairs down
-        if !d.clear && (d.f + 1 < d.def().floors.len()) {
+        // the seal in front of the stairs behind the guardian
+        if d.barred {
             let k = 0.35 + 0.08 * (self.time * 2.0).sin();
             self.a.put(s, Prop::Dome, Mat4::trs(d.seal, Quat::ID, v3(1.6, 2.4, 0.25)), d.seal, 3.0, hex(d.def().light), k);
         }

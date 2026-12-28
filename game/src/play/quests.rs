@@ -236,6 +236,8 @@ impl Play {
     pub fn goal(&self) -> Option<Vec3> {
         let t = self.target()?;
         match &self.deep {
+            // on the way up it points to where they end
+            Some(_) if t.x < DEPTH && self.on_stairs(self.men[0].pos) => self.w.solids.shaft(self.men[0].pos).map(|(s, _)| v3(s.frame.at[0], s.frame.at[1], s.frame.at[2])),
             Some(d) if t.x < DEPTH => Some(d.up),
             _ => Some(t),
         }

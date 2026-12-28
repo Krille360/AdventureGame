@@ -496,6 +496,9 @@ impl Puppet {
         let anim = model.rig.as_ref().map(|_| Box::new(Anim::new(false, Stance::None, seed)));
         Puppet { mesh: Default::default(), colour, scale, m: vec![Mat4::ID; n.max(LOOSE)], turn: vec![Vec3::ZERO; n], size: vec![Vec3::ONE; n], lift: 0.0, phase: seed * 6.0, flap: 0.0, heat: 0.0, st: [0.0; 6], squash: [1.0, 0.0], anim, model }
     }
+    pub fn carried(&mut self, c: &Carry) {
+        self.m.iter_mut().for_each(|m| *m = c.mat(m));
+    }
     pub fn height(&self) -> f32 {
         if self.model.rig.is_some() { self.model.height.min(3.2) * self.scale } else { self.model.height * self.scale }
     }

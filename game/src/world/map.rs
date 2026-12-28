@@ -2,6 +2,7 @@
 
 use super::data::*;
 pub use lore::places::*;
+use lore::wells::{self, Frame, GATES};
 use ink::{noise, v3, Vec3};
 use std::sync::OnceLock;
 
@@ -301,6 +302,22 @@ fn grade() -> &'static Grade {
 }
 /// The ground itself, without floors and stairs.
 pub fn soil64(x: f64, z: f64) -> f64 {
+    forecourt(x, z, roads(x, z))
+}
+/// In front of the way down to a dungeon it is level, so that one walks straight in through the door.
+fn forecourt(x: f64, z: f64, h: f64) -> f64 {
+    let Some(g) = GATES.iter().find(|g| (x - g.at[0] as f64).abs() < 14.0 && (z - g.at[2] as f64).abs() < 14.0) else { return h };
+    let [u, _, w] = g.local([x as f32, 0.0, z as f32]).map(|v| v as f64);
+    let aside = (u.abs() - 3.6).max(0.0);
+    // behind the door the hill begins at once
+    let k = 1.0 - smooth(if w > 0.0 { aside.hypot((w - 0.8).max(0.0)) / 2.2 } else { aside.hypot((-w - 6.2).max(0.0)) / 5.0 });
+    h + (g.at[1] as f64 - h) * k
+}
+/// Whether that is one of the things a gate is made of.
+pub fn gate_near(x: f32, z: f32) -> Option<&'static Frame> {
+    GATES.iter().find(|g| (x - g.at[0]).hypot(z - g.at[2]) < 7.5)
+}
+fn roads(x: f64, z: f64) -> f64 {
     let h = bare(x, z);
     if city(x, z) >= 1.0 {
         return h;
@@ -498,6 +515,11 @@ pub struct Deck {
     pub h0: f32,
     pub h1: f32,
 }
+/// One end of the stairs to a dungeon, or between two of its floors: `lore::wells` says what they look like.
+pub type Shaft = wells::End;
+/// The walls around such stairs begin far below them and end above the door. No other wall is this high.
+const PIT_WALL: f32 = 38.5;
+const PIT_FOOT: f32 = 31.0;
 /// Nothing higher than this can be jumped over or stood on.
 const HURDLE: f32 = 1.75;
 /// What stands in the way, sorted into squares so that few have to be asked.
@@ -507,6 +529,8 @@ pub struct Solids {
     blocks: std::collections::HashMap<(i32, i32), Vec<Block>>,
     decks: std::collections::HashMap<(i32, i32), Vec<Deck>>,
     slabs: std::collections::HashMap<(i32, i32), Vec<Slab>>,
+    /// Stairs that lead down into the ground, or up out of a floor below it.
+    shafts: Vec<Shaft>,
     /// What stood here before anything grew or was pitched.
     first: std::collections::HashMap<(i32, i32), Vec<Block>>,
 }
@@ -518,7 +542,7 @@ impl Solids {
     }
     /// What was built, by itself, for whoever draws the map in the background.
     pub fn plan(&self) -> Solids {
-        Solids { kerbs: self.kerbs.clone(), blocks: self.first.clone(), slabs: self.slabs.clone(), first: self.first.clone(), decks: Default::default() }
+        Solids { kerbs: self.kerbs.clone(), blocks: self.first.clone(), slabs: self.slabs.clone(), first: self.first.clone(), decks: Default::default(), shafts: Vec::new() }
     }
     /// The squares of it that lie within a frame.
     pub(super) fn within(&self, x0: f32, z0: f32, x1: f32, z1: f32) -> Solids {
@@ -546,6 +570,54 @@ impl Solids {
                 self.blocks.entry((i, j)).or_default().push(b);
             }
         }
+    }
+    /// Puts a stairwell into the ground, with walls around it. Whatever stood there gives way.
+    pub fn sink(&mut self, e: Shaft) {
+        let turned = |[x, z, a, b]: [f32; 4]| {
+            let p = e.frame.world([x, 0.0, z]);
+            let (a, b) = if e.frame.turn & 1 == 1 { (b, a) } else { (a, b) };
+            [p[0], p[2], a, b]
+        };
+        e.ways().into_iter().for_each(|r| self.carve(turned(r)));
+        for [x, z, a, b] in e.walls().into_iter().map(turned) {
+            self.block(Block { x, z, a, b, h: PIT_WALL, round: false });
+        }
+        self.shafts.push(e);
+    }
+    /// Takes a square piece out of what stands there. What is round and in the way goes as a whole.
+    fn carve(&mut self, [x, z, a, b]: [f32; 4]) {
+        let hit: Vec<Block> = self.all().filter(|q| (q.x - x).abs() < q.a + a - 0.01 && (q.z - z).abs() < q.b.max(if q.round { q.a } else { 0.0 }) + b - 0.01).collect();
+        for q in hit {
+            self.blocks.values_mut().for_each(|v| v.retain(|o| (o.x, o.z, o.a, o.b) != (q.x, q.z, q.a, q.b)));
+            if q.round {
+                continue;
+            }
+            let (x0, x1, z0, z1) = (q.x - q.a, q.x + q.a, q.z - q.b, q.z + q.b);
+            let (u0, u1, v0, v1) = (x - a, x + a, z - b, z + b);
+            let mid = (x0.max(u0), x1.min(u1));
+            for (l, r, n, s) in [(x0, u0, z0, z1), (u1, x1, z0, z1), (mid.0, mid.1, z0, v0), (mid.0, mid.1, v1, z1)] {
+                if r - l > 0.05 && s - n > 0.05 {
+                    self.block(Block { x: (l + r) * 0.5, z: (n + s) * 0.5, a: (r - l) * 0.5, b: (s - n) * 0.5, ..q });
+                }
+            }
+        }
+    }
+    /// The stairs somebody is on, and where on them.
+    pub fn shaft(&self, p: Vec3) -> Option<(&Shaft, Vec3)> {
+        self.shafts.iter().find_map(|e| e.on([p.x, p.y, p.z]).map(|q| (e, v3(q[0], q[1], q[2]))))
+    }
+    pub fn shafts(&self) -> &[Shaft] {
+        &self.shafts
+    }
+    /// How high the steps are there, if there are any.
+    fn steps(&self, x: f32, z: f32) -> Option<f32> {
+        self.shafts.iter().find_map(|e| {
+            if (x - e.frame.at[0]).abs() > 13.0 || (z - e.frame.at[2]).abs() > 13.0 {
+                return None;
+            }
+            let q = e.frame.local([x, 0.0, z]);
+            e.has(q[0], q[2]).then(|| e.frame.at[1] + wells::floor(q[0], q[2]))
+        })
     }
     pub fn deck(&mut self, d: Deck) {
         let cell = |v: f32| (v / 12.).floor() as i32;
@@ -582,12 +654,17 @@ impl Solids {
             decks.retain(|d| d.x0 < x0 - 4.0);
             !decks.is_empty()
         });
+        self.shafts.retain(|e| e.place == 0);
     }
     pub fn unblock(&mut self, x: f32, z: f32) {
         self.blocks.values_mut().for_each(|v| v.retain(|b| (b.x - x).abs() > 0.01 || (b.z - z).abs() > 0.01));
     }
     /// The floor something stands on.
     fn foot(&self, b: &Block) -> f32 {
+        if b.h == PIT_WALL {
+            let near = |e: &&Shaft| (e.frame.at[0] - b.x).abs() < 14.0 && (e.frame.at[2] - b.z).abs() < 14.0;
+            return self.shafts.iter().find(near).map_or(0.0, |e| e.frame.at[1]) - PIT_FOOT;
+        }
         if b.x > DEPTH { self.height(b.x, b.z) } else { soil(b.x, b.z) }
     }
     pub fn all(&self) -> impl Iterator<Item = Block> + '_ {
@@ -681,12 +758,17 @@ impl Solids {
             p.y + r >= floor && p.y - r <= floor + b.h
         })
     }
+    /// Whether there is water there, so much deeper than nothing. The stairs down to a dungeon are dry, however deep they go.
+    pub fn flooded(&self, x: f32, z: f32, deep: f32) -> bool {
+        self.steps(x, z).is_none() && self.height(x, z) < WATER - deep
+    }
     pub fn kerb_top(&self, x: f32, z: f32) -> Option<f32> {
         let cell = ((x / 12.).floor() as i32, (z / 12.).floor() as i32);
         self.kerbs.get(&cell)?.iter().filter(|k| k.supports(x, z))
             .map(|k| k.top).max_by(f32::total_cmp)
     }
     pub fn height(&self, x: f32, z: f32) -> f32 {
+        if let Some(y) = self.steps(x, z) { return y; }
         let mut h = soil(x, z);
         if let Some(top) = self.kerb_top(x, z) { h = h.max(top); }
         let cell = ((x / 12.).floor() as i32, (z / 12.).floor() as i32);
@@ -763,6 +845,7 @@ impl Solids {
             let t = i as f32 / n;
             let p = from.lerp(to, t);
             let touches = |point: Vec3| point.y < self.height(point.x, point.z) + 0.15
+                || self.steps(point.x, point.z).is_some_and(|y| point.y > y + wells::HIGH - 0.15)
                 || self.near(point.x, point.z).iter().any(|b| b.h > 2.2 && b.contact(point.x, point.z, r).is_some() && point.y < self.foot(b) + b.h);
             if touches(p) {
                 let (mut lo, mut hi) = ((i - 1) as f32 / n, t);

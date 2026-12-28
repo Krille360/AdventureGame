@@ -441,6 +441,12 @@ impl Drape {
         }
         o
     }
+    /// Whoever wears it is somewhere else all of a sudden, and nothing may show: every thread comes along.
+    pub fn carried(&mut self, c: &Carry) {
+        // what was woven just now is laid along with its bone, which has been moved already
+        self.wait();
+        self.p.iter_mut().chain(&mut self.old).for_each(|p| *p = c.point(*p));
+    }
     pub fn step(&mut self, dt: f32, bones: &[Mat4; LOOSE], solid: &[Limb], wind: Vec3, floor: f32, under: Option<&Shell>, pack: Option<Pack>) {
         self.simulate(dt,bones,solid,wind,floor,under,pack);
         self.weave();
@@ -809,6 +815,10 @@ impl Strands {
     pub fn new(points: &[Vec<Vec3>], head: &Mat4) -> Strands {
         let rest: Vec<Vec<Vec3>> = points.iter().map(|c| c.iter().map(|p| head.point(*p)).collect()).collect();
         Strands { p: rest.clone(), old: rest.clone(), rest, fresh: true }
+    }
+    /// The same as for clothes.
+    pub fn carried(&mut self, c: &Carry) {
+        self.p.iter_mut().chain(&mut self.old).flatten().for_each(|p| *p = c.point(*p));
     }
     /// Moves the hair and gives the matrix for each of its bones.
     pub fn step(&mut self, dt: f32, head: &Mat4, on: &Back, wind: Vec3, out: &mut [Mat4]) {

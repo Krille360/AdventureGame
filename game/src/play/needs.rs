@@ -138,7 +138,7 @@ impl Play {
     }
     pub fn weather(&mut self, dt: f32) {
         let p = self.men[0].pos;
-        let deep = p.x > DEPTH;
+        let deep = self.below(p);
         let b = biome(p.x as f64, p.z as f64);
         self.sky.inside = deep || crate::world::built::indoors(p.x,p.z).is_some();
         self.sky.snow = !deep && (b == Biome::Snow || p.y > 34.0);
@@ -203,7 +203,7 @@ impl Play {
     }
     /// How wet and windy it is for one who stands without a roof.
     pub fn exposure(&self, p: Vec3) -> f32 {
-        if p.x > DEPTH || crate::world::built::indoors(p.x,p.z).is_some() {
+        if self.below(p) || crate::world::built::indoors(p.x,p.z).is_some() {
             return 0.0;
         }
         self.sky.rain * if self.sky.snow { 0.28 } else { 0.36 } + ((self.sky.wind - 3.0) / 9.0).clamp(0.0, 1.0) * 0.16
@@ -213,7 +213,7 @@ impl Play {
         if self.camp.tent.as_ref().is_some_and(|t| (t.0 - p).flat() < 1.7) || self.others_tents().any(|t| (t.0 - p).flat() < 1.7) {
             return 1.0;
         }
-        let deep = p.x > DEPTH;
+        let deep = self.below(p);
         if !deep && crate::world::built::indoors(p.x,p.z).is_some() {
             return 1.0;
         }
@@ -228,7 +228,7 @@ impl Play {
     }
     /// From mild to biting.
     pub fn chill(&self, p: Vec3) -> f32 {
-        let cave = p.x > DEPTH;
+        let cave = self.below(p);
         let b = if p.y > 34.0 { Biome::Snow } else { biome(p.x as f64, p.z as f64) };
         let mut c = self.night * 0.72 + if cave { 0.1 } else {
             match b {
@@ -242,7 +242,7 @@ impl Play {
         if p.y > 24.0 && !cave {
             c += 0.2;
         }
-        if p.y < WATER + 0.1 {
+        if p.y < WATER + 0.1 && !cave {
             c += 0.3;
         }
         let m = &self.men[0];

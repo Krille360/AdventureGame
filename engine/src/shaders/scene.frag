@@ -11,6 +11,9 @@ uniform mat4 uShadowMat;
 uniform vec4 uFlash;
 uniform vec3 uDoor, uInward;
 uniform float uThreshold;
+// For what stands in two places and has to look the same in both: how it is turned, as cosine and sine. Joints and grain
+// then follow the thing itself, and not where in the world it is.
+uniform vec2 uSpun;
 uniform vec4 uLamp[8];
 uniform float uFog, uWet, uGlass, uRain;
 uniform vec4 uMood;
@@ -99,7 +102,14 @@ void main(){
   float close=uSurfaces>3.5?1.-smoothstep(5.+6.*fine,12.+9.*fine,range):0.;
   float inset=1.,wax=0.,polish=60.;
   bool own=vAt.x>-127.;
-  vec2 wall=projectPlane(vPos,n);
+  bool spun=dot(uSpun,uSpun)>.5;
+  vec3 ln=spun?vec3(uSpun.x*n.x-uSpun.y*n.z,n.y,uSpun.y*n.x+uSpun.x*n.z):n;
+  vec2 wall=projectPlane(spun?vLocal:vPos,ln);
+  vec3 across=abs(ln.y)>.75||abs(ln.x)<=abs(ln.z)?vec3(1.,0.,0.):vec3(0.,0.,1.), along=abs(ln.y)>.75?vec3(0.,0.,1.):vec3(0.,1.,0.);
+  if(spun){
+    across=vec3(uSpun.x*across.x+uSpun.y*across.z,0.,uSpun.x*across.z-uSpun.y*across.x);
+    along=vec3(uSpun.x*along.x+uSpun.y*along.z,along.y,uSpun.x*along.z-uSpun.y*along.x);
+  }
   float paint=0.;
   bool skin=vMat==1.||vMat==19.||vMat==25.||vMat==28.;
   if(vMat==19.||vMat==25.){
@@ -522,8 +532,7 @@ void main(){
       vec2 f=fract(q)-.5;
       if(vMat!=0.){
         vec2 lip=sign(f)*smoothstep(vec2(.38),vec2(.49),abs(f));
-        vec3 tangent=abs(n.x)>abs(n.z)?vec3(0,0,1):vec3(1,0,0);
-        n=normalize(n+tileDetail*.25*(lip.x*tangent+lip.y*(abs(n.y)>.75?vec3(0,0,1):vec3(0,1,0))));
+        n=normalize(n+tileDetail*.25*(lip.x*across+lip.y*along));
         c*=1.+detail*.13*(noise(wall*6.)-.5);
         if(vMat==11.){
           float lipShade=smoothstep(.22,.46,f.y);

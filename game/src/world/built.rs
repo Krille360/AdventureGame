@@ -9,6 +9,8 @@ mod sylvanor;
 mod stalls;
 #[path = "yards.rs"]
 pub mod yards;
+#[path = "stairwell.rs"]
+pub mod stairwell;
 use super::map::*;
 use super::joinery;
 use super::wares::{self, Trade};
@@ -305,6 +307,12 @@ pub struct Built {
     pub signs: Vec<(gl::Mesh, Vec3, f32)>,
     pub paint: gl::Texture,
     pub hangs: Vec<(Vec3, f32, gl::Mesh)>,
+    /// The stairs of each dungeon, from the middle of their upper door.
+    pub stairs: [Pending; 3],
+}
+/// The stairs are laid when somebody comes near them.
+fn stairs() -> [Pending; 3] {
+    std::array::from_fn(|d| Pending::later(move || stairwell::whole(d)))
 }
 const CELL: f32 = 24.0;
 type Cells = HashMap<(i32, i32, bool), Builder>;
@@ -404,7 +412,7 @@ fn follow_the_ground(h: &mut Heap) {
     let mut left: Vec<usize> = (0..h.place.len()).filter(|&i| {
         let (p, c) = (h.place[i], h.tint[i]);
         let ruin = c == hex(0x8f867d) || c == hex(0xa59c92) || c == hex(0x988f86) && h.size[i] == v3(1.4, 0.5, 0.8) || c == hex(0x6f8a4c) && h.size[i] == v3(5., 0.3, 4.);
-        !ruin && moved(p.x, p.z).abs() > 0.02
+        !ruin && moved(p.x, p.z).abs() > 0.02 && gate_near(p.x, p.z).is_none()
     }).collect();
     while let Some(i) = left.pop() {
         let mut group = vec![i];
@@ -693,16 +701,22 @@ fn pieces(h: Heap, cells: &mut Cells, tell: &mut dyn FnMut(f32)) -> Vec<Still> {
         group
     })).collect()
 }
-/// Shapes for a floor below ground. `keep` tells whether they are wanted or only have to be passed over.
-pub fn read_parts(f: &mut Bin, keep: bool) -> Vec<Still> {
-    let h = heap(f);
-    if !keep {
-        return Vec::new();
+/// Shapes for a floor below ground, before they are built.
+pub struct Parts(Heap);
+impl Parts {
+    pub fn read(f: &mut Bin) -> Parts {
+        Parts(heap(f))
     }
-    let mut cells = Cells::new();
-    let mut parts = pieces(h, &mut cells, &mut |_| {});
-    parts.extend(stills(cells));
-    parts
+    /// Built, all but those that are not wanted any more: where they are and how big.
+    pub fn made(self, gone: impl Fn(Vec3, Vec3) -> bool) -> Vec<Still> {
+        let mut h = self.0;
+        let l: Vec<bool> = h.place.iter().zip(&h.size).map(|(p, s)| gone(*p, *s)).collect();
+        discard(&mut h, &l);
+        let mut cells = Cells::new();
+        let mut parts = pieces(h, &mut cells, &mut |_| {});
+        parts.extend(stills(cells));
+        parts
+    }
 }
 impl Built {
     /// The same places once more, without anything to look at.
@@ -711,7 +725,7 @@ impl Built {
         Built {
             still: Vec::new(), solids: Solids::default(), spots: self.spots.clone(), lamps: self.lamps.clone(), fires: self.fires.clone(), chimneys: self.chimneys.clone(), porches: self.porches.clone(), trees: Vec::new(),
             doors: self.doors.clone(), door_mesh: Vec::new(), mills: self.mills.clone(), sails: nothing(), beam: self.beam, ray: nothing(), basins: self.basins.clone(), pools: Vec::new(), signs: Vec::new(),
-            paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(),
+            paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), stairs: stairs(),
         }
     }
     pub fn spot(&self, k: &str) -> Spot {
@@ -829,6 +843,7 @@ impl Built {
         let removed: Vec<_> = heap.place.iter().zip(&heap.size)
             .map(|(&p, &size)| frontier::replaced(p.x,p.z) || sylvanor::old_part(p,size)).collect();
         discard(&mut heap,&removed);
+        let gates = open_gates(&mut heap, &mut solids, &mut lamps, &mut signs, &mut spots);
         ground_ruins(&mut heap);
         follow_the_ground(&mut heap);
         pave(&heap, &mut solids);
@@ -838,6 +853,7 @@ impl Built {
         tell(0.04);
         let mut laid = lay_out(&mut heap);
         laid.extend(frontier::build(&mut solids,&mut signs,&mut lamps,&mut spots));
+        laid.extend(gates);
         laid.extend(yards::build(&mut solids, &mut signs, &mut lamps));
         laid.extend(stalls::build(&mut solids, &mut signs, &mut lamps));
         tell(0.14);
@@ -847,7 +863,7 @@ impl Built {
         if gl::is_blind() {
             // where everything stands is all that matters when nobody looks
             let nothing = || Builder::new().upload();
-            return Built { still: Vec::new(), solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails: nothing(), beam, ray: nothing(), basins, pools: Vec::new(), signs: Vec::new(), paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new() };
+            return Built { still: Vec::new(), solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails: nothing(), beam, ray: nothing(), basins, pools: Vec::new(), signs: Vec::new(), paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), stairs: stairs() };
         }
         let mut still = pieces(heap, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
         still.extend(laid);
@@ -876,8 +892,56 @@ impl Built {
         b.pop();
         let ray = b.upload();
         let (paint, signs, hangs) = painted(title, plain, signs, hangs, &mut |k| tell(0.36 + 0.64 * k));
-        Built { still, solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails, beam, ray, basins, pools, signs, paint, hangs }
+        Built { still, solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails, beam, ray, basins, pools, signs, paint, hangs, stairs: stairs() }
     }
+}
+/// The gates to the dungeons came with a black board where the way down should be, and steps that led nowhere. The hill
+/// grew over their feet, besides. They are lifted onto the level ground in front of them, and opened: behind the arch the
+/// stairs begin.
+fn open_gates(h: &mut Heap, solids: &mut Solids, lamps: &mut [Lamp], signs: &mut [(String, String, [f32; 6])], spots: &mut HashMap<String, Spot>) -> Vec<Still> {
+    use lore::wells::{End, GATES};
+    let mut out = Vec::new();
+    for (d, g) in GATES.iter().enumerate() {
+        let near = |p: Vec3| gate_near(p.x, p.z) == Some(g);
+        let Some(board) = (0..h.kind.len()).find(|&i| h.tint[i] == hex(0x0c0910) && near(h.place[i])) else { continue };
+        let up = g.at[1] - 0.07 - (h.place[board].y - 2.3);
+        let gone: Vec<bool> = (0..h.kind.len()).map(|i| i == board || near(h.place[i]) && h.kind[i] >> 1 == 0 && (h.size[i].min(v3(9., 9., 9.)) - v3(3.6, 0.22, 0.6)).len() < 0.01).collect();
+        discard(h, &gone);
+        h.place.iter_mut().filter(|p| near(**p)).for_each(|p| p.y += up);
+        // the hill bulged out through the arch
+        let back = Quat::axis(Vec3::Y, g.turn as f32 * PI * 0.5).rot(v3(0., 0., 1.55));
+        for i in (0..h.kind.len()).filter(|&i| h.kind[i] == 2 && near(h.place[i])).collect::<Vec<_>>() {
+            h.place[i] += back;
+        }
+        lamps.iter_mut().filter(|l| near(l.pos)).for_each(|l| l.pos.y += up);
+        signs.iter_mut().filter(|s| near(v3(s.2[0], 0., s.2[2]))).for_each(|s| s.2[1] += up);
+        for k in ["door", "out"] {
+            if let Some(s) = spots.get_mut(&format!("gates2.{}.{k}", lore::tables::DUNGEONS[d].id)) {
+                s.pos.y = soil(s.pos.x, s.pos.z);
+            }
+        }
+        solids.sink(End { place: 0, frame: *g, lower: false });
+        let turn = Quat::axis(Vec3::Y, g.turn as f32 * PI * 0.5);
+        let at = v3(g.at[0], g.at[1], g.at[2]);
+        // no grass on the steps, and none in the doorway
+        let mid = at + turn.rot(v3(3.2, 0., 3.2));
+        solids.pave(Slab { x: mid.x, z: mid.z, a: 5.4, b: 5.1, side: turn.rot(v3(1., 0., 0.)), round: false });
+        // the hill is a little too small for what is under it
+        let rock = h.tint[(0..h.kind.len()).find(|&i| h.kind[i] == 2 && near(h.place[i]) && h.size[i] == v3(15., 9., 9.)).unwrap_or(0)];
+        for (k, (p, s)) in [(v3(6.7, 0.7, 6.4), v3(6.2, 6.4, 7.2)), (v3(3.0, 1.0, 7.4), v3(6.4, 6.8, 4.8)), (v3(-1.7, 0.8, 7.2), v3(5.0, 5.4, 4.2))].into_iter().enumerate() {
+            let p = at + turn.rot(p);
+            let q = Quat::axis(v3(0.4, 1., 0.2).norm(), k as f32 * 1.7 + 0.4);
+            h.kind.push(2);
+            h.tint.push(rock.lit([1.12, 0.95, 1.05][k]));
+            h.place.push(p);
+            h.turn.push([q.x, q.y, q.z, q.w]);
+            h.size.push(s);
+        }
+        if !gl::is_blind() {
+            out.push(stairwell::door(d, stairwell::Sort::Gate, &End { place: 0, frame: *g, lower: false }));
+        }
+    }
+    out
 }
 /// The way in and out of a house: the middle of the step, which way is out, and how far to each side has to be free.
 struct Way {

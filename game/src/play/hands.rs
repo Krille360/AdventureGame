@@ -255,7 +255,7 @@ impl Play {
         };
         let spot = |k: &str| self.w.built.spot(k).pos;
         if let Some(d) = &self.deep {
-            if !d.clear {
+            if d.barred {
                 offer(d.down, 3.0, "Sealed. The guardian still stands", Deed::Sealed, false);
             }
             for (i, n) in d.nodes.iter().enumerate() {
@@ -280,7 +280,7 @@ impl Play {
                         offer(q, 9.0, "Cast your line", Deed::Cast, true);
                     }
                 }
-                if !in_city(p.x, p.z, 0.0) && !inside && p.x < DEPTH {
+                if !in_city(p.x, p.z, 0.0) && !inside && !self.below(p) {
                     if let Some((g, tree)) = self.grown_here() {
                         let tool = self.s.on("tools.knife") || self.s.on("tools.axe");
                         if tree {

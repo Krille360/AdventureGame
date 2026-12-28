@@ -1104,6 +1104,24 @@ impl Person {
         let h = self.hold(HAND_L);
         (h.point(self.socket(true)), h.dir(v3(0., 0., 1.)).norm())
     }
+    /// Moved to another place in the middle of a step, so that nothing of it can be seen: the clothes and the hair go on
+    /// swinging as they did.
+    pub fn carried(&mut self, c: &Carry) {
+        self.pos = c.point(self.pos);
+        self.yaw += c.yaw();
+        // bones are as big as those of somebody of ordinary height, and so is the way between them
+        let c = &Carry { from: c.from * (1.0 / self.scale), to: c.to * (1.0 / self.scale), turn: c.turn };
+        self.m.iter_mut().chain(&mut self.loose).chain(std::iter::once(&mut self.head)).for_each(|m| *m = c.mat(m));
+        self.mast = c.dir(self.mast);
+        for s in &mut self.springs {
+            s.sample = s.sample.map(|(p, v)| (c.point(p), v.map(|v| c.dir(v))));
+            (s.offset, s.speed) = (c.dir(s.offset), c.dir(s.speed));
+        }
+        self.drapes.iter_mut().for_each(|d| d.carried(c));
+        if let Some(s) = &mut self.strands {
+            s.carried(c);
+        }
+    }
     pub fn hold(&self, bone: usize) -> Mat4 {
         Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale) * self.m[bone]
     }

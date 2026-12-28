@@ -4,7 +4,8 @@
 pub use lore::tables::{Dungeon, Floor, DUNGEONS};
 use super::kinds::*;
 use super::*;
-use crate::world::built::{read_parts, Still};
+use crate::world::built::{stairwell::{self, Sort}, Parts, Still};
+use lore::wells;
 use ink::bin::Bin;
 
 pub const FLOOR: f32 = 4.0;
@@ -79,6 +80,10 @@ pub struct Deep {
     pub mobs: Vec<(String, f32, f32)>,
     met: bool,
     t: f32,
+    /// The way on behind the guardian is shut, and stays so until it is beaten. For whoever came up that way it is open.
+    pub barred: bool,
+    /// Whether it has been said where one is.
+    told: bool,
 }
 impl Deep {
     pub fn def(&self) -> &'static Dungeon {
@@ -92,18 +97,6 @@ impl Deep {
     }
     pub fn relic(&self) -> Option<Vec3> {
         (self.clear && self.floor().boss == "heart").then(|| v3((self.hall[0]+self.hall[1])*0.5, FLOOR, self.hall[2]+11.0))
-    }
-    pub fn stairs(&self) -> (Vec3, Vec3, f32) {
-        let v = self.up - self.spawn;
-        let dir = v3(v.x, 0., v.z).norm();
-        (v3(self.up.x, FLOOR, self.up.z), dir, v.flat().clamp(2.0, 5.0))
-    }
-    pub fn step_height(&self, p: Vec3) -> f32 {
-        let (top, dir, len) = self.stairs();
-        let delta = top - p;
-        let t = delta.dot(dir);
-        if t < -0.5 || t > len || delta.dot(dir.cross(Vec3::Y)).abs() > 1.45 { return FLOOR; }
-        FLOOR + (12.0 * (1.0 - t.max(0.0) / len)).ceil() * 0.14
     }
     pub fn roof(&self, p: Vec3) -> f32 {
         FLOOR + if self.in_hall(p) { 10.5 } else { 5.4 }
@@ -140,31 +133,74 @@ pub(super) struct Raw {
     pub(super) at: [Vec3; 4],
     pub hall: [f32; 4],
     grid: String,
+    warmed: usize,
 }
-/// Reads one floor. The others are passed over.
-fn read(n: usize) -> Raw {
+impl Raw {
+    /// Sends one more piece of the floor to the graphics card.
+    pub(super) fn warm(&mut self) {
+        if let Some(s) = self.still.get(self.warmed).filter(|_| !ink::gl::is_blind()) {
+            s.mesh.get();
+            self.warmed += 1;
+        }
+    }
+}
+/// Reads one floor. The others are passed over. Can be done away from the thread that draws.
+pub(super) fn read(n: usize) -> Raw {
     let mut b = Bin::new(include_bytes!("../../assets/depths.bin"));
 
     let floats = |b: &mut Bin, w: usize| -> Vec<Vec<f32>> { (0..b.i32()).map(|_| (0..w).map(|_| b.f32()).collect()).collect() };
     let mut i = 0;
     loop {
-        let mut still = read_parts(&mut b, i == n);
-        let blocks = floats(&mut b, 6);
-        let lamps = floats(&mut b, 3);
+        let parts = Parts::read(&mut b);
+        let mut blocks = floats(&mut b, 6);
+        let mut lamps = floats(&mut b, 3);
         let nodes = (0..b.i32()).map(|_| (b.text(), std::array::from_fn(|_| b.f32()))).collect();
         let chests = floats(&mut b, 4);
         let mobs = (0..b.i32()).map(|_| (b.text(), b.f32(), b.f32())).collect();
-        let at = std::array::from_fn(|_| v3(b.f32(), b.f32(), b.f32()));
+        let mut at: [Vec3; 4] = std::array::from_fn(|_| v3(b.f32(), b.f32(), b.f32()));
         let hall = std::array::from_fn(|_| b.f32());
         let grid = b.text();
         if i == n {
-            still.extend(crate::world::built::frontier::vaults(&grid,n));
-            return Raw { still, blocks, lamps, nodes, chests, mobs, at, hall, grid };
+            // what stood for stairs before there were any
+            let ends = ends(n);
+            let doors = ends.map(|e| { let p = e.door().0; v3(p[0], p[1], p[2]) });
+            blocks.retain(|b| (v3(b[0], 0., b[1]) - doors[0]).flat() > 2.4 || b[4] > 6.0);
+            // torches where the frame of the door is now
+            let beside = |p: Vec3| (p.x - doors[0].x).abs() < 2.7 && (p.z - doors[0].z).abs() < 1.0;
+            lamps.retain(|l| !beside(v3(l[0], l[1], l[2])));
+            let still = if ink::gl::is_blind() { Vec::new() } else {
+                let step = |s: Vec3| (s.x - 3.0).abs() < 0.01 && (s.z - 0.56).abs() < 0.01;
+                let mut l = parts.made(|p, s| {
+                    let near = doors.iter().any(|d| (p - *d).flat() < 5.0);
+                    near && step(s) || beside(p) && s.x.max(s.y).max(s.z) < 0.9 && p.y > FLOOR + 1.0 || (p - doors[1]).flat() < 0.4 && (s - v3(3.6, 4.0, 0.2)).len() < 0.01
+                });
+                l.extend(crate::world::built::frontier::vaults(&grid, n));
+                let d = lore::prey::floor(n).map_or(0, |f| f.0);
+                l.extend(ends.iter().zip([Sort::Start, Sort::Hall]).map(|(e, k)| stairwell::door(d, k, e)));
+                l
+            };
+            // where they are now: right in front of the doors
+            at[0] = doors[0] - v3(0., 0., 0.6);
+            at[1] = doors[0] - v3(0., 0., 3.0);
+            at[2] = doors[1] + v3(0., 0., 0.8);
+            return Raw { still, blocks, lamps, nodes, chests, mobs, at, hall, grid, warmed: 0 };
         }
         i += 1;
     }
 }
+/// The two stairs of a floor: up to where one came from, and the ones behind the guardian.
+pub(super) fn ends(n: usize) -> [wells::End; 2] {
+    let mut l = wells::all().iter().flat_map(|w| [w.upper, w.lower]).filter(|e| e.place == n as u16 + 1);
+    let (a, b) = (l.next().unwrap(), l.next().unwrap());
+    // whichever of them is at the start
+    if b.guarded() { [a, b] } else { [b, a] }
+}
 pub(super) use lore::prey::number;
+
+/// What stands in the door behind the guardian while that is alive.
+fn bar(l: &Deep) -> Block {
+    Block { x: l.down.x, z: l.down.z - 0.72, a: 1.6, b: 0.2, h: 4.9, round: false }
+}
 
 impl Play {
     /// Where a dungeon opens: the door, and where one comes out again, and which way it faces.
@@ -187,19 +223,34 @@ impl Play {
             self.camp.fire = None;
         }
     }
+    /// Goes to a floor at once, for whoever tries something out.
     pub fn enter(&mut self, d: usize, f: usize) {
+        self.lay(d, f, false);
+        self.dismount(0);
+        let at = self.deep.as_ref().unwrap().spawn;
+        self.place(0, at.x, at.z);
+        (self.men[0].yaw, self.view.yaw, self.view.pitch) = (PI, PI, -0.2);
+        for id in self.men.iter().filter(|m| m.mate.is_some()).map(|m| m.id).collect::<Vec<_>>() {
+            self.place(id, at.x + (id % 3) as f32 - 1.0, at.z - 1.4);
+        }
+        self.arrive();
+        self.store();
+    }
+    /// Lays out a floor, with everything on it and with the stairs at both ends. Whoever goes there is moved by others.
+    /// `open` says that the way behind the guardian is not to be shut.
+    pub(super) fn lay(&mut self, d: usize, f: usize, open: bool) {
         self.raze();
         let def = &DUNGEONS[d];
         let fl = &def.floors[f];
         let index = number(d, f);
-        let r = self.next_floor.take().filter(|(i, _)| *i == index)
-            .map_or_else(|| read(index), |(_, floor)| floor);
+        let r = self.fetch(index);
         let day = self.s.get("day");
         let solids = &mut self.w.solids;
         solids.deck(Deck { x0: PIT - 2.0, x1: PIT + SIDE as f32 * TILE + 2.0, z0: Z0 - 2.0, z1: -Z0 + 2.0, h0: FLOOR, h1: FLOOR });
         for b in &r.blocks {
             solids.block(Block { x: b[0], z: b[1], a: b[2], b: b[3], h: b[4], round: b[5] > 0.0 });
         }
+        ends(index).into_iter().for_each(|e| solids.sink(e));
         let mut count: HashMap<String, u32> = HashMap::new();
         let mut nodes = Vec::new();
         for (kind, v) in r.nodes {
@@ -221,12 +272,12 @@ impl Play {
         self.w.ways.forget();
         let boss_kill = format!("killed.{}.{f}", def.id);
         let up = !self.s.on(&boss_kill) || day >= self.s.get(&boss_kill) - 1.0 + 3.0;
-        let mut deep = Deep { d, f, still: r.still, lamps: r.lamps.iter().map(|l| v3(l[0], l[1], l[2])).collect(), nodes, chests, up: r.at[0], spawn: r.at[1], down: r.at[2], seal: r.at[3], hall: r.hall, mobs: Vec::new(), seen: vec![vec![false; SIDE]; SIDE], grid, boss: 0, clear: !up, met: false, t: 0.0 };
-        self.dismount(0);
-        self.place(0, deep.spawn.x, deep.spawn.z);
-        self.men[0].yaw = PI;
-        self.view.yaw = PI;
-        self.view.pitch = -0.2;
+        let mut deep = Deep { d, f, still: r.still, lamps: r.lamps.iter().map(|l| v3(l[0], l[1], l[2])).collect(), nodes, chests, up: r.at[0], spawn: r.at[1], down: r.at[2], seal: r.at[3], hall: r.hall, mobs: Vec::new(), seen: vec![vec![false; SIDE]; SIDE], grid, boss: 0, clear: !up, met: false, t: 0.0, barred: false, told: false };
+        // whoever comes up from below finds the way open
+        if up && !open {
+            deep.barred = true;
+            self.w.solids.block(bar(&deep));
+        }
         deep.mobs = r.mobs.clone();
         deep.mobs.push((fl.boss.into(), (r.hall[0] + r.hall[1]) / 2.0, r.hall[2] + 11.0));
         // online the server says who lives here, once it knows that one has come
@@ -245,28 +296,8 @@ impl Play {
             (e.deep, e.guardian, e.c.yaw) = (true, true, 0.0);
             deep.boss = e.c.id;
         }
-        let at = deep.spawn;
-        for id in self.men.iter().filter(|m| m.mate.is_some()).map(|m| m.id).collect::<Vec<_>>() {
-            self.place(id, at.x + (id % 3) as f32 - 1.0, at.z + 1.4);
-        }
         self.deep = Some(deep);
-        self.arrive();
-
-        self.shout(def.name, if f > 0 { format!("Floor {}", f + 1) } else { format!("“{}”", def.line) });
-        self.store();
-    }
-    pub fn surface(&mut self) {
-        let Some(d) = self.deep.as_ref().map(|d| d.d) else { return };
-        let (_, out, yaw) = self.gate(d);
-        self.raze();
-        self.place(0, out.x, out.z);
-        self.men[0].yaw = yaw + PI;
-        self.view.yaw = yaw + PI;
-        for id in self.men.iter().filter(|m| m.mate.is_some()).map(|m| m.id).collect::<Vec<_>>() {
-            self.place(id, out.x + (id % 3) as f32 - 1.0, out.z + 1.0);
-        }
-        self.arrive();
-        self.store();
+        self.w.ways.forget();
     }
     /// The guardian is beaten: the stairs open, and the first time counts for good.
     pub fn deep_death(&mut self, id: u32, earned: bool) {
@@ -276,6 +307,7 @@ impl Play {
         }
         l.clear = true;
         let (def, f, down) = (l.def(), l.f, l.down);
+        self.unbar();
         let last = f + 1 == def.floors.len();
         if !earned {
             self.snd("quest", None, 1.0);
@@ -358,28 +390,17 @@ impl Play {
         }
         self.store();
     }
-    fn descend(&mut self, d: usize, f: usize) {
-        self.enter(d, f);
-        let floor = self.deep.as_ref().unwrap();
-        let (top, dir, len) = floor.stairs();
-        let start = top - dir * (len * 0.24);
-        let y = floor.step_height(start);
-        self.place(0, start.x, start.z);
-        self.men[0].pos.y = y;
-        self.view.yaw = (dir * -1.0).yaw();
-        self.men[0].yaw = self.view.yaw;
-        self.view.pitch = -0.28;
-        self.arrive();
-        self.stair_delay = 1.1;
+    /// Opens the way behind the guardian.
+    fn unbar(&mut self) {
+        let Some(l) = self.deep.as_mut().filter(|l| l.barred) else { return };
+        l.barred = false;
+        let b = bar(l);
+        self.w.solids.unblock(b.x, b.z);
+        self.w.ways.forget();
     }
     pub fn depths_update(&mut self, dt: f32) {
-        self.stair_delay = (self.stair_delay - dt).max(0.0);
         let hero = &self.men[0];
         let p = hero.pos;
-        let walking = hero.alive && hero.air < 0.25 && self.stair_delay == 0.0 && self.open == Page::None;
-        let wish = hero.wish.unwrap_or(Vec3::ZERO);
-        let approaching = |at: Vec3| walking && wish.dot(v3(at.x-p.x,0.,at.z-p.z)) > 0.02;
-        let mut next = None;
         if let Some(l) = &self.deep {
             if let Some(at) = l.relic().filter(|_| !self.s.on("spell.skywalk")) {
                 if (p - at).len() < 1.9 && hero.alive {
@@ -390,53 +411,26 @@ impl Play {
                     return;
                 }
             }
-            let (d, f) = (l.d, l.f);
-            if (p-l.up).flat() < 1.2 && approaching(l.up) {
-                if f == 0 { self.surface(); } else {
-                    self.enter(d, f-1);
-                    let prev = self.deep.as_ref().unwrap();
-                    let at = prev.down + (prev.seal-prev.down).norm() * 2.4;
-                    self.place(0, at.x, at.z);
-                    self.view.yaw = 0.0;
-                    self.men[0].yaw = 0.0;
-                    self.arrive();
-                }
-                self.stair_delay = 1.2;
-                return;
-            }
-            if l.clear && (p-l.down).flat() < 14.0 {
-                let last = f+1 == l.def().floors.len();
-                if (p-l.down).flat() < 1.65 && approaching(l.down) {
-                    if last { self.surface(); self.stair_delay = 1.2; } else { self.descend(d, f+1); }
-                    return;
-                }
-                if !last { next = Some(number(d, f+1)); }
-            }
-        } else {
-            for i in 0..DUNGEONS.len() {
-                let (door, _, _) = self.gate(i);
-                let dist = (p-door).flat();
-                if dist < 14.0 {
-                    next = Some(number(i, 0));
-                    if dist < 2.35 && approaching(door) {
-                        self.descend(i, 0);
-                        return;
-                    }
-                }
+            if l.clear && l.barred {
+                self.unbar();
             }
         }
-        if let Some(index) = next {
-            if self.next_floor.as_ref().is_none_or(|(i,_)| *i != index) {
-                self.next_floor = Some((index, read(index)));
-            }
-        } else { self.next_floor = None; }
+        self.stairs_update();
+        let on = self.on_stairs(self.men[0].pos);
         let p = self.men[0].pos;
         let Some(l) = &mut self.deep else { return };
         l.t += dt;
-        l.chart(p);
+        // from the stairs one draws the room they lead to
+        l.chart(if on { if (p - l.up).flat() < (p - l.down).flat() { l.up } else { l.down } } else { p });
         if p.x < DEPTH {
             return self.raze();
         }
+        if !on && !l.told {
+            l.told = true;
+            let (def, f) = (l.def(), l.f);
+            self.shout(def.name, if f > 0 { format!("Floor {}", f + 1) } else { format!("“{}”", def.line) });
+        }
+        let Some(l) = &mut self.deep else { return };
         if l.boss == 0 || l.met || !l.in_hall(p) {
             return;
         }

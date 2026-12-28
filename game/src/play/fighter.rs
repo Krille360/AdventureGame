@@ -1071,7 +1071,8 @@ impl Play {
         if f.draw.is_some() {
             walk *= 0.5;
         }
-        let outside = f.pos.x < DEPTH;
+        let stairs = self.w.solids.shaft(f.pos).is_some();
+        let outside = f.pos.x < DEPTH && !stairs;
         let depth = if outside && f.air == 0. {
             self.sky.surface.height(f.pos.x, f.pos.z, f.pos.y) - f.pos.y
         } else { 0. };
@@ -1118,9 +1119,6 @@ impl Play {
             (f.vel, f.push) = (steps::stopped(f.vel, by), steps::stopped(f.push, by));
         }
         let mut ground = self.w.solids.height(f.pos.x, f.pos.z);
-        if let Some(d) = &self.deep {
-            if f.pos.x > DEPTH { ground = ground.max(d.step_height(f.pos)); }
-        }
         if let Some(top) = self.w.solids.perch(f.pos.x, f.pos.z, feet) {
             ground = ground.max(top);
         }
@@ -1138,7 +1136,7 @@ impl Play {
         }
         if f.buff("skywalk") && f.alive && !horse {
             f.vy = (f.vy - dt * 8.0).max(0.0);
-            let ceiling = self.deep.as_ref().map_or(ground + 24.0, |d| d.roof(f.pos) - 2.2);
+            let ceiling = if stairs { ground + lore::wells::HIGH - 2.2 } else { self.deep.as_ref().map_or(ground + 24.0, |d| d.roof(f.pos) - 2.2) };
             f.air = (f.pos.y - ground).clamp(0.0, (ceiling - ground).max(0.0));
             if f.pos.y >= ceiling { f.vy = 0.0; }
         } else {
@@ -1146,6 +1144,10 @@ impl Play {
         }
         let was = f.air;
         f.air = (f.air + f.vy * dt).max(0.0);
+        if stairs && f.air > lore::wells::HIGH - 2.1 {
+            // there is a ceiling
+            (f.air, f.vy) = (lore::wells::HIGH - 2.1, f.vy.min(0.0));
+        }
         let mut dust = None;
         if f.air == 0.0 {
             if was > 0.0 && f.drop > 0.5 {
@@ -1161,7 +1163,8 @@ impl Play {
         }
         f.drop = f.drop.max(f.air);
         // small steps up and down are smoothed so that stairs do not jolt
-        let y = if f.air > 0.0 || (y0 - ground).abs() > 0.8 { ground } else { damp(y0, ground, 24.0, dt) };
+        // (those down to a dungeon are a slope already, and there the feet follow the steps)
+        let y = if f.air > 0.0 || (y0 - ground).abs() > 0.8 { ground } else { damp(y0, ground, if stairs { 90.0 } else { 24.0 }, dt) };
         // A narrow kerb can be crossed before stair smoothing catches up.
         // Plant the feet on its lip immediately, still easing the descent.
         f.pos.y = y + f.air;
@@ -1194,7 +1197,7 @@ impl Play {
             if f.step_t > 0.3 {
                 f.step_t -= 0.3;
                 let stone = in_city(p.x, p.z, 0.0) && street(p.x, p.z) < 0.3;
-                let floor = if wade { "splash" } else if horse { "hoof" } else if indoors(p.x, p.z).is_some() { "stepWood" } else if stone || p.x > 2600.0 { "stepStone" } else { "stepGrass" };
+                let floor = if wade { "splash" } else if horse { "hoof" } else if indoors(p.x, p.z).is_some() { "stepWood" } else if stone || stairs || p.x > 2600.0 { "stepStone" } else { "stepGrass" };
                 noise.push((floor, if me { 0.8 } else { 0.35 }));
                 if !wade && speed > 5.0 {
                     self.fx.puff(p + v3(0., 0.05, 0.), &[0xcdbb98], Cloud { n: if horse { 2 } else { 1 }, size: if horse { 0.3 } else { 0.15 }, speed: 0.6, ..Default::default() });

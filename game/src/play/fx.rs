@@ -427,6 +427,27 @@ impl Fx {
         self.marks.clear();
         self.things.clear();
     }
+    /// Dust, sparks and rising numbers come along when everybody around them is moved.
+    pub fn carried(&mut self, c: &Carry) {
+        for b in &mut self.bits {
+            (b.p, b.v, b.floor) = (c.point(b.p), c.dir(b.v), b.floor + c.to.y - c.from.y);
+        }
+        for m in &mut self.marks {
+            m.mid = c.point(m.mid);
+            m.v.iter_mut().for_each(|v| v.0 = c.point(v.0));
+        }
+        self.pops.iter_mut().for_each(|p| p.p = c.point(p.p));
+        let turn = Quat::axis(Vec3::Y, c.yaw());
+        for t in &mut self.things {
+            (t.p, t.q) = (c.point(t.p), turn * t.q);
+            t.motion = match t.motion { Motion::From(p) => Motion::From(c.point(p)), Motion::Up(v) => Motion::Up(c.dir(v)), m => m };
+        }
+        for t in &mut self.trails {
+            t.2.iter_mut().for_each(|(a, b, _)| (*a, *b) = (c.point(*a), c.point(*b)));
+        }
+        self.bolts.iter_mut().for_each(|b| b.0.iter_mut().for_each(|p| *p = c.point(*p)));
+        self.eye = c.point(self.eye);
+    }
     pub fn update(&mut self, dt: f32) {
         self.time += dt;
         self.speed = (self.speed - dt * 2.6).max(0.0);

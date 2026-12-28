@@ -65,6 +65,9 @@ pub struct Tag {
     way: f32,
 }
 impl Tag {
+    pub fn turned(&mut self, by: f32) {
+        self.way += by;
+    }
     /// Comes round in a curve, and slows down for it.
     fn bend(&mut self, ease: f32, y: f32, dt: f32) -> (f32, f32) {
         self.way += turn(self.way, y).clamp(-6.5 * dt, 6.5 * dt);

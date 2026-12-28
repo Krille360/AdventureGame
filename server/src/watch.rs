@@ -94,8 +94,10 @@ impl Watch {
         m.max = m.max.clamp(1.0, most);
         m.life = m.life.clamp(0.0, m.max);
         let to = [m.pos[0], m.pos[2]];
-        let gone = self.at.map_or(0.0, |a| (a[0] - to[0]).hypot(a[2] - to[1]));
-        let stairs = self.mind.place != m.place;
+        // whoever goes down to a dungeon comes to the other end of the same stairs half way, and has not moved by that
+        let walked = self.at.map_or(0.0, |a| lore::wells::apart((self.mind.place, a), (m.place, m.pos)));
+        let stairs = self.mind.place != m.place && walked > self.way;
+        let gone = if self.mind.place != m.place && !stairs { walked } else { self.at.map_or(0.0, |a| (a[0] - to[0]).hypot(a[2] - to[1])) };
         if self.pass.is_some_and(|p| p.elapsed().as_secs() < 5) && gone > 60.0 {
             // the game has not heard of it yet
             return Ok(());

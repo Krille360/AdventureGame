@@ -149,6 +149,10 @@ impl Arrival {
     }
 }
 impl Online {
+    /// Where one is and whom one is near is told at once.
+    pub(super) fn hurry(&mut self) {
+        (self.move_t, self.den_t) = (0.0, 0.0);
+    }
     /// How it stands with the server, in a line, for the log.
     pub fn standing(&self) -> String {
         format!("on {} as {}, {} ms away, {} others, near {} groups and moving {}, party {:?}, duel {:?}{}", self.server, self.name, self.ms, self.peers.len(), self.near.len(), self.own.len(), self.party, self.duel, self.link.over.as_ref().map_or(String::new(), |w| format!(", and the line is broken: {w}")))
@@ -261,7 +265,7 @@ impl Play {
         self.shout(who, t);
     }
     /// Where one is, as a number: 0 for the open world.
-    fn whereabouts(&self) -> u16 {
+    pub fn whereabouts(&self) -> u16 {
         self.deep.as_ref().map_or(0, |d| number(d.d, d.f) as u16 + 1)
     }
     fn man_of(&self, id: u32) -> Option<u32> {
@@ -320,7 +324,7 @@ impl Play {
     /// Whether anybody else is close enough to a place to see what goes on there.
     fn watched(&self, p: Vec3, r: f32) -> bool {
         let here = self.whereabouts();
-        self.net.as_ref().is_some_and(|n| n.peers.values().any(|q| q.at.as_ref().is_some_and(|a| a.place == here && (vec(a.pos) - p).flat() < r)))
+        self.net.as_ref().is_some_and(|n| n.peers.values().any(|q| q.at.as_ref().is_some_and(|a| lore::wells::apart((a.place, a.pos), (here, a3(p))) < r)))
     }
 
     // ---------- what is told ----------

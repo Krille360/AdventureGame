@@ -304,6 +304,55 @@ impl Mul for Mat4 {
     }
 }
 
+/// Everything around a point moved to another place as it is, and turned some quarters of the way round. A quarter turn is
+/// exact: nothing is blurred by it, however often it is done.
+#[derive(Clone, Copy, Debug)]
+pub struct Carry {
+    pub from: Vec3,
+    pub to: Vec3,
+    pub turn: u8,
+}
+impl Carry {
+    pub fn dir(&self, v: Vec3) -> Vec3 {
+        match self.turn & 3 {
+            0 => v,
+            1 => v3(v.z, v.y, -v.x),
+            2 => v3(-v.x, v.y, -v.z),
+            _ => v3(-v.z, v.y, v.x),
+        }
+    }
+    pub fn point(&self, p: Vec3) -> Vec3 {
+        self.to + self.dir(p - self.from)
+    }
+    pub fn yaw(&self) -> f32 {
+        turn(0.0, (self.turn & 3) as f32 * PI * 0.5)
+    }
+    /// The same for something that is already turned and placed.
+    pub fn mat(&self, m: &Mat4) -> Mat4 {
+        let mut o = *m;
+        for c in 0..3 {
+            let v = self.dir(v3(m.0[c * 4], m.0[c * 4 + 1], m.0[c * 4 + 2]));
+            (o.0[c * 4], o.0[c * 4 + 1], o.0[c * 4 + 2]) = (v.x, v.y, v.z);
+        }
+        let p = self.point(m.pos());
+        (o.0[12], o.0[13], o.0[14]) = (p.x, p.y, p.z);
+        o
+    }
+}
+#[test]
+fn a_carry_turns_as_a_heading_does() {
+    for turn in 0..4 {
+        let c = Carry { from: v3(3., 1., -2.), to: v3(2900., 4., 50.), turn };
+        for a in [0.1f32, 1.3, 2.9, 4.4] {
+            assert!((c.dir(Vec3::heading(a)) - Vec3::heading(a + c.yaw())).len() < 1e-6);
+            let m = Mat4::trs(v3(4., 2., 7.), Quat::axis(v3(0.3, 1., 0.1).norm(), a), Vec3::ONE * 1.2);
+            let p = v3(0.4, -0.2, 0.9);
+            assert!((c.mat(&m).point(p) - c.point(m.point(p))).len() < 1e-3);
+        }
+    }
+}
+
+
 /// The same value noise as the first version of the game, so that the continent keeps its shape.
 pub fn noise(x: f64, y: f64) -> f64 {
     let hash = |x: f64, y: f64| {

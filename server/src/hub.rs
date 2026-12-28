@@ -142,8 +142,9 @@ pub struct Hub {
 fn today() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1.0, |t| (t.as_secs() / 86400) as f64)
 }
+/// How far it is between two. Those on the same stairs to a dungeon see each other, though they may be at two ends of them.
 fn far(a: &Move, b: &Move) -> f32 {
-    if a.place == b.place { (a.pos[0] - b.pos[0]).hypot(a.pos[2] - b.pos[2]) } else { f32::MAX }
+    lore::wells::apart((a.place, a.pos), (b.place, b.pos))
 }
 fn send(c: &mut Conn, f: &Arc<Vec<u8>>) {
     if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) = c.out.try_send(f.clone()) {
