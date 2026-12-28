@@ -247,9 +247,7 @@ impl Online {
             }
             return false;
         };
-        if input.hit.contains(&key::BACKSPACE) {
-            t.pop();
-        }
+        input.rub(t);
         for c in input.text.chars().filter(|c| !c.is_control()) {
             if t.chars().count() < wire::LINE {
                 t.push(c);

@@ -216,7 +216,7 @@ impl Play {
             f.buffs.insert("skywalk", 0.5);
         }
         f.umbrella = data::UMBRELLAS.get(a.umbrella as usize).map(|u| u.0);
-        f.outlaw = ["empire", "elf", "beast", "human"].get(a.wanted as usize).copied();
+        f.outlaw = folk::REALMS.get(a.wanted as usize).copied();
         (f.tool, f.eats, f.sips) = (held(&a.tool), held(&a.eats), a.sips);
         if (a.horse != 255) != f.mount.is_some() {
             f.mount = (a.horse != 255).then(|| Box::new(Puppet::new(horse, (a.horse as usize).min(3), 1.0, 0.3)));

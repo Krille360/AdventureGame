@@ -74,7 +74,14 @@ pub static LINES: [(&str, &str); 63] = [
     ("opus", "M16 4a12 12 0 1 0 0 24 12 12 0 0 0 0-24M16 5l9 16H7zM16 27L7 11h18z"),
     ("smoke", "M8 23a5 5 0 0 1 1-10 7 7 0 0 1 13-2 6 6 0 0 1 2 12zM8 28h10M22 28h3"),
 ];
-pub static ART: [(&str, &str); 44] = [
+pub static ART: [(&str, &str); 51] = [
+    ("hp", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M19 34C5 23 3 14 6 9c3-5 10-5 13 1 3-6 10-6 13-1 3 5 1 14-13 25z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M9 15c0-3 1-4 3-5\" fill=\"none\" stroke=\"#fffb\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>"),
+    ("energy", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M23 2L7 21h9l-3 15 18-21H20z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"),
+    ("xp", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M19 2l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"),
+    ("spirit", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M19 2c2 11 6 15 17 17-11 2-15 6-17 17-2-11-6-15-17-17 11-2 15-6 17-17z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"),
+    ("campfire", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M19 3c1 6 9 8 9 17a9 9 0 0 1-18 0c0-4 3-6 3-10 3 1 4 3 4 6 2-3 3-7 2-13z\" fill=\"#f08a3c\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M19 14c0 4 4 5 4 9a4 4 0 0 1-8 0c0-3 3-4 4-9z\" fill=\"#ffd76a\"/><path d=\"M5 27l25 8M33 27L8 35\" stroke=\"#241d2e\" stroke-width=\"7\" stroke-linecap=\"round\"/><path d=\"M5 27l25 8M33 27L8 35\" stroke=\"#8a5c38\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>"),
+    ("tent", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M3 32L19 6l16 26z\" fill=\"#b98a52\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M19 13l8 19H12z\" fill=\"#5a3f34\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M16 3l6 6M22 3l-6 6\" stroke=\"#6b4538\" stroke-width=\"2.500\" stroke-linecap=\"round\"/></svg>"),
+    ("waterskin", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M23 11c8 4 11 13 7 19-4 5-15 6-20 1-6-6-2-15 6-18z\" fill=\"#a8713f\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M16 5h8v7h-8z\" fill=\"#efe6d2\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M20 18c3 4 5 6 5 8a5 5 0 0 1-10 0c0-2 2-4 5-8z\" fill=\"#6fc4e4\"/></svg>"),
     ("pear", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M20 8c4 0 5 4 5 7 0 4 7 7 7 13 0 5-5 7-13 7S6 33 6 28c0-6 8-9 8-13 0-3 2-7 6-7z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M20 9c0-3 1-4 3-6\" fill=\"none\" stroke=\"#5b4030\" stroke-width=\"2.500\" stroke-linecap=\"round\"/><path d=\"M11 27c0-3 2-5 4-7\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"),
     ("orange", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><circle cx=\"19\" cy=\"20\" r=\"13\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M19 8c2-4 7-5 10-3-2 4-6 5-10 3z\" fill=\"#7fa356\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M11 18c1-3 3-5 6-6\" fill=\"none\" stroke=\"#fff\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"),
     ("plum", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M19 8c8 0 12 6 12 13s-5 13-12 13S7 28 7 21 11 8 19 8z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M19 9c4 6 4 17 0 24\" fill=\"none\" stroke=\"#0005\" stroke-width=\"2\"/><path d=\"M19 9c0-3 1-4 3-6\" fill=\"none\" stroke=\"#5b4030\" stroke-width=\"2.500\" stroke-linecap=\"round\"/><path d=\"M12 19c0-3 2-5 4-6\" fill=\"none\" stroke=\"#cfc4ea\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"),
@@ -120,3 +127,13 @@ pub static ART: [(&str, &str); 44] = [
     ("blade", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M31 4L15 22l-3-3L28 4z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M9 17l9 8M12 23l-6 8\" stroke=\"#c99a45\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>"),
     ("plate", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M9 8l6 3h8l6-3 4 6-4 4v14H9V18l-4-4z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M19 12v20M12 24h14\" stroke=\"#0003\" stroke-width=\"2\"/></svg>"),
 ];
+
+/// Nobody has anything in their bag that they cannot see there.
+#[test]
+fn everything_one_can_carry_has_a_picture() {
+    let known = |k: &str| ART.iter().any(|a| a.0 == k);
+    for i in &super::data::ITEMS {
+        assert!(known(i.kind), "{} is a {}, and there is no picture of one", i.id, i.kind);
+    }
+    assert!(["tent", "campfire", "waterskin", "blade", "plate", "hp", "energy", "xp", "spirit"].iter().all(|k| known(k)));
+}

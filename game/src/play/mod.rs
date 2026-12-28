@@ -382,7 +382,7 @@ impl Play {
         let mut hero = Fighter::new(0, &s.name, cls, s.dressed(), false, s.level());
         hero.measure(Some(&s));
         hero.life = hero.max;
-        if s.on("energy.tracked") { hero.energy = s.f("energy").clamp(0.,100.); }
+        if s.on("energy.tracked") { hero.energy = s.f("energy").clamp(0., hero.stamina); }
         if hero.is("mage") && s.on("mana.tracked") {
             hero.res = s.f("mana.left").clamp(0.,hero.pool);
             if s.f("mana.wait") > 0. { hero.buffs.insert("mana_delay",s.f("mana.wait").min(3.)); }
@@ -451,7 +451,7 @@ impl Play {
             if healed { hero.life = hero.max; }
             hero.res = hero.pool;
             hero.buffs.remove("mana_delay");
-            hero.energy = 100.;
+            hero.energy = hero.stamina;
             hero.buffs.insert("rested", 600.0);
             self.tell("Well rested · full health and resource, 25% faster recovery for ten minutes.");
         }
@@ -684,7 +684,7 @@ impl Play {
             (f.burn, f.sick, f.slow) = (0.0, 0.0, 0.0);
             self.jail();
             self.arrive();
-            let line = if self.outcast() { "They throw you out through the gate. Something hits the ground beside you. It is you.".into() } else if at == "empire" { format!("You wake up in the City Gaol. They kept {fine} gold and your dignity.") } else { format!("You wake up outside the gates of {}. They kept {fine} gold.", seat_of(at)) };
+            let line = if self.outcast() { "They throw you out through the gate. Something hits the ground beside you. It is you.".into() } else if at == "empire" { format!("You wake up in the City Gaol. They kept {fine} gold and your dignity.") } else { format!("You wake up in the gaol of {}. They kept {fine} gold and your dignity. The door is open.", seat_of(at)) };
             self.tell(line);
             self.store();
             return;

@@ -784,9 +784,7 @@ impl Maker {
             self.typing = ui.over(field);
         }
         if self.typing {
-            if input.hit.contains(&key::BACKSPACE) {
-                self.name.pop();
-            }
+            input.rub(&mut self.name);
             for c in input.text.chars().filter(|c| !c.is_control()) {
                 if self.name.chars().count() < 16 {
                     self.name.push(c);

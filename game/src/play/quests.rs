@@ -256,7 +256,12 @@ impl Play {
                 "gates" => close(&mut SHRINES.iter().enumerate().filter(|(i, _)| !self.s.on(&format!("found.{i}"))).map(|(_, s)| v3(s.1 + 3.0, 0., s.2))),
                 "chests" => chest(),
                 "arena" => Some(spot("arenaKeeper")),
-                "animals" => self.nearest_herd(|n| matches!(n, "hare" | "fox" | "deer") && !self.s.on(&format!("sketch.{n}"))),
+                "animals" => {
+                    // one that can be seen from here, and otherwise where some of them live
+                    let left = self.to_sketch();
+                    let here = self.foes.iter().filter(|f| f.c.active && !f.c.dead && matches!(f.sort, foes::Sort::Animal(_)) && left.iter().any(|n| n.eq_ignore_ascii_case(&f.c.name))).map(|f| f.c.pos);
+                    close(&mut here.into_iter()).or_else(|| self.nearest_herd(|n| left.iter().any(|q| q.eq_ignore_ascii_case(n))))
+                }
                 "eaten" => self.nearest_herd(|_| true),
                 "rulers" => close(&mut ["elf", "beast", "human"].iter().filter(|r| !self.s.on(&format!("met.{r}"))).map(|r| spot(&format!("courts.{r}.{}", if self.s.on(&format!("pass.{r}")) { "ruler" } else { "steward" })))),
                 "d0" | "d1" | "d2" => self.wyrm_at(c.key[1..].parse().unwrap_or(0)),
@@ -277,10 +282,32 @@ impl Play {
         self.foes.iter().find(|f| matches!(&f.sort, super::foes::Sort::Dragon(d) if d.i == i)).map(|f| f.c.pos)
     }
     /// The task in the corner: name and what is left to do.
+    /// The animals that are missing in Tova's picture book.
+    pub fn to_sketch(&self) -> Vec<&'static str> {
+        ["hare", "fox", "deer"].into_iter().filter(|n| !self.s.on(&format!("sketch.{n}"))).collect()
+    }
+    /// What there is to do for a note.
+    pub fn action(&self, c: &Quest) -> String {
+        match (c.key, self.to_sketch().as_slice()) {
+            ("animals", [a]) => format!("Get close to a {a} and sketch it with E"),
+            ("animals", [a, b]) => format!("Get close to a {a} or a {b} and sketch it with E"),
+            ("animals", [a, b, c]) => format!("Get close to a {a}, a {b} and a {c} and sketch them with E"),
+            _ => c.action.to_string(),
+        }
+    }
+    /// The other notes one has taken, with how far one has come with each.
+    pub fn pocket(&self) -> Vec<(String, String, bool)> {
+        let track = self.s.u("track");
+        self.accepted().into_iter().filter(|q| q.id + 1 != track).map(|q| {
+            let done = self.ready(&q);
+            let n = if done { "Finished".into() } else { format!("{} / {}", self.count(&q), q.n) };
+            (q.title.to_string(), n, done)
+        }).collect()
+    }
     pub fn tracker(&self) -> (String, String) {
         let hollow = self.outcast();
         if let Some(c) = self.active() {
-            let line = if !self.ready(&c) { format!("{}  {} / {}", c.action, self.count(&c), c.n) } else if let Some((town,_))=self.branch() { format!("Collect your reward at the Guild in {town}") } else { "Collect your reward from Elsie at the Guild".into() };
+            let line = if !self.ready(&c) { format!("{}  {} / {}", self.action(&c), self.count(&c), c.n) } else if let Some((town,_))=self.branch() { format!("Collect your reward at the Guild in {town}") } else { "Collect your reward from Elsie at the Guild".into() };
             return (c.title, line);
         }
         let s = &self.s;

@@ -263,8 +263,8 @@ impl Play {
         if !self.men[0].alive || self.god {
             return;
         }
-        let (p, speed, ride, sprint) = (self.men[0].pos, self.men[0].vel.flat(), self.men[0].mount.is_some(), self.men[0].sprint);
-        let work = if ride { 0.8 } else if sprint && speed > 6.0 { 1.7 } else if speed > 1.0 { 1.1 } else { 0.8 };
+        let (p, speed, ride, jog, rush) = (self.men[0].pos, self.men[0].vel.flat(), self.men[0].mount.is_some(), self.men[0].sprint, self.men[0].rush);
+        let work = if ride { 0.8 } else if rush && speed > 5.0 { 1.7 } else if jog && speed > 3.0 { 1.3 } else if speed > 1.0 { 1.1 } else { 0.8 };
         let dry = biome(p.x as f64, p.z as f64) == Biome::Savanna && self.night < 0.4;
         let mut food = (self.s.get("food") - (dt * 100.0 / FOOD * work) as f64).max(0.0);
         let water = (self.s.get("water") - (dt * 100.0 / DRINK * work) as f64 * if dry { 1.35 } else { 1.0 }).max(0.0);

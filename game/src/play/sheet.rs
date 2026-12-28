@@ -150,7 +150,8 @@ pub struct Status {
     pub gauges: Vec<(String, f32, String, String, [u32; 2])>,
     pub points: i32,
     pub traits: Vec<Trait>,
-    pub derived: Vec<(&'static str, String)>,
+    /// What it all comes to, in groups. A line whose name begins with a dot tells what the one above it is made of.
+    pub derived: Vec<(&'static str, Vec<(String, String)>)>,
     pub crafts: Vec<(String, u32, f32)>,
     pub worn: Vec<(&'static str, String, String)>,
 }
@@ -733,7 +734,9 @@ impl Pen<'_, '_> {
         let ab = 14.0 + 26.0 + heights.iter().sum::<f32>();
         let ident = s.ident.len() as f32 * 25.75 + 8.0 + s.gauges.len() as f32 * 44.5;
         let up = ab.max(ident).max(302.0);
-        let rest = 12.0 + 54.0 + 12.0 + 39.0 + 12.0 + 73.0;
+        let rows = s.derived.iter().map(|g| g.1.len()).max().unwrap_or(0) as f32;
+        let sums = 38.0 + rows * 21.0 + 8.0;
+        let rest = 12.0 + sums + 12.0 + 39.0 + 12.0 + 73.0;
         if !self.draw {
             return up + rest;
         }
@@ -825,11 +828,21 @@ impl Pen<'_, '_> {
             }
         };
         let n = s.derived.len() as f32;
-        let dw = (w - c[0] - 22.0 - 8.0 * (n - 1.0)) / n;
-        for (i, (a, b)) in s.derived.iter().enumerate() {
-            cell(self, rect(x1 + i as f32 * (dw + 8.0), yy, dw, 54.0), a, b, 18.0, "");
+        let dw = (w - 12.0 * (n - 1.0)) / n;
+        for (i, (name, l)) in s.derived.iter().enumerate() {
+            let r = rect(x + i as f32 * (dw + 12.0), yy, dw, sums);
+            self.ui.fill(r, tint(0x0f335c, 0.4));
+            self.ui.fill(rect(r.x, r.y, 2.0, r.h), tint(0x4fc3ff, 1.0));
+            self.ui.text(r.x + 14.0, r.y + 25.0, SYSB, 17.0, Align::Left, tint(0x9fe3ff, 1.0), name);
+            for (j, (a, b)) in l.iter().enumerate() {
+                let y = r.y + 51.0 + j as f32 * 21.0;
+                let part = a.strip_prefix('.');
+                let (dx, size, ink) = if part.is_some() { (14.0, 13.0, pale) } else { (0.0, 15.0, white) };
+                self.ui.text(r.x + 14.0 + dx, y, SYS, size, Align::Left, pale, part.unwrap_or(a));
+                self.ui.text(r.x + r.w - 14.0, y, if part.is_some() { SYS } else { SYSB }, size, Align::Right, ink, b);
+            }
         }
-        yy += 66.0;
+        yy += sums + 12.0;
         let half = (w - 26.0) * 0.5;
         for (i, (name, l, k)) in s.crafts.iter().enumerate() {
             self.craft(x + i as f32 * (half + 26.0), yy, half, name, *l, *k);
@@ -880,9 +893,8 @@ impl Pen<'_, '_> {
 }
 /// A picture of some goods.
 pub fn goods(ui: &mut Ui, r: Rect, id: &str, see: f32) {
-    if id == "waterskin" {
-        ui.icon(r.inset(6.0), icons::line("drop"), 2.0, tint(0x56bddd, see));
-        return;
+    if matches!(id, "waterskin" | "tent" | "campfire") {
+        return ui.art(r, 38.0, icons::art(id, false), see);
     }
     if let Some((slot, c, t)) = gear_of(id) {
         let metal = GEMS[t].0;
@@ -1118,9 +1130,7 @@ impl Desk {
     pub fn write(&mut self, input: &crate::input::Input, most: usize) -> Option<(String, String)> {
         use ink::platform::key;
         let name = self.typing.clone()?;
-        if input.hit.contains(&key::BACKSPACE) {
-            self.typed.pop();
-        }
+        input.rub(&mut self.typed);
         for c in input.text.chars().filter(|c| !c.is_control()) {
             if self.typed.chars().count() < most {
                 self.typed.push(c);

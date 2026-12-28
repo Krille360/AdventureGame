@@ -403,8 +403,8 @@ impl Play {
     }
     /// Goodbye: everything that has not been told yet, and the hero for the last time.
     pub fn part_ways(&mut self) {
-        // nobody runs from their own death
-        if self.fallen > 0.0 {
+        // nobody runs from their own death, and nobody dies of it twice
+        if self.fallen > 0.0 && self.men[0].down_t < 1e8 {
             let by = self.undoing();
             self.s.bury(&by);
         }

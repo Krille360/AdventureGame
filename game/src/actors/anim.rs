@@ -63,7 +63,9 @@ pub struct Gait {
 }
 /// How often the legs go round at a speed, in radians a second. One step is half a turn.
 pub fn cadence(speed: f32) -> f32 {
-    if speed > 0.05 { 5.2 * speed.powf(0.36) } else { 0.0 }
+    // the steps of a jog are quicker and shorter than those on either side of it
+    let jog = ease(3.1, 3.7, speed) * (1.0 - ease(4.9, 6.6, speed));
+    if speed > 0.05 { 5.2 * speed.powf(0.36) * (1.0 + 0.07 * jog) } else { 0.0 }
 }
 /// One full step cycle of one leg, from the heel touching down to the same heel touching down again.
 /// Degrees: how far the thigh reaches forward, how far the knee bends, and how the sole lies
@@ -82,12 +84,12 @@ const STROLL: Cycle = Cycle {
     foot: &[(0.0, -20.0), (0.08, -4.0), (0.13, 0.0), (0.24, 0.0), (0.35, 0.0), (0.44, 7.0), (0.52, 22.0), (0.60, 50.0), (0.70, 50.0), (0.80, 21.0), (0.90, -9.0)],
     off: 0.60,
 };
-/// Long quick steps, almost a jog.
-const BRISK: Cycle = Cycle {
-    hip: &[(0.0, 33.0), (0.12, 23.0), (0.25, 6.0), (0.38, -11.0), (0.48, -19.0), (0.57, -12.0), (0.69, 15.0), (0.81, 37.0), (0.92, 40.0)],
-    knee: &[(0.0, 7.0), (0.11, 21.0), (0.24, 16.0), (0.38, 7.0), (0.48, 17.0), (0.58, 55.0), (0.68, 77.0), (0.80, 60.0), (0.92, 19.0)],
-    foot: &[(0.0, -13.0), (0.07, 0.0), (0.18, 0.0), (0.29, 3.0), (0.39, 22.0), (0.48, 48.0), (0.60, 70.0), (0.72, 58.0), (0.84, 19.0), (0.94, -10.0)],
-    off: 0.49,
+/// An easy jog: soft knees that stay low, short steps, and a little hop from one foot to the other.
+const JOG: Cycle = Cycle {
+    hip: &[(0.0, 27.0), (0.10, 20.0), (0.20, 7.0), (0.31, -9.0), (0.40, -18.0), (0.49, -14.0), (0.60, 3.0), (0.72, 24.0), (0.83, 34.0), (0.93, 32.0)],
+    knee: &[(0.0, 12.0), (0.10, 27.0), (0.20, 25.0), (0.31, 12.0), (0.40, 17.0), (0.49, 46.0), (0.59, 74.0), (0.69, 74.0), (0.81, 46.0), (0.93, 16.0)],
+    foot: &[(0.0, -7.0), (0.06, 0.0), (0.17, 1.0), (0.27, 13.0), (0.36, 36.0), (0.44, 54.0), (0.56, 72.0), (0.69, 57.0), (0.82, 19.0), (0.93, -5.0)],
+    off: 0.41,
 };
 /// A real run: the knee comes up, the heel goes to the seat, and both feet leave the ground.
 const RACE: Cycle = Cycle {
@@ -417,7 +419,7 @@ impl Anim {
         t[NECK][1] += self.look[0] * 0.35;
         t[HEAD][0] += self.look[1];
         // hands: at ease, or closed around something
-        let run_hand = 0.8 * ease(0.2, 1.0, run);
+        let run_hand = 0.8 * ease(0.2, 1.0, run).max(0.7 * ease(3.1, 3.9, v));
         for (h, sgn, grip) in [(HAND_L, 1.0, self.left_grip), (HAND_R, -1.0, self.grip)] {
             let clock = time + self.own + sgn * 3.71;
             let cycle = (clock / 9.0).floor();
@@ -584,9 +586,9 @@ impl Anim {
         let female = self.female;
         // short steps when one ambles, full ones from a brisk walk and up
         let size = m * (v / 2.7).min(1.0).powf(0.55);
-        // where between two gaits: 0 to 1 from walk to brisk, 1 to 2 from brisk to a run
-        let gear = if v < 5.4 { ease(3.0, 5.4, v) } else { 1.0 + ease(5.4, 7.0, v) };
-        let (slow, fast, k) = if gear < 1.0 { (&STROLL, &BRISK, gear) } else { (&BRISK, &RACE, gear - 1.0) };
+        // where between two gaits: 0 to 1 from a walk to a jog, 1 to 2 from a jog to a run. Nobody spends long in between
+        let gear = if v < 4.8 { ease(3.1, 3.7, v) } else { 1.0 + ease(4.9, 6.6, v) };
+        let (slow, fast, k) = if gear < 1.0 { (&STROLL, &JOG, gear) } else { (&JOG, &RACE, gear - 1.0) };
         let deg = PI / 180.0;
         let lean = (0.022 + 0.060 * run + 0.055 * (gear - 1.0).max(0.0)) * m;
         let uu = self.phase / TAU + 0.25;

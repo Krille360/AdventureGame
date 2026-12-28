@@ -491,18 +491,19 @@ pub static RIDE: Clip = Clip {
         Key { t: 0.3, ease: Smooth, drop: 0., set: false, pose: &[(ARM_R, [-0.9, 0., 0.1]), (ARM_L, [-0.9, 0., -0.1]), (FORE_R, [-0.6, 0., 0.]), (FORE_L, [-0.6, 0., 0.]), (LEG_L, [-1.1, 0., 0.62]), (SHIN_L, [1.15, 0., 0.]), (LEG_R, [-1.1, 0., -0.62]), (SHIN_R, [1.15, 0., 0.]), (CHEST, [0.1, 0., 0.])] },
     ],
 };
+/// The elbow stays low and well bent, and only the forearm goes back and forth. See `nobody_raises_a_stiff_arm`.
 pub static WAVE: Clip = Clip {
     dur: 1.5, hit: -1., trail: [0., 0.], hold: false, repeat: false, flip: 0., fall: 0.,
     spin: [0., 0., 0.],
     keys: &[
         Key { t: 0., ease: Smooth, drop: 0., set: false, pose: &[] },
-        Key { t: 0.25, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.2, 0., 2.5]), (FORE_L, [0., 0., 0.3]), (HEAD, [0., 0., -0.12])] },
-        Key { t: 0.42, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.2, 0., 2.5]), (FORE_L, [0., 0., -0.5]), (HEAD, [0., 0., -0.12])] },
-        Key { t: 0.57, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.2, 0., 2.5]), (FORE_L, [0., 0., 0.5]), (HEAD, [0., 0., -0.12])] },
-        Key { t: 0.72, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.2, 0., 2.5]), (FORE_L, [0., 0., -0.5]), (HEAD, [0., 0., -0.12])] },
-        Key { t: 0.87, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.2, 0., 2.5]), (FORE_L, [0., 0., 0.5]), (HEAD, [0., 0., -0.12])] },
-        Key { t: 1.02, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.2, 0., 2.5]), (FORE_L, [0., 0., -0.5]), (HEAD, [0., 0., -0.12])] },
-        Key { t: 1.17, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.2, 0., 2.5]), (FORE_L, [0., 0., 0.5]), (HEAD, [0., 0., -0.12])] },
+        Key { t: 0.25, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.42, 0., 1.02]), (FORE_L, [-0.35, 0., 2.68]), (HAND_L, [0., 0., 0.27]), (HEAD, [0., 0., -0.12])] },
+        Key { t: 0.42, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.42, 0., 1.02]), (FORE_L, [-0.35, 0., 2.10]), (HAND_L, [0., 0., -0.25]), (HEAD, [0., 0., -0.12])] },
+        Key { t: 0.57, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.42, 0., 1.02]), (FORE_L, [-0.35, 0., 2.68]), (HAND_L, [0., 0., 0.27]), (HEAD, [0., 0., -0.12])] },
+        Key { t: 0.72, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.42, 0., 1.02]), (FORE_L, [-0.35, 0., 2.10]), (HAND_L, [0., 0., -0.25]), (HEAD, [0., 0., -0.12])] },
+        Key { t: 0.87, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.42, 0., 1.02]), (FORE_L, [-0.35, 0., 2.68]), (HAND_L, [0., 0., 0.27]), (HEAD, [0., 0., -0.12])] },
+        Key { t: 1.02, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.42, 0., 1.02]), (FORE_L, [-0.35, 0., 2.10]), (HAND_L, [0., 0., -0.25]), (HEAD, [0., 0., -0.12])] },
+        Key { t: 1.17, ease: Smooth, drop: 0., set: false, pose: &[(ARM_L, [-0.42, 0., 1.02]), (FORE_L, [-0.35, 0., 2.62]), (HAND_L, [0., 0., 0.22]), (HEAD, [0., 0., -0.12])] },
         Key { t: 1.5, ease: Smooth, drop: 0., set: false, pose: &[] },
     ],
 };
@@ -695,7 +696,7 @@ pub static TOAST: Clip = Clip {
     spin: [0., 0., 0.],
     keys: &[
         Key { t: 0., ease: Smooth, drop: -0.38, set: true, pose: &[(LEG_L, [-1.5, 0., 0.1]), (SHIN_L, [1.5, 0., 0.]), (LEG_R, [-1.5, 0., -0.1]), (SHIN_R, [1.5, 0., 0.])] },
-        Key { t: 0.5, ease: Smooth, drop: -0.38, set: true, pose: &[(ARM_R, [-1.9, 0., -0.1]), (FORE_R, [-0.5, 0., 0.]), (LEG_L, [-1.5, 0., 0.1]), (SHIN_L, [1.5, 0., 0.]), (LEG_R, [-1.5, 0., -0.1]), (SHIN_R, [1.5, 0., 0.])] },
+        Key { t: 0.5, ease: Smooth, drop: -0.38, set: true, pose: &[(ARM_R, [-1.25, 0., -0.1]), (FORE_R, [-1.25, 0., 0.]), (LEG_L, [-1.5, 0., 0.1]), (SHIN_L, [1.5, 0., 0.]), (LEG_R, [-1.5, 0., -0.1]), (SHIN_R, [1.5, 0., 0.])] },
         Key { t: 1.1, ease: Smooth, drop: -0.38, set: true, pose: &[(ARM_R, [-1.5, 0., 0.3]), (FORE_R, [-1.9, 0., 0.]), (HEAD, [-0.35, 0., 0.]), (LEG_L, [-1.5, 0., 0.1]), (SHIN_L, [1.5, 0., 0.]), (LEG_R, [-1.5, 0., -0.1]), (SHIN_R, [1.5, 0., 0.])] },
         Key { t: 1.8, ease: Smooth, drop: -0.38, set: true, pose: &[(ARM_R, [-1.5, 0., 0.3]), (FORE_R, [-1.9, 0., 0.]), (HEAD, [-0.4, 0., 0.]), (LEG_L, [-1.5, 0., 0.1]), (SHIN_L, [1.5, 0., 0.]), (LEG_R, [-1.5, 0., -0.1]), (SHIN_R, [1.5, 0., 0.])] },
         Key { t: 2.4, ease: Smooth, drop: -0.38, set: true, pose: &[(LEG_L, [-1.5, 0., 0.1]), (SHIN_L, [1.5, 0., 0.]), (LEG_R, [-1.5, 0., -0.1]), (SHIN_R, [1.5, 0., 0.])] },

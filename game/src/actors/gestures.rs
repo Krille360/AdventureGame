@@ -35,11 +35,11 @@ pub static SHRUG: Clip = calm(1.5, &[
     key(0.9, &[(CHEST, [-0.04, 0., 0.]), (HEAD, [0., 0., 0.18]), (ARM_R, [-0.32, 0., -0.45]), (FORE_R, [-1.24, 0., -0.58]), (ARM_L, [-0.32, 0., 0.45]), (FORE_L, [-1.24, 0., 0.58])]),
     key(1.5, &[]),
 ]);
-/// Over there!
+/// Over there! With a bent elbow and an open hand, the way one shows somebody the way.
 pub static POINT: Clip = calm(2.0, &[
     key(0., &[]),
-    key(0.4, &[(CHEST, [0., -0.12, 0.]), (HEAD, [-0.04, -0.12, 0.]), (ARM_R, [-1.38, -0.10, -0.12]), (FORE_R, [-0.16, 0., 0.])]),
-    key(1.4, &[(CHEST, [0., -0.12, 0.]), (HEAD, [-0.04, 0.16, 0.]), (ARM_R, [-1.42, -0.12, -0.12]), (FORE_R, [-0.10, 0., 0.])]),
+    key(0.4, &[(CHEST, [0., -0.12, 0.]), (HEAD, [-0.02, -0.16, 0.]), (ARM_R, [-0.42, 0., -0.42]), (FORE_R, [-1.02, 0., -0.50]), (HAND_R, [0., 0., -0.20])]),
+    key(1.4, &[(CHEST, [0., -0.14, 0.]), (HEAD, [-0.02, 0.16, 0.]), (ARM_R, [-0.46, 0., -0.46]), (FORE_R, [-0.96, 0., -0.56]), (HAND_R, [0., 0., -0.26])]),
     key(2.0, &[]),
 ]);
 pub static BOW: Clip = calm(1.9, &[
@@ -162,3 +162,38 @@ pub static DRUMMING: Clip = Clip { dur: 0.57, hit: 0.12, trail: [0., 0.], hold: 
 ] };
 const BEAT_OUT: Set = &[(CHEST, [0.04, 0.10, 0.02]), (HEAD, [0.05, 0., 0.05]), (ARM_R, [-0.66, 0.22, -0.16]), (FORE_R, [-1.28, 0., 0.]), (HAND_R, [-0.20, 0., 0.]), (ARM_L, [-0.72, -0.10, 0.10]), (FORE_L, [-1.42, 0., 0.]), (HAND_L, [0., 0., 0.])];
 const BEAT_ON: Set = &[(CHEST, [0.06, 0.14, 0.02]), (HEAD, [0.11, 0., 0.05]), (ARM_R, [-0.72, 0.52, -0.10]), (FORE_R, [-1.30, 0., 0.]), (HAND_R, [0.25, 0., 0.]), (ARM_L, [-0.74, -0.12, 0.10]), (FORE_L, [-1.44, 0., 0.]), (HAND_L, [0., 0., 0.])];
+
+/// Nobody holds out one stiff arm with a flat hand, forwards or upwards: that is a greeting that does not belong in here.
+/// Whoever waves, points or toasts does it with a bent elbow. With both arms up it is joy, and with something in the hand
+/// it is work.
+#[test]
+fn nobody_raises_a_stiff_arm() {
+    use super::anim::{Anim, Gait, Stance};
+    use super::clips::*;
+    use ink::*;
+    let people = [&WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &INSPECT, &COWER, &CHEER, &CLAPPING, &LAUGH, &TOAST, &SITCHAIR, &SIT, &STUN, &HURT, &DROP,
+        &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP];
+    for (n, c) in people.into_iter().enumerate() {
+        for (female, speed) in [(true, 0.0), (false, 0.0), (true, 2.0)] {
+            let mut a = Anim::new(female, Stance::None, 0.3);
+            a.play(c, 1.0);
+            let (dt, mut held) = (1.0 / 60.0, [0.0f32; 2]);
+            for i in 0..(c.dur * 60.0) as usize {
+                let (q, ..) = a.update(dt, i as f32 * dt, Gait { speed, ..Default::default() });
+                let chest = q[HIPS] * q[CHEST];
+                // how high the upper arm points, and how straight the arm is
+                let arm = |b: usize| {
+                    let (up, fore) = (chest * q[b], chest * q[b] * q[b + 1]);
+                    let (u, f) = (up.rot(-Vec3::Y), fore.rot(-Vec3::Y));
+                    (u.y.min(f.y), u.dot(f))
+                };
+                let (l, r) = (arm(ARM_L), arm(ARM_R));
+                for (k, (one, other)) in [(l, r), (r, l)].into_iter().enumerate() {
+                    let stiff = one.0 > -0.26 && one.1 > 0.88 && other.0 < -0.26;
+                    held[k] = if stiff { held[k] + dt } else { 0.0 };
+                    assert!(held[k] < 0.12, "gesture {n} holds out a stiff arm at {:.2} s", i as f32 * dt);
+                }
+            }
+        }
+    }
+}

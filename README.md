@@ -57,7 +57,7 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | --- | --- |
 | `W A S D`, mouse | walk and look |
 | `Space` / `F` | jump, twice for a flip or to get over a fence / dodge or brace behind a Heavy Knight’s shield for seven seconds |
-| `Shift` | held: walk fast, or gallop. Twice while `W` is down: run. `Shift` again, or letting go of `W`, stops the run. Out of breath one walks, until one strikes `Shift` anew |
+| `Shift` | held: jog, or gallop. Twice while `W` is down: sprint. `Shift` again, or letting go of `W`, stops the sprint. Points in agility make the sprint faster and longer, and leave the jog alone. Out of breath one walks, until one strikes `Shift` anew |
 | Left and right button | attack and second skill. Heavy Knights always have shield block on the right button |
 | `Z` `X` `H` `R` `G` `V` `T`, `Q` | skills, and the ultimate |
 | `E` / `O` | talk, read, carve, gather / chop, fish, second choice |

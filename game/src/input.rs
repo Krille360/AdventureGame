@@ -17,6 +17,15 @@ pub struct Input {
     pub text: String,
     pub close: bool,
     pub lost: bool,
+    /// How many letters are to be rubbed out of what is being written: one when the key is struck, and more and more of
+    /// them while it is held.
+    pub rubs: usize,
+    pub since: Option<std::time::Instant>,
+    pub rubbed: usize,
+}
+/// How many letters are gone after the key that rubs them out has been held for so many seconds.
+fn rubbed(held: f32) -> usize {
+    1 + if held > 0.4 { ((held - 0.4) * 28.0 + (held - 1.4).max(0.0) * 40.0) as usize } else { 0 }
 }
 impl Input {
     pub fn take(&mut self, ev: &[Event]) {
@@ -30,8 +39,7 @@ impl Input {
         for e in ev {
             match *e {
                 Event::Key(k, true) => {
-                    // only the key that rubs out letters repeats while it is held
-                    if self.held.insert(k) || k == key::BACKSPACE {
+                    if self.held.insert(k) {
                         self.hit.insert(k);
                     }
                 }
@@ -59,6 +67,22 @@ impl Input {
             }
         }
         self.drag = [self.pointer[0] - was[0], self.pointer[1] - was[1]];
+        // not every system says again and again that a key is held, and none is asked to
+        let now = std::time::Instant::now();
+        if self.hit.contains(&key::BACKSPACE) {
+            (self.since, self.rubbed) = (Some(now), 0);
+        } else if !self.held.contains(&key::BACKSPACE) {
+            self.since = None;
+        }
+        let gone = self.since.map_or(0, |t| rubbed((now - t).as_secs_f32()));
+        self.rubs = gone.saturating_sub(self.rubbed);
+        self.rubbed = gone;
+    }
+    /// Takes away what has been rubbed out of a line.
+    pub fn rub(&self, line: &mut String) {
+        for _ in 0..self.rubs {
+            line.pop();
+        }
     }
     pub fn axis(&self) -> [f32; 2] {
         let k = |a: u16, b: u16| (self.held.contains(&a) || self.held.contains(&b)) as i32 as f32;
@@ -110,7 +134,7 @@ pub const ACTIONS: [(u16,&str,&str); 45] = [
     (31,"S","Back / cancel"),
     (30,"A","Left"),
     (32,"D","Right"),
-    (42,"Shift","Fast · twice: run"),
+    (42,"Shift","Jog · twice: sprint"),
     (57,"Space","Jump"),
     (18,"E","Interact"),
     (24,"O","Alternate"),
@@ -171,4 +195,25 @@ mod binding_tests {
         assert_eq!(b.label("B"),"LMB");
         assert_eq!(b.label("LMB"),"B");
     }
+}
+
+#[test]
+fn a_held_key_rubs_out_more_than_one_letter() {
+    let mut i = Input::default();
+    let mut t = String::from("hello there");
+    i.take(&[Event::Key(key::BACKSPACE, true)]);
+    i.rub(&mut t);
+    assert_eq!(t, "hello ther");
+    // the system says the same again, or nothing: neither rubs out anything by itself
+    i.take(&[Event::Key(key::BACKSPACE, true)]);
+    i.rub(&mut t);
+    assert_eq!((t.as_str(), i.hit.is_empty()), ("hello ther", true));
+    i.since = i.since.map(|s| s - std::time::Duration::from_millis(600));
+    i.take(&[]);
+    i.rub(&mut t);
+    assert_eq!(t, "hello");
+    i.take(&[Event::Key(key::BACKSPACE, false)]);
+    i.rub(&mut t);
+    assert_eq!(t, "hello");
+    assert!(rubbed(0.0) == 1 && rubbed(0.39) == 1 && rubbed(3.0) > 100);
 }

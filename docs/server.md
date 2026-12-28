@@ -263,6 +263,8 @@ Some things are still worked out where the player sits, so that they answer at o
 - the hero's own companions, their horse and their pets,
 - the opponent in the ring while a bout lasts. An adventurer is lent to the game for that, and given back.
 
+A dungeon lies in a place of its own, and the way there is a flight of stairs that stands in both places alike: under the gate, and before the first floor. Whoever walks down is moved from the one to the other half way, where both look the same, and the game says so in its next message. The server knows the plan of every flight (`lore/src/wells.rs`) and counts the way through it as the few steps it is, so nobody is taken for a cheat on the stairs, and two who meet there see each other although one of them has gone over and the other has not.
+
 The world has a thread of its own and moves thirty times a second. It takes less than a thousandth of a second for each player there. If it ever breaks, the log says where, and it is made anew after three seconds. Until then the players' own programs move what is near them, and nobody has to leave.
 
 What a hero has is the server's to say. The game shows at once what came of something, and tells the server what was done: bought this, carved that, handed in a quest. `lore/src/deeds.rs` works it out again from the server's own books, and if the sums differ the game is put right. The shops, the board, the rent and the gifts one is born with are worked out on the server alone. `lore/` holds the tables and the rules that both sides use.

@@ -549,7 +549,7 @@ impl Play {
             let low = LEVEL[i] > lv;
             let short = SCALES[i] > 0 && self.s.have("scale") < SCALES[i];
             let power = if Save::scholar(c.id) { FOCUS[i] } else { STEEL[i] };
-            let stat = if weapon { format!("{} % damage", (power * 100.0).round()) } else { format!("{} % less damage taken, +{} life", (DR[i] * 100.0).round(), HP[i]) };
+            let stat = if weapon { format!("{} % damage", (power * 100.0).round()) } else { format!("{} % less damage taken, +{} HP", (DR[i] * 100.0).round(), HP[i]) };
             let right = if own { "Equipped".into() } else if old { "Outgrown".into() } else if low { format!("Level {}", LEVEL[i]) } else { format!("{} gold{}", money(COST[i] as f64), if SCALES[i] > 0 { format!(", {} Dragon Scales", SCALES[i]) } else { String::new() }) };
             let name = *n;
             row(*n, stat, right, move |p| {

@@ -79,8 +79,9 @@ impl Watch {
     fn pace(&self) -> f32 {
         let horse = !self.hero.list("horses.").is_empty();
         let quick = 1.0 + (growth::stat(&self.hero, "agi") * 0.004).min(0.25);
-        // light feet, a quickening potion and enchanted boots
-        (if horse { 18.0 } else { 7.6 }) * quick * 1.15 * if self.hero.on("boots") { 1.12 } else { 1.0 } * 1.25
+        // light feet and enchanted boots, which are no use to a horse, and then a quickening potion
+        let run = 7.7 * quick * if self.hero.on("boots") { 1.12 } else { 1.0 };
+        run.max(if horse { 18.0 } else { 0.0 }) * 1.15 * 1.25
     }
     /// Somebody says where they are. Gives where they have to go back to if they cannot be there.
     pub fn moves(&mut self, m: &mut Move) -> Result<(), [f32; 3]> {

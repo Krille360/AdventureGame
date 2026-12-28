@@ -1527,6 +1527,10 @@ impl Play {
                 f.form = Form::Person(Box::new(p));
             }
         }
+        if let (Sort::Animal(b), Form::Puppet(p)) = (&f.sort, &mut f.form) {
+            // deer and boars are no monsters, and lie down all the same when they are dead
+            return p.beast(dt, time, f.c.pos, f.c.yaw, Act { speed, dead: f.c.dead, ..if f.c.dead { Act::default() } else { b.shown } });
+        }
         let Some(k) = f.kind() else { return };
         let (pos, yaw, atk) = (f.c.pos, f.c.yaw, f.atk.clone());
         if f.c.st.stun <= 0.0 && f.state == State::Fight && f.idle_clip() {

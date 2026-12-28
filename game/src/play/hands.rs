@@ -284,7 +284,7 @@ impl Play {
                     if let Some((g, tree)) = self.grown_here() {
                         let tool = self.s.on("tools.knife") || self.s.on("tools.axe");
                         if tree {
-                            if g.picks < 4 {
+                            if g.picks < 4 && !self.plucked(&g) {
                                 offer(g.pos, 9.0, if tool { "Gather leaves and bark" } else { "Pick leaves" }, Deed::Forage, false);
                             }
                             offer(g.pos, 9.0, if self.s.on("tools.saw") { "Saw down the tree" } else { "Chop down the tree" }, Deed::Chop, true);

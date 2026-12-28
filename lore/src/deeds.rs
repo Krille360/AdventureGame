@@ -381,7 +381,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             for (k, v) in t.list {
                 let (a, b) = k.split_once('.').unwrap_or((k, ""));
                 let ok = match a {
-                    "mastery" => (tome(b).is_some_and(|q| q.cls == mine) || b == basic(mine) || b == dodge(mine)) && mastery(h, b) < 10 && m.pail("mastery", *v, 4.0, 0.5),
+                    "mastery" => (tome(b).is_some_and(|q| q.cls == mine) || b == basic(mine) || b == dodge(mine) || b == secondary(mine)) && mastery(h, b) < 10 && m.pail("mastery", *v, 4.0, 0.5),
                     "craft" => (b == mine || b == "defence") && craft(h, b) < 20 && m.pail("craft", *v, 4.0, 0.5),
                     // for every step in a craft one grows a little stronger and quicker
                     "trained" => {
@@ -1214,6 +1214,16 @@ mod frontier_tests {
         assert_eq!(h.u("bag.hide"), 1);
         act(&mut h, &mut w, &mut m, "join adventurer").unwrap();
         assert!(h.on("merchant") && h.on("adventurer"));
+    }
+
+    #[test]
+    fn a_hunter_practises_the_knife_and_nobody_elses_skill() {
+        let mut h = Hero::fresh("Ada", "hunter", "human");
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        let mut told = |k: &str| judge(&mut h, &mut w, &mut m, &Told { why: "practice", list: &[(format!("mastery.{k}"), 0.1)], words: &[] });
+        told("hunter.knife").unwrap();
+        told("hunter.lmb").unwrap();
+        assert!(told("knight.rmb").is_err() && told("alchemist.swap").is_err() && told("hunter.nonsense").is_err());
     }
 
     #[test]

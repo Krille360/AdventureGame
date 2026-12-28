@@ -581,9 +581,7 @@ impl App {
         if input.hit.contains(&key::UP) {
             j.field = l[(n + l.len() - 1) % l.len()];
         }
-        if input.hit.contains(&key::BACKSPACE) {
-            j.lines[j.field].pop();
-        }
+        input.rub(&mut j.lines[j.field]);
         let most = if j.field == TAG { wire::NAME } else { 100 };
         for c in input.text.chars().filter(|c| !c.is_control() && (!matches!(j.field, MAIL | ADDRESS) || !c.is_whitespace())) {
             if j.lines[j.field].chars().count() < most {

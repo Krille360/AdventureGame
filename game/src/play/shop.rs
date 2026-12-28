@@ -149,7 +149,7 @@ impl Play {
             return;
         }
         self.s.add(&k, -1.0);
-        self.supply(id, 1);
+        self.give(id, 1);
         lore::trade::sold(&mut self.s, l, id, c);
         self.restock(l);
         self.store();

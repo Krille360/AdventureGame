@@ -268,14 +268,17 @@ const CHAT: [&str; 20] = ["Lovely day for not being eaten.", "They say the cryst
 const ELF: [&str; 10] = ["The trees say you walk loudly.", "I am three hundred and twelve. I still cannot parallel park a swan.", "Humans. So brief. So sweaty.", "Do not lean on the World Tree. She remembers.", "Mind the mushrooms. They glow when they judge you.", "The Queen has been thinking about a reply since spring.", "We do not have a word for hurry. We have eleven for sigh.", "Your ears are adorable. Do they grow?", "I planted that forest. Yes, that one.", "Our bread keeps for a year. Nobody has wanted to check."];
 const BEAST: [&str; 10] = ["You smell of roads. Good roads.", "My cousin is a bear. An actual bear. We do not talk about it.", "Fight, eat, sleep, drum. That is a full day.", "Do not touch the tail.", "Orcs took my brother. We took him back. And their tent.", "Smooth-skin! Where is the rest of your fur?", "I am not growling. That is my thinking noise.", "The Chieftain laughs with all her teeth. Count them.", "Who threw the ball? WHO THREW THE BALL?", "Meat first. Then names."];
 const LAST: [&str; 8] = ["That is the end of the world, over there. Mind the step.", "We have one lighthouse, one king and four umbrellas.", "The wind took my hat. It lives in the sea now.", "The Empire forgets we exist. It is very peaceful.", "If you see a light out at sea, wave. It is only polite.", "Soup is fish. Bread is also fish.", "The King fixes his own roof. Badly.", "You came all this way? On purpose?"];
-const WARD: [&[&str]; 4] = [&["Move along, citizen.", "Weapons sheathed inside the walls.", "Nothing to report. Suspicious.", "I took a fireball to the knee.", "Stay off the lawn."], &["The moon watches. So do I.", "Walk softly, traveller.", "No fires under the canopy."], &["Claws in, friend.", "You look strong. Try nothing.", "I can hear your heart. Relax."], &["Keep to the left when it storms.", "Quiet post. I like it.", "Lantern lit. All is well."]];
+const DWARF: [&str; 8] = ["Mind your head. We never have to.", "The mountain hums at night. That is how you know it is well.", "Good stone, this. My grandmother argued with it for forty years.", "You are very tall. Is that safe?", "We dug too deep once. We found a cellar. It was full of ale.", "A beard is a promise you can see.", "Everything up there is far too windy.", "If it cannot be fixed with a hammer, it was not worth making."];
+const WARD: [&[&str]; 5] = [&["Move along, citizen.", "Weapons sheathed inside the walls.", "Nothing to report. Suspicious.", "I took a fireball to the knee.", "Stay off the lawn."], &["The moon watches. So do I.", "Walk softly, traveller.", "No fires under the canopy."], &["Claws in, friend.", "You look strong. Try nothing.", "I can hear your heart. Relax."], &["Keep to the left when it storms.", "Quiet post. I like it.", "Lantern lit. All is well."], &["Boots off the masonry.", "Loud, are you? Stone remembers.", "Nothing gets past us. We are very wide."]];
 const ALARM: [&str; 5] = ["Help! Guards!", "Murder! Well, nearly!", "Not the face!", "GUARDS!", "What is wrong with you?!"];
-const GUARDS: [(&str, &str); 4] = [("City Guard", "“Violence inside the walls! Seize them!”"), ("Moon Warden", "“Blood under the World Tree! Take them!”"), ("Clan Warrior", "“You bite our own? Then we bite back!”"), ("Lantern Guard", "“Trouble! We have never had trouble! GET THEM!”")];
+const GUARDS: [(&str, &str); 5] = [("City Guard", "“Violence inside the walls! Seize them!”"), ("Moon Warden", "“Blood under the World Tree! Take them!”"), ("Clan Warrior", "“You bite our own? Then we bite back!”"), ("Lantern Guard", "“Trouble! We have never had trouble! GET THEM!”"), ("Stone Warden", "“Steel drawn in the halls! Knock them flat!”")];
+/// The lands that have laws of their own.
+pub const REALMS: [&str; 5] = ["empire", "elf", "beast", "human", "dwarf"];
 pub fn realm_no(r: &str) -> usize {
-    ["empire", "elf", "beast", "human"].iter().position(|q| *q == r).unwrap_or(0)
+    REALMS.iter().position(|q| *q == r).unwrap_or(0)
 }
 pub fn realm_name(r: &str) -> &'static str {
-    ["the Empire", "Elowyn", "Rukhara", "Lastlight"][realm_no(r)]
+    ["the Empire", "Elowyn", "Rukhara", "Lastlight", "Kharad"][realm_no(r)]
 }
 
 impl Play {
@@ -584,7 +587,7 @@ impl Play {
                 if r[0] < 0.55 && !f.d.sit && !f.d.keeper {
                     let (guard, realm) = (f.role == Role::Guard, realm_no(f.realm));
                     let t = if r[1] < 0.3 {
-                        let l: &[&'static str] = if guard { WARD[realm] } else { [&CHAT[..], &ELF, &BEAST, &LAST][realm] };
+                        let l: &[&'static str] = if guard { WARD[realm] } else { [&CHAT[..], &ELF, &BEAST, &LAST, &DWARF][realm] };
                         self.pick(l)
                     } else {
                         self.remark(i)
@@ -736,7 +739,11 @@ impl Play {
             // and those somebody else has made an enemy of
             l.extend(self.men.iter().filter(|q| q.outlaw == Some(realm) && q.alive && q.hidden <= 0.0 && (q.pos - p).flat() < 62.0 && (city_at(q.pos.x, q.pos.z, 26.0) == Some(realm) || (q.pos - home).flat() < 45.0)).filter_map(|q| self.mark(q.who())));
             let crook = !l.is_empty();
-            l.extend(self.foes.iter().filter(|e| !e.c.dead && e.c.active && e.kind().is_some() && (e.c.pos - p).flat() < if e.state == foes::State::Fight { 30.0 } else { 15.0 }).filter_map(|e| self.mark(e.who())));
+            l.extend(self.foes.iter().filter(|e| !e.c.dead && e.c.active && e.kind().is_some() && {
+                let (d, near) = ((e.c.pos - p).flat(), (e.c.pos - home).flat() < 60.0);
+                // whoever is set upon outside the gate gets help, and nobody has to run in first
+                d < if e.state != foes::State::Fight { 18.0 } else if near { 48.0 } else { 30.0 }
+            }).filter_map(|e| self.mark(e.who())));
             // somebody runs from something: that is what they are for
             for f in self.folk.iter().filter(|f| f.state == Calm::Flee && matches!(f.threat, Who::Foe(_)) && !f.c.dead && !f.hidden() && (f.c.pos - p).flat() < 42.0) {
                 l.extend(self.mark(f.threat).filter(|m| (m.pos - p).flat() < 48.0 && (m.pos - home).flat() < 70.0));
@@ -1120,16 +1127,21 @@ impl Play {
             self.law_where = id;
             self.wanted.insert(Who::Man(0), 26.0);
             self.snd("whistle", Some(*q), 1.0);
-            self.shout(GUARDS[realm_no(id)].0, ["“Enemy inside the walls! To arms!”", "“Defiled ground! Drive it out!”", "“Wrong smell! WRONG SMELL! Bite it!”", "“It is REAL! Ring every bell we have!”"][realm_no(id)]);
+            self.shout(GUARDS[realm_no(id)].0, ["“Enemy inside the walls! To arms!”", "“Defiled ground! Drive it out!”", "“Wrong smell! WRONG SMELL! Bite it!”", "“It is REAL! Ring every bell we have!”", "“Not one step into the mountain, you!”"][realm_no(id)]);
         } else if !l.is_empty() {
             self.hint("stealth", "Stay out of sight. The guards attack your kind on sight here.");
         }
     }
-    /// In Lightholm one wakes up in gaol, elsewhere one is thrown out through the gate.
+    /// One wakes up in the gaol of the land whose guards it was. Outcasts are not even locked up, but thrown out through
+    /// the gate.
     pub fn jail(&mut self) {
-        let g = self.w.built.spot("gaol").pos;
-        let c = SEATS.iter().find(|c| realm_id(c.realm) == self.law_where).filter(|_| self.law_where != "empire" || self.outcast());
-        let (x, z) = c.map_or((g.x, g.z), |c| (c.x as f32, c.z as f32 + c.r as f32 + 12.0));
+        let at = self.law_where;
+        let (x, z) = if self.outcast() {
+            SEATS.iter().find(|c| at != "empire" && realm_id(c.realm) == at).map_or((0.0, CITY.z1 + 14.0), |c| (c.x as f32, c.z as f32 + c.r as f32 + 12.0))
+        } else {
+            let g = self.w.built.spot(&if at == "empire" { "gaol".into() } else { format!("gaol.{at}") }).pos;
+            (g.x, g.z)
+        };
         self.place(0, x, z);
         self.wanted.remove(&Who::Man(0));
     }

@@ -91,6 +91,19 @@ pub fn life(b: &impl Books) -> f32 {
     let extra = b.get("vigor") as f32 + stat(b, "vit") * 9.0 + HP[gear(b, c.id, 'a')];
     ((100.0 + (level(b) - 1) as f32 * 12.0 + extra) * c.hp).round()
 }
+/// How much energy somebody has at most. Light feet last longer.
+pub fn stamina(b: &impl Books) -> f32 {
+    100.0 + (stat(b, "agi") * 2.0).min(100.0)
+}
+/// How much less a blow does: thanks to one's trade, the armour one wears, vitality, and practice in taking blows.
+pub fn defence(b: &impl Books) -> [f32; 4] {
+    let c = cls(b);
+    [c.armor, DR[gear(b, c.id, 'a')], (stat(b, "vit") * 0.002).min(0.2), craft(b, "defence") as f32 * 0.008]
+}
+/// What is left of a blow after all of that.
+pub fn withstand(b: &impl Books) -> f32 {
+    defence(b).iter().map(|k| 1.0 - k).product()
+}
 /// The most that can be done to one opponent: with a single blow, and in a second, with every blessing there is.
 pub fn force(b: &impl Books) -> (f32, f32) {
     let c = cls(b).id;

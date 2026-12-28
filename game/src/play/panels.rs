@@ -57,6 +57,7 @@ pub fn guards_of(realm: &str) -> &'static str {
         "elf" => "Moon Warden",
         "beast" => "Clan Warrior",
         "human" => "Lantern Guard",
+        "dwarf" => "Stone Warden",
         _ => "City Guard",
     }
 }
@@ -309,8 +310,55 @@ impl Play {
         if k == "vit" && self.can_heal(0) {
             self.men[0].life = (self.men[0].life + 9.0 * n as f32).min(self.men[0].max);
         }
+        if k == "agi" {
+            self.men[0].energy = (self.men[0].energy + 2.0 * n as f32).min(self.men[0].stamina);
+        }
         self.snd("learn", None, 0.5);
         self.store();
+    }
+    /// Everything a hero's traits, gear and practice come to, worked out by the same rules that the fights go by.
+    pub fn figures(&self) -> Vec<(&'static str, Vec<(String, String)>)> {
+        let (s, p) = (&self.s, &self.men[0]);
+        let c = p.cls;
+        let l = |a: &str, b: String| (a.to_string(), b);
+        let part = |k: f32| format!("{:.1} %", k * 100.0);
+        let more = |k: f32| format!("+{:.1} %", k * 100.0);
+        let far = |v: f32| format!("{v:.1} m/s");
+        let [trade, worn, vital, drill] = lore::growth::defence(s);
+        let [walk, jog, run] = fighter::speeds(c, s.run_speed() * if s.on("boots") { 1.12 } else { 1.0 });
+        let mut body = vec![
+            l("Defence", part(1.0 - lore::growth::withstand(s))),
+            l(".Armour", part(worn)),
+            l(".Class", part(trade)),
+            l(".Vitality", part(vital)),
+            l(".Practice", part(drill)),
+        ];
+        if c.id == "knight" {
+            body.push(l("Behind the shield", part(0.94)));
+        }
+        body.push(l("HP", format!("{:.0}", p.max)));
+        body.push(l("HP back at rest", format!("{:.1} a second", p.max * 0.048 * s.mend())));
+        vec![
+            ("Attack", vec![
+                l("Attack power", format!("{:.0}", s.power(c.id) * 100.0)),
+                l("Attack speed", format!("{:.0} %", s.haste() / 0.74 * 100.0)),
+                l("Critical chance", part(0.08 + s.crit())),
+                l("Critical damage", format!("{:.0} %", 180.0 + s.crit_power() * 100.0)),
+                l("Cooldowns", format!("−{}", part(1.0 - s.cooldown()))),
+                l(c.res, format!("{:.0}", p.pool)),
+                l(&format!("{} recovery", c.res), more(s.regen() - 1.0)),
+            ]),
+            ("Defence", body),
+            ("Body and luck", vec![
+                l("Walk", far(walk)),
+                l("Jog", far(jog)),
+                l("Sprint", far(run)),
+                l(".Thanks to agility", more(s.run_speed() - 1.0)),
+                l("Energy", format!("{:.0}", p.stamina)),
+                l(".Thanks to agility", format!("+{:.0}", p.stamina - 100.0)),
+                l("Luck", more(s.luck() - 1.0)),
+            ]),
+        ]
     }
     fn stats(&mut self) -> Sheet {
         let s = &self.s;
@@ -335,14 +383,13 @@ impl Play {
             let v = s.stat(k) as u32;
             Trait { name, value: 10 + v, add: v, text: s.effects(k).join(" · "), act: if free > 0 { act(move |p| p.raise(k, 1)) } else { None } }
         }).collect();
-        let taken = 1.0 - (1.0 - c.armor) * (1.0 - DR[a]) * (1.0 - s.tough()) * (1.0 - s.craft("defence").0 as f32 * 0.008);
         let (k1, k2) = (s.craft(c.id), s.craft("defence"));
         let st = Status {
             level: l,
             ident: vec![("Name", s.name.clone()), ("Class", c.name.into()), ("People", people.into()), ("Height", format!("{} cm", p.look.height_cm())), ("Guild", match (s.on("adventurer"), s.on("merchant")) {
                 (true, both) => format!("Adventurer {}{}", self.rank(), if both { " + Merchant" } else { "" }),
                 (false, true) => "Merchant".into(),
-                _ => "Independent".into(),
+                _ => "None. Join at a guild desk".into(),
             }), ("Title", own[at].1.into()), ("Gold", money(s.get("gold")))],
             title: act(move |p| {
                 p.s.say("title", next);
@@ -350,20 +397,14 @@ impl Play {
                 p.store();
             }),
             gauges: vec![
-                ("Life".into(), p.life / p.max, format!("{}", p.life.ceil()), format!("{}", p.max.round()), [0xe0344f, 0xff8a7a]),
+                ("HP".into(), p.life / p.max, format!("{}", p.life.ceil()), format!("{}", p.max.round()), [0xe0344f, 0xff8a7a]),
                 (c.res.into(), p.res / p.pool, format!("{}", p.res.floor()), format!("{}", p.pool.round()), [0x1f7fff, 0x8fe0ff]),
-                ("Exp".into(), (have / (to - from)) as f32, money(have), money(to - from), [0xc08a2a, 0xffe08a]),
+                ("Energy".into(), p.energy / p.stamina, format!("{}", p.energy.floor()), format!("{}", p.stamina.round()), [0xe07a1f, 0xffc860]),
+                ("XP".into(), (have / (to - from)) as f32, money(have), money(to - from), [0x8a5cd8, 0xd0b0ff]),
             ],
             points: free,
             traits,
-            derived: vec![
-                ("Attack power", format!("{}", (s.power(c.id) * 100.0).round())),
-                ("Damage taken", format!("−{} %", (taken * 100.0).round())),
-                ("Critical chance", format!("{:.1} %", 8.0 + s.crit() * 100.0)),
-                ("Critical damage", format!("{} %", (180.0 + s.crit_power() * 100.0).round())),
-                ("Run speed", format!("+{:.1} %", (s.run_speed() - 1.0) * 100.0)),
-                ("Cooldowns", format!("−{:.1} %", (1.0 - s.cooldown()) * 100.0)),
-            ],
+            derived: self.figures(),
             crafts: vec![(c.craft.into(), k1.0, k1.1), ("Defence".into(), k2.0, k2.1)],
             worn: vec![("Weapon", c.weapons[w].into(), format!("Tier {}", w + 1)), ("Armour", c.armours[a].into(), format!("Tier {}", a + 1)), ("Best skill", format!("{}, {}", best.0, best.1), "Practice".into())],
         };
@@ -460,12 +501,16 @@ impl Play {
             } else if id == "waterskin" {
                 c.title = format!("Waterskin × {n}");
                 c.text = format!("{} / {} sips. Refill at a lake or well.", s.u("skin"), self.skin_max());
+                c.acts.push(button("Drink", |p| { p.close(); p.sip(); }).off(s.u("skin") == 0));
             } else if let Some(i) = it {
                 if i.raw { c.text = "Raw. Cook before eating.".into(); }
                 else if i.uses {
                     let q = id.clone();
                     c.acts.push(button(if i.kind == "posy" { "Give away" } else { "Drink" }, move |p| { p.close(); p.use_item(&q); }));
-                } else if i.heal > 0.0 { c.note = format!("{} ready", self.portions(id)); }
+                } else if self.portions(id) > 0 {
+                    let q = id.clone();
+                    c.acts.push(button(if matches!(i.kind, "drink" | "jar") && i.drink > i.food { "Drink" } else { "Eat" }, move |p| { p.close(); p.use_item(&q); }));
+                }
             }
             if let Some((slot, g, t)) = gear_of(id).filter(|g| g.1.id == cls.id) {
                 let _ = g;
@@ -481,8 +526,8 @@ impl Play {
             c
         }).collect();
         let assign = selected.filter(|(id,_)| id=="waterskin" || item(id).is_some_and(|it| !it.raw && (it.uses || self.portions(id)>0)));
-        let help = if assign.is_some() { "Click a quick slot to assign or swap. Click the same slot again to clear." }
-                   else { "Select an item below. Click an occupied quick slot to clear it." };
+        let help = if assign.is_some() { "Use it with the button below, or click a quick slot to have it on a key. Click the same slot again to clear." }
+                   else { "Click something to see what it is good for. Food and drink are eaten right here, or from a quick slot. Click an occupied quick slot to clear it." };
         let mut body=vec![Block::Soft(format!("{} gold · {help}",money(s.get("gold"))))];
         body.push(Block::Hotbar((0..9).map(|i| {
             let id=s.word(&format!("quick.{i}"));
@@ -596,21 +641,23 @@ impl Play {
             return false;
         }
         self.snd("quest", None, 1.0);
-        self.tell(format!("Accepted: {}", q.title));
+        let n = self.accepted().len();
+        self.tell(format!("Accepted: {}. {} in the journal (J).", q.title, if n == 1 { "Your note is".into() } else { format!("All your {n} notes are") }));
         true
     }
     fn journal(&mut self) -> Sheet {
         let track = self.s.u("track");
-        let mut l = vec![row("Main story", if self.outcast() { "Follow Rook and his letters" } else { "Follow Mira and Sir Leon" }, if self.s.on("adventurer") { format!("Rank {}", self.rank()) } else { "Independent".into() }, |p| {
+        let mut l = vec![row("Main story", if self.outcast() { "Follow Rook and his letters" } else { "Follow Mira and Sir Leon" }, if self.s.on("adventurer") { format!("Rank {}", self.rank()) } else { "No rank yet".into() }, |p| {
             p.s.set("track", 0.0);
             p.close();
         }).now(track == 0)];
         for q in self.accepted() {
             let id = q.id;
             let right = if self.ready(&q) { "Finished".into() } else { format!("{} / {}", self.count(&q), q.n) };
-            l.push(row(q.title, q.action, right, move |p| p.go(Page::Quest(id))).now(track == id + 1));
+            l.push(row(q.title.clone(), self.action(&q), right, move |p| p.go(Page::Quest(id))).now(track == id + 1));
         }
-        Sheet::new("Journal", vec![Block::Soft("Quests are taken from the board inside the Adventure Guild in Lightholm.".into()), Block::List(l)], vec![]).tab(3)
+        let hint = if !self.s.on("adventurer") { self.standing_line() } else { format!("{} of 5 notes. More hang on the board in any Adventure Guild. Choose one to follow it, or to give it up.", self.accepted().len()) };
+        Sheet::new("Journal", vec![Block::Soft(hint), Block::List(l)], vec![]).tab(3)
     }
     /// Money, quests and what is left to the next rank.
     pub fn standing_line(&self) -> String {
@@ -729,7 +776,7 @@ impl Play {
         };
         page(title, &[t], if hollow { vec![] } else { vec![button("Buy stew · 6 gold", |p| {
             p.s.why("stew");
-            if p.pay(6) { p.supply("stew", 1); p.store(); p.close(); }
+            if p.pay(6) { p.give("stew", 1); p.store(); p.close(); }
         })] })
     }
     fn knight(&mut self) -> Sheet {

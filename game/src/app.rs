@@ -1154,6 +1154,21 @@ pub fn demo(script: &str) {
                 let i = p.spawn(Box::leak(w[1].to_string().into_boxed_str()), n(2), n(3), 0);
                 p.foes[i].c.active = true;
             }
+            // one animal of each kind in a row in front of the hero, and with a word more, dead
+            "herd" => {
+                let p = a.play.as_mut().unwrap();
+                for (i, b) in ["Deer", "Fox", "Hare", "Boar"].into_iter().enumerate() {
+                    let d = Vec3::heading(p.men[0].yaw);
+                    let q = p.men[0].pos + d * 3.4 + d.cross(Vec3::Y) * (i as f32 * 1.5 - 2.0);
+                    p.stock(b, q.x, q.z, None);
+                    let f = p.foes.last_mut().unwrap();
+                    (f.c.active, f.c.yaw) = (true, p.men[0].yaw + 1.2);
+                    let who = f.who();
+                    if w[..].len() > 1 {
+                        p.die(who, Default::default());
+                    }
+                }
+            }
             "rouse" => {
                 // every monster near has seen the hero
                 let p = a.play.as_mut().unwrap();

@@ -139,13 +139,17 @@ impl Play {
             a.events = (0..n).map(|i| (i as f32 * c.dur + c.hit.max(0.2), 0)).chain([(a.lock - 0.03, 1)]).collect();
         }
     }
+    /// Whether somebody has picked it already, as the server remembers it: once a day is all it gives there.
+    pub fn plucked(&self, g: &Grown) -> bool {
+        self.net.is_some() && self.s.get(&online::plant(g, "picked")) > 0.0
+    }
     pub fn grown_here(&self) -> Option<(Grown, bool)> {
         let p = self.men[0].pos;
         if let Some(t) = self.w.flora.growing(p, 1.9, &TREES) {
             return Some((t, true));
         }
         let day = self.s.get("day");
-        if let Some(b) = self.w.flora.growing(p, 1.7, &[Plant::Bush, Plant::Glowcap]).filter(|b| b.day != day) {
+        if let Some(b) = self.w.flora.growing(p, 1.7, &[Plant::Bush, Plant::Glowcap]).filter(|b| b.day != day && !self.plucked(b)) {
             return Some((b, false));
         }
         // small stones first: a boulder is only of interest when none lies at one's feet
@@ -353,7 +357,7 @@ impl Play {
         self.job(Work::Water(w, clean), "do.water", &DRINK, w, vec![(0.85, 0)], 1.0);
     }
     pub fn sip(&mut self) {
-        if self.skin_max() == 0.0 || !self.slotted("waterskin") { return; }
+        if self.skin_max() == 0.0 { return; }
         if !self.hands_free() {
             return;
         }
@@ -542,7 +546,7 @@ impl Play {
                 }
                 self.store();
             }
-            ("do.sip", Work::Sip) if self.skin_max() > 0.0 && self.slotted("waterskin") && self.s.get("skin") >= 1.0 => {
+            ("do.sip", Work::Sip) if self.skin_max() > 0.0 && self.s.get("skin") >= 1.0 => {
                 self.s.add("skin", -1.0);
                 self.nourish(0.0, 34.0);
                 self.store();

@@ -47,10 +47,6 @@ impl Play {
         let k = format!("bag.{id}");
         let v = (self.s.get(&k) + n as f64).max(0.0);
         self.s.set(&k, v);
-        if n < 0 {
-            let ready = format!("ready.{id}");
-            if self.s.get(&ready) > v { self.s.set(&ready, v); }
-        }
         if n > 0 {
             self.loot(item_name(id), n as u32, id);
         }
@@ -90,7 +86,7 @@ impl Play {
         }
         self.s.why(format!("cook {}", d.id));
         self.spend(d.need);
-        self.supply(d.id, d.n as i32);
+        self.give(d.id, d.n as i32);
         if self.men[0].is("hunter") {
             self.hone("hunter", 0.8);
         }
@@ -112,7 +108,7 @@ impl Play {
         if let (Some(i), true) = (item(id), n > 0) {
             self.s.why(format!("roast {id}"));
             self.give(id, -(n as i32));
-            self.supply(i.cook, n as i32);
+            self.give(i.cook, n as i32);
             self.snd("sizzle", None, 1.0);
             self.store();
         }
@@ -202,22 +198,15 @@ impl Play {
         self.work = Some(Work::Butcher(c.id));
         self.act(0, "do.butcher", &BUTCHER, Do { face: Some(y), walk: 0.0, still: true, speed: if big { 0.55 } else { 1.0 }, lock: 1.45, at: vec![(0.4, 0), (0.76, 0), (1.12, 0), (1.3, 1)], ..Default::default() });
     }
-    pub fn supply(&mut self, id: &str, count: i32) {
-        self.give(id, count);
-        if item(id).is_some_and(|i| !i.raw && i.heal > 0.0 && !i.uses) {
-            self.s.add(&format!("ready.{id}"), count as f64);
-        }
-    }
-    pub fn slotted(&self, id: &str) -> bool {
-        (0..9).any(|i| self.s.word(&format!("quick.{i}")) == id)
-    }
+    /// How much one has of something that can be eaten as it is, whether it was bought, cooked or found.
     pub fn portions(&self, id: &str) -> u32 {
-        self.s.u(&format!("ready.{id}")).min(self.s.have(id))
+        if item(id).is_some_and(|i| !i.raw && !i.uses && i.heal > 0.0) { self.s.have(id) } else { 0 }
     }
+    /// Eats something out of the bag, on a quick key or not.
     pub fn eat(&mut self, id: &str) -> bool {
         let Some(it) = item(id) else { return false };
         let p = &self.men[0];
-        if it.raw || it.heal <= 0.0 || self.portions(id) == 0 || !self.slotted(id) || !p.alive || p.busy() {
+        if self.portions(id) == 0 || !p.alive || p.busy() {
             return false;
         }
         self.work = Some(Work::Eat(id.to_string()));
@@ -234,7 +223,7 @@ impl Play {
             return self.tell(format!("You have no {}. Juniper sells it at The Bubbling Cauldron.", it.name));
         }
         let p = &self.men[0];
-        if it.id == "energy" && p.energy >= 100. { return self.tell("Energy is full."); }
+        if it.id == "energy" && p.energy >= p.stamina { return self.tell("Energy is full."); }
         if it.heals && p.life >= p.max {
             return self.tell("You are already at full health.");
         }
@@ -284,7 +273,7 @@ impl Play {
         }
         if id == "waterskin" { return self.sip(); }
         if !is_potion(&id) && id != "posy" && self.portions(&id) == 0 {
-            return self.tell("Buy or cook this food first.");
+            return self.tell(match item(&id) { Some(i) if i.raw => format!("{} has to be cooked first.", i.name), _ => format!("You have no {} left.", item_name(&id)) });
         }
         self.use_item(&id);
     }
@@ -373,8 +362,7 @@ impl Play {
             ("do.eat", _, 0) => self.snd("munch", Some(p), 1.0),
             ("do.eat", Work::Eat(k), _) => {
                 self.work = None;
-                let Some(it) = item(&k).filter(|i| !i.raw && self.portions(&k) > 0 && self.slotted(&k)) else { return };
-                self.s.add(&format!("ready.{k}"), -1.0);
+                let Some(it) = item(&k).filter(|_| self.portions(&k) > 0) else { return };
                 self.s.why(if k == "dragon_c" { "feast" } else { "" });
                 self.give(&k, -1);
                 self.snd("munch", Some(p), 1.0);
@@ -421,7 +409,7 @@ impl Play {
         match id {
             "potion" => self.heal(0, max * 0.35 * k, false),
             "potion2" => self.heal(0, max * 0.7 * k, false),
-            "energy" => self.men[0].energy = (self.men[0].energy + 55. * k).min(100.),
+            "energy" => self.men[0].energy = (self.men[0].energy + 55. * k).min(self.men[0].stamina),
             "mana" => self.men[0].gain(pool * 0.5 * k),
             "mana2" => {
                 self.men[0].gain(pool);

@@ -7,7 +7,7 @@ const GEM: u32 = 0x4fdcf5;
 /// Nothing is shown for a shorter time than this. A page that only flashes by looks like a mistake.
 pub(super) const LEAST: f32 = 0.7;
 const TIPS: [&str; 10] = [
-    "Hold Shift to walk fast. Press it twice while you walk forward, and you run.",
+    "Hold Shift to jog. Press it twice while you walk forward, and you sprint.",
     "Jump twice to get over a fence.",
     "Rain soaks you to the skin. An umbrella, a roof or a fire helps.",
     "The map starts out blank and fills in as you explore. The Guild sells road maps.",

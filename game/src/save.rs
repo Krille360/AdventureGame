@@ -299,7 +299,7 @@ impl Save {
         1.0 + self.stat("vit") * 0.02
     }
     pub fn tough(&self) -> f32 {
-        (self.stat("vit") * 0.002).min(0.2)
+        growth::defence(self)[2]
     }
     pub fn regen(&self) -> f32 {
         1.0 + self.stat("int") * 0.015
@@ -318,8 +318,8 @@ impl Save {
         let sch = Save::scholar(self.cls());
         match k {
             "str" => vec![format!("+{:.1} % damage", self.stat("str") * if sch { 0.4 } else { 1.2 })],
-            "agi" => vec![format!("+{:.1} % run speed", (self.run_speed() - 1.0) * 100.0), format!("+{:.1} % attack speed", (self.haste() / 0.74 - 1.0) * 100.0), format!("−{:.1} % cooldowns", (1.0 - self.cooldown()) * 100.0)],
-            "vit" => vec![format!("+{} life", self.stat("vit") * 9.0), format!("−{:.1} % damage taken", self.tough() * 100.0), format!("+{:.0} % healing over time", (self.mend() - 1.0) * 100.0)],
+            "agi" => vec![format!("+{:.0} energy", growth::stamina(self) - 100.0), format!("+{:.1} % sprint speed", (self.run_speed() - 1.0) * 100.0), format!("+{:.1} % attack speed", (self.haste() / 0.74 - 1.0) * 100.0), format!("−{:.1} % cooldowns", (1.0 - self.cooldown()) * 100.0)],
+            "vit" => vec![format!("+{} HP", self.stat("vit") * 9.0), format!("−{:.1} % damage taken", self.tough() * 100.0), format!("+{:.0} % healing over time", (self.mend() - 1.0) * 100.0)],
             "int" => vec![format!("+{:.1} % damage", self.stat("int") * if sch { 1.2 } else { 0.4 }), format!("+{} resource", self.stat("int") * 1.5), format!("+{:.0} % resource recovery", (self.regen() - 1.0) * 100.0)],
             _ => vec![format!("+{:.1} % critical chance", self.crit() * 100.0), format!("+{:.0} % critical damage", self.crit_power() * 100.0), format!("+{:.0} % luck when gathering and fishing", (self.luck() - 1.0) * 100.0)],
         }
@@ -403,12 +403,8 @@ impl Save {
                 _ => look_line(&mut s.look, k, v),
             }
         }
-        // Old inventories lack source records. Preserve prepared meals once.
-        if t.lines().next().and_then(|h| h.strip_prefix("eldoria ")).and_then(|v| v.parse::<u32>().ok()).is_some_and(|v| v <= 10) {
-            let meals: Vec<_> = s.all("bag.").filter(|(id, _)| item(id).is_some_and(|i| !i.raw && !i.uses && i.heal > 0.0))
-                .map(|(id, n)| (format!("ready.{id}"), n)).collect();
-            for (key, n) in meals { s.set(&key, n); }
-        }
+        // how much of the food was ready to eat used to be counted by itself. Now all of it is
+        s.n.retain(|k, _| !k.starts_with("ready."));
         s
     }
 }
@@ -652,10 +648,7 @@ mod tests {
         let t = Save::parse(&s.text());
         assert_eq!(t.word("quick.8"), "waterskin");
         assert_eq!(t.word("slot.mage.f7"), "mage.lance");
-        assert_eq!(t.u("ready.bread"), 1);
-        let old = Save::parse("eldoria 10\n# bag.bread 2\n# bag.game 1");
-        assert_eq!(old.u("ready.bread"), 2);
-        assert_eq!(old.u("ready.game"), 0);
+        assert_eq!((t.have("bread"), t.u("ready.bread")), (2, 0));
     }
     #[test]
     fn levels_follow_experience() {

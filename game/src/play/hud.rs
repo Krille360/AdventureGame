@@ -49,6 +49,8 @@ impl Lens {
     }
 }
 /// A bar with the value it has just lost behind it.
+/// How far down the box about the hero reaches.
+const ME: f32 = 174.0;
 fn bar(ui: &mut Ui, r: Rect, k: f32, c: u32, lag: Option<f32>, back: u32) {
     ui.fill(r, tint(back, 1.0));
     if let Some(l) = lag {
@@ -131,7 +133,7 @@ impl Hud {
     fn me(&mut self, ui: &mut Ui, p: &Play, dt: f32) {
         let h = &p.men[0];
         let s = &p.s;
-        let r = rect(90.0, 20.0, 262.0, 130.0);
+        let r = rect(90.0, 20.0, 286.0, ME - 20.0);
         ui.shape(&[[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w * 0.96, r.y + r.h], [r.x, r.y + r.h]], tint(INKED, 1.0), tint(INKED, 1.0));
         // the face, a little askew
         let (c, a) = ([22.0 + 39.0, r.y + 54.0], -3.0f32.to_radians());
@@ -140,9 +142,9 @@ impl Hud {
         ui.shape(&quad(39.0), tint(INKED, 1.0), tint(INKED, 1.0));
         ui.shape(&quad(36.0), tint(0x6d8fb0, 1.0), tint(0x6d8fb0, 1.0));
         ui.slanted_picture(quad(36.0), "face", [0.0, 1.0, 1.0, 0.0], [1.0; 4]);
-        let (x, w) = (r.x + 24.0, 262.0 - 42.0);
+        let (x, w) = (r.x + 24.0, r.w - 42.0);
         let paper = tint(PAPER, 1.0);
-        let rank = if s.on("adventurer") { format!("Rank {}", p.rank()) } else if s.on("merchant") { "Merchant".into() } else { "Free".into() };
+        let rank = if s.on("adventurer") { format!("Rank {}", p.rank()) } else if s.on("merchant") { "Merchant".into() } else { "No guild".into() };
         let rw = ui.width(HEAD_F, 14.0, &rank);
         let mut name = format!("{} · {}", s.name, h.cls.name);
         let mut size = 16.0;
@@ -154,20 +156,34 @@ impl Hud {
         }
         ui.label(x, 46.0, HEAD_F, size, Align::Left, paper, &name);
         ui.label(x + w, 46.0, HEAD_F, 14.0, Align::Right, tint(GOLD, 1.0), &rank);
+        // four bars, each with its own mark, its name, and how much there is of it
+        let l = s.level();
+        let (from, to) = (Save::xp_for(l), Save::xp_for(l + 1));
+        let xp = s.get("exp") - from;
+        let tired = h.energy < 24.0;
         let k = h.life / h.max;
         let lag = self.glide("life", k, 3.0, dt);
-        bar(ui, rect(x, 56.0, w, 12.0), k, GREEN, Some(lag), 0x4a3f55);
-        if h.shield > 0.0 {
-            ui.fill(rect(x, 56.0, w * (h.shield / h.max).min(1.0), 12.0), tint(0x9cc4df, 0.8));
+        let mut y = 57.0;
+        for (icon, c, name, k, told, high) in [
+            ("hp", 0xe5484f, "HP", k, format!("{} / {}", h.life.ceil(), h.max.round()), 15.0),
+            ("spirit", h.cls.res_colour, h.cls.res, h.res / h.pool, format!("{} / {}", h.res.floor(), h.pool.round()), 12.0),
+            ("energy", if tired { 0xf06744 } else { 0xffb543 }, "Energy", h.energy / h.stamina, format!("{} / {}", h.energy.floor(), h.stamina.round()), 12.0),
+            ("xp", 0xb48cf2, "XP", (xp / (to - from)) as f32, format!("{} / {}", thousands(xp), thousands(to - from)), 12.0),
+        ] {
+            let r = rect(x + 74.0, y, w - 74.0, high);
+            ui.art(rect(x - 2.0, y + high * 0.5 - 9.0, 18.0, 18.0), 38.0, &icons::art(icon, false).replace("{c}", &format!("#{c:06x}")), 1.0);
+            ui.label(x + 20.0, y + high * 0.5 + 4.3, BOLD, 12.0, Align::Left, paper, name);
+            bar(ui, r, k, c, (icon == "hp").then_some(lag), 0x4a3f55);
+            if icon == "hp" && h.shield > 0.0 {
+                ui.fill(rect(r.x, r.y, r.w * (h.shield / h.max).min(1.0), r.h), tint(0x9cc4df, 0.8));
+            }
+            ui.label(r.x + r.w - 5.0, y + high * 0.5 + 4.0, BOLD, 11.0, Align::Right, paper, &told);
+            y += high + 5.0;
         }
-        bar(ui, rect(x, 72.0, w, 7.0), h.res / h.pool, h.cls.res_colour, None, 0x4a3f55);
-        bar(ui, rect(x, 82., w, 6.), h.energy/100., if h.energy < 24. { 0xf06744 } else { 0xffb543 }, None, 0x4a3f55);
-        let l = s.level();
-        let (a, b) = (Save::xp_for(l), Save::xp_for(l + 1));
-        bar(ui, rect(x, 91.0, w, 2.0), ((s.get("exp") - a) / (b - a)) as f32, GOLD, None, 0x4a3f55);
         let dim = tint(0xd9cdb8, 1.0);
-        ui.label(x, 106.5, BODY, 12.0, Align::Left, dim, &format!("Lv {l} · {} / {} · Energy {}", h.life.ceil(), h.max.round(), h.energy.floor()));
-        ui.label(x + w, 106.5, BODY, 12.0, Align::Right, dim, &format!("{} gold", thousands(s.get("gold"))));
+        ui.label(x, y + 11.0, BOLD, 13.0, Align::Left, paper, &format!("Level {l}"));
+        ui.label(x + w, y + 11.0, BODY, 12.5, Align::Right, dim, &format!("{} gold", thousands(s.get("gold"))));
+        let y = y + 18.0;
         // what the body asks for: something to eat, something to drink, and not to freeze
         let each = (w - 16.0) / 3.0;
         for (i, (k, c, icon, name, want)) in [
@@ -180,9 +196,9 @@ impl Hud {
             let low = v < 25.0;
             let beat = if low { 0.55 + 0.45 * (p.time * 4.5).sin() } else { 1.0 };
             let hue = tint(if low { 0xff6a5a } else { c }, beat);
-            ui.icon(rect(x - 1.0, 116.0, 22.0, 22.0), icons::line(icon), 2.8, hue);
-            ui.label(x + 23.0, 126.5, BODY, 11.5, Align::Left, if low { hue } else { dim }, if low { want } else { name });
-            bar(ui, rect(x + 23.0, 131.0, each - 23.0, 6.0), v / 100.0, if low { 0xe2493c } else { c }, None, 0x4a3f55);
+            ui.icon(rect(x - 1.0, y, 22.0, 22.0), icons::line(icon), 2.8, hue);
+            ui.label(x + 23.0, y + 10.5, BODY, 11.5, Align::Left, if low { hue } else { dim }, if low { want } else { name });
+            bar(ui, rect(x + 23.0, y + 15.0, each - 23.0, 6.0), v / 100.0, if low { 0xe2493c } else { c }, None, 0x4a3f55);
         }
         // what works in the body just now, above the quick keys
         let mut l: Vec<(String, bool)> = h.buffs.iter().filter(|b| !buff_name(b.0).is_empty()).map(|(k, t)| (format!("{} {}", buff_name(k), t.ceil()), false)).collect();
@@ -211,14 +227,28 @@ impl Hud {
         }
         let lines = ui.wrap(BODY, 13.5, 258.0, &b);
         let h = 16.0 + 23.2 + lines.len() as f32 * 19.6;
-        ui.sideways(rect(26.0, 164.0, 286.0, h), tint(INKED, 0.85), tint(INKED, 0.0));
-        ui.fill(rect(22.0, 164.0, 4.0, h), tint(RED, 1.0));
-        ui.label(40.0, 189.5, HEAD_F, 16.0, Align::Left, tint(PAPER, 1.0), &a);
+        ui.sideways(rect(26.0, ME + 14.0, 286.0, h), tint(INKED, 0.85), tint(INKED, 0.0));
+        ui.fill(rect(22.0, ME + 14.0, 4.0, h), tint(RED, 1.0));
+        ui.label(40.0, ME + 39.5, HEAD_F, 16.0, Align::Left, tint(PAPER, 1.0), &a);
         for (i, l) in lines.iter().enumerate() {
-            ui.label(40.0, 209.5 + i as f32 * 19.6, BODY, 13.5, Align::Left, tint(PAPER, 1.0), l);
+            ui.label(40.0, ME + 59.5 + i as f32 * 19.6, BODY, 13.5, Align::Left, tint(PAPER, 1.0), l);
+        }
+        // the other notes one has taken
+        let mut y = ME + 14.0 + h + 6.0;
+        for (title, n, done) in p.pocket() {
+            ui.sideways(rect(26.0, y, 286.0, 22.0), tint(INKED, 0.72), tint(INKED, 0.0));
+            ui.fill(rect(22.0, y, 4.0, 22.0), tint(if done { GREEN } else { 0x8a7f96 }, 1.0));
+            let w = ui.width(BODY, 12.5, &n);
+            let mut t = title;
+            while ui.width(BODY, 12.5, &t) > 226.0 - w && t.chars().count() > 4 {
+                t.pop();
+            }
+            ui.label(40.0, y + 15.5, BODY, 12.5, Align::Left, tint(PAPER, 0.92), &t);
+            ui.label(40.0 + 236.0, y + 15.5, BODY, 12.5, Align::Right, tint(if done { 0xa8d86a } else { GOLD }, 1.0), &n);
+            y += 25.0;
         }
         // those who came along
-        let mut y = 164.0 + h + 16.0;
+        y += 10.0;
         for f in p.men.iter().filter(|f| f.id > 0 && f.rogue == Who::None && f.helper.is_none() && f.peer.is_none() && !f.in_bout && (f.rival.is_none() || f.follow > p.time)) {
             ui.label(22.0, y + 11.0, BODY, 13.0, Align::Left, tint(PAPER, 1.0), &f.name);
             bar(ui, rect(22.0, y + 17.0, 170.0, 5.0), f.life / f.max, GREEN, None, 0x4a3f55);
@@ -300,7 +330,7 @@ impl Hud {
             let r = rect(x, y, 50.0, 50.0);
             slot(ui, r, tint(INKED, 1.0), PAPER);
             if !id.is_empty() {
-                if id == "waterskin" { ui.icon(r.inset(11.0), icons::line("drop"), 2.0, paper); } else { goods(ui, r.inset(8.0), id, if n > 0 { 1.0 } else { 0.3 }); }
+                goods(ui, r.inset(8.0), id, if n > 0 { 1.0 } else { 0.3 });
                 ui.label(r.x + 43.0, r.y + 46.0, BOLD, 14.0, Align::Right, paper, &n.to_string());
             }
             cap(ui, r.x + 5.0, r.y + 2.0, 10.0, &p.bindings.label(&(i + 1).to_string()), false);
@@ -327,7 +357,7 @@ impl Hud {
             x += 52.0;
         }
         let mut x = 24.0;
-        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Walk fast · twice to run")] {
+        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Jog · twice to sprint")] {
             x += cap(ui, x, ui.h - 36.0, 11.0, &p.bindings.label(k), false) + 4.0;
             x += ui.label(x, ui.h - 23.5, BODY, 12.5, Align::Left, paper, t) + 12.0;
         }

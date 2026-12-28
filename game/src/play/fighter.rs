@@ -36,14 +36,19 @@ pub fn secondary_skill(cls: &str) -> Option<(&'static str, Skill)> {
 }
 
 pub const WALK: f32 = 2.75;
-/// Shift held: long quick steps.
-pub const SPRINT: f32 = 5.4;
+/// Shift held: an easy jog.
+pub const JOG: f32 = 4.2;
 /// Shift struck twice while walking: a run that goes on by itself.
 pub const RUN: f32 = 7.0;
+/// How fast somebody of a class walks, jogs and runs, in metres a second. Points and boots make the run faster, and only
+/// that: a walk stays a walk and a jog a jog, whoever one becomes.
+pub fn speeds(c: &ClassDef, run: f32) -> [f32; 3] {
+    [WALK * c.speed, JOG * c.speed.sqrt(), RUN * c.speed * run]
+}
 
 /// What it costs to run and to jog, of a hundred, for each second, and what a roll costs.
 const RUNNING: f32 = 7.5;
-const JOGGING: f32 = 4.2;
+const JOGGING: f32 = 2.4;
 const DODGE: f32 = 22.;
 /// How long somebody is out cold before they come to.
 pub const OUT_COLD: f32 = 2.3;
@@ -106,6 +111,8 @@ pub struct Fighter {
     pub res: f32,
     pub pool: f32,
     pub energy: f32,
+    /// The most of it there can be.
+    pub stamina: f32,
     pub handling: f32,
     recovery_delay: f32,
     pub pos: Vec3,
@@ -272,7 +279,7 @@ impl Fighter {
     pub fn new(id: u32, name: &str, cls: &str, look: Look, ai: bool, level: u32) -> Fighter {
         let c = class(cls);
         let mut f = Fighter {
-            id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
+            id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, stamina: 100., energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
             slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, rush: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
             helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None, peer: None, net: None, key: 0, group: 0, outlaw: None, shown: (0, 0.0, false),
@@ -334,7 +341,7 @@ impl Fighter {
             if self.energy < 1. { (self.sprint, self.rush) = (false, false); }
         } else if self.recovery_delay <= 0. && !self.busy() && self.dash.is_none() && self.draw.is_none() && self.guard <= 0.01 {
             let rate = if self.calm > 5. { 21. } else if self.wish.is_none() { 13. } else { 6. };
-            self.energy = (self.energy + dt * rate).min(100.);
+            self.energy = (self.energy + dt * rate).min(self.stamina);
         }
     }
     pub fn retreat(&mut self) {
@@ -373,6 +380,8 @@ impl Fighter {
                 self.pool = c.res_max + s.stat("int") * 1.5
                     + if c.id == "mage" { self.level.saturating_sub(1) as f32 * 5.0 } else { 0.0 };
                 self.res = self.res.min(self.pool);
+                self.stamina = lore::growth::stamina(s);
+                self.energy = self.energy.min(self.stamina);
                 s.f("vigor") + s.stat("vit") * 9.0 + HP[self.tiers[1]]
             }
             None => self.level as f32 * 4.0,
@@ -726,8 +735,7 @@ impl Play {
             return Got::Miss;
         }
         self.dismount(id);
-        let craft = self.s.craft("defence").0;
-        let tough = self.s.tough();
+        let hard = lore::growth::withstand(&self.s);
         let f = self.mm(id);
         f.last_foe = o.src;
         let front = from.is_none_or(|q| turn(f.yaw, (q - f.pos).yaw()).abs() < 1.35);
@@ -764,9 +772,10 @@ impl Play {
             }
         }
         let f = self.mm(id);
-        n *= (1.0 - f.cls.armor) * (1.0 - if f.ai { (f.level as f32 * 0.01).min(0.25) } else { DR[f.tiers[1]] });
-        if id == 0 {
-            n *= (1.0 - craft as f32 * 0.008) * (1.0 - tough);
+        if id > 0 {
+            n *= (1.0 - f.cls.armor) * (1.0 - if f.ai { (f.level as f32 * 0.01).min(0.25) } else { DR[f.tiers[1]] });
+        } else {
+            n *= hard;
         }
         for (b, k) in [("bastion", 0.2), ("ward", 0.7), ("oath", 0.5), ("stone", 0.55), ("hide", 0.8), ("bryn", 0.75)] {
             if f.buff(b) {
@@ -1079,9 +1088,9 @@ impl Play {
         walk *= 1. - 0.51 * ease(0., 0.93, depth);
         let horse = f.mount.is_some();
         let c = f.cls;
-        let base = if horse { (if f.ai { 15.5 } else if f.sprint { 18.0 } else { 11.5 }) / c.speed } else if me { if f.rush { RUN } else if f.sprint { SPRINT } else { WALK } } else if f.ai { if f.hurry { super::company::HASTE } else { super::company::PACE } } else { 7.0 };
+        let base = if horse { if f.ai { 15.5 } else if f.sprint { 18.0 } else { 11.5 } } else if me { speeds(c, run)[if f.rush { 2 } else { f.sprint as usize }] } else { c.speed * if !f.ai { 7.0 } else if f.hurry { super::company::HASTE } else { super::company::PACE } };
         let k = |b: bool, v: f32| if b { v } else { 1.0 };
-        let top = base * c.speed * run * k(f.buff("haste2"), 1.25) * k(f.slow > 0.0, 0.5) * k(f.sick > 0.0, 0.75) * k(f.buff("swift"), 1.15) * walk;
+        let top = base * k(f.buff("haste2"), 1.25) * k(f.slow > 0.0, 0.5) * k(f.sick > 0.0, 0.75) * k(f.buff("swift"), 1.15) * walk;
         let to = if m > 0.0 { want * top } else { Vec3::ZERO };
         let exposed = outside && (self.sky.surface.wet > 0.01 || f.air > 0.) && indoors(f.pos.x, f.pos.z).is_none();
         let grip = if exposed && depth <= 0. && f.air == 0. { 13. - 3.2 * self.sky.surface.wet } else { 13. };
@@ -1505,7 +1514,7 @@ mod mana_tests {
             t
         };
         let (jog, run) = (far(false), far(true));
-        assert!((20.0..28.0).contains(&jog) && (12.0..15.0).contains(&run), "{jog} {run}");
+        assert!((38.0..46.0).contains(&jog) && (12.0..15.0).contains(&run), "{jog} {run}");
     }
     #[test]
     fn sustained_swings_exhaust_and_rest_restores() {

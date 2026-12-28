@@ -1,0 +1,99 @@
+//! What a hero can do with what they have: eat, walk, jog and sprint, and read on the first page what it all comes to.
+use eldoria::play::{assets::Assets, fighter::{self, Hit}, kinds::Who, Play, World};
+use eldoria::save::Save;
+use ink::*;
+
+fn play(class: &str) -> Box<Play> {
+    ink::gl::blind();
+    let f = eldoria::ui::fonts();
+    let w = World::new(&f[2], &f[0], &mut |_| {});
+    let mut p = Box::new(Play::new(Save::fresh("Nobody", class, "human"), w, std::rc::Rc::new(Assets::new())));
+    p.update(1.0 / 60.0);
+    p
+}
+fn go(p: &mut Play, t: f32) {
+    for _ in 0..(t * 60.0) as usize {
+        p.update(1.0 / 60.0);
+    }
+}
+#[test]
+fn food_is_eaten_straight_from_the_bag() {
+    let mut p = play("swordsman");
+    p.s.set("bag.berries", 2.0);
+    p.s.set("bag.game", 1.0);
+    for k in ["food", "water"] {
+        p.s.set(k, 40.0);
+    }
+    assert!(!p.eat("game"), "nobody eats raw venison");
+    assert!(p.eat("berries"));
+    go(&mut p, 2.0);
+    assert_eq!((p.s.have("berries"), p.s.have("game")), (1, 1));
+    assert!(p.s.get("food") > 46.0 && p.s.get("water") > 46.0, "{} {}", p.s.get("food"), p.s.get("water"));
+}
+#[test]
+fn agility_gives_energy_to_sprint_longer_with() {
+    let mut p = play("hunter");
+    let mut far = |agi: f32| {
+        p.s.set("stats.agi", agi as f64);
+        let s = p.s.clone();
+        p.men[0].measure(Some(&s));
+        p.men[0].energy = 1e9f32.min(p.men[0].stamina);
+        let (all, mut t) = (p.men[0].energy, 0.0);
+        while p.men[0].energy >= 1.0 && t < 60.0 {
+            (p.men[0].sprint, p.men[0].rush, p.men[0].wish) = (true, true, Some(v3(0., 0., 1.)));
+            p.update(1.0 / 60.0);
+            t += 1.0 / 60.0;
+        }
+        p.men[0].wish = None;
+        go(&mut p, 40.0);
+        assert_eq!(p.men[0].energy, all, "and all of it comes back");
+        (all, t)
+    };
+    let (few, many) = (far(0.0), far(20.0));
+    assert_eq!((few.0, many.0), (100.0, 140.0));
+    assert!(many.1 > few.1 * 1.35, "{few:?} {many:?}");
+}
+/// How fast the hero goes when they have got up speed.
+fn pace(p: &mut Play, jog: bool, rush: bool) -> f32 {
+    p.place(0, 0.0, -30.0);
+    p.men[0].energy = 100.0;
+    for _ in 0..90 {
+        (p.men[0].sprint, p.men[0].rush, p.men[0].wish) = (jog || rush, rush, Some(v3(0., 0., 1.)));
+        p.update(1.0 / 60.0);
+    }
+    p.men[0].vel.flat()
+}
+#[test]
+fn points_in_agility_make_the_sprint_faster_and_nothing_else() {
+    for class in ["knight", "hunter"] {
+        let mut p = play(class);
+        let l = |p: &mut Play| [pace(p, false, false), pace(p, true, false), pace(p, false, true)];
+        let before = l(&mut p);
+        p.s.set("stats.agi", 50.0);
+        let after = l(&mut p);
+        assert!((after[0] - before[0]).abs() < 0.05 && (after[1] - before[1]).abs() < 0.05, "{class} {before:?} {after:?}");
+        assert!((after[2] / before[2] - 1.2).abs() < 0.02, "{class} {before:?} {after:?}");
+        // and each of the three is easy to tell from the others
+        assert!(before[1] > before[0] * 1.35 && before[2] > before[1] * 1.35 && before[1] < 4.5, "{class} {before:?}");
+        let says = fighter::speeds(p.men[0].cls, p.s.run_speed());
+        assert!(says.iter().zip(after).all(|(a, b)| (a - b).abs() < 0.1), "{says:?} {after:?}");
+    }
+}
+#[test]
+fn the_page_says_what_a_blow_really_does() {
+    let mut p = play("swordsman");
+    for (k, v) in [("gear.swordsman.a", 4.0), ("stats.vit", 30.0), ("craft.defence", 60.0), ("exp", 900000.0)] {
+        p.s.set(k, v);
+    }
+    let s = p.s.clone();
+    p.men[0].measure(Some(&s));
+    p.men[0].life = p.men[0].max;
+    p.men[0].immune = 0.0;
+    let was = p.men[0].life;
+    p.hurt(0, 1000.0, Hit { src: Who::None, ..Default::default() });
+    let left = (was - p.men[0].life) / 1000.0;
+    let says = p.figures();
+    let line = |g: &str, k: &str| says.iter().find(|l| l.0 == g).unwrap().1.iter().find(|l| l.0 == k).unwrap().1.clone();
+    assert_eq!(line("Defence", "Defence"), format!("{:.1} %", (1.0 - left) * 100.0));
+    assert!(left < 0.85);
+}

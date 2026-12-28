@@ -213,7 +213,7 @@ impl Folk {
     }
     /// How far from home they go of their own accord.
     fn reach(&self) -> f32 {
-        if self.hollow || self.realm == "dwarf" {
+        if self.role != Role::Guard && (self.hollow || self.realm == "dwarf") {
             32.0
         } else if self.d.named || !self.d.court.is_empty() || indoors(self.c.home.x, self.c.home.z).is_some() {
             // those who are asked for have to be where people look for them

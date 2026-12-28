@@ -17,6 +17,8 @@ use std::sync::Arc;
 pub struct Model {
     pub name: String,
     pub height: f32,
+    /// From the middle of the trunk out to the side of it, for those that lie on it when they are dead.
+    girth: f32,
     /// For things to eat and drink: how far it is from the grip to the end that goes to the mouth.
     pub top: f32,
     pub handle: f32,
@@ -191,7 +193,8 @@ impl Models {
                 clays.push((name.clone(), c.clay));
             }
             let part: Vec<u8> = piece.iter().map(|k| ((k * 37) & 127) as u8).collect();
-            let mut m = Model { name, handle: 0.0, height: e[0], top: e[0], names, parent, local: bones.iter().map(|b| b.2).collect(), world, pos, normal, glow, cloth, bones: ids, weights, palette, tint, tri, part, made: RefCell::default(), worn: RefCell::default(), rig: None, oven: None, stays, puffs, moved: None };
+            let girth = (0..n).filter(|i| matches!(names[ids[*i][0] as usize].as_str(), "body" | "front" | "rear")).map(|i| pos[i].x.abs()).fold(0.0, f32::max);
+            let mut m = Model { name, girth, handle: 0.0, height: e[0], top: e[0], names, parent, local: bones.iter().map(|b| b.2).collect(), world, pos, normal, glow, cloth, bones: ids, weights, palette, tint, tri, part, made: RefCell::default(), worn: RefCell::default(), rig: None, oven: None, stays, puffs, moved: None };
             // Centre the neck between the fingers, with the wider body below the fist.
             if matches!(m.name.as_str(), "held.bottle" | "flask") {
                 let (lo, hi) = m.span();
@@ -558,30 +561,33 @@ impl Puppet {
         let run = ((a.speed - 3.2) / 3.0).clamp(0.0, 1.0);
         let m = (a.speed / 2.2).clamp(0.0, 1.0);
         self.phase += dt * (a.speed / self.scale * if hare { 2.3 } else if horse { 0.72 } else { 1.35 } + if m > 0.0 { 3.0 } else { 0.0 });
-        for (s, (v, r)) in self.st.iter_mut().zip([(a.crouch, 16.0), (a.bite, 16.0), (a.graze, 16.0), (a.up, 16.0), (a.howl, 16.0), (a.dead as u8 as f32, 7.0)]) {
+        for (s, (v, r)) in self.st.iter_mut().zip([(a.crouch, 16.0), (a.bite, 16.0), (a.graze, 16.0), (a.up, 16.0), (a.howl, 16.0), (a.dead as u8 as f32, 5.0)]) {
             *s = damp(*s, v, r, dt);
         }
         let [crouch, bite, graze, up, howl, side] = self.st;
+        // whoever dies goes down on their knees first, and then over on their side, where nothing moves any more
+        let crouch = crouch.max(3.4 * side * (1.0 - side)).min(1.0);
+        let still = 1.0 - side;
         let ph = self.phase;
         let (s, c) = ph.sin_cos();
         for (id, p, d) in [("FR", 0.0, 1.0f32), ("FL", lerp(PI, 0.5, run), 1.0), ("BR", lerp(PI, 2.8, run), -1.0), ("BL", lerp(0.0, 3.3, run), -1.0)] {
             let q = (ph + p).sin() * lerp(0.5, 0.95, run) * m;
             let l = (ph + p).cos().max(0.0) * lerp(0.55, 1.1, run) * m;
-            self.set(id, q - crouch * 0.7 * d - up * 0.9 * d + side * 0.25 * d, 0., 0.);
+            self.set(id, q - crouch * 0.7 * d - up * 0.9 * d + side * (0.25 * d + if id.ends_with('L') { 0.16 } else { -0.10 }), 0., 0.);
             let low = if d > 0.0 { -(l * -0.9) } else { l - 0.12 } + crouch * 1.1 * d;
             self.set(&format!("{id}2"), low, 0., 0.);
         }
         let rest = self.model.local[0].y;
-        self.lift = rest * (1.0 - crouch * 0.33) * (1.0 - side) + side * 0.24 + s.abs() * 0.05 * m + run * s.max(0.0) * 0.1 - rest;
+        self.lift = rest * (1.0 - crouch * 0.33) * (1.0 - side) + side * self.model.girth * 0.92 + s.abs() * 0.05 * m + run * s.max(0.0) * 0.1 - rest;
         self.set("body", run * m * c * 0.12 + crouch * 0.18 - up * 0.35 - a.hurt * 0.3, 0., side * 1.5);
         self.set("front", -run * c * 0.16, 0., 0.);
         self.set("rear", run * c * 0.2, 0., 0.);
-        self.set("neck", -howl * 0.75 + graze * if hare { 0.4 } else { 1.1 } + crouch * 0.3 - up * 0.1 + (ph * 0.5).sin() * 0.03 + run * 0.25 - a.hurt * 0.5, 0., 0.);
+        self.set("neck", -howl * 0.75 + graze * if hare { 0.4 } else { 1.1 } + crouch * 0.3 - up * 0.1 + (ph * 0.5).sin() * 0.03 * still + run * 0.25 - a.hurt * 0.5 + side * 0.25, 0., side * 0.18);
         self.set("head", -howl * 0.7 + graze * 0.5 - bite * 0.45 - run * 0.2, 0., 0.);
-        self.set("jaw", bite * 0.85 + if graze > 0.5 { (time * 7.0).sin().abs() * 0.15 } else { 0.0 }, 0., 0.);
-        self.set("t0", if horse { 0.12 } else if fox { -0.1 } else { 0.55 } - run * 0.55 + crouch * 0.4, (time * 3.0 + ph * 0.3).sin() * 0.25, 0.);
-        self.set("t1", -0.1, (time * 3.0 - 0.8).sin() * 0.3, 0.);
-        self.set("t2", -0.15, (time * 3.0 - 1.6).sin() * 0.3, 0.);
+        self.set("jaw", bite * 0.85 + side * 0.22 + if graze > 0.5 { (time * 7.0).sin().abs() * 0.15 } else { 0.0 }, 0., 0.);
+        self.set("t0", if horse { 0.12 } else if fox { -0.1 } else { 0.55 } - run * 0.55 + crouch * 0.4, (time * 3.0 + ph * 0.3).sin() * 0.25 * still, 0.);
+        self.set("t1", -0.1, (time * 3.0 - 0.8).sin() * 0.3 * still, 0.);
+        self.set("t2", -0.15, (time * 3.0 - 1.6).sin() * 0.3 * still, 0.);
         self.place(Mat4::trs(pos, Quat::axis(Vec3::Y, yaw), Vec3::ONE * self.scale));
     }
     pub fn spider(&mut self, dt: f32, pos: Vec3, yaw: f32, a: Act) {
