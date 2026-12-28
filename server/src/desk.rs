@@ -208,7 +208,7 @@ impl Desk {
             "send" => {
                 let Some((id, rest)) = who(h) else { return nobody };
                 match rest.split_whitespace().map(|v| v.parse::<f32>()).collect::<Result<Vec<_>, _>>().as_deref() {
-                    Ok([x, z]) if x.abs() < 2500.0 && z.abs() < 2500.0 => {
+                    Ok([x, z]) if x.abs() < lore::wells::DEPTH && z.abs() < lore::wells::DEPTH => {
                         h.send(id, *x, *z);
                         String::new()
                     }

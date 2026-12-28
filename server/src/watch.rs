@@ -109,7 +109,7 @@ impl Watch {
                 // one comes up again where one went down
                 m.place != 0 || self.sky.is_none_or(|s| (s[0] - to[0]).hypot(s[1] - to[1]) < 90.0) || haven(&self.hero, to)
             } else {
-                m.place == 0 && (haven(&self.hero, to) || to[0] > 2500.0 || was[0] > 2500.0) || m.place != 0 && gone < 160.0
+                m.place == 0 && (haven(&self.hero, to) || to[0] > lore::wells::DEPTH || was[0] > lore::wells::DEPTH) || m.place != 0 && gone < 160.0
             };
             if !ok || self.jumps < 1.0 {
                 return Err(was);
@@ -122,7 +122,7 @@ impl Watch {
         self.at = Some(m.pos);
         self.mind.pos = to;
         self.mind.place = m.place;
-        if m.place == 0 && to[0] < 2500.0 {
+        if m.place == 0 && to[0] < lore::wells::DEPTH {
             self.sky = Some(to);
         }
         Ok(())
@@ -195,6 +195,11 @@ mod tests {
         // across the land in no time
         assert_eq!(w.moves(&mut at(900.0, 600.0)), Err([604.0, 0.0, 600.0]));
         w.moves(&mut at(606.0, 600.0)).unwrap();
+        // and the coast far to the east is land like any other
+        let mut e = Watch::new(Hero::fresh("Bo", "mage", "elf"));
+        e.moves(&mut at(2600.0, 300.0)).unwrap();
+        assert_eq!(e.moves(&mut at(900.0, 600.0)), Err([2600.0, 0.0, 300.0]));
+        assert!(e.sky.is_some());
         // home through a waystone, but only one that has been woken
         let n = lore::lands::SHRINES.iter().position(|s| s.1.hypot(s.2) > 500.0 && !haven(&w.hero, [s.1, s.2])).unwrap();
         let s = &lore::lands::SHRINES[n];

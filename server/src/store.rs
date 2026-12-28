@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, sync_channel, Sender};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use wire::glic::now;
 use wire::secret::unhex;
@@ -20,6 +20,8 @@ struct Clerk {
     base: Base,
     world: BTreeMap<String, String>,
 }
+/// Presets that wait to be written down, by account and number. One without a preset is taken away.
+type Shelved = BTreeMap<(String, String), Option<Preset>>;
 /// Somebody who has played here.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Player {
@@ -37,6 +39,7 @@ pub struct Store {
     names: HashMap<String, (String, u8)>,
     players: BTreeMap<String, Player>,
     banned: BTreeSet<String>,
+    shelved: Arc<Mutex<Shelved>>,
 }
 /// The name in a hero's text, if it is a hero at all.
 pub fn called(t: &str) -> Option<String> {
@@ -63,7 +66,7 @@ impl Store {
         std::fs::create_dir_all(dir).map_err(|e| format!("{} cannot be used: {e}", dir.display()))?;
         let mut base = Base::open(url, dir)?;
         old_files(&mut base, dir)?;
-        let mut s = Store { to: channel().0, clerk: None, away: Default::default(), names: HashMap::new(), players: BTreeMap::new(), banned: BTreeSet::new() };
+        let mut s = Store { to: channel().0, clerk: None, away: Default::default(), names: HashMap::new(), players: BTreeMap::new(), banned: BTreeSet::new(), shelved: Default::default() };
         for r in base.rows("SELECT account, tag, last_seen FROM $players", &[])? {
             s.players.insert(r[0].text(), Player { tag: r[1].text(), heroes: 0, seen: r[2].int() });
         }
@@ -259,12 +262,30 @@ impl Store {
         self.ask(move |d| Ok(d.base.rows("SELECT id, name, class, changed, look FROM $presets WHERE account = ?", &[a.as_str().into()])?.iter().map(|r| Preset { id: r[0].text(), name: r[1].text(), class: r[2].text(), changed: r[3].int() as u64, look: r[4].text() }).collect()))
     }
     pub fn keep_preset(&self, account: &str, p: &Preset) {
-        let v: Vec<V> = vec![account.into(), p.id.as_str().into(), p.name.as_str().into(), p.class.as_str().into(), (p.changed as i64).into(), p.look.as_str().into()];
-        self.tell(&self.line(account, "A preset"), move |d| d.base.run("REPLACE INTO $presets (account, id, name, class, changed, look) VALUES (?, ?, ?, ?, ?, ?)", &v).map(|_| ()));
+        self.shelve(account, &p.id, Some(p.clone()));
     }
     pub fn forget_preset(&self, account: &str, id: &str) {
-        let v: Vec<V> = vec![account.into(), id.into()];
-        self.tell(&self.line(account, "A preset"), move |d| d.base.run("DELETE FROM $presets WHERE account = ? AND id = ?", &v).map(|_| ()));
+        self.shelve(account, id, None);
+    }
+    /// A whole shelf can come at once, and a disk takes its time over every single thing it is told. Whatever has come
+    /// before the writing thread gets there is written down together, and only the last of what was said about each.
+    fn shelve(&self, account: &str, id: &str, p: Option<Preset>) {
+        let mut l = self.shelved.lock().unwrap();
+        let first = l.is_empty();
+        l.insert((account.into(), id.into()), p);
+        // the one who came first has asked for it to be done already
+        if !first {
+            return;
+        }
+        let (all, taken) = (self.shelved.clone(), OnceLock::new());
+        self.tell("Presets", move |d| {
+            // the same ones again if it has to be tried again
+            let l: &Shelved = taken.get_or_init(|| std::mem::take(&mut *all.lock().unwrap()));
+            d.base.together(|b| l.iter().try_for_each(|((account, id), p)| match p {
+                Some(p) => b.run("REPLACE INTO $presets (account, id, name, class, changed, look) VALUES (?, ?, ?, ?, ?, ?)", &[account.as_str().into(), id.as_str().into(), p.name.as_str().into(), p.class.as_str().into(), (p.changed as i64).into(), p.look.as_str().into()]).map(|_| ()),
+                None => b.run("DELETE FROM $presets WHERE account = ? AND id = ?", &[account.as_str().into(), id.as_str().into()]).map(|_| ()),
+            }))
+        });
     }
 
     // ---------- those who are no more ----------
