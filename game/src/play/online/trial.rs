@@ -65,6 +65,20 @@ impl Play {
             "brew" => format!("{:?}", self.brew(BREWS.iter().find(|b| b.id == w[1]).unwrap(), 1.0)),
             "forge" => format!("{:?}", self.forge(w[1], n(2) as usize, 'w')),
             "wear" => format!("{} {:?}", self.wear(w[1]), self.men[0].tiers),
+            "strip" => {
+                self.take_off(w[1]);
+                format!("bare {:?}, wears {:?}", self.men[0].bare, crate::lobby::wardrobe::worn(&self.s.look).iter().map(|c| c.place()).collect::<Vec<_>>())
+            }
+            "cloth" => {
+                // buys it if one has not got it, and puts it on
+                let c = crate::lobby::wardrobe::Cloth::read(w[1]).unwrap();
+                if !self.closet().contains(&c) && self.buys(w[1], lore::kinds::cloth_price(w[1]).unwrap_or(0)) {
+                    self.s.set(w[1], 1.0);
+                }
+                self.put_on(c);
+                format!("gold {} wears {:?}", self.s.u("gold"), crate::lobby::wardrobe::worn(&self.s.look).iter().map(|c| c.key()).collect::<Vec<_>>())
+            }
+            "seen" => self.men.iter().filter(|m| m.peer.is_some()).map(|m| format!("{} at {:.1} {:.1} {:.1}, bare {:?}, wears {:?}", m.name, m.pos.x, m.pos.y, m.pos.z, m.bare, crate::lobby::wardrobe::worn(&m.look).iter().map(|c| c.place()).collect::<Vec<_>>())).collect::<Vec<_>>().join("; "),
             "learn" => {
                 let t = tome(w[1]).unwrap();
                 self.learn(t, true);

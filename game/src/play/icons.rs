@@ -74,7 +74,14 @@ pub static LINES: [(&str, &str); 63] = [
     ("opus", "M16 4a12 12 0 1 0 0 24 12 12 0 0 0 0-24M16 5l9 16H7zM16 27L7 11h18z"),
     ("smoke", "M8 23a5 5 0 0 1 1-10 7 7 0 0 1 13-2 6 6 0 0 1 2 12zM8 28h10M22 28h3"),
 ];
-pub static ART: [(&str, &str); 51] = [
+pub static ART: [(&str, &str); 58] = [
+    ("bow", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M12 4c16 4 16 26 0 30\" fill=\"none\" stroke=\"#241d2e\" stroke-width=\"6.500\" stroke-linecap=\"round\"/><path d=\"M12 4c16 4 16 26 0 30\" fill=\"none\" stroke=\"{c}\" stroke-width=\"3.500\" stroke-linecap=\"round\"/><path d=\"M12 4v30\" stroke=\"#efe6d2\" stroke-width=\"1.500\"/><path d=\"M4 19h25M25 15l6 4-6 4\" fill=\"none\" stroke=\"#c99a45\" stroke-width=\"2.500\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>"),
+    ("staff", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M8 34L25 12\" stroke=\"#241d2e\" stroke-width=\"7\" stroke-linecap=\"round\"/><path d=\"M8 34L25 12\" stroke=\"#8a5c38\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M27 3l7 7-7 8-7-8z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M27 6v8\" stroke=\"#fffb\" stroke-width=\"1.800\"/></svg>"),
+    ("hammer", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M9 34L22 16\" stroke=\"#241d2e\" stroke-width=\"7\" stroke-linecap=\"round\"/><path d=\"M9 34L22 16\" stroke=\"#8a5c38\" stroke-width=\"4\" stroke-linecap=\"round\"/><path d=\"M13 9l7-6 15 11-6 8z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"),
+    ("guard", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M19 3l13 4v11c0 8-6 13-13 17C12 31 6 26 6 18V7z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M19 8v21M11 15h16\" stroke=\"#c99a45\" stroke-width=\"3\"/></svg>"),
+    ("knife", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M30 5c1 8-4 14-12 18l-4-4C18 12 23 6 30 5z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M15 21L7 31\" stroke=\"#241d2e\" stroke-width=\"7\" stroke-linecap=\"round\"/><path d=\"M15 21L7 31\" stroke=\"#8a5c38\" stroke-width=\"4\" stroke-linecap=\"round\"/></svg>"),
+    ("arrows", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M8 33L28 9M14 34L31 14M5 27L23 6\" stroke=\"#8a5c38\" stroke-width=\"2.500\" stroke-linecap=\"round\"/><path d=\"M25 5l8-2-2 8zM29 11l7-1-3 7zM20 3l7-2-2 7z\" fill=\"#cfd8dd\" stroke=\"#241d2e\" stroke-width=\"1.500\" stroke-linejoin=\"round\"/><path d=\"M4 28l4 7M9 31l4 5M3 23l4 6\" stroke=\"#c0483f\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>"),
+    ("coin", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><circle cx=\"19\" cy=\"19\" r=\"16\" fill=\"#f0b429\" stroke=\"#241d2e\" stroke-width=\"2\"/><circle cx=\"19\" cy=\"19\" r=\"11\" fill=\"#ffd862\" stroke=\"#b57a12\" stroke-width=\"2\"/><path d=\"M19 12l3 7-3 7-3-7z\" fill=\"#b57a12\"/><path d=\"M8 15c2-4 5-6 8-7\" fill=\"none\" stroke=\"#fff6cf\" stroke-width=\"2.500\" stroke-linecap=\"round\"/></svg>"),
     ("hp", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M19 34C5 23 3 14 6 9c3-5 10-5 13 1 3-6 10-6 13-1 3 5 1 14-13 25z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path d=\"M9 15c0-3 1-4 3-5\" fill=\"none\" stroke=\"#fffb\" stroke-width=\"3\" stroke-linecap=\"round\"/></svg>"),
     ("energy", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M23 2L7 21h9l-3 15 18-21H20z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"),
     ("xp", "<svg viewBox=\"0 0 38 38\" aria-hidden=\"true\"><path d=\"M19 2l5 11 12 1-9 8 3 12-11-6-11 6 3-12-9-8 12-1z\" fill=\"{c}\" stroke=\"#241d2e\" stroke-width=\"2\" stroke-linejoin=\"round\"/></svg>"),
@@ -135,5 +142,5 @@ fn everything_one_can_carry_has_a_picture() {
     for i in &super::data::ITEMS {
         assert!(known(i.kind), "{} is a {}, and there is no picture of one", i.id, i.kind);
     }
-    assert!(["tent", "campfire", "waterskin", "blade", "plate", "hp", "energy", "xp", "spirit"].iter().all(|k| known(k)));
+    assert!(["tent", "campfire", "waterskin", "blade", "plate", "bow", "staff", "hammer", "guard", "knife", "arrows", "coin", "hp", "energy", "xp", "spirit"].iter().all(|k| known(k)));
 }

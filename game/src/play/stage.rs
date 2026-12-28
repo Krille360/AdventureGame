@@ -38,7 +38,7 @@ struct Wish {
 #[derive(Default)]
 pub struct Stage {
     wishes: Vec<Wish>,
-    have: HashMap<String, (Look, usize)>,
+    have: HashMap<String, (Look, usize, &'static str)>,
     things: Vec<(String, usize, usize, usize)>,
     pub done: usize,
 }
@@ -57,7 +57,7 @@ fn room(back: u32, sun: Vec3) -> Env {
 impl Stage {
     /// Asks for a picture. It appears under its name as soon as the figure is ready.
     pub fn want(&mut self, name: &str, look: &Look, cls: &'static str, tier: usize, kind: Shot2) {
-        if self.have.get(name).is_some_and(|h| h.0 == *look && h.1 == tier) || self.wishes.iter().any(|w| w.name == name && w.look == *look && w.tier == tier) {
+        if self.have.get(name).is_some_and(|h| *h == (*look, tier, cls)) || self.wishes.iter().any(|w| w.name == name && w.look == *look && w.tier == tier && w.cls == cls) {
             return;
         }
         self.wishes.retain(|w| w.name != name);
@@ -90,7 +90,7 @@ impl Stage {
         let Some(cast) = a.cast(&w.look, 1) else { return };
         let t = portrait(r, a, cast, &w);
         self.done += 1;
-        self.have.insert(w.name.clone(), (w.look, w.tier));
+        self.have.insert(w.name.clone(), (w.look, w.tier, w.cls));
         ui.put_picture(&w.name, t);
     }
 }
@@ -141,7 +141,7 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
     let head = skull * k;
     let sample = |height: f32, fov| {
         let y = height * k;
-        ((128, 128), Camera { eye: v3(0., y + 0.14, 3.6), to: v3(0., y, 0.), fov }, 0xa2a39b)
+        ((200, 200), Camera { eye: v3(0., y + 0.14, 3.6), to: v3(0., y, 0.), fov }, 0xa2a39b)
     };
     let (size, cam, back) = match w.kind {
         Shot2::Back => sample(1.02, 0.46),

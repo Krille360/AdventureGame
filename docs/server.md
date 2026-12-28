@@ -285,7 +285,7 @@ After twelve wrong server passwords or tickets in ten minutes an address has to 
 
 The server does not take the game's word for it. A changed game cannot
 
-- give itself gold, experience, goods, gear, skills, ranks or finished quests, or pay less than something costs,
+- give itself gold, experience, goods, gear, clothes from a shop, skills, ranks or finished quests, or pay less than something costs,
 - kill something faster than its hero can at the very best, from far away, twice, or before it has come back to life,
 - strike harder than its hero can, or show itself to others as stronger than it is,
 - open a chest, dig out ore or fell a tree that is somewhere else, or that somebody has emptied already,

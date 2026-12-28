@@ -178,8 +178,7 @@ impl Item {
     /// A fixed model per cut keeps dye changes and slider drags out of the
     /// portrait queue. Only the large mirror uses the player's live measurements.
     fn picture(self, ui: &mut Ui, stage: &mut Stage, r: Rect, cls: usize, female: bool, fabric: Option<u32>) {
-        let class_key = if self.kind == SET { cls } else { 0 };
-        let key = format!("card.rack.{female}.{class_key}.{fabric:?}.{}.{}", self.kind, self.id);
+        let key = self.card(cls, female, fabric);
         if ui.has_picture(&key) {
             ui.picture(r, &key, [0., 1., 1., 0.], [1.; 4]);
             return;
@@ -190,7 +189,12 @@ impl Item {
         if let Some(c) = fabric {
             ui.fill(rect(r.x + 3., r.y + r.h - 7., r.w - 6., 4.), tint(c, 1.));
         }
-        if stage.busy() { return; }
+        if !stage.busy() { self.wish(stage, &key, cls, female, fabric); }
+    }
+    fn card(self, cls: usize, female: bool, fabric: Option<u32>) -> String {
+        format!("card.rack.{female}.{}.{fabric:?}.{}.{}", if self.kind == SET { cls } else { 0 }, self.kind, self.id)
+    }
+    fn wish(self, stage: &mut Stage, key: &str, cls: usize, female: bool, fabric: Option<u32>) {
         let mut sample = Look {
             build: Build { female, ..Default::default() },
             style: if female { hair::Style::Bob } else { hair::Style::Short },
@@ -221,7 +225,7 @@ impl Item {
         }
         let mut worn = fighter::attire(&sample, CLASSES[cls].id, 0);
         worn.wear.slung = 0;
-        stage.want(&key, &worn, "", 0, crop);
+        stage.want(key, &worn, "", 0, crop);
     }
     fn icon(self) -> &'static str {
         match (self.kind, self.id) {
@@ -241,6 +245,171 @@ impl Item {
     }
 }
 
+/// One piece of clothing in one colour, as it lies in the bag or hangs in a shop. A whole suit is one piece as well.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Cloth {
+    kind: u8,
+    id: u8,
+    pub colour: u32,
+}
+/// A hat or a helmet.
+const HEAD: u8 = 13;
+/// What each sort is called in the books, where it is worn, and what the shop calls all of them.
+const SORTS: [(u8, &str, &str, &str); 9] = [
+    (SET, "suit", "Outfit", ""), (HEAD, "head", "Head", ""), (TOP, "top", "Top", "Tops"), (JACKET, "jacket", "Jacket", "Jackets"), (BOTTOM, "bottom", "Bottom", "Bottoms"),
+    (LEG, "legs", "Legwear", "Legwear"), (SHOE, "shoes", "Shoes", "Shoes"), (CAPE, "cape", "Cape", "Capes"), (SCARF, "scarf", "Scarf", "Scarves"),
+];
+fn number(c: Rgb) -> u32 {
+    (c.0 as u32) << 16 | (c.1 as u32) << 8 | c.2 as u32
+}
+impl Cloth {
+    /// The name it goes by in the books: `closet.top.24.983957`.
+    pub fn key(self) -> String {
+        format!("closet.{}.{}.{:06x}", SORTS.iter().find(|s| s.0 == self.kind).unwrap().1, self.id, self.colour)
+    }
+    pub fn read(key: &str) -> Option<Cloth> {
+        let mut l = key.strip_prefix("closet.")?.split('.');
+        let kind = l.next()?;
+        let kind = SORTS.iter().find(|s| s.1 == kind)?.0;
+        Some(Cloth { kind, id: l.next()?.parse().ok()?, colour: u32::from_str_radix(l.next()?, 16).ok()? })
+    }
+    pub fn dyed(self, colour: u32) -> Cloth {
+        Cloth { colour, ..self }
+    }
+    /// Where on the body it goes.
+    pub fn place(self) -> &'static str {
+        SORTS.iter().find(|s| s.0 == self.kind).unwrap().2
+    }
+    fn item(self, female: bool) -> Item {
+        let name = match (self.kind, self.id) {
+            (HEAD, 0) => "Hat",
+            (HEAD, _) => "Helmet",
+            (SET, 0) => "The clothes of your class",
+            (CAPE, 0) => "Plain cape",
+            (SCARF, 0) => "Plain scarf",
+            _ => catalogue(female, self.kind, 0, "").into_iter().find(|i| i.kind == self.kind && i.id == self.id).map_or("A piece of clothing", |i| i.name),
+        };
+        Item { kind: self.kind, id: self.id, name }
+    }
+    pub fn name(self, female: bool) -> &'static str {
+        self.item(female).name
+    }
+    pub fn icon(self) -> &'static str {
+        if self.kind == HEAD { "M4 23H28L22 20L18 6Q16 3 14 6L10 20ZM10 20H22" } else { self.item(true).icon() }
+    }
+    /// Takes it off. Whoever has nothing else on has their underwear.
+    pub fn take_off(self, l: &mut Look) {
+        let w = &mut l.wear;
+        match self.kind {
+            SET => {
+                let (cape, scarf) = ((w.cape, w.cape_cut), (w.scarf, w.scarf_cut));
+                *w = Wear { lingerie: w.lingerie, hat: w.hat, hold: w.hold, show: w.show, ..base_layer(true) };
+                ((w.cape, w.cape_cut), (w.scarf, w.scarf_cut)) = (cape, scarf);
+            }
+            HEAD => (w.hat, l.extra.helm) = (false, false),
+            TOP => w.top = BASE,
+            BOTTOM => w.bottom = BASE,
+            LEG => w.legs = 0,
+            SHOE => w.shoes = 5,
+            JACKET => w.jacket = 0,
+            CAPE => (w.cape, w.cape_cut) = (None, 0),
+            _ => (w.scarf, w.scarf_cut) = (None, 0),
+        }
+        decent(&mut l.wear);
+    }
+    /// Puts it on, in place of whatever cannot be worn together with it.
+    pub fn put_on(self, l: &mut Look) {
+        if matches!(self.kind, TOP | BOTTOM | LEG | SHOE | JACKET) && (l.wear.own != 2 || !l.wear.chosen) {
+            // under a suit there is always something plain to go with whatever comes instead of it
+            Cloth { kind: SET, ..self }.take_off(l);
+            for p in PLAIN { p.put_on(l); }
+        }
+        let c = hex(self.colour);
+        let w = &mut l.wear;
+        w.chosen = true;
+        match self.kind {
+            SET => {
+                Cloth { kind: SET, ..self }.take_off(l);
+                l.wear.own = self.id.min(1);
+                l.main = c;
+            }
+            HEAD if self.id == 0 => w.hat = true,
+            HEAD => l.extra.helm = true,
+            CAPE => (w.cape, w.cape_cut) = (Some(c), self.id),
+            SCARF => (w.scarf, w.scarf_cut) = (Some(c), self.id),
+            JACKET => {
+                // long coats and robes leave no room for one
+                if matches!(w.top, 8 | 9 | 35 | 36) { w.top = BASE; }
+                (w.jacket, w.jacket_colour) = (self.id, Some(c));
+            }
+            TOP => {
+                if matches!(self.id, 8 | 9 | 35 | 36) { w.jacket = 0; }
+                (w.top, l.main) = (self.id, c);
+            }
+            BOTTOM => {
+                // a jacket without a colour of its own has that of the trousers
+                if w.jacket > 0 { w.jacket_colour.get_or_insert(w.accent); }
+                (w.bottom, w.accent) = (self.id, c);
+            }
+            LEG => (w.legs, w.leg) = (self.id, c),
+            _ => (w.shoes, w.shoe) = (self.id, c),
+        }
+        decent(&mut l.wear);
+    }
+}
+/// A shirt, trousers and boots, which everybody has.
+pub const PLAIN: [Cloth; 3] = [Cloth { kind: TOP, id: 10, colour: 0xd8dcd4 }, Cloth { kind: BOTTOM, id: 11, colour: 0x4a3f38 }, Cloth { kind: SHOE, id: 0, colour: 0x6d4634 }];
+/// Nobody goes naked through a town.
+fn decent(w: &mut Wear) {
+    w.bra |= w.top == BASE;
+    w.briefs |= w.bottom == BASE;
+}
+/// Everything somebody has on, piece by piece.
+pub fn worn(l: &Look) -> Vec<Cloth> {
+    let w = l.wear;
+    let one = |kind, id, c: Rgb| Cloth { kind, id, colour: number(c) };
+    let mut out = Vec::new();
+    if w.own != 2 || !w.chosen {
+        out.push(one(SET, w.own.min(1), l.main));
+    } else {
+        if w.top != BASE { out.push(one(TOP, w.top, l.main)); }
+        if w.jacket > 0 { out.push(one(JACKET, w.jacket, w.jacket_colour.unwrap_or(w.accent))); }
+        if w.bottom != BASE { out.push(one(BOTTOM, w.bottom, w.accent)); }
+        if w.legs > 0 { out.push(one(LEG, w.legs, w.leg)); }
+        if w.shoes != 5 { out.push(one(SHOE, w.shoes, w.shoe)); }
+    }
+    if let Some(c) = w.cape { out.push(one(CAPE, w.cape_cut, c)); }
+    if let Some(c) = w.scarf { out.push(one(SCARF, w.scarf_cut, c)); }
+    if w.hat { out.push(one(HEAD, 0, hex(0x6b5a8a))); }
+    if l.extra.helm { out.push(one(HEAD, 1, hex(0xb4bfcc))); }
+    out
+}
+/// The sorts a shop has for somebody: a number to ask for them by, and what they are called.
+pub fn sorts(female: bool) -> Vec<(u8, &'static str)> {
+    SORTS.iter().filter(|s| !s.3.is_empty() && (female || s.0 != LEG)).map(|s| (s.0, s.3)).collect()
+}
+/// Everything of one sort, each in the colour it hangs there in, or all in the same.
+pub fn hangs(female: bool, sort: u8, colour: Option<u32>) -> Vec<Cloth> {
+    catalogue(female, sort, 0, "").into_iter().filter(|i| i.kind == sort && !i.fabrics().is_empty()).map(|i| {
+        let l = i.fabrics();
+        Cloth { kind: i.kind, id: i.id, colour: colour.filter(|c| l.contains(c)).unwrap_or(l[i.id as usize % l.len()]) }
+    }).collect()
+}
+pub fn colours(c: Cloth) -> &'static [u32] {
+    c.item(true).fabrics()
+}
+/// The name of its picture, which is taken as soon as there is time for it.
+pub fn picture(stage: &mut Stage, ui: &Ui, c: Cloth, female: bool) -> String {
+    let item = c.item(female);
+    let key = item.card(0, female, Some(c.colour));
+    if !ui.has_picture(&key) && !stage.busy() {
+        item.wish(stage, &key, 0, female, Some(c.colour));
+    }
+    key
+}
+pub fn picture_name(c: Cloth, female: bool) -> String {
+    c.item(female).card(0, female, Some(c.colour))
+}
 fn try_on(look: &mut Look, cls: usize, item: Item) {
     let selected = item.worn(look);
     let female = look.build.female;
@@ -618,5 +787,34 @@ mod tests {
             let l = Look { wear: Wear { own: 1, show: 3, ..base_layer(keep) }, ..Default::default() };
             assert_eq!(dress_only(&b, &l).iter().any(|g| !g.trim && (g.edge)(&hip) < 0.), keep);
         }
+    }
+    #[test]
+    fn whatever_is_taken_off_can_be_put_on_again() {
+        for female in [true, false] {
+            for (sort, name) in sorts(female) {
+                let l = hangs(female, sort, None);
+                assert!(!l.is_empty(), "{name}");
+                for c in l {
+                    assert_eq!(Cloth::read(&c.key()), Some(c));
+                    assert!(lore::kinds::cloth_price(&c.key()).is_some(), "nobody knows what {} costs", c.key());
+                    let mut look = Look { build: Build { female, ..Default::default() }, ..Default::default() };
+                    c.put_on(&mut look);
+                    assert!(worn(&look).contains(&c), "{} is not on", c.name(female));
+                    c.take_off(&mut look);
+                    assert!(!worn(&look).contains(&c), "{} is still on", c.name(female));
+                    let w = look.wear;
+                    assert!((w.top != BASE || w.bra) && (w.bottom != BASE || w.briefs));
+                }
+            }
+        }
+        // a whole suit comes off in one piece, and what was worn over it stays
+        let mut look = Look::default();
+        (look.wear.chosen, look.wear.cape) = (true, Some(hex(0x123456)));
+        let suit = worn(&look)[0];
+        assert_eq!(suit.place(), "Outfit");
+        suit.take_off(&mut look);
+        assert_eq!(worn(&look).iter().map(|c| c.place()).collect::<Vec<_>>(), ["Cape"]);
+        suit.put_on(&mut look);
+        assert!(worn(&look).contains(&suit) && look.wear.cape.is_some());
     }
 }

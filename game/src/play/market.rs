@@ -172,41 +172,7 @@ impl Play {
                 let l = self.rods();
                 Sheet::new("The Wet Wager", vec![Block::P("“People laugh at the price. Then they see what lives down there. Then they pay.”".into()), self.wallet(), Block::Soft("Stand at the water’s edge and press O to cast. When the float dives, press E or attack at once. Then hold the button to reel in, and let go before the line snaps. Better rods reach rarer fish.".into()), Block::List(l)], vec![button("Buy and sell fish", |p| p.go(Page::Trade("fishery", "The Wet Wager".into(), "“Fresh? I will be the judge of fresh.”".into(), p.selling)))]).wide()
             }
-            Page::Draper => {
-                let l = UMBRELLAS.iter().map(|u| {
-                    let (id, name, price) = (u.0, u.1, u.2);
-                    let own = self.s.on(&format!("parasol.{id}"));
-                    let on = self.s.word("umbrella") == id;
-                    let mut r = row(name, u.6, if on { "In your hand".into() } else if own { "Yours".into() } else { format!("{} gold", money(price as f64)) }, move |p| {
-                        if own {
-                            p.s.say("umbrella", id);
-                            p.snd("equip", None, 1.0);
-                        } else if p.buys(&format!("parasol.{id}"), price) {
-                            p.s.set(&format!("parasol.{id}"), 1.0);
-                            p.s.say("umbrella", id);
-                            let wet = p.sky.rain > 0.2;
-                            p.s.set("brolly", wet as u32 as f64);
-                            p.snd("equip", None, 1.0);
-                            p.tell(format!("{name} is yours. Press 0 to open it."));
-                        }
-                        p.store();
-                    }).now(on).off(on);
-                    r.umbrella = Some(id);
-                    r
-                }).collect();
-                let clothes = GARMENTS.iter().map(|&(id,name,price,main,trim)| {
-                    let k=format!("wardrobe.{id}");
-                    let owned=self.s.on(&k);
-                    row(name,"Outfit",if owned {"In bag".into()} else {format!("{price} gold")},move |p| {
-                        if !p.s.on(&k) && p.buys(&k,price) {
-                            p.s.set(&k,1.);
-                            p.change_dress(id);
-                            p.store();
-                        }
-                    }).off(owned).gem(main,trim)
-                }).collect();
-                Sheet::new("The Dry Side", vec![self.wallet(),Block::Head("Tailoring".into()),Block::List(clothes),Block::Head("Umbrellas".into()),Block::P("“Oiled paper, split bamboo and a great deal of patience. The rain hates me.”".into()), Block::Soft("An umbrella keeps the rain off, so you stay warm for longer. Press 0 to open it or fold it. It folds by itself when a fight starts.".into()), Block::List(l)], vec![]).wide()
-            }
+            Page::Draper => self.draper(),
             Page::Inn => Sheet::new("The Sleeping Griffin", vec![Block::P("“Follow me around the counter for your key. Log out at the guest bed for a rested bonus once per stay.”".into()), self.wallet()], vec![
                 button(if self.inn_key() { "Room rented · key in bag" } else { "Rent room · 24 game hours · 40 gold" }, Play::rent_inn)
                     .off(self.inn_key() || self.inn_walk != 0),
@@ -214,7 +180,7 @@ impl Play {
                 button("Food and drink", |p| p.go(Page::Trade("kitchen", "The kitchen at the Griffin".into(), "“Hunters bring it in, I cook it, you eat it. If the hunters are slow, so is the kitchen. Bring me meat and I will pay for it.”".into(), false))),
                 button("Use the kitchen · 5 gold", |p| {
                     if p.pay(5) {
-                        p.go(Page::Kitchen(true));
+                        p.go(Page::Kitchen);
                     }
                 }),
                 button("Gossip", |p| {
@@ -294,9 +260,8 @@ impl Play {
             }
             Page::Broker => self.broker(),
             Page::Guard => self.guard_page(),
-            Page::Kitchen(stove) => self.kitchen(stove),
-            Page::Camp => self.camp_page(),
-            Page::Brew(bench) => self.brew_page(bench),
+            Page::Kitchen => self.kitchen(),
+            Page::Brew => self.brew_page(),
             Page::Forge(cls, weapon) => self.forge_page(cls, weapon),
             Page::Rest(guest) => Sheet::new("Rest and log out", vec![Block::P(if guest && !self.s.on("inn.used") {
                 "Return with full health and class resource, plus 25% faster health recovery outside combat for ten minutes. Once per rental. Time will not skip ahead."
@@ -360,10 +325,9 @@ impl Play {
                             return;
                         }
                         let got = p.buy_from(kind, &id, n);
-                        let on_key = (0..9).any(|i| p.s.word(&format!("quick.{i}")) == id);
-                        if got > 0 && item(&id).is_some_and(|i| i.uses) && !on_key {
-                            if let Some(i) = (0..9).find(|i| p.s.word(&format!("quick.{i}")).is_empty()) {
-                                p.s.say(&format!("quick.{i}"), &id);
+                        if got > 0 && item(&id).is_some_and(|i| i.uses) && p.s.belted(&id).is_none() {
+                            if let Some(i) = p.s.free_key() {
+                                p.s.put_on_belt(i, &id);
                             }
                         }
                     }
@@ -407,7 +371,7 @@ impl Play {
         Sheet::new(title, body, vec![]).wide()
     }
     /// Pays for something one only buys once.
-    fn buys(&mut self, k: &str, n: u32) -> bool {
+    pub(super) fn buys(&mut self, k: &str, n: u32) -> bool {
         self.s.why(format!("own {k}"));
         self.pay(n)
     }
@@ -559,7 +523,8 @@ impl Play {
                 if SCALES[i] > 0 {
                     p.give("scale", -(SCALES[i] as i32));
                 }
-                p.give(&format!("{slot}.{}.{mine}",c.id),1);
+                if lore::growth::dons(&p.s, slot) { p.give(&format!("{slot}.{}.{mine}",c.id),1); }
+                p.s.set(&format!("off.{slot}"), 0.0);
                 if slot=='a' { p.change_dress("armour"); }
                 p.s.set(&format!("gear.{}.{slot}", c.id), i as f64);
                 let f = p.men[0].life / p.men[0].max;
@@ -617,12 +582,33 @@ impl Play {
         body.push(Block::Cards(cards));
         Sheet::new("The forge", body, vec![]).wide()
     }
-    fn brew_page(&mut self, bench: bool) -> Sheet {
-        let title = if bench { "Your alembic" } else { "Field alchemy" };
+    pub(super) fn parasols(&self) -> Vec<Block> {
+        let l = UMBRELLAS.iter().map(|u| {
+            let (id, name, price) = (u.0, u.1, u.2);
+            let own = self.s.on(&format!("parasol.{id}"));
+            let on = self.s.word("umbrella") == id;
+            let mut r = row(name, u.6, if on { "In your hand".into() } else if own { "Yours".into() } else { format!("{} gold", money(price as f64)) }, move |p| {
+                if own {
+                    p.s.say("umbrella", id);
+                    p.snd("equip", None, 1.0);
+                } else if p.buys(&format!("parasol.{id}"), price) {
+                    p.s.set(&format!("parasol.{id}"), 1.0);
+                    p.s.say("umbrella", id);
+                    let wet = p.sky.rain > 0.2;
+                    p.s.set("brolly", wet as u32 as f64);
+                    p.snd("equip", None, 1.0);
+                    p.tell(format!("{name} is yours. Press 0 to open it."));
+                }
+                p.store();
+            }).now(on).off(on);
+            r.umbrella = Some(id);
+            r
+        }).collect();
+        vec![Block::P("“Oiled paper, split bamboo and a great deal of patience. The rain hates me.”".into()), Block::Soft("An umbrella keeps the rain off, so you stay warm for longer. Press 0 to open it or fold it. It folds by itself when a fight starts.".into()), Block::List(l)]
+    }
+    /// What an alchemist can brew, at a bench or without one.
+    pub(super) fn brewing(&self, bench: bool) -> Vec<Block> {
         let k = self.skill_for(true);
-        if k < 0 {
-            return Sheet::new(title, vec![Block::P("You look at the glassware. The glassware looks at you. Only alchemists know what goes in first.".into())], vec![]).wide();
-        }
         let cards = BREWS.iter().map(|r| {
             let low = k < r.lv as i32;
             Card { id: r.id.into(), title: item_name(r.id), note: String::new(), text: if low { format!("Needs alchemy skill {}", r.lv) } else { format!("{}\n{}", item_desc(r.id), need_text(self, r.need)) }, acts: vec![button(format!("Brew {}", r.n), move |p| {
@@ -631,92 +617,95 @@ impl Play {
                 }
             }).off(low || !self.stocked(r.need))] }
         }).collect();
-        Sheet::new(title, vec![Block::P(format!("Skill {k} of 20 in alchemy. {} Practice raises the quality from Watery to Masterwork.", if bench { "A proper bench gives finer brews." } else { "Brewing on your knee works, but a proper bench gives finer brews." })), Block::Cards(cards)], vec![]).wide()
+        vec![Block::Soft(format!("Skill {k} of 20 in alchemy. {} Practice raises the quality from Watery to Masterwork.", if bench { "A proper bench gives finer brews." } else { "Brewing on your knee works, but a proper bench gives finer brews." })), Block::Cards(cards)]
+    }
+    fn brew_page(&mut self) -> Sheet {
+        if self.skill_for(true) < 0 {
+            return Sheet::new("Your alembic", vec![Block::P("You look at the glassware. The glassware looks at you. Only alchemists know what goes in first.".into())], vec![]).wide();
+        }
+        Sheet::new("Your alembic", self.brewing(true), vec![]).wide()
     }
 
     // ---------- the fire ----------
-    fn kitchen(&mut self, stove: bool) -> Sheet {
-        let raw: Vec<(String, u32)> = self.s.all("bag.").filter(|i| i.1 > 0.0 && item(i.0).is_some_and(|q| !q.cook.is_empty())).map(|i| (i.0.to_string(), i.1 as u32)).collect();
-        let mut body = vec![Block::P(if stove { "Hot stove, sharp knives, and nobody watching. What will it be?" } else { "The fire spits. Roasts, skewers and anything that fits in a pot will do here. Finer dishes need a real stove." }.into())];
+    fn raw(&self) -> Vec<(String, u32)> {
+        self.s.all("bag.").filter(|i| i.1 > 0.0 && item(i.0).is_some_and(|q| !q.cook.is_empty())).map(|i| (i.0.to_string(), i.1 as u32)).collect()
+    }
+    /// What can be roasted and cooked with what one has, at a stove or over an open fire. Without a fire it is only told.
+    pub(super) fn cooking(&self, stove: bool, lit: bool) -> Vec<Block> {
+        let mut body = vec![];
+        let raw = self.raw();
         if !raw.is_empty() {
             body.push(Block::Head("Straight on the fire".into()));
-            body.push(Block::List(raw.iter().map(|(id, n)| {
-                let to = item(id).unwrap().cook;
-                let id = id.clone();
-                row(format!("{} × {n}", item_name(&id)), item_desc(to), item_name(to), move |p| p.cook(&id))
+            body.push(Block::Cards(raw.iter().map(|(id, n)| {
+                let q = id.clone();
+                Card { id: id.clone(), title: format!("{} × {n}", item_name(id)), note: String::new(), text: format!("Becomes {}.", item_name(item(id).unwrap().cook)), acts: vec![button("Roast", move |p| p.cook(&q)).off(!lit)] }
             }).collect()));
         }
         body.push(Block::Head("Recipes".into()));
         let mut l: Vec<(&Recipe, bool)> = DISHES.iter().filter(|d| d.simple || stove).map(|d| (d, self.stocked(d.need))).collect();
         l.sort_by_key(|d| !d.1);
-        let cards = l.into_iter().map(|(d, ok)| Card { id: d.id.into(), title: format!("{}{}", item_name(d.id), if d.n > 1 { format!(" × {}", d.n) } else { String::new() }), note: String::new(), text: format!("{}\n{}", item_desc(d.id), need_text(self, d.need)), acts: vec![button("Cook", move |p| {
+        body.push(Block::Cards(l.into_iter().map(|(d, ok)| Card { id: d.id.into(), title: format!("{}{}", item_name(d.id), if d.n > 1 { format!(" × {}", d.n) } else { String::new() }), note: String::new(), text: format!("{}\n{}", item_desc(d.id), need_text(self, d.need)), acts: vec![button("Cook", move |p| {
             if p.prepare(d) {
                 let t = ["Smells right.", "Perfect.", "Chef’s kiss.", "Nobody burned anything."][p.rng.below(4)];
                 p.tell(format!("{}. {t}", item_name(d.id)));
             }
-        }).off(!ok)] }).collect();
-        body.push(Block::Cards(cards));
+        }).off(!ok || !lit)] }).collect()));
+        body
+    }
+    /// What else one does by a fire.
+    pub(super) fn by_the_fire(&self) -> Vec<Button> {
+        let raw = self.raw();
         let mut opts = vec![];
         if raw.len() > 1 {
             opts.push(button("Roast everything", move |p| raw.iter().for_each(|(id, n)| (0..*n).for_each(|_| p.cook(id)))));
         }
-        if !stove {
-            opts.push(button("Rest until healed", |p| {
-                p.heal(0, 1e9, true);
-                let t = (p.s.get("clock") + 0.05).min(0.995);
-                p.s.set("clock", t);
-                p.s.set("warmth", 100.0);
-                for (k, n) in [("food", 4.0), ("water", 5.0)] {
-                    let v = (p.s.get(k) - n).max(5.0);
-                    p.s.set(k, v);
-                }
-                p.close();
-                p.black = 1.0;
-                p.tell("You doze by the fire for a while.");
-            }));
-        }
-        if self.camp.fire.is_some_and(|f| (f.0 - self.men[0].pos).flat() < 5.0) {
-            opts.push(button("Feed the fire", |p| {
-                p.close();
-                p.feed_fire();
-            }));
-        }
-        if self.men[0].is("alchemist") {
-            opts.push(button("Brew potions", |p| p.go(Page::Brew(false))));
-        }
-        Sheet::new(if stove { "The kitchen" } else { "Campfire" }, body, opts).wide()
+        opts.push(button("Rest until healed", |p| {
+            p.heal(0, 1e9, true);
+            let t = (p.s.get("clock") + 0.05).min(0.995);
+            p.s.set("clock", t);
+            p.s.set("warmth", 100.0);
+            for (k, n) in [("food", 4.0), ("water", 5.0)] {
+                let v = (p.s.get(k) - n).max(5.0);
+                p.s.set(k, v);
+            }
+            p.close();
+            p.black = 1.0;
+            p.tell("You doze by the fire for a while.");
+        }));
+        opts
     }
-    fn camp_page(&mut self) -> Sheet {
-        let mage = self.men[0].is("mage");
+    fn kitchen(&mut self) -> Sheet {
+        let mut body = vec![Block::P("Hot stove, sharp knives, and nobody watching. What will it be?".into())];
+        body.extend(self.cooking(true, true));
+        let raw = self.raw();
+        let opts = if raw.len() > 1 { vec![button("Roast everything", move |p| raw.iter().for_each(|(id, n)| (0..*n).for_each(|_| p.cook(id))))] } else { vec![] };
+        Sheet::new("The kitchen", body, opts).wide()
+    }
+    /// What is made with bare hands.
+    pub(super) fn kits(&self) -> Vec<Block> {
         let mut fire = need_text(self, &[("stick", 3), ("stone", 4)]);
-        if !mage {
+        if !self.men[0].is("mage") {
             let t = "2 leaves or bark";
             fire += &format!(", {}", if self.kindling() >= 2 { good(t) } else { bad(t) });
         }
-        let tent = need_text(self, &[("hide", 3), ("stick", 5)]);
-        let make = |title: &str, small: &str, need: String, ok: bool, f: fn(&mut Play)| row(title, format!("{small}\n{need}"), "", move |p| {
-            p.close();
-            f(p);
-        }).off(!ok);
+        let make = |id: &'static str, title: String, small: &str, need: String, ok: bool| Card { id: id.into(), title, note: String::new(), text: format!("{small}\n{need}"), acts: vec![button("Make", move |p| p.make_kit(id)).off(!ok)] };
+        let n = |id: &str| if self.s.have(id) > 0 { format!(" × {}", self.s.have(id)) } else { String::new() };
         let mut l = vec![
-            make("Campfire", "Warms, cooks and keeps the night away", fire, self.can_fire(), |p| p.make_kit("campfire")),
-            make("Tent", "Shelter from the cold, and somewhere to sleep", tent, self.stocked(&[("hide", 3), ("stick", 5)]), |p| p.make_kit("tent")),
-            make("Waterskin", "Fill at a well or lake · carry up to four", need_text(self, &[("hide", 2)]),
-                 self.s.have("hide") >= 2 && self.s.u("skins") < 4, |p| p.make_kit("waterskin")),
+            make("campfire", format!("Campfire{}", n("campfire")), "Warms, cooks and keeps the night away.", fire, self.can_fire()),
+            make("tent", format!("Tent{}", n("tent")), "Shelter from the cold, and somewhere to sleep.", need_text(self, &[("hide", 3), ("stick", 5)]), self.stocked(&[("hide", 3), ("stick", 5)])),
+            make("waterskin", format!("Waterskin · {} of 4", self.s.u("skins")), "Three sips each. Fill it at a well or a lake.", need_text(self, &[("hide", 2)]), self.s.have("hide") >= 2 && self.s.u("skins") < 4),
         ];
-        if let Some((_, fuel)) = self.camp.fire.filter(|f| (f.0 - self.men[0].pos).flat() < 4.0) {
-            l.push(row("Feed the fire", "A log lasts longer than a stick", format!("{} min left", (fuel / 60.0).ceil()), |p| {
-                p.close();
-                p.feed_fire();
-            }).off(self.s.have("log") + self.s.have("stick") == 0));
+        if self.men[0].is("hunter") {
+            let left = self.s.arrows();
+            l.push(Card { id: "arrows".into(), title: format!("10 arrows · {left} of 50"), note: String::new(), text: format!("Straight into the quiver.\n{}", need_text(self, &[("stick", 2), ("iron", 1)])), acts: vec![button("Make", |p| {
+                p.s.why("arrows make");
+                if p.s.restock_arrows(true) > 0 {
+                    p.store();
+                    p.tell("Made 10 arrows.");
+                }
+            }).off(left > 40 || !self.stocked(&[("stick", 2), ("iron", 1)]))] });
         }
-        if self.camp.tent.is_some_and(|t| (t.0 - self.men[0].pos).flat() < 4.0) {
-            l.push(row("Pack up your tent", "Return the tent to your bag", "", |p| {
-                p.close();
-                p.strike_tent(true);
-            }));
-        }
-        Sheet::new("Crafting", vec![Block::P("Open your bag with B to place a crafted kit. Pack up your tent within two hours, even if you leave the server.".into()), Block::List(l)], vec![])
+        vec![Block::Soft("What you make lies in your bag (B). Drag a kit to one of the keys 1 to 9 and use it from there. Pack up your tent within two hours, even if you leave the server.".into()), Block::Cards(l)]
     }
 
     // ---------- the ring ----------

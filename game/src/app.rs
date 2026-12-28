@@ -240,7 +240,7 @@ impl App {
         self.r.resize(w, h, factor);
         self.assets.studio.quality(self.set.graphics.surfaces);
         self.assets.studio.update(dt);
-        self.ui.begin(w, h, Mouse { pos: input.pointer, down: input.buttons[0], clicked: input.pressed[0], right: input.pressed[1], wheel: input.wheel });
+        self.ui.begin(w, h, Mouse { pos: input.pointer, down: input.buttons[0], clicked: input.pressed[0], right: input.pressed[1], wheel: input.wheel, shift: input.held.contains(&key::LSHIFT) || input.held.contains(&54) });
         if self.play.is_some() { self.game(dt, input) } else { self.front(dt, input) }
         // portraits come one at a time, so that nothing stutters
         if !self.blind {
@@ -526,8 +526,11 @@ impl App {
             return;
         }
         self.free = false;
-        if matches!(p.open, Page::Stats | Page::Legend(_)) {
-            self.stage.want("figure", &me, p.men[0].cls.id, p.men[0].tiers[0], Shot2::Figure);
+        if matches!(p.open, Page::Stats | Page::Bag | Page::Legend(_)) {
+            self.stage.want("figure", &me, if p.men[0].bare[0] { "" } else { p.men[0].cls.id }, p.men[0].tiers[0], Shot2::Figure);
+        }
+        if p.open == Page::Draper {
+            p.fitting(&mut self.stage, &self.ui);
         }
         if let Some(f) = p.host_folk() {
             self.stage.want("mug", &f.look.clone(), "", 0, Shot2::Bust);
@@ -549,7 +552,7 @@ impl App {
             } else if hit(key::BACKSPACE) && !p.trail.is_empty() {
                 p.back();
             }
-            for (k, page) in [(key::I, Page::Stats), (key::K, Page::Skills), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::M, Page::Map)] {
+            for (k, page) in [(key::I, Page::Stats), (key::K, Page::Skills), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::M, Page::Map), (key::C, Page::Camp)] {
                 if hit(k) && !must && p.open != Page::None {
                     if p.open == page { p.close() } else { p.turn_to(page) }
                     p.snd("page", None, 0.7);
@@ -918,8 +921,8 @@ pub fn demo(script: &str) {
                 p.open = match w[1] {
                     "stats" => Page::Stats, "skills" => Page::Skills, "bag" => Page::Bag, "journal" => Page::Journal, "party" => Page::Party, "map" => Page::Map, "menu" => Page::Menu,
                     "board" => Page::Board, "reception" => Page::Reception, "maps" => Page::Maps, "story" => Page::Story, "knight" => Page::Knight, "master" => Page::Master, "tomes" => Page::Tomes, "trainer" => Page::Trainer,
-                    "weapons" => Page::Smithy(true), "armour" => Page::Smithy(false), "inn" => Page::Inn, "kitchen" => Page::Kitchen(true), "arena" => Page::Arena, "stable" => Page::Stable, "camp" => Page::Camp,
-                    "draper" => Page::Draper, "angler" => Page::Angler, "brew" => Page::Brew(true), "forge" => Page::Forge(0, true), "lot" => Page::Lot(0), "decor" => Page::Decor(0), "steward" => Page::Steward,
+                    "weapons" => Page::Smithy(true), "armour" => Page::Smithy(false), "inn" => Page::Inn, "kitchen" => Page::Kitchen, "arena" => Page::Arena, "stable" => Page::Stable, "camp" => Page::Camp,
+                    "draper" => Page::Draper, "angler" => Page::Angler, "brew" => Page::Brew, "forge" => Page::Forge(0, true), "lot" => Page::Lot(0), "decor" => Page::Decor(0), "steward" => Page::Steward,
                     "guild" => Page::Trade("guild", "The Guild counter".into(), "“Anything.”".into(), true), "food" => Page::Trade("kitchen", "The kitchen".into(), "“Fresh.”".into(), false),
                     "crystal" => { let g = p.birth(); Page::Crystal(g) }
                     "legend" => Page::Legend("a goose".into()), "wyrm" => Page::Wyrm(4, "Well?".into()), "guard" => Page::Guard, "broker" => Page::Broker,

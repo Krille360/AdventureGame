@@ -62,6 +62,8 @@ pub struct Mouse {
     pub clicked: bool,
     pub right: bool,
     pub wheel: f32,
+    /// Shift is held down.
+    pub shift: bool,
 }
 #[derive(Clone, Copy, PartialEq)]
 pub enum Align {
@@ -585,6 +587,10 @@ impl Ui {
         let hit = self.over(r) && self.mouse.clicked;
         self.sound |= hit;
         hit
+    }
+    /// The button is up, and has not just been struck: whatever was held is let go of.
+    pub fn let_go(&self) -> bool {
+        !self.mouse.down && !self.mouse.clicked
     }
     /// Keeps hold of something once it has been pressed, until the button is let go.
     pub fn drag(&mut self, id: u64, r: Rect) -> bool {

@@ -132,8 +132,9 @@ impl Watch {
         let (h, k) = (&self.hero, growth::cls(&self.hero).id);
         c.class = k.into();
         c.level = growth::level(h) as u16;
-        c.weapon = growth::gear(h, k, 'w') as u8;
-        c.armour = growth::gear(h, k, 'a') as u8;
+        // 255 is for empty hands, and for no armour
+        let on = |s| if growth::dons(h, s) { growth::gear(h, k, s) as u8 } else { u8::MAX };
+        (c.weapon, c.armour) = (on('w'), on('a'));
         c.might = growth::power(h, k);
     }
     /// What the game wants written down. Only what is nobody else's business is taken as it stands. Gives those numbers

@@ -61,10 +61,10 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | Left and right button | attack and second skill. Heavy Knights always have shield block on the right button |
 | `Z` `X` `H` `R` `G` `V` `T`, `Q` | skills, and the ultimate |
 | `E` / `O` | talk, read, carve, gather / chop, fish, second choice |
-| `C` | craft campfires, tents and waterskins. Place kits from the bag and pack up a tent within two hours |
-| `1`–`9` / `0` | use assigned items / umbrella |
+| `C` | crafting: everything that needs no workbench. Kits, what is cooked over a fire, and potions for alchemists. Pack up a tent within two hours |
+| `1`–`9` / `0` | use what lies there / umbrella. In the bag, drag things to these nine places, or `Shift` and click for the lowest free one. What lies there lies nowhere else |
 | `Y` / `U` | horse / first or third person |
-| `I` `K` `B` `J` `P` `M` | stats, skills, bag, journal, party, map |
+| `I` `K` `B` `J` `P` `M` | stats, skills, bag with everything one wears and holds, journal, party, map |
 | Wheel | camera distance |
 | `F11` / `Esc` | the whole screen and back / menu |
 | `Enter` / `Tab` | chat / who is here |

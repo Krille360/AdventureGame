@@ -105,6 +105,8 @@ pub struct Fighter {
     pub ai: bool,
     pub level: u32,
     pub tiers: [usize; 2],
+    /// No weapon, and no armour: they lie in the bag.
+    pub bare: [bool; 2],
     pub base: f32,
     pub life: f32,
     pub max: f32,
@@ -279,7 +281,7 @@ impl Fighter {
     pub fn new(id: u32, name: &str, cls: &str, look: Look, ai: bool, level: u32) -> Fighter {
         let c = class(cls);
         let mut f = Fighter {
-            id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, stamina: 100., energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
+            id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], bare: [false; 2], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, stamina: 100., energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
             slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, rush: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
             helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None, peer: None, net: None, key: 0, group: 0, outlaw: None, shown: (0, 0.0, false),
@@ -377,12 +379,13 @@ impl Fighter {
                 self.handling = s.handling(c.id);
                 self.level = s.level();
                 self.tiers = [s.gear(c.id, 'w'), s.gear(c.id, 'a')];
+                self.bare = ['w', 'a'].map(|k| !lore::growth::dons(s, k));
                 self.pool = c.res_max + s.stat("int") * 1.5
                     + if c.id == "mage" { self.level.saturating_sub(1) as f32 * 5.0 } else { 0.0 };
                 self.res = self.res.min(self.pool);
                 self.stamina = lore::growth::stamina(s);
                 self.energy = self.energy.min(self.stamina);
-                s.f("vigor") + s.stat("vit") * 9.0 + HP[self.tiers[1]]
+                s.f("vigor") + s.stat("vit") * 9.0 + if self.bare[1] { 0.0 } else { HP[self.tiers[1]] }
             }
             None => self.level as f32 * 4.0,
         };
@@ -570,6 +573,13 @@ impl Play {
             }
             self.dismount(id);
         }
+        if self.m(id).bare[0] && key != "dodge" {
+            if me {
+                self.snd("deny", None, 1.0);
+                self.hint("bare", "Your hands are empty. Put on a weapon in your bag (B).");
+            }
+            return;
+        }
         let Some((sid, k)) = self.skill_at(id, key) else {
             if me {
                 self.snd("deny", None, 1.0);
@@ -580,7 +590,7 @@ impl Play {
         };
         let ammo = Fighter::ammo(sid);
         if me && ammo > self.s.arrows() {
-            self.tell(format!("Need {ammo} arrows. Craft in Bag or buy at the weaponsmith."));
+            self.tell(format!("Need {ammo} arrows. Make some under Crafting (C), or buy them at the weaponsmith."));
             return;
         }
         let level = self.m(id).level;
@@ -1260,7 +1270,8 @@ impl Play {
         let walls = if up && (at - eye).flat() < 24.0 { self.w.solids.beside(at, 1.7) } else { Default::default() };
         let f = self.mm(id);
         // a figure is made when it is first needed, and anew when the clothes change
-        let want = attire(&f.look, f.cls.id, f.tiers[1]);
+        let want = attire(&f.look, f.cls.id, if f.bare[1] { 0 } else { f.tiers[1] });
+        let bare = f.bare[0] && f.tool.is_empty() && f.eats.is_empty();
         let resize = id == 0 && matches!(&f.form, Form::Person(p) if !a.studio.current(&p.cast));
         if (f.made != Some(want) || resize) && (id == 0 || (f.pos - eye).flat() < 120.0) {
             if let Some(c) = a.cast(&want, if id == 0 { 2 } else { 1 }) {
@@ -1340,6 +1351,11 @@ impl Play {
                 p.anim.handle=if knife {0.015}else{0.007};
             }
             p.anim.left_grip = p.anim.bow || class.id == "knight" && !p.anim.stowed();
+            if bare {
+                p.anim.stance = Stance::None;
+                (p.anim.grip, p.anim.left_grip, p.anim.bow, p.anim.sheath, p.anim.load) = (false, false, false, false, 0);
+                (p.anim.shaft, p.anim.cane) = ([0.0; 2], 0.0);
+            }
             p.anim.humour = if fighting { crate::actors::face::ANGRY } else { 0 };
             p.anim.lean = lean;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 9.0, dt);

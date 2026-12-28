@@ -23,7 +23,7 @@ use std::rc::Rc;
 use wire::Preset;
 
 mod presets;
-mod wardrobe;
+pub mod wardrobe;
 
 pub const INK: u32 = 0x241d2e;
 pub const PAPER: u32 = 0xefe6d2;

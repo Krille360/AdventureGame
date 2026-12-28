@@ -240,15 +240,38 @@ impl Save {
         }
         l
     }
-    pub fn bind_item(&mut self, slot: usize, id: &str) {
-        let target=format!("quick.{slot}");
-        let old=self.word(&target).to_owned();
-        if !id.is_empty() && id!=old {
-            if let Some(source)=(0..9).map(|i| format!("quick.{i}")).find(|k| self.word(k)==id) {
-                self.say(&source,&old);
+    /// How much of something there is to use. A waterskin is counted in sips.
+    pub fn amount(&self, id: &str) -> u32 {
+        if id == "waterskin" { self.u("skin") } else { self.have(id) }
+    }
+    /// What lies on one of the keys 1 to 9. It is a place in the bag like any other: what lies there lies nowhere else.
+    /// A place whose goods have run out is empty, and gets them back when there are some again, unless it has been taken.
+    pub fn belt(&self, slot: usize) -> &str {
+        let id = self.word(&format!("quick.{slot}"));
+        if self.have(id) > 0 || id == "waterskin" && self.u("skins") > 0 { id } else { "" }
+    }
+    pub fn belted(&self, id: &str) -> Option<usize> {
+        (0..9).find(|i| self.belt(*i) == id)
+    }
+    /// The lowest key with nothing on it.
+    pub fn free_key(&self) -> Option<usize> {
+        self.belted("")
+    }
+    /// Puts something on a key, from the bag or from another key. What lay there goes where it came from.
+    pub fn put_on_belt(&mut self, slot: usize, id: &str) {
+        let was = self.belt(slot).to_owned();
+        if was == id {
+            return;
+        }
+        for i in 0..9 {
+            if self.word(&format!("quick.{i}")) == id {
+                self.say(&format!("quick.{i}"), &was);
             }
         }
-        self.say(&target,if old==id {""} else {id});
+        self.say(&format!("quick.{slot}"), id);
+    }
+    pub fn take_off_belt(&mut self, slot: usize) {
+        self.say(&format!("quick.{slot}"), "");
     }
     pub fn gear(&self, cls: &str, slot: char) -> usize {
         growth::gear(self, cls, slot)
@@ -576,15 +599,22 @@ mod tests {
         s.look.wear.chosen=true;
         s.say("quick.0","potion");
         s.say("quick.1","mana");
-        s.bind_item(1,"potion");
+        s.set("bag.mana",1.);
+        s.put_on_belt(1,"potion");
         s.say("dress.active","iris");
         assert!(s.dressed()==s.look);
         s.set("wardrobe.iris",1.);
         let mut s=Save::parse(&s.text());
         assert_eq!((s.word("quick.0"),s.word("quick.1")),("mana","potion"));
         assert_eq!(s.dressed().outfit,Outfit::Gown);
-        s.bind_item(1,"potion");
-        assert_eq!(s.word("quick.1"),"");
+        assert_eq!((s.belt(0),s.belt(1),s.free_key()),("mana","potion",Some(2)));
+        // a place whose goods have run out is free, and gets them back if nobody has taken it
+        s.set("bag.mana",0.);
+        assert_eq!((s.belt(0),s.free_key()),("",Some(0)));
+        s.set("bag.mana",2.);
+        assert_eq!(s.belt(0),"mana");
+        s.take_off_belt(1);
+        assert_eq!((s.belt(1),s.belted("potion"),s.have("potion")),("",None,3));
         s.say("dress.active","armour");
         assert_eq!(s.dressed().wear.own,0);
         s.say("dress.active","");

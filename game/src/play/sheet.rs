@@ -155,6 +155,79 @@ pub struct Status {
     pub crafts: Vec<(String, u32, f32)>,
     pub worn: Vec<(&'static str, String, String)>,
 }
+/// A whole outfit, as a drawing.
+pub const SUIT: &str = "M5 8L12 4L16 9L20 4L27 8L24 15L21 13L21 19L25 28H7L11 19V13L8 15ZM11 18H21M14 13H18";
+pub struct Ware {
+    /// The name of its picture, and what stands there until that has been taken.
+    pub pic: String,
+    pub icon: &'static str,
+    pub colour: u32,
+    pub name: String,
+    pub told: String,
+    pub own: bool,
+    pub on: bool,
+    pub act: Option<Act>,
+}
+pub struct Rack {
+    pub wares: Vec<Ware>,
+    pub title: String,
+    pub text: String,
+    pub dyes: Vec<(u32, bool, Option<Act>)>,
+    pub buy: Vec<Button>,
+    pub back: Button,
+    pub next: Button,
+    pub count: String,
+}
+/// A place on the body, and what is there. Four of them stand to the left of the figure and the rest to the right.
+pub struct Worn {
+    pub place: &'static str,
+    pub name: String,
+    pub face: Face,
+    /// What is told about it when it is picked. Nothing for what is only there to be seen.
+    pub pick: &'static str,
+    pub on: bool,
+    /// Something else is worn over it.
+    pub under: bool,
+}
+pub enum Face {
+    Nothing,
+    Goods(String),
+    Line(&'static str, Rgb),
+    Art(&'static str, u32),
+}
+/// One place for something that is carried.
+pub struct Slot {
+    pub id: String,
+    /// What it is, for whoever points at it.
+    pub name: String,
+    /// How many. Nought for what is not counted.
+    pub n: u32,
+    pub key: String,
+    pub on: bool,
+}
+/// What came of pressing, dragging or Shift-clicking something that is carried.
+pub enum Moved {
+    Pick(String),
+    Belt(usize, String),
+    Bag(usize),
+    Lowest(String),
+    Wear(String),
+    /// What is worn is dragged off.
+    Strip(&'static str),
+}
+#[derive(Clone, Copy, PartialEq)]
+enum From {
+    Bag,
+    Belt(usize),
+    Body(&'static str),
+}
+/// Something held with the mouse: what, from where, where the mouse was then, and whether it has gone from there.
+struct Held {
+    id: String,
+    from: From,
+    at: [f32; 2],
+    away: bool,
+}
 pub enum Block {
     P(String),
     Soft(String),
@@ -164,8 +237,11 @@ pub enum Block {
     List(Vec<Row>),
     Two(Vec<Row>),
     Cards(Vec<Card>),
-    Hotbar(Vec<(String,Button)>),
-    Slots(Vec<(String,Button)>),
+    /// What one carries: what one wears and holds, nine places with a key each, and the bag. Things are dragged from one
+    /// to the other.
+    Goods { worn: Vec<Worn>, belt: Vec<Slot>, bag: Vec<Slot> },
+    /// Clothes in a shop, with pictures, and the hero with what is picked on.
+    Rack(Box<Rack>),
     Tabs(Vec<Button>),
     Craft(String, u32, f32),
     Arts(Vec<Art>, bool),
@@ -215,7 +291,7 @@ impl Sheet {
         self
     }
 }
-pub const TABS: [(&str, &str); 6] = [("Stats", "I"), ("Skills", "K"), ("Bag", "B"), ("Journal", "J"), ("Party", "P"), ("Map", "M")];
+pub const TABS: [(&str, &str); 7] = [("Stats", "I"), ("Skills", "K"), ("Bag", "B"), ("Journal", "J"), ("Party", "P"), ("Map", "M"), ("Crafting", "C")];
 /// What the sheet remembers between pictures.
 #[derive(Default)]
 pub struct Desk {
@@ -223,6 +299,9 @@ pub struct Desk {
     scroll: f32,
     high: f32,
     open: f32,
+    held: Option<Held>,
+    /// The name of what the mouse points at.
+    about: String,
     pub typing: Option<String>,
     pub typed: String,
 }
@@ -541,6 +620,57 @@ impl Pen<'_, '_> {
         }
         (top - y - 8.0).max(0.0)
     }
+    /// The hero to the left with what is picked on, and the rack to the right.
+    fn rack(&mut self, x: f32, y: f32, w: f32, r: Rack) {
+        let ink = self.look.ink;
+        let soft = self.look.soft;
+        let fig = rect(x, y, 226.0, 323.0);
+        self.ui.fill(fig, tint(0x241d2e, 1.0));
+        self.ui.fill(fig.inset(3.0), tint(0x0d2747, 1.0));
+        self.ui.picture(fig.inset(3.0), "try", [0.0, 1.0, 1.0, 0.0], [1.0; 4]);
+        let mut top = fig.y + fig.h + 6.0;
+        top += self.rich(x, top, fig.w, 16.0, 1.2, ink, &b(&r.title));
+        top += self.rich(x, top + 2.0, fig.w, 12.5, 1.3, soft, &r.text) + 10.0;
+        for (i, (c, on, a)) in r.dyes.into_iter().enumerate() {
+            let q = rect(x + i as f32 * 22.6, top, 20.0, 20.0);
+            let over = self.ui.over(q);
+            self.ui.panel(q, 3.0, if on || over { tint(0xa93a3f, 1.0) } else { tint(0x241d2e, 1.0) });
+            self.ui.panel(q.inset(if on { 3.0 } else { 1.5 }), 2.0, tint(c, 1.0));
+            self.hit(q, a);
+        }
+        self.buttons(x, top + 28.0, fig.w, r.buy, 15.0, [16.0, 9.0], true);
+        // eight pieces, each with its picture, its name and its price
+        let (left, gap) = (x + fig.w + 26.0, 10.0);
+        let cw = (w - fig.w - 26.0 - gap * 3.0) / 4.0;
+        for (i, a) in r.wares.into_iter().enumerate() {
+            let q = rect(left + (i % 4) as f32 * (cw + gap), y + (i / 4) as f32 * 212.0, cw, 202.0);
+            let over = self.ui.over(q);
+            self.ui.fill(q, tint(if a.on { 0x241d2e } else if over { 0xfff6e0 } else { 0xe2d5ba }, 1.0));
+            let pic = rect(q.x + 5.0, q.y + 5.0, cw - 10.0, 146.0);
+            self.ui.fill(pic, tint(0xa2a39b, 1.0));
+            if self.ui.has_picture(&a.pic) {
+                // the pictures are square: what is above and below the middle is left out
+                let k = (1.0 - pic.h / pic.w).max(0.0) * 0.5;
+                self.ui.picture(pic, &a.pic, [0.0, 1.0 - k, 1.0, k], [1.0; 4]);
+            } else {
+                self.ui.icon(rect(pic.x + pic.w * 0.5 - 28.0, pic.y + 45.0, 56.0, 56.0), a.icon, 2.4, tint(a.colour, 1.0));
+            }
+            self.ui.fill(rect(pic.x, pic.y + pic.h - 4.0, pic.w, 4.0), tint(a.colour, 1.0));
+            let ink = if a.on { tint(0xefe6d2, 1.0) } else { ink };
+            let size = (13.5 * (cw - 14.0) / self.ui.width(BOLD, 13.5, &a.name)).min(13.5);
+            self.ui.text(q.x + 8.0, q.y + 170.0, BOLD, size, Align::Left, ink, &a.name);
+            if !a.own {
+                self.ui.art(rect(q.x + 8.0, q.y + 177.0, 16.0, 16.0), 38.0, icons::art("coin", false), 1.0);
+            }
+            let good = if a.on { 0xf3dfa8 } else { 0x4f6b35 };
+            self.ui.text(q.x + if a.own { 8.0 } else { 28.0 }, q.y + 190.0, BODY, 13.0, Align::Left, if a.own { tint(good, 1.0) } else { ink }, &a.told);
+            self.hit(q, a.act);
+        }
+        let foot = y + 212.0 * 2.0 + 6.0;
+        self.press(rect(left, foot, 100.0, 32.0), r.back, 14.0, false);
+        self.ui.text(left + (w - fig.w - 26.0) * 0.5, foot + 21.0, BODY, 14.0, Align::Mid, soft, &r.count);
+        self.press(rect(x + w - 100.0, foot, 100.0, 32.0), r.next, 14.0, false);
+    }
     fn art(&mut self, x: f32, y: f32, w: f32, a: Art) -> f32 {
         let pad = if a.boxed { 8.0 } else { 0.0 };
         let sys = self.skin == Skin::System;
@@ -772,7 +902,11 @@ impl Pen<'_, '_> {
                 let t = title.take();
                 self.hit(r, t);
             } else {
-                self.ui.text(x1 + gap, yy + 16.0, SYSB, 15.0, Align::Left, white, v);
+                let coin = *k == "Gold";
+                if coin {
+                    self.ui.art(rect(x1 + gap, yy + 2.0, 18.0, 18.0), 38.0, icons::art("coin", false), 1.0);
+                }
+                self.ui.text(x1 + gap + if coin { 23.0 } else { 0.0 }, yy + 16.0, SYSB, 15.0, Align::Left, white, v);
             }
             yy += 25.75;
         }
@@ -892,25 +1026,45 @@ impl Pen<'_, '_> {
     }
 }
 /// A picture of some goods.
+/// The colour of some cloth, never too dark to be seen on a dark page.
+fn bright(c: Rgb, see: f32) -> Col {
+    [c.0, c.1, c.2].map(|v| v as f32 / 255.0 * 0.78 + 0.22).into_iter().chain([see]).collect::<Vec<_>>().try_into().unwrap()
+}
 pub fn goods(ui: &mut Ui, r: Rect, id: &str, see: f32) {
-    if matches!(id, "waterskin" | "tent" | "campfire") {
+    if let Some(g) = id.strip_prefix("wardrobe.") {
+        let c = GARMENTS.iter().find(|q| q.0 == g).map_or(0xd8c7a6, |q| q.3);
+        return ui.icon(r, SUIT, 2.6, bright(hex(c), see));
+    }
+    if let Some(c) = crate::lobby::wardrobe::Cloth::read(id) {
+        return ui.icon(r, c.icon(), 2.6, bright(hex(c.colour), see));
+    }
+    if matches!(id, "waterskin" | "tent" | "campfire" | "arrows") {
         return ui.art(r, 38.0, icons::art(id, false), see);
     }
     if let Some((slot, c, t)) = gear_of(id) {
         let metal = GEMS[t].0;
-        let _ = c;
-        let kind = if slot == 'w' { "blade" } else { "plate" };
+        let kind = match (slot, c.id) {
+            ('w', "hunter") => "bow",
+            ('w', "mage") => "staff",
+            ('w', "smith") => "hammer",
+            ('w', "alchemist") => "potion",
+            ('w', _) => "blade",
+            _ => "plate",
+        };
         return ui.art(r, 38.0, &icons::art(kind, false).replace("{c}", &format!("#{metal:06x}")), see);
     }
     let Some(i) = item(id) else { return };
     ui.art(r, 38.0, &icons::art(i.kind, i.big).replace("{c}", &format!("#{:06x}", i.colour)), see);
+}
+fn moved(m: Moved) -> Done {
+    Done::Do(Box::new(move |p| p.shift(m)))
 }
 /// Metal and stone for each tier of gear.
 pub const GEMS: [(u32, u32); 14] = [(0xb9bfc2, 0x8a8f96), (0xdfe6ea, 0x6fb7d8), (0xcfdbe6, 0x7fae58), (0xa9d3e6, 0x5b8fe0), (0x8f7fb0, 0xd478e8), (0xf3d48f, 0xe0683c), (0xd2555a, 0xffd76a), (0xbff0ee, 0x4fe0d0), (0xdfe3ff, 0x7a8cff), (0x7f98d8, 0xfff27a), (0x5b6b62, 0x6fffb0), (0xffb347, 0xff5a3c), (0xfff3d8, 0xff8ad8), (0xffffff, 0x8ff0ff)];
 
 impl Desk {
     pub fn new() -> Desk {
-        Desk { title: String::new(), scroll: 0.0, high: 0.0, open: 0.0, typing: None, typed: String::new() }
+        Desk { title: String::new(), scroll: 0.0, high: 0.0, open: 0.0, held: None, about: String::new(), typing: None, typed: String::new() }
     }
     fn block(p: &mut Pen, desk: &mut Desk, play: &Play, atlas: &mut atlas::Atlas, b: Block, x: f32, y: f32, w: f32) -> f32 {
         let zero = p.ui.width(p.look.faces[0], 1.0, "0");
@@ -935,45 +1089,25 @@ impl Desk {
             }
             Block::List(l) => p.rows(x, y + 10.0, w, l, false) + 20.0,
             Block::Two(l) => p.rows(x, y + 10.0, w, l, true) + 20.0,
-            Block::Slots(slots) => {
-                let cols=((w/60.) as usize).clamp(4,14);
-                let step=w/cols as f32;
-                let rows=slots.len().div_ceil(cols).max(2);
+            Block::Goods { worn, belt, bag } => {
+                let left = 4.0 + 68.0 * 3.0 + 196.0 + 26.0;
+                let step = (w - left) / 9.0;
+                let rows = bag.len().div_ceil(9).max(4);
+                let high = (72.0 + rows as f32 * 58.0).max(4.0 * 74.0);
                 if p.draw {
-                    let mut slots=slots.into_iter();
-                    for i in 0..rows*cols {
-                        let area=rect(x+(i%cols) as f32*step,y+6.+(i/cols) as f32*58.,step-4.,54.);
-                        p.ui.fill(area,tint(0x102944,0.78));
-                        p.ui.frame(area,0.,1.,tint(0x69acdf,0.32));
-                        if let Some((id,b))=slots.next() {
-                            goods(p.ui,rect(area.x+area.w*0.5-19.,area.y+4.,38.,38.),&id,1.);
-                            p.ui.text(area.x+area.w-5.,area.y+49.,BODY,12.,Align::Right,ink,&b.t);
-                            if b.on || p.ui.over(area) {p.ui.frame(area,0.,2.,tint(0x61cbff,1.));}
-                            p.hit(area,b.act);
-                        }
-                    }
+                    desk.worn(p, worn, x, y + 6.0);
+                    desk.goods(p, belt, bag, x + left, y + 6.0, step, rows);
+                    desk.settle(p, rect(x, y + 6.0, left - 26.0, 4.0 * 74.0), rect(x + left, y + 6.0 + 72.0, step * 9.0, high - 72.0));
+                    let t = std::mem::take(&mut desk.about);
+                    p.ui.text(x, y + high + 24.0, SYS, 14.0, Align::Left, ink, if t.is_empty() { "Point at something to see what it is." } else { &t });
                 }
-                rows as f32*58.+12.
+                high + 40.0
             }
-            Block::Hotbar(slots) => {
-                let step=(w/9.).min(66.);
-                let size=(step-5.).min(40.);
+            Block::Rack(r) => {
                 if p.draw {
-                    for (i,(id,b)) in slots.into_iter().enumerate() {
-                        let x=x+i as f32*step;
-                        let area=rect(x,y+5.,step-3.,size+26.);
-                        p.ui.fill(area,p.look.box_);
-                        if !id.is_empty() {
-                            goods(p.ui,rect(x+(step-size-3.)*0.5,y+7.,size,size),&id,1.);
-                        }
-                        p.ui.text(x+(step-3.)*0.5,y+size+23.,BODY,13.,Align::Mid,ink,&b.t);
-                        if !b.off {
-                            if b.on || p.ui.over(area) { p.ui.frame(area,0.,2.,tint(0x61cbff,1.)); }
-                            p.hit(area,b.act);
-                        }
-                    }
+                    p.rack(x, y + 14.0, w, *r);
                 }
-                size+36.
+                14.0 + 470.0
             }
             Block::Cards(l) => p.cards(x, y + 12.0, w, l) + 24.0,
             Block::Tabs(l) => p.buttons(x, y + 10.0, w, l, 14.0, [14.0, 7.0], false) + 14.0,
@@ -1126,6 +1260,105 @@ impl Desk {
             }
         }
     }
+    /// A place for something, with what lies there. Gives whether the mouse is over it.
+    fn place(&self, p: &mut Pen, r: Rect, lit: bool, on: bool, full: bool) -> bool {
+        p.ui.fill(r, tint(if lit { 0x17406b } else { 0x102944 }, 0.78));
+        p.ui.frame(r, 0.0, 1.0, tint(if lit { 0x9fd4ff } else { 0x69acdf }, if lit { 0.6 } else { 0.32 }));
+        let over = p.ui.over(r);
+        if on || over && (full || self.held.as_ref().is_some_and(|h| h.away)) {
+            p.ui.frame(r, 0.0, 2.0, tint(0x61cbff, 1.0));
+        }
+        over
+    }
+    /// The figure, with what it holds and wears on both sides.
+    fn worn(&mut self, p: &mut Pen, l: Vec<Worn>, x: f32, y: f32) {
+        let fig = rect(x + 68.0, y, 196.0, 4.0 * 74.0 - 4.0);
+        p.ui.fill(fig, tint(0x0d2747, 1.0));
+        p.ui.picture(fig, "figure", [0.02, 1.0, 0.98, 0.0], [1.0; 4]);
+        p.ui.frame(fig, 0.0, 1.0, tint(0x4fc3ff, 0.6));
+        for (i, s) in l.into_iter().enumerate() {
+            let (col, row) = (i / 4, i % 4);
+            let r = rect(x + [0.0, 268.0, 336.0][col.min(2)], y + row as f32 * 74.0, 64.0, 56.0);
+            let over = self.place(p, r, col == 0, s.on, !matches!(s.face, Face::Nothing));
+            let q = rect(r.x + 13.0, r.y + 9.0, 38.0, 38.0);
+            let see = if s.under { 0.35 } else { 1.0 };
+            match &s.face {
+                Face::Nothing => {}
+                Face::Goods(id) => goods(p.ui, q, id, see),
+                Face::Line(d, c) => p.ui.icon(q, d, 2.6, bright(*c, see)),
+                Face::Art(k, c) => p.ui.art(q, 38.0, &icons::art(k, false).replace("{c}", &format!("#{c:06x}")), see),
+            }
+            p.ui.text(r.x + 32.0, r.y + 68.0, SYS, 11.0, Align::Mid, tint(0x94bfe0, 1.0), s.place);
+            if over {
+                self.about = if s.name.is_empty() { format!("{}: nothing", s.place) } else { format!("{}: {}", s.place, s.name) };
+            }
+            if !s.pick.is_empty() && p.ui.pressed(r) {
+                let id = if let Face::Goods(id) = s.face { id } else { String::new() };
+                if p.ui.mouse.shift {
+                    *p.done = moved(Moved::Strip(s.pick));
+                    continue;
+                }
+                self.held = Some(Held { id, from: From::Body(s.pick), at: p.ui.mouse.pos, away: false });
+            }
+        }
+    }
+    /// The nine keys, and the bag under them.
+    #[allow(clippy::too_many_arguments)]
+    fn goods(&mut self, p: &mut Pen, belt: Vec<Slot>, bag: Vec<Slot>, x: f32, y: f32, step: f32, rows: usize) {
+        let ink = p.look.ink;
+        let empty = (bag.len()..rows * 9).map(|_| Slot { id: String::new(), name: String::new(), n: 0, key: String::new(), on: false });
+        let places = belt.into_iter().enumerate().map(|(i, s)| (From::Belt(i), rect(x + i as f32 * step, y, step - 4.0, 60.0), s))
+            .chain(bag.into_iter().chain(empty).enumerate().map(|(i, s)| (From::Bag, rect(x + (i % 9) as f32 * step, y + 72.0 + (i / 9) as f32 * 58.0, step - 4.0, 54.0), s)));
+        for (from, r, s) in places {
+            let key = from != From::Bag;
+            let over = self.place(p, r, key, s.on, !s.id.is_empty());
+            if !s.id.is_empty() {
+                let gone = self.held.as_ref().is_some_and(|h| h.away && h.id == s.id);
+                goods(p.ui, rect(r.x + r.w * 0.5 - 19.0, r.y + 4.0 + (r.h - 54.0) * 0.8, 38.0, 38.0), &s.id, if gone { 0.25 } else { 1.0 });
+                if s.n > 0 {
+                    p.ui.text(r.x + r.w - 5.0, r.y + r.h - 5.0, SYSB, 12.5, Align::Right, ink, &s.n.to_string());
+                }
+            }
+            if key {
+                p.ui.panel(rect(r.x + 4.0, r.y + 4.0, 17.0, 17.0), 3.0, tint(0xd8f1ff, 0.16));
+                p.ui.text(r.x + 12.5, r.y + 16.5, SYSB, 11.5, Align::Mid, tint(0xbfe8ff, 1.0), &s.key);
+            }
+            if over && !s.id.is_empty() {
+                self.about = s.name.clone();
+            }
+            // let go of here
+            if let (true, From::Belt(i), Some(h)) = (over && p.ui.let_go(), from, self.held.as_ref().filter(|h| h.away)) {
+                *p.done = moved(Moved::Belt(i, h.id.clone()));
+                self.held = None;
+            }
+            if !s.id.is_empty() && p.ui.pressed(r) {
+                if !p.ui.mouse.shift {
+                    self.held = Some(Held { id: s.id, from, at: p.ui.mouse.pos, away: false });
+                } else if let From::Belt(i) = from {
+                    *p.done = moved(Moved::Bag(i));
+                } else {
+                    *p.done = moved(Moved::Lowest(s.id));
+                }
+            }
+        }
+    }
+    /// What is held is let go of over the body, over the bag or over nothing at all.
+    fn settle(&mut self, p: &mut Pen, body: Rect, bag: Rect) {
+        let at = p.ui.mouse.pos;
+        if let Some(h) = &mut self.held {
+            h.away |= !h.id.is_empty() && (at[0] - h.at[0]).hypot(at[1] - h.at[1]) > 6.0;
+        }
+        let Some(h) = self.held.take_if(|_| p.ui.let_go()) else { return };
+        let m = match h.from {
+            From::Body(k) if !h.away => Moved::Pick(k.into()),
+            _ if !h.away => Moved::Pick(h.id),
+            From::Body(k) if p.ui.over(bag) => Moved::Strip(k),
+            From::Belt(i) if p.ui.over(bag) => Moved::Bag(i),
+            From::Belt(_) | From::Bag if p.ui.over(body) => Moved::Wear(h.id),
+            _ => return,
+        };
+        *p.done = moved(m);
+    }
     /// Takes in what is written while a line is open.
     pub fn write(&mut self, input: &crate::input::Input, most: usize) -> Option<(String, String)> {
         use ink::platform::key;
@@ -1146,6 +1379,7 @@ impl Desk {
     #[allow(clippy::too_many_arguments)]
     pub fn show(&mut self, ui: &mut Ui, s: Sheet, play: &Play, atlas: &mut atlas::Atlas, more: bool, dt: f32, twin: Sheet) -> Done {
         if self.title != s.title {
+            self.held = None;
             (self.scroll, self.open) = (0.0, if self.title.is_empty() { 0.0 } else { 0.2 });
             self.title = s.title.clone();
         }
@@ -1318,11 +1552,17 @@ impl Desk {
             }
         }
         ui.fade = 1.0;
+        // what is held goes with the mouse, over everything else
+        if let Some(h) = self.held.as_ref().filter(|h| h.away) {
+            let [x, y] = ui.mouse.pos;
+            goods(ui, rect(x - 23.0, y - 23.0, 46.0, 46.0), &h.id, 0.95);
+        }
         if matches!(done, Done::Nothing) { inside } else { done }
     }
     pub fn closed(&mut self) {
         self.title.clear();
         self.typing = None;
+        self.held = None;
         self.scroll = 0.0;
     }
 }

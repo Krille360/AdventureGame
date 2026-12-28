@@ -555,6 +555,9 @@ impl Play {
                 s.fixed.push(still(self.a.mesh(&name, 0), grip, p.pos, 2.5));
             }
         }
+        if f.bare[0] {
+            return;
+        }
         let tier = self.tier_of(f);
         let far = match f.cls.id { _ if !own => 0.0, "mage" => 0.24, "knight" | "smith" => 0.12, _ => 0.0 };
         let aside = v3(-self.view.yaw.cos(), 0., self.view.yaw.sin()) * (far * p.scale);

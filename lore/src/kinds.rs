@@ -211,6 +211,25 @@ pub const GARMENTS: [(&str, &str, u32, u32, u32); 4] = [
     ("wine", "Wine-red travel suit", 40, 0x813647, 0xd6a457),
 ];
 
+/// What a piece of clothing costs at a draper's. Clothes only change how one looks. They are written `closet.top.24.983957`:
+/// what sort, which one and in which colour, and somebody who owns one has a number under that name.
+pub fn cloth_price(id: &str) -> Option<u32> {
+    let mut l = id.strip_prefix("closet.")?.split('.');
+    let (kind, n, colour) = (l.next()?, l.next()?, l.next()?);
+    let (base, most) = match kind {
+        "top" => (35, 42),
+        "jacket" => (60, 3),
+        "bottom" => (30, 15),
+        "legs" => (12, 7),
+        "shoes" => (28, 13),
+        "cape" => (70, 2),
+        "scarf" => (18, 2),
+        _ => return None,
+    };
+    let k = n.parse::<u32>().ok().filter(|k| *k <= most && k.to_string() == n)?;
+    (l.next().is_none() && colour.len() == 6 && colour.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))).then_some(base + k * 7 % 5 * 6)
+}
+
 /// Smithed goods are written `w.knight.3` or `a.mage.5`: what, for whom and which tier.
 pub fn gear_of(id: &str) -> Option<(char, &'static ClassDef, usize)> {
     let mut p = id.split('.');
@@ -222,6 +241,8 @@ pub fn gear_of(id: &str) -> Option<(char, &'static ClassDef, usize)> {
 pub fn item_name(id: &str) -> String {
     if id == "tent" { return "Tent".into(); }
     if id == "campfire" { return "Campfire".into(); }
+    if id == "waterskin" { return "Waterskin".into(); }
+    if let Some(g) = id.strip_prefix("wardrobe.") { return GARMENTS.iter().find(|q| q.0 == g).map_or("Your own clothes", |q| q.1).into(); }
     if let Some((slot, c, t)) = gear_of(id) {
         return if slot == 'w' { c.weapons[t] } else { c.armours[t] }.into();
     }
@@ -230,6 +251,8 @@ pub fn item_name(id: &str) -> String {
 pub fn item_desc(id: &str) -> String {
     if id == "tent" { return "Pack up nearby within two hours or lose the tent.".into(); }
     if id == "campfire" { return "Place outdoors for warmth and cooking.".into(); }
+    if id == "waterskin" { return "Drink from it on the way. Refill at a lake or well.".into(); }
+    if id.starts_with("wardrobe.") { return "An outfit. Only changes how you look.".into(); }
     if let Some((slot, c, t)) = gear_of(id) {
         return format!("Tier {} {} for a {}.", t + 1, if slot == 'w' { "weapon" } else { "armour" }, c.name);
     }

@@ -97,3 +97,55 @@ fn the_page_says_what_a_blow_really_does() {
     assert_eq!(line("Defence", "Defence"), format!("{:.1} %", (1.0 - left) * 100.0));
     assert!(left < 0.85);
 }
+#[test]
+fn a_hero_can_go_without_a_weapon_and_without_armour() {
+    let mut p = play("hunter");
+    p.men[0].calm = 99.0;
+    let life = p.men[0].max;
+    p.take_off("Weapon");
+    p.take_off("Armour");
+    assert_eq!((p.s.have("w.hunter.0"), p.s.have("a.hunter.0"), p.men[0].bare), (1, 1, [true, true]));
+    assert!(p.men[0].max <= life);
+    let arrows = p.s.arrows();
+    p.press(0, "lmb");
+    p.release(0, "lmb");
+    go(&mut p, 1.0);
+    assert!(p.s.arrows() == arrows && p.men[0].action.is_none(), "nobody shoots with empty hands");
+    // twice is no more than once
+    p.take_off("Weapon");
+    assert_eq!(p.s.have("w.hunter.0"), 1);
+    assert!(p.wear("w.hunter.0") && p.wear("a.hunter.0"));
+    assert_eq!((p.s.have("w.hunter.0"), p.s.have("a.hunter.0"), p.men[0].bare, p.men[0].max), (0, 0, [false, false], life));
+}
+#[test]
+fn clothes_go_between_the_body_and_the_bag() {
+    let mut p = play("mage");
+    let names = |p: &Play| eldoria::lobby::wardrobe::worn(&p.s.look).iter().map(|c| c.place()).collect::<Vec<_>>();
+    // what one had on from the beginning
+    let first = names(&p);
+    let all = p.closet().len();
+    for place in first.clone() {
+        p.take_off(place);
+    }
+    assert!(names(&p).is_empty(), "{:?}", names(&p));
+    assert!(p.men[0].look.wear.briefs);
+    assert_eq!((p.closet().len(), p.spare_clothes().len()), (all, all), "nothing is lost");
+    for c in p.spare_clothes().into_iter().filter(|c| first.contains(&c.place())) {
+        p.put_on(c);
+    }
+    let mut now = names(&p);
+    now.sort();
+    let mut was = first;
+    was.sort();
+    assert_eq!(now, was);
+    // and something one does not have is not put on
+    let odd = eldoria::lobby::wardrobe::Cloth::read("closet.top.24.983957").unwrap();
+    p.put_on(odd);
+    assert!(!eldoria::lobby::wardrobe::worn(&p.s.look).contains(&odd));
+    p.s.set("closet.top.24.983957", 1.0);
+    p.put_on(odd);
+    assert!(eldoria::lobby::wardrobe::worn(&p.s.look).contains(&odd) && !p.spare_clothes().contains(&odd));
+    // it is still so when the hero has been written down and read again
+    let t = Save::parse(&p.s.text());
+    assert!(t.look.wear == p.s.look.wear && t.word("closet.first") == p.s.word("closet.first"));
+}

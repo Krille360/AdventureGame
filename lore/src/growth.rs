@@ -70,6 +70,10 @@ pub fn free_points(b: &impl Books) -> i32 {
 pub fn gear(b: &impl Books, cls: &str, slot: char) -> usize {
     (b.u(&format!("gear.{cls}.{slot}")) as usize).min(COST.len() - 1)
 }
+/// Whether the weapon ('w') or the armour ('a') is on, and not in the bag.
+pub fn dons(b: &impl Books, slot: char) -> bool {
+    !b.on(&format!("off.{slot}"))
+}
 pub fn craft(b: &impl Books, id: &str) -> u32 {
     craft_at(b.get(&format!("craft.{id}")) as f32).0
 }
@@ -88,7 +92,7 @@ pub fn power(b: &impl Books, cls: &str) -> f32 {
 /// How much life somebody has at most.
 pub fn life(b: &impl Books) -> f32 {
     let c = cls(b);
-    let extra = b.get("vigor") as f32 + stat(b, "vit") * 9.0 + HP[gear(b, c.id, 'a')];
+    let extra = b.get("vigor") as f32 + stat(b, "vit") * 9.0 + if dons(b, 'a') { HP[gear(b, c.id, 'a')] } else { 0.0 };
     ((100.0 + (level(b) - 1) as f32 * 12.0 + extra) * c.hp).round()
 }
 /// How much energy somebody has at most. Light feet last longer.
@@ -98,7 +102,7 @@ pub fn stamina(b: &impl Books) -> f32 {
 /// How much less a blow does: thanks to one's trade, the armour one wears, vitality, and practice in taking blows.
 pub fn defence(b: &impl Books) -> [f32; 4] {
     let c = cls(b);
-    [c.armor, DR[gear(b, c.id, 'a')], (stat(b, "vit") * 0.002).min(0.2), craft(b, "defence") as f32 * 0.008]
+    [c.armor, if dons(b, 'a') { DR[gear(b, c.id, 'a')] } else { 0.0 }, (stat(b, "vit") * 0.002).min(0.2), craft(b, "defence") as f32 * 0.008]
 }
 /// What is left of a blow after all of that.
 pub fn withstand(b: &impl Books) -> f32 {

@@ -172,7 +172,8 @@ impl Hud {
         ] {
             let r = rect(x + 74.0, y, w - 74.0, high);
             ui.art(rect(x - 2.0, y + high * 0.5 - 9.0, 18.0, 18.0), 38.0, &icons::art(icon, false).replace("{c}", &format!("#{c:06x}")), 1.0);
-            ui.label(x + 20.0, y + high * 0.5 + 4.3, BOLD, 12.0, Align::Left, paper, name);
+            let size = 12.0 * (50.0 / ui.width(BOLD, 12.0, name)).min(1.0);
+            ui.label(x + 20.0, y + high * 0.5 + 4.3, BOLD, size, Align::Left, paper, name);
             bar(ui, r, k, c, (icon == "hp").then_some(lag), 0x4a3f55);
             if icon == "hp" && h.shield > 0.0 {
                 ui.fill(rect(r.x, r.y, r.w * (h.shield / h.max).min(1.0), r.h), tint(0x9cc4df, 0.8));
@@ -182,7 +183,9 @@ impl Hud {
         }
         let dim = tint(0xd9cdb8, 1.0);
         ui.label(x, y + 11.0, BOLD, 13.0, Align::Left, paper, &format!("Level {l}"));
-        ui.label(x + w, y + 11.0, BODY, 12.5, Align::Right, dim, &format!("{} gold", thousands(s.get("gold"))));
+        let gold = thousands(s.get("gold"));
+        let gw = ui.label(x + w, y + 11.0, BOLD, 13.0, Align::Right, tint(GOLD, 1.0), &gold);
+        ui.art(rect(x + w - gw - 21.0, y - 2.0, 17.0, 17.0), 38.0, icons::art("coin", false), 1.0);
         let y = y + 18.0;
         // what the body asks for: something to eat, something to drink, and not to freeze
         let each = (w - 16.0) / 3.0;
@@ -325,8 +328,8 @@ impl Hud {
         let mut x = 24.0;
         let y = ui.h - 50.0 - 50.0;
         for i in 0..9 {
-            let id = p.s.word(&format!("quick.{i}"));
-            let n = if id == "waterskin" { p.s.u("skin") } else if super::craft::is_potion(id) { p.s.have(id) } else { p.portions(id) };
+            let id = p.s.belt(i);
+            let n = p.s.amount(id);
             let r = rect(x, y, 50.0, 50.0);
             slot(ui, r, tint(INKED, 1.0), PAPER);
             if !id.is_empty() {
@@ -357,7 +360,7 @@ impl Hud {
             x += 52.0;
         }
         let mut x = 24.0;
-        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Jog · twice to sprint")] {
+        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("B", "Bag"), ("C", "Crafting"), ("J", "Journal"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Jog · twice to sprint")] {
             x += cap(ui, x, ui.h - 36.0, 11.0, &p.bindings.label(k), false) + 4.0;
             x += ui.label(x, ui.h - 23.5, BODY, 12.5, Align::Left, paper, t) + 12.0;
         }

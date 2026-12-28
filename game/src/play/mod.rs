@@ -5,6 +5,7 @@ pub mod forge;
 pub mod atlas;
 pub mod brain;
 pub mod chart;
+pub mod closet;
 pub mod combat;
 pub mod company;
 pub mod craft;
@@ -184,10 +185,10 @@ pub enum Page {
     Lodge,
     Guard,
     // ---------- making things ----------
-    Kitchen(bool),
+    Kitchen,
     Camp,
     Forge(usize, bool),
-    Brew(bool),
+    Brew,
     Rest(bool),
     // ---------- a shop of one's own ----------
     Lot(usize),
@@ -239,6 +240,9 @@ fn the_usual_lens_changes_nothing_and_a_wide_one_has_an_end() {
 
 pub struct Play {
     bag_selection: String,
+    /// Which part of the crafting page lies open: kits, cooking or potions.
+    making: u8,
+    fit: closet::Fitting,
     /// Everybody is made ready to be looked at, also those out of sight.
     pub studied: bool,
     pub graphics: ink::render::Graphics,
@@ -391,6 +395,8 @@ impl Play {
         let brains = brain::Brains::load(&s);
         let mut p = Play {
             bag_selection: String::new(),
+            making: 0,
+            fit: Default::default(),
             studied: false, graphics: Default::default(), comfort: Default::default(), aspect: 16./9., views: [None; 2],
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), talks: Vec::new(), crowd: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
             view: View { yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },

@@ -496,7 +496,7 @@ impl Play {
             Deed::SleepTent => self.open = Page::Rest(false),
             Deed::SleepBed(kind) => self.open = Page::Rest(kind == 2),
             Deed::Strike => self.strike_tent(true),
-            Deed::Hearth => self.open = Page::Kitchen(false),
+            Deed::Hearth => (self.open, self.making) = (Page::Camp, 1),
             Deed::Sealed => self.tell("The seal hums. It will not break while its guardian lives."),
             Deed::Dig(i) => self.dig(i),
             Deed::Coffer(i) => self.open_coffer(i),
@@ -509,8 +509,8 @@ impl Play {
                 let c = CLASSES.iter().position(|c| c.id == self.men[0].cls.id).unwrap_or(0);
                 self.open = Page::Forge(c, true);
             }
-            Deed::Bench("brew") => self.open = Page::Brew(true),
-            Deed::Bench(_) => self.open = Page::Kitchen(true),
+            Deed::Bench("brew") => self.open = Page::Brew,
+            Deed::Bench(_) => self.open = Page::Kitchen,
             Deed::Study(id) => {
                 let Some(f) = self.foe(id) else { return };
                 let name = f.c.name.clone();

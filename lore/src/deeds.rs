@@ -24,8 +24,8 @@ pub const SHARE: f32 = 25.0;
 const TILE: f32 = 96.0;
 
 /// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
-const KEPT: [&str; 48] = [
-    "wardrobe.",
+const KEPT: [&str; 50] = [
+    "wardrobe.", "closet.", "off.",
     "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "contract.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
     "conquered.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "sketch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
     // whole names
@@ -231,6 +231,7 @@ fn once(h: &Hero, k: &str, to: f64) -> Result<(f64, f64), No> {
     let (a, b) = k.split_once('.').unwrap_or((k, ""));
     let c = cls(h).id;
     Ok(match a {
+        "closet" if !h.on(k) && to == 1.0 => (cloth_price(k).ok_or_else(no)? as f64, 1.0),
         "wardrobe" if !h.on(k) && to==1.0 => (GARMENTS.iter().find(|g| g.0==b).ok_or_else(no)?.2 as f64,1.0),
         "tools" if b == "glamour" => (CHARM as f64, 1.0),
         "tools" => (TOOLS.iter().find(|t| t.0 == b && b != "waterskin").ok_or_else(no)?.2 as f64, 1.0),
@@ -601,14 +602,28 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         "wear" => {
             let id = arg(1);
             let Some((slot, c, g)) = gear_of(id) else { return lie("nobody can wear that") };
-            need(g < COST.len() && c.id == cls(h).id && matches!(slot, 'w' | 'a') && gear(h, c.id, slot) != g && id == format!("{slot}.{}.{g}", c.id) && level(h) >= LEVEL[g], "that does not fit")?;
+            need(g < COST.len() && c.id == cls(h).id && matches!(slot, 'w' | 'a') && (gear(h, c.id, slot) != g || !dons(h, slot)) && id == format!("{slot}.{}.{g}", c.id) && level(h) >= LEVEL[g], "that does not fit")?;
             if h.u(&format!("bag.{id}")) == 0 {
                 return late("it is not in the bag");
             }
             let previous = gear(h,c.id,slot);
             give(h, id, -1.0);
-            give(h, &format!("{slot}.{}.{previous}",c.id), 1.0);
+            // what was on goes in the bag, unless it lies there already
+            if dons(h, slot) {
+                give(h, &format!("{slot}.{}.{previous}",c.id), 1.0);
+            }
+            h.set(&format!("off.{slot}"), 0.0);
             h.set(&format!("gear.{}.{slot}", c.id), g as f64);
+        }
+        "strip" => {
+            let slot = match arg(1) { "w" => 'w', "a" => 'a', _ => return lie("nothing sits there") };
+            if !dons(h, slot) {
+                return late("it is off already");
+            }
+            let c = cls(h).id;
+            let id = format!("{slot}.{c}.{}", gear(h, c, slot));
+            give(h, &id, 1.0);
+            h.set(&format!("off.{slot}"), 1.0);
         }
         "feast" => {
             if h.u("bag.dragon_c") == 0 {
@@ -688,7 +703,11 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                 let slot = k.chars().last().unwrap();
                 let class = cls(h).id;
                 let previous = gear(h,class,slot);
-                give(h, &format!("{slot}.{class}.{previous}"), 1.0);
+                let s = if slot == 'w' { 'w' } else { 'a' };
+                if dons(h, s) {
+                    give(h, &format!("{slot}.{class}.{previous}"), 1.0);
+                }
+                h.set(&format!("off.{s}"), 0.0);
                 give(h, "scale", -(SCALES[to as usize] as f64));
             }
             h.set(k, v);
@@ -1214,6 +1233,38 @@ mod frontier_tests {
         assert_eq!(h.u("bag.hide"), 1);
         act(&mut h, &mut w, &mut m, "join adventurer").unwrap();
         assert!(h.on("merchant") && h.on("adventurer"));
+    }
+
+    #[test]
+    fn gear_is_taken_off_once_and_clothes_are_paid_for() {
+        let mut h = Hero::fresh("Ada", "hunter", "human");
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        let mut told = |h: &mut Hero, why: &str, l: &[(&str, f64)]| judge(h, &mut w, &mut m, &Told { why, list: &l.iter().map(|l| (l.0.to_string(), l.1)).collect::<Vec<_>>(), words: &[] });
+        let full = crate::growth::life(&h);
+        told(&mut h, "strip a", &[]).unwrap();
+        assert!(told(&mut h, "strip a", &[]).is_err() && told(&mut h, "strip x", &[]).is_err());
+        assert_eq!((h.u("bag.a.hunter.0"), h.on("off.a")), (1, true));
+        assert!(crate::growth::life(&h) <= full && crate::growth::defence(&h)[1] == 0.0);
+        // on again, and nothing comes of it
+        told(&mut h, "wear a.hunter.0", &[]).unwrap();
+        assert_eq!((h.u("bag.a.hunter.0"), h.on("off.a"), h.get("gear.hunter.a")), (0, false, 0.0));
+        assert!(told(&mut h, "wear a.hunter.0", &[]).is_err());
+        // whoever buys something better with empty hands does not get the old one twice
+        h.set("gold", 1e6);
+        h.set("exp", 1e6);
+        told(&mut h, "strip w", &[]).unwrap();
+        told(&mut h, "own gear.hunter.w", &[("gear.hunter.w", 1.0)]).unwrap();
+        assert_eq!((h.u("bag.w.hunter.0"), h.on("off.w"), h.get("gear.hunter.w")), (1, false, 1.0));
+        // clothes
+        let gold = h.get("gold");
+        let coat = "closet.top.24.983957";
+        told(&mut h, &format!("own {coat}"), &[(coat, 1.0)]).unwrap();
+        assert_eq!(gold - h.get("gold"), cloth_price(coat).unwrap() as f64);
+        assert!(told(&mut h, &format!("own {coat}"), &[(coat, 1.0)]).is_err(), "that is one's own already");
+        for odd in ["closet.top.99.983957", "closet.top.024.983957", "closet.crown.1.983957", "closet.top.24.98395", "closet.top.24.98395G", "closet.top.24.983957.1", "closet.top"] {
+            assert!(told(&mut h, &format!("own {odd}"), &[(odd, 1.0)]).is_err(), "{odd}");
+        }
+        assert!(kept(coat) && kept("off.w"));
     }
 
     #[test]

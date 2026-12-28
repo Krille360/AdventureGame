@@ -9,7 +9,7 @@ mod app;
 mod diary;
 mod input;
 mod lab;
-mod lobby;
+pub mod lobby;
 pub mod play;
 pub mod save;
 pub mod shelf;

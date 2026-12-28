@@ -16,6 +16,7 @@ The [JavaScript version](https://github.com/Krille360/AdventureGame/tree/36cdded
 - Every town has somebody who sells food, at a stall of their own. In the original it was bought from whoever sold potions.
 - The stairs to the dungeons are real, and so are those between the floors: one walks all the way, down and up, and nothing goes dark on the way. In the original one pressed a key and was there.
 - Every land with guards has a gaol of its own. In the original everybody woke up in the empire's.
+- The nine keys are places in the bag. Weapons, armour and every piece of clothing can be taken off and put on again there, and drapers sell clothes piece by piece, with pictures.
 - There is a jog between the walk and the sprint, and agility makes the sprint faster and longer.
 - Foliage in front of the hero opens up, so that the camera always sees them.
 - Saves from the browser version cannot be read.

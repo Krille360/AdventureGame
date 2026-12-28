@@ -172,13 +172,15 @@ impl Play {
     /// Exchange gear in the bag with the equipped item.
     pub fn wear(&mut self, id: &str) -> bool {
         let Some((slot, c, t)) = gear_of(id) else { return false };
-        if c.id != self.men[0].cls.id || self.s.gear(c.id, slot) == t || self.s.level() < LEVEL[t] || self.s.have(id) == 0 {
+        let off = !lore::growth::dons(&self.s, slot);
+        if c.id != self.men[0].cls.id || self.s.gear(c.id, slot) == t && !off || self.s.level() < LEVEL[t] || self.s.have(id) == 0 {
             return false;
         }
         self.s.why(format!("wear {id}"));
         let previous=self.s.gear(c.id,slot);
         self.give(id, -1);
-        self.give(&format!("{slot}.{}.{previous}",c.id),1);
+        if !off { self.give(&format!("{slot}.{}.{previous}",c.id),1); }
+        self.s.set(&format!("off.{slot}"), 0.0);
         if slot=='a' { self.change_dress("armour"); }
         self.s.set(&format!("gear.{}.{slot}", c.id), t as f64);
         let k = self.men[0].life / self.men[0].max;
@@ -187,6 +189,24 @@ impl Play {
         self.snd("equip", None, 1.0);
         self.store();
         true
+    }
+    /// Puts the weapon or the armour in the bag, and goes without.
+    pub fn strip(&mut self, slot: char) {
+        if !lore::growth::dons(&self.s, slot) || self.men[0].busy() {
+            return;
+        }
+        let c = self.men[0].cls.id;
+        self.s.why(format!("strip {slot}"));
+        self.give(&format!("{slot}.{c}.{}", self.s.gear(c, slot)), 1);
+        self.s.set(&format!("off.{slot}"), 1.0);
+        if slot == 'a' && self.s.word("dress.active") == "armour" {
+            self.change_dress("");
+        }
+        let k = self.men[0].life / self.men[0].max;
+        self.refit();
+        self.men[0].life = (self.men[0].max * k).round();
+        self.snd("equip", None, 1.0);
+        self.store();
     }
     pub fn butcher(&mut self, i: usize) {
         if self.men[0].busy() {
@@ -267,15 +287,21 @@ impl Play {
     }
     /// The keys 1 to 9.
     pub fn quick(&mut self, i: usize) {
-        let id = self.s.word(&format!("quick.{i}")).to_string();
-        if id.is_empty() {
-            return self.tell("Nothing on that key. Assign an item there from your bag.");
+        let id = self.s.belt(i).to_string();
+        match id.as_str() {
+            "" => self.tell("Nothing on that key. Drag something there from your bag."),
+            "waterskin" => self.sip(),
+            "tent" => self.build_tent(),
+            "campfire" => self.build_fire(),
+            _ if gear_of(&id).is_some() => {
+                if self.wear(&id) { self.tell(format!("{} equipped.", item_name(&id))); } else { self.tell("You cannot wear that yet."); }
+            }
+            _ => match item(&id) {
+                Some(i) if i.uses || self.portions(&id) > 0 => self.use_item(&id),
+                Some(i) if i.raw => self.tell(format!("{} has to be cooked first.", i.name)),
+                _ => self.tell(format!("{} is of no use by itself.", item_name(&id))),
+            },
         }
-        if id == "waterskin" { return self.sip(); }
-        if !is_potion(&id) && id != "posy" && self.portions(&id) == 0 {
-            return self.tell(match item(&id) { Some(i) if i.raw => format!("{} has to be cooked first.", i.name), _ => format!("You have no {} left.", item_name(&id)) });
-        }
-        self.use_item(&id);
     }
     pub fn dine(&mut self) {
         let hero = &self.men[0];
