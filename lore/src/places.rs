@@ -13,7 +13,6 @@ pub const CITY: City = City { x0: -150., x1: 150., z0: -150., z1: 158., back: -2
 /// Round places: x, z, radius.
 pub const PLAZA: [f32; 3] = [0., 10., 19.];
 pub const ARENA: [f32; 3] = [-33., 81., 15.];
-pub const MARKET: [f32; 3] = [-82., -19., 11.];
 /// Square places: x, z, half width, half depth.
 pub const YARD: [f32; 4] = [31., 80., 17., 15.];
 /// The training yards: the capital's, and then one for each city in the order of `SEATS`.
@@ -34,9 +33,6 @@ pub fn yard_at(x: f32, z: f32, m: f32) -> Option<usize> {
     YARDS.iter().position(|y| (x - y[0]).abs() < y[2] + m && (z - y[1]).abs() < y[3] + m)
 }
 pub const STABLE: [f32; 4] = [76., 24., 11., 8.];
-pub const GAOL: [f32; 4] = [34., -62., 7., 6.];
-pub const CHAPEL: [f32; 4] = [82., -19., 9., 14.];
-pub const PARK: [f32; 4] = [-82., 34., 17., 15.];
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Realm {
     Empire,

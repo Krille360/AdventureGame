@@ -70,10 +70,9 @@ pub struct Angle {
     fish: &'static str,
     pub bob: Vec3,
 }
-/// A thing one can do right here: where, how close, words, what, and which key.
+/// A thing one can do right here: how close, words, what, and which key.
 #[derive(Clone)]
 pub struct Offer {
-    pub at: Vec3,
     pub d: f32,
     pub text: String,
     pub what: Deed,
@@ -99,16 +98,10 @@ pub enum Deed {
     SleepTent,
     SleepBed(u32),
     Strike,
-    Feed,
-    Fire,
     Hearth,
-    Up,
-    Down,
-    Leave,
     Sealed,
     Dig(usize),
     Coffer(usize),
-    Gate(usize),
     Lot(usize),
     Visit(usize),
     /// Somebody else's hero.

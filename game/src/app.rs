@@ -922,7 +922,7 @@ pub fn demo(script: &str) {
                     "draper" => Page::Draper, "angler" => Page::Angler, "brew" => Page::Brew(true), "forge" => Page::Forge(0, true), "lot" => Page::Lot(0), "decor" => Page::Decor(0), "steward" => Page::Steward,
                     "guild" => Page::Trade("guild", "The Guild counter".into(), "“Anything.”".into(), true), "food" => Page::Trade("kitchen", "The kitchen".into(), "“Fresh.”".into(), false),
                     "crystal" => { let g = p.birth(); Page::Crystal(g) }
-                    "legend" => Page::Legend("a goose".into()), "gate" => Page::Gate(0), "wyrm" => Page::Wyrm(4, "Well?".into()), "guard" => Page::Guard, "broker" => Page::Broker,
+                    "legend" => Page::Legend("a goose".into()), "wyrm" => Page::Wyrm(4, "Well?".into()), "guard" => Page::Guard, "broker" => Page::Broker,
                     q => panic!("no page {q}"),
                 };
             }

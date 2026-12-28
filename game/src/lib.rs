@@ -1,6 +1,5 @@
 //! Eldoria, the game. It is a library so that the server can have the same world as the players: what moves the monsters
 //! and the people there is the very same as what one plays with.
-#![allow(dead_code)]
 // tables that came over from the first game keep their numbers as they were
 #![allow(clippy::approx_constant, clippy::too_many_arguments, clippy::type_complexity)]
 /// The crest in every size a desktop asks for. The program for Windows has it in its file as well: see `build.rs`.

@@ -3,8 +3,6 @@
 use super::*;
 use lore::{lands::SEATS, places::LARDERS};
 
-/// How far behind the middle of the table the seller stands.
-pub const BEHIND: f32 = 1.4;
 pub(super) fn build(solids: &mut Solids, signs: &mut Vec<(String, String, [f32; 6])>, lamps: &mut Vec<Lamp>) -> Vec<Still> {
     LARDERS.iter().map(|&(name, x, z, yaw)| {
         let at = v3(x, soil(x, z), z);
@@ -80,7 +78,8 @@ fn every_town_sells_food_where_one_can_get_at_it() {
     for &(name, x, z, yaw) in &LARDERS {
         let f = Vec3::heading(yaw);
         let cook = PEOPLE.iter().find(|p| p.shop == "cook" && p.sign == name).unwrap_or_else(|| panic!("nobody stands at {name}"));
-        let p = v3(x, 0., z) - f * BEHIND;
+        // the seller stands behind the middle of the table
+        let p = v3(x, 0., z) - f * 1.4;
         assert!((cook.x - p.x).hypot(cook.z - p.z) < 0.05 && Vec3::heading(cook.yaw).dot(f) > 0.99 && cook.keeper, "{} should stand at {p:?}", cook.name);
         assert!(!s.blocked(p.x, p.z, 0.4) && !s.blocked(x + f.x * 1.3, z + f.z * 1.3, 0.4) && s.blocked(x, z, 0.3), "{name}");
         // nobody else has their place there

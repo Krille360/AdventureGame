@@ -1,5 +1,4 @@
 pub mod anim;
-pub mod beasts;
 pub mod body;
 pub mod clay;
 pub mod clips;

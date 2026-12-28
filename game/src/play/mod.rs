@@ -196,7 +196,6 @@ pub enum Page {
     Shelves(usize),
     Decor(usize),
     // ---------- the rest ----------
-    Gate(usize),
     Crystal(Vec<(&'static str, &'static str)>),
     Legend(String),
 }
@@ -590,10 +589,6 @@ impl Play {
     }
     pub fn safe(&self, p: Vec3) -> bool {
         haven(p.x, p.z) < 0.0
-    }
-    pub fn in_town(&self) -> bool {
-        let p = self.men[0].pos;
-        city_at(p.x, p.z, 0.0).is_some()
     }
     /// Someone has beaten a monster, an animal or a person.
     pub fn on_kill(&mut self, id: u32, o: Hit) {

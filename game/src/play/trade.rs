@@ -5,23 +5,6 @@ pub use lore::trade::*;
 use super::kinds::*;
 use super::*;
 
-pub fn shop_name(kind: &str) -> &'static str {
-    match kind {
-        "kitchen" => "The kitchen",
-        "apothecary" => "The apothecary",
-        "smithy" => "The smithy",
-        "fruit" => "The fruit stall",
-        "greens" => "The greengrocer",
-        "fishery" => "The fish stall",
-        "bakery" => "The baker",
-        "dairy" => "The cheese stall",
-        "pots" => "The potter",
-        "flowers" => "The flower stall",
-        "stewpot" => "The stew pot",
-        _ => "The Guild",
-    }
-}
-
 impl Play {
     pub fn town(&self) -> &'static str {
         let p = self.men[0].pos;

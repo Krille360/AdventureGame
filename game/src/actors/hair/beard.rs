@@ -22,7 +22,6 @@ struct Shape {
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Lip {
-    None,
     Trim,
     Heavy,
     Curled,
@@ -173,7 +172,6 @@ impl Hair<'_> {
     }
     fn whiskers(&mut self, m: &Mass) {
         let (reach, drop, k) = match m.s.lip {
-            Lip::None => return,
             Lip::Trim => (0.31, 0.0135, 1.0),
             Lip::Heavy => (0.42, 0.0330, 1.35),
             Lip::Curled => (0.47, 0.0100, 1.20),

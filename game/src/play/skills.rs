@@ -1716,7 +1716,7 @@ impl Play {
                     }
                 }
                 self.shake(if big { 0.8 } else { 0.25 });
-                self.area(id, p, z.r, d, Hit { elem: e, freeze: if e == Elem::Ice { 1.2 } else { 0.0 }, stun: if big { 1.5 } else { 0.3 }, heavy: big, kb: if big { 6.0 } else { 0.0 }, midas: true, ..h() });
+                self.area(id, p, z.r, d, Hit { elem: e, freeze: if e == Elem::Ice { 1.2 } else { 0.0 }, stun: if big { 1.5 } else { 0.3 }, heavy: big, kb: if big { 6.0 } else { 0.0 }, ..h() });
             }
             "cask" => {
                 self.snd("boom", Some(p), 1.3);

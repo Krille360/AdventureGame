@@ -1,7 +1,7 @@
 //! What one eats, drinks, brews, cooks and forges.
 
 use super::combat::*;
-pub use lore::trade::{forge_level, forge_need, is_food, is_potion};
+pub use lore::trade::{forge_level, forge_need, is_potion};
 use super::fighter::*;
 use super::fx::*;
 use super::kinds::*;

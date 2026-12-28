@@ -1,8 +1,6 @@
 //! What the hands do: keys and mouse, what lies within reach, and what happens when one takes hold of it.
 
-
 use super::furniture::LOTS;
-use super::wild::Breed;
 use super::wilds::{Deed, Offer};
 use crate::world::flora::BOULDER;
 use super::*;
@@ -252,7 +250,7 @@ impl Play {
         let mut offer = |at: Vec3, r: f32, text: &str, what: Deed, other: bool| {
             let d = (at - p).flat();
             if d < r && up(v3(at.x, if at.y == 0.0 { p.y } else { at.y }, at.z)) {
-                l.push(Offer { at, d, text: text.into(), what, other });
+                l.push(Offer { d, text: text.into(), what, other });
             }
         };
         let spot = |k: &str| self.w.built.spot(k).pos;
@@ -498,25 +496,10 @@ impl Play {
             Deed::SleepTent => self.open = Page::Rest(false),
             Deed::SleepBed(kind) => self.open = Page::Rest(kind == 2),
             Deed::Strike => self.strike_tent(true),
-            Deed::Feed => self.feed_fire(),
-            Deed::Fire => self.build_fire(),
             Deed::Hearth => self.open = Page::Kitchen(false),
-            Deed::Up => {
-                if let Some((d, f)) = self.deep.as_ref().map(|d| (d.d, d.f)) {
-                    if f > 0 { self.enter(d, f - 1) } else { self.surface() }
-                }
-            }
-            Deed::Down => {
-                if let Some((d, f)) = self.deep.as_ref().map(|d| (d.d, d.f)) {
-                    self.black = 0.8;
-                    self.enter(d, f + 1);
-                }
-            }
-            Deed::Leave => self.surface(),
             Deed::Sealed => self.tell("The seal hums. It will not break while its guardian lives."),
             Deed::Dig(i) => self.dig(i),
             Deed::Coffer(i) => self.open_coffer(i),
-            Deed::Gate(d) => self.open = Page::Gate(d),
             Deed::Lot(l) => self.open = Page::Lot(l),
             Deed::Visit(l) => self.open = Page::Visit(l),
             Deed::Player(id) => self.open = Page::Player(id),
@@ -592,9 +575,5 @@ impl Play {
         let n = self.s.all("chest.").count();
         self.tell(format!("Chest {n} of {}", CHESTS.len()));
         self.store();
-    }
-    /// What an animal is called in the book of beasts.
-    pub fn breed(id: &str) -> Option<&'static Breed> {
-        super::wild::BREEDS.iter().find(|b| b.name.eq_ignore_ascii_case(id))
     }
 }

@@ -880,11 +880,6 @@ impl Bank {
             a.gain(d.0, d.1 * if i == 3 || i == 6 { babble } else { 1.0 });
         }
     }
-    pub fn hush(&mut self, a: &Audio) {
-        for d in self.drones.drain(..) {
-            a.stop(d.0);
-        }
-    }
 }
 #[cfg(test)]
 mod tests {

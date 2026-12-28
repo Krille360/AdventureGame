@@ -271,7 +271,6 @@ impl Play {
             })]).pic("vesper"),
             Page::Crystal(l) => self.crystal(l),
             Page::Legend(by) => self.legend(&by),
-            Page::Gate(d) => self.gateway(d),
             other => return self.market_sheet(other),
         })
     }
@@ -1428,21 +1427,5 @@ impl Play {
             p.retired = true;
             p.quit = true;
         })]).must().wide().skin(Skin::Grave)
-    }
-    fn gateway(&mut self, d: usize) -> Sheet {
-        let def = &DUNGEONS[d];
-        let day = self.s.get("day");
-        let max = self.s.u(&format!("reach.{}", def.id)) as usize;
-        let pick = if self.s.on("tools.pickaxe") { "" } else { "Bring a pickaxe if you want the ore. Hakon sells them. " };
-        let l = def.floors.iter().enumerate().take(max + 1).map(|(i, f)| {
-            let ores = f.ore.iter().map(|o| item_name(o).replace(" Ore", "").to_lowercase()).collect::<Vec<_>>().join(", ");
-            let k = self.s.get(&format!("killed.{}.{i}", def.id));
-            row(format!("Floor {}", ["I", "II", "III", "IV", "V"][i]), format!("Ore: {ores}"), if k == 0.0 { "Guardian waiting" } else if day < k + 2.0 { "Guardian defeated" } else { "Guardian has returned" }, move |p| {
-                p.close();
-                p.black = 0.8;
-                p.enter(d, i);
-            })
-        }).collect();
-        Sheet::new(def.name, vec![Block::P(quote(def.line)), Block::Soft(format!("{} floors, each with its own guardian. Best from level {}. {pick}Death down there is as final as it is up here.", def.floors.len(), def.lv)), Block::List(l)], vec![])
     }
 }

@@ -421,14 +421,6 @@ impl Model {
             })
             .clone()
     }
-    /// How many colours it comes in.
-    pub fn colours(&self) -> usize {
-        self.palette[0].len()
-    }
-    /// The lowest and highest corner.
-    pub fn bounds(&self) -> (Vec3, Vec3) {
-        self.pos.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), p| (l.min(*p), h.max(*p)))
-    }
 }
 
 /// What a creature is doing, for those that move by themselves instead of by clips.
@@ -525,14 +517,6 @@ impl Puppet {
             let m = Mat4::trs(l, xyz(self.turn[i]), self.size[i]);
             self.m[i] = if self.model.parent[i] == usize::MAX { root * m } else { self.m[self.model.parent[i]] * m };
         }
-    }
-    /// The place of a named bone in the world.
-    pub fn at(&self, n: &str) -> Vec3 {
-        if self.model.rig.is_some() {
-            let b = if n == "wpn" { WEAPON } else { HEAD };
-            return self.m[b].pos();
-        }
-        self.model.bone(n).map_or(self.m[0].pos(), |b| self.m[b].pos())
     }
     pub fn point(&self, n: &str, p: Vec3) -> Vec3 {
         let b = if self.model.rig.is_some() { if n == "wpn" { WEAPON } else { HEAD } } else { self.model.bone(n).unwrap_or(0) };

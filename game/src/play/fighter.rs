@@ -174,7 +174,6 @@ pub struct Fighter {
     pub mate: Option<usize>,
     pub follow: f32,
     pub gone: bool,
-    pub grip: f32,
     pub tool: &'static str,
     pub eats: &'static str,
     /// The colour of what is in the bottle or the bowl.
@@ -276,7 +275,7 @@ impl Fighter {
             id, name: name.into(), look, made: None, form: Form::None, cls: c, ai, level, tiers: [1, 1], base: 100.0, life: 100.0, max: 100.0, res: 0.0, pool: c.res_max, energy: 100., handling: 0., recovery_delay: 0., pos: Vec3::ZERO, yaw: 0.0, air: 0.0, vy: 0.0, jumps: 0, vel: Vec3::ZERO, push: Vec3::ZERO, dash: None,
             alive: true, down_t: 0.0, immune: 0.0, stun: 0.0, slow: 0.0, burn: 0.0, sick: 0.0, dot: 0.0, parry: 0.0, guard: 0.0, shield: 0.0, hidden: 0.0, calm: 99.0, combo: 0, combo_t: 0.0, crit_next: false, cd: HashMap::new(), buffs: HashMap::new(), held: HashMap::new(), draw: None, buffer: None,
             slots: Vec::new(), action: None, aim_yaw: 0.0, aim_at: Vec3::ZERO, target: Who::None, near: Who::None, wish: None, sprint: false, rush: false, hurry: false, r: 0.4, height: 2.2, using: "", m: 1.0, casts: 0, practised: 0, brew: 0, edge: 2, step_t: 0.0, drop: 0.0, last_foe: Who::None, flash: 0.0, mount: None,
-            helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, grip: 0.0, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None, peer: None, net: None, key: 0, group: 0, outlaw: None, shown: (0, 0.0, false),
+            helper: None, owner: 0, helper_t: 0.0, wait: 0.0, squash: 1.0, rogue: Who::None, rival: None, mate: None, follow: -1.0, gone: false, tool: "", eats: "", sips: 0xc8504a, umbrella: None, bane: "", hop: Vec3::ZERO, mind: Default::default(), nav: Default::default(), arrested: false, ring: false, might: 0.0, skill: 0.8, in_bout: false, leave: 0.0, anger: 0.0, foe: Who::None, shy: 0.0, brain: 0.0, mend_t: 0.0, sip: 0.0, done: false, lost_t: 0.0, rogue_t: 0.0, hop_goal: Vec3::ZERO, tag: Default::default(), line: None, peer: None, net: None, key: 0, group: 0, outlaw: None, shown: (0, 0.0, false),
         };
         if ai {
             f.slots = ["z", "x", "c", "q"].iter().filter_map(|k| LIBRARY.iter().find(|t| t.cls == c.id && t.k == *k).map(|t| (*k, t.id))).collect();
@@ -453,7 +452,6 @@ pub struct Hit {
     pub skill: bool,
     pub arrow: bool,
     pub flask: bool,
-    pub midas: bool,
     pub falloff: bool,
     pub unblockable: bool,
     pub poison: bool,
@@ -473,12 +471,6 @@ impl Play {
     pub fn mm(&mut self, id: u32) -> &mut Fighter {
         let i = self.men.iter().position(|f| f.id == id).unwrap_or(0);
         &mut self.men[i]
-    }
-    pub fn hero(&self) -> &Fighter {
-        &self.men[0]
-    }
-    pub fn hero_mut(&mut self) -> &mut Fighter {
-        &mut self.men[0]
     }
     pub fn place(&mut self, id: u32, x: f32, z: f32) {
         let y = self.w.solids.height(x, z);

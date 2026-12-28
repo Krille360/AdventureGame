@@ -6,11 +6,7 @@ use ink::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Weapon {
     Sword,
-    Staff,
-    Axe,
-    Spear,
     Dagger,
-    Club,
 }
 /// A leather suspension belt in hip coordinates, for a sword.
 pub fn suspension() -> gl::Mesh {
@@ -81,18 +77,6 @@ pub fn scabbard() -> gl::Mesh {
     b.upload()
 }
 impl Weapon {
-    /// Where the edge begins and ends, for the streak it leaves in the air.
-    pub fn edge(self) -> (f32, f32) {
-        match self {
-            Weapon::Sword => (0.25, 1.02),
-            Weapon::Staff => (0.6, 1.1),
-            Weapon::Axe => (0.45, 0.92),
-            Weapon::Spear => (0.9, 1.45),
-            Weapon::Dagger => (0.10, 0.42),
-            Weapon::Club => (0.35, 0.85),
-        }
-    }
-    pub fn build(self) -> gl::Mesh { self.model().upload() }
     pub fn model(self) -> Builder {
         let mut b = Builder::new();
         let (steel, gold, dark, wood) = (hex(0xd3dbe2), hex(0xdba544), hex(0x3a2c36), hex(0x7a5038));
@@ -139,56 +123,6 @@ impl Weapon {
                 b.next().bar(v3(-0.05, 0.085, 0.), v3(0.05, 0.085, 0.), 0.011, 0.011, 6, dark, mat::METAL);
                 b.next();
                 blade(&mut b, 0.09, 0.42, 0.024, 0.007, steel.lit(0.8));
-            }
-            Weapon::Staff => {
-                b.lathe(v3(0., -0.85, 0.), &[(0.0, 0.0), (0.016, 0.0), (0.019, 0.5), (0.018, 1.2), (0.021, 1.80), (0.0, 1.80)], 8, wood, mat::WOOD);
-                for i in 0..4 {
-                    // four curved prongs around the crystal
-                    let a = i as f32 / 4.0 * TAU;
-                    let p = |r: f32, y: f32| v3(a.sin() * r, y, a.cos() * r);
-                    let path = [p(0.015, 0.92), p(0.062, 1.00), p(0.066, 1.09), p(0.030, 1.19)];
-                    b.next();
-                    for w in path.windows(2) {
-                        b.bar(w[0], w[1], 0.010, 0.008, 5, gold, mat::METAL);
-                    }
-                }
-                b.next().lathe(v3(0., 0.985, 0.), &[(0.0, 0.0), (0.040, 0.055), (0.036, 0.085), (0.0, 0.165)], 6, hex(0x7fd6ff), mat::GLOW);
-                b.next().lathe(v3(0., 0.90, 0.), &[(0.020, 0.0), (0.028, 0.015), (0.020, 0.03)], 8, gold, mat::METAL);
-            }
-            Weapon::Axe => {
-                b.lathe(v3(0., -0.30, 0.), &[(0.0, 0.0), (0.020, 0.0), (0.022, 0.5), (0.020, 1.16), (0.0, 1.18)], 8, wood, mat::WOOD);
-                b.next().lathe(v3(0., 0.66, 0.), &[(0.030, 0.0), (0.034, 0.08), (0.030, 0.16)], 8, dark, mat::METAL);
-                for s in [1.0f32, -1.0] {
-                    b.next();
-                    let (a, e) = (v3(s * 0.02, 0.68, 0.), v3(s * 0.02, 0.80, 0.));
-                    let (f, g, h) = (v3(s * 0.22, 0.56, 0.), v3(s * 0.26, 0.74, 0.), v3(s * 0.21, 0.92, 0.));
-                    for z in [0.014f32, -0.014] {
-                        let q = |p: Vec3| p + v3(0., 0., z);
-                        let c = steel.lit(if z > 0.0 { 0.78 } else { 0.70 });
-                        if s * z > 0.0 {
-                            b.quad([q(a), f, g, q(e)], c, mat::METAL);
-                            b.tri([q(e), g, h], c, mat::METAL);
-                        } else {
-                            b.quad([f, q(a), q(e), g], c, mat::METAL);
-                            b.tri([g, q(e), h], c, mat::METAL);
-                        }
-                    }
-                }
-            }
-            Weapon::Spear => {
-                b.lathe(v3(0., -0.9, 0.), &[(0.0, 0.0), (0.016, 0.0), (0.018, 1.0), (0.016, 2.05), (0.0, 2.05)], 8, wood, mat::WOOD);
-                b.next().lathe(v3(0., 1.10, 0.), &[(0.018, 0.0), (0.028, 0.03), (0.018, 0.07)], 8, gold, mat::METAL);
-                b.next();
-                blade(&mut b, 1.16, 1.48, 0.040, 0.012, steel);
-            }
-            Weapon::Club => {
-                b.lathe(v3(0., -0.18, 0.), &[(0.0, 0.0), (0.022, 0.0), (0.024, 0.3), (0.060, 0.75), (0.066, 0.95), (0.045, 1.04), (0.0, 1.06)], 9, wood.lit(0.85), mat::WOOD);
-                for i in 0..9 {
-                    let a = i as f32 * 2.4;
-                    let y = 0.55 + (i % 3) as f32 * 0.12;
-                    let d = v3(a.sin(), 0.1, a.cos());
-                    b.next().bar(v3(0., y, 0.) + d * 0.05, v3(0., y, 0.) + d * 0.115, 0.014, 0.001, 5, steel.lit(0.7), mat::METAL);
-                }
             }
         }
         b

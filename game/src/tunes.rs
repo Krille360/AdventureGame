@@ -15,6 +15,8 @@ pub enum Kind {
     Drum,
 }
 pub struct Tune {
+    /// Only for whoever reads this, and for the tests.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub name: &'static str,
     pub kind: Kind,
     /// Beats a minute, and how many times it goes round.

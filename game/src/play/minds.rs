@@ -213,19 +213,6 @@ impl Play {
         self.folk[i].express(if like > 0.1 { crate::actors::face::GLAD } else { 0 }, 2.0);
         self.folk[i].say(t, 3.0);
     }
-    /// Two who meet: one says what they think and the other answers. They agree, or they do not.
-    pub fn banter(&mut self, a: usize, b: usize) -> f32 {
-        let ts: Vec<usize> = (0..TOPICS.len()).filter(|t| self.folk[a].mind.views[*t].abs() > 0.25).collect();
-        let t = if ts.is_empty() { topic("weather") } else { ts[self.rng.below(ts.len())] };
-        let k = self.folk[a].mind.views[t] * self.folk[b].mind.views[t];
-        let (one, other) = (self.opinion(&self.folk[a].mind, t), self.opinion(&self.folk[b].mind, t));
-        let reply = if k < -0.08 { self.pick(&["No. No, I cannot agree with that.", "You always say that. You are always wrong."]) } else if k > 0.02 { self.pick(&["That is what I keep saying!", "Exactly. Exactly that.", "You took the words out of my mouth. Give them back."]) } else { self.pick(&["If you say so.", "Hm. Never thought about it."]) };
-        let reply = if self.rng.f() < 0.33 && k < 0.02 { other } else { reply };
-        self.folk[a].say(one, 4.2);
-        self.folk[a].play(&crate::actors::clips::TALK1, 1.0);
-        self.folk[b].reply = Some((2.9, reply, k < -0.08));
-        if k < -0.08 { 6.0 } else { 9.0 }
-    }
 }
 /// The direction from one place to another, in words.
 pub fn towards(a: Vec3, b: Vec3) -> &'static str {

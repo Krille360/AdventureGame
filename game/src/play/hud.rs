@@ -36,7 +36,6 @@ pub struct Hud {
     toast: String,
     said: (String, String),
     banner: (String, String, u32),
-    pub hero: bool,
 }
 struct Lens {
     m: Mat4,

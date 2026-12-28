@@ -64,12 +64,6 @@ impl Creature {
     pub fn new(id: u32, name: &str, pos: Vec3, max: f32) -> Creature {
         Creature { id, name: name.into(), pos, yaw: 0.0, home: pos, hp: max, max, r: 0.5, height: 2.0, weight: 1.0, armor: 0.0, air: 0.0, vy: 0.0, push: Vec3::ZERO, st: States::default(), weak: 0.0, marked: 0.0, taunt: (Who::None, 0.0), voice: "human", size: 1.0, blood: hex(0x8c3a3a), boss: false, active: false, dead: false, dead_t: 0.0, corpse: 0.0, carved: false, yields: Vec::new(), xp: 0, gold: 0, flash: 0.0, dot: 0.0, by_me: 0.0, last_hit: -99.0 }
     }
-    pub fn mid(&self) -> Vec3 {
-        self.pos + v3(0., self.height * 0.5, 0.)
-    }
-    pub fn top(&self) -> Vec3 {
-        self.pos + v3(0., self.height + 0.4, 0.)
-    }
     /// Counts states down. Gives how fast it can move: nought when it can do nothing.
     pub fn status(&mut self, dt: f32) -> f32 {
         for s in self.st.all() {

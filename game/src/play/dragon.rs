@@ -142,10 +142,6 @@ impl Drakon {
     pub fn at_peace(&self) -> bool {
         self.way == Way::Parley
     }
-    pub fn says(&mut self, t: f32) {
-        self.talk = t;
-        self.bored = 0.0;
-    }
 }
 fn at(m: &mut Move, k: u32, t: f32) -> bool {
     if m.t >= t && !m.seen.contains(&k) {

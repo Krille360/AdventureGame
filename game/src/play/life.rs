@@ -114,7 +114,6 @@ pub struct Life {
     until: f32,
     /// How many errands in a row led nowhere.
     tries: u32,
-    pub(super) last: f32,
 }
 impl Life {
     pub(super) fn new(d: &F, bench: bool, m: &Mind, r: &mut Rng, yaw: f32) -> Life {

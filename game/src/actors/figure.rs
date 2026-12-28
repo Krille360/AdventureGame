@@ -201,9 +201,6 @@ pub struct Carving<'a> {
     pub stop: &'a (dyn Fn() -> bool + Sync),
 }
 impl Carving<'_> {
-    pub fn alone(fine: f32) -> Self {
-        Carving { fine, hurry: false, hands: 1, before: None, stop: &|| false }
-    }
 }
 /// Where the skin is cut into three, finer where there is more to see: at the neck, and at the wrists.
 fn cuts(b: &Body) -> (f32, f32) {

@@ -363,10 +363,6 @@ impl Save {
         }
         let _ = std::fs::remove_file(Save::file(self.slot));
     }
-    pub fn fallen() -> Vec<[String; 4]> {
-        let t = std::fs::read_to_string(platform::data_dir().join("fallen.txt")).unwrap_or_default();
-        t.lines().filter_map(|l| l.split('\t').map(String::from).collect::<Vec<_>>().try_into().ok()).collect()
-    }
     pub fn text(&self) -> String {
         let mut o = format!("eldoria 11\nname {}\n{}", self.name.replace('\n', " "), look_text(&self.look));
         // the world's own memory stays with the world

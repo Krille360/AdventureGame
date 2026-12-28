@@ -72,9 +72,6 @@ pub fn pixels(p: &Paint, s: usize, hands: usize) -> Vec<u8> {
 pub fn upload(px: &[u8], s: usize) -> gl::Texture {
     gl::Texture::new(s as u32 * 3, s as u32 * 2, gl::Kind::Rgba8, Some(px), true, true)
 }
-pub fn face(p: &Paint, s: usize) -> gl::Texture {
-    upload(&pixels(p, s, 1), s)
-}
 /// Drawn in millimetres on the head, the middle of the face at zero and y downwards.
 fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
     let mut c = Canvas::new(s, s);

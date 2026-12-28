@@ -5,7 +5,7 @@ pub use lore::tables::{step, LADDER};
 use super::data::*;
 use super::kinds::*;
 use super::*;
-use crate::world::data::{CAMPS, CHESTS, SEATS, SHRINES};
+use crate::world::data::{CAMPS, CHESTS, SHRINES};
 
 #[derive(Clone)]
 pub struct Quest {
@@ -311,8 +311,5 @@ impl Play {
         self.store();
         self.snd("quest", None, 1.0);
         self.tell(format!("+{gold} gold"));
-    }
-    pub fn seat(id: &str) -> Option<&'static crate::world::map::Seat> {
-        SEATS.iter().find(|s| s.name == id)
     }
 }
