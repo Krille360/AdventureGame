@@ -732,8 +732,13 @@ impl Heart {
         let worked = now.elapsed().as_secs_f32();
         a.win.swap();
         self.last_one = crate::diary::Beat { whole: 0.0, work: worked, show: now.elapsed().as_secs_f32() - worked, card: gl::took().map(|t| t / 1000.0), asked: gl::tally() };
-        a.pace.hold(a.set.limit);
+        // nobody needs a thousand pictures a second of the front page, and the card gets as hot as in the world
+        a.pace.hold(if a.set.limit == 0 && a.play.is_none() { 120 } else { a.set.limit });
     }
+}
+/// When the graphics driver has given up. Whether whoever plays is told.
+pub fn lost(told: bool) {
+    canvas::lost(told);
 }
 pub fn run() {
     let mut a = match App::new(false) {

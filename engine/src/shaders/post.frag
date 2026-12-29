@@ -8,7 +8,11 @@ uniform float uContactRays, uDay, uBloom;
 uniform float uAO, uPreview, uVignette;
 uniform vec4 uShafts;
 uniform float uNear, uFar, uInk, uHurt, uSpeed, uDim;
-float lin(vec2 p){ float z=texture(uDepth,p).r*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
+// Depth is fetched, and never sampled: it is the same point, and NVIDIA's driver is
+// reported to give up on RTX 50 cards where a depth picture is read with texture().
+ivec2 full_;
+float deep(vec2 p){ return texelFetch(uDepth,clamp(ivec2(p*vec2(full_)),ivec2(0),full_-1),0).r; }
+float lin(vec2 p){ float z=deep(p)*2.-1.; return 2.*uNear*uFar/(uFar+uNear-z*(uFar-uNear)); }
 // March a short world-space ray toward the sun. Clip w equals view depth.
 float contact(float d, vec3 normal){
   float facing=dot(normal,uSun);
@@ -40,7 +44,7 @@ vec3 highlights(vec2 uv){
 // Trace wet paving and nearby metal. Unseen and occluded areas retain the analytic
 // skylight and the projected lantern reflections from the material pass.
 vec3 reflection(vec3 base, float depth, vec3 normal, bool metal){
-  float z=texture(uDepth,vUv).r;
+  float z=deep(vUv);
   vec4 q=uInvView*vec4(vUv*2.-1.,z*2.-1.,1.);
   vec3 p=q.xyz/q.w;
   vec3 ray=normalize(p-uEye);
@@ -93,6 +97,7 @@ vec3 reflection(vec3 base, float depth, vec3 normal, bool metal){
   return base;
 }
 void main(){
+  full_=textureSize(uDepth,0);
   vec4 c4=texture(uCol,vUv); vec3 c=c4.rgb; float d=lin(vUv); vec4 n=texture(uNorm,vUv);
   if(uReflection>3.5 && uWet>.03 && n.a>.995 && d<36. && n.y>.87)
     c=reflection(c,d,vec3(0.,1.,0.),false);
@@ -154,7 +159,7 @@ void main(){
       float scatter=0., jitter=hash(floor(gl_FragCoord.xy));
       for(int i=0;i<8;i++){
         float t=(float(i)+jitter)*.125;
-        float z=texture(uDepth,vUv+ray*t).r;
+        float z=deep(vUv+ray*t);
         scatter+=smoothstep(.99993,.999995,z)*(1.-.7*t);
       }
       c+=uSunCol*radial*scatter*.026*uShafts.z;

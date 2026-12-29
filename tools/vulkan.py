@@ -19,7 +19,8 @@ PipelineColorBlendStateCreateInfo PipelineDynamicStateCreateInfo GraphicsPipelin
 RenderingAttachmentInfo RenderingInfo DescriptorSetLayoutBinding DescriptorSetLayoutCreateInfo PushConstantRange PipelineLayoutCreateInfo
 DescriptorPoolSize DescriptorPoolCreateInfo DescriptorSetAllocateInfo DescriptorImageInfo DescriptorBufferInfo WriteDescriptorSet
 ClearDepthStencilValue ClearAttachment ClearRect DebugUtilsMessengerCreateInfoEXT QueryPoolCreateInfo PhysicalDeviceMemoryProperties2
-PhysicalDeviceMemoryBudgetPropertiesEXT'''.split()
+PhysicalDeviceMemoryBudgetPropertiesEXT PhysicalDeviceFaultFeaturesEXT DeviceFaultCountsEXT DeviceFaultInfoEXT DeviceFaultAddressInfoEXT
+DeviceFaultVendorInfoEXT CheckpointDataNV'''.split()
 GLOBAL = 'CreateInstance EnumerateInstanceLayerProperties EnumerateInstanceVersion'.split()
 INSTANCE = '''DestroyInstance EnumeratePhysicalDevices GetPhysicalDeviceProperties GetPhysicalDeviceQueueFamilyProperties GetPhysicalDeviceMemoryProperties
 GetPhysicalDeviceFeatures2 EnumerateDeviceExtensionProperties CreateDevice GetDeviceProcAddr GetPhysicalDeviceSurfaceSupportKHR
@@ -34,6 +35,9 @@ CmdPipelineBarrier CmdCopyBuffer CmdCopyBufferToImage CmdCopyImageToBuffer CmdBl
 CmdBindPipeline CmdBindDescriptorSets CmdBindVertexBuffers CmdBindIndexBuffer CmdDrawIndexed CmdSetViewport CmdSetScissor CmdSetDepthBias
 CmdSetCullMode CmdSetFrontFace CmdSetDepthTestEnable CmdSetDepthWriteEnable CmdSetDepthCompareOp CmdSetDepthBiasEnable
 CreateQueryPool GetQueryPoolResults CmdResetQueryPool CmdWriteTimestamp'''.split()
+# what not every driver has, and the game manages without
+FAULT = ['GetDeviceFaultInfoEXT']
+TRAIL = ['CmdSetCheckpointNV', 'GetQueueCheckpointDataNV']
 CONST = '''FORMAT_UNDEFINED FORMAT_R8_UNORM FORMAT_R8G8B8A8_UNORM FORMAT_R8G8B8A8_SNORM FORMAT_R8G8B8A8_UINT FORMAT_B8G8R8A8_UNORM FORMAT_R16G16_SNORM
 FORMAT_R16G16B16A16_SFLOAT FORMAT_R32_SFLOAT FORMAT_R32G32_SFLOAT FORMAT_R32G32B32_SFLOAT FORMAT_R32G32B32A32_SFLOAT FORMAT_D32_SFLOAT
 IMAGE_LAYOUT_UNDEFINED IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
@@ -63,7 +67,7 @@ SUBOPTIMAL_KHR ERROR_OUT_OF_DATE_KHR ERROR_DEVICE_LOST ERROR_SURFACE_LOST_KHR'''
 HANDLES = {}
 for kind, n in re.findall(r'VK_DEFINE_(NON_DISPATCHABLE_)?HANDLE\(Vk(\w+)\)', H):
     HANDLES[n] = 'u64' if kind else 'Handle'
-PLAIN = {'uint32_t': 'u32', 'int32_t': 'i32', 'uint64_t': 'u64', 'float': 'f32', 'size_t': 'usize', 'uint8_t': 'u8', 'char': 'c_char', 'void': 'c_void', 'Bool32': 'u32', 'DeviceSize': 'u64', 'Result': 'i32', 'SampleMask': 'u32'}
+PLAIN = {'uint32_t': 'u32', 'int32_t': 'i32', 'uint64_t': 'u64', 'float': 'f32', 'size_t': 'usize', 'uint8_t': 'u8', 'char': 'c_char', 'void': 'c_void', 'Bool32': 'u32', 'DeviceSize': 'u64', 'DeviceAddress': 'u64', 'Result': 'i32', 'SampleMask': 'u32'}
 unions = {'ClearValue', 'ClearColorValue'}
 def ty(t, stars):
     t = t.replace('Vk', '', 1) if t.startswith('Vk') else t
@@ -112,7 +116,7 @@ for c in CONST:
     out.append(f'pub const {c}: {"i32" if v < 0 or c == "SUBOPTIMAL_KHR" else "u32"} = {v};')
 out.append('')
 out += ['/// One table for every way there is to ask for a function.', 'macro_rules! table {', '    ($name:ident { $($f:ident: $n:literal fn($($p:ident: $a:ty),*) $(-> $r:ty)?;)* }) => {', '        pub struct $name { $(pub $f: unsafe extern "system" fn($($a),*) $(-> $r)?),* }', '        impl $name {', '            /// Asks for every function by its name. The driver answers with nothing for one it lacks.', '            pub fn load(ask: &dyn Fn(&std::ffi::CStr) -> *const c_void) -> Result<$name, String> {', '                Ok($name { $($f: {', '                    let p = ask($n);', '                    if p.is_null() { return Err(format!("Vulkan lacks {}", $n.to_string_lossy())) }', '                    // the driver gave this for exactly this name', '                    unsafe { std::mem::transmute::<*const c_void, unsafe extern "system" fn($($a),*) $(-> $r)?>(p) }', '                }),* })', '            }', '        }', '    };', '}']
-for name, l in [('Global', GLOBAL), ('Instance', INSTANCE), ('Device', DEVICE)]:
+for name, l in [('Global', GLOBAL), ('Instance', INSTANCE), ('Device', DEVICE), ('Fault', FAULT), ('Trail', TRAIL)]:
     out.append(f'table!({name} {{')
     for f in l:
         r, args = re.search(rf'typedef (\w+) \(VKAPI_PTR \*PFN_vk{f}\)\((.*?)\);', H, re.S).groups()
@@ -121,4 +125,4 @@ for name, l in [('Global', GLOBAL), ('Instance', INSTANCE), ('Device', DEVICE)]:
         out.append(f'    {f}: c"vk{f}" fn({", ".join(f"{RUST.get(n, n)}: {t}" for t, n in a)}){ret};')
     out.append('});')
 open('engine/src/gl/vulkan/sys.rs', 'w').write('\n'.join(out) + '\n')
-print(len(STRUCTS), 'structs,', len(GLOBAL + INSTANCE + DEVICE), 'functions,', len(CONST), 'numbers')
+print(len(STRUCTS), 'structs,', len(GLOBAL + INSTANCE + DEVICE + FAULT + TRAIL), 'functions,', len(CONST), 'numbers')

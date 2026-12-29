@@ -191,7 +191,7 @@ Vissa byggnader och anläggningar, exempelvis Training Grounds i NPC-städer, pl
 | 41. Anatomiskt djup i magmuskler och navel | 0.12.1 | Magmusklerna är rundade former som följer muskelreglaget, hyn svarar på ljusets vinkel och alla har en navel med djup och skugga. |
 | 42. Tydligare näsform och ansiktsdjup | 0.12.0 | Tydligare näsrygg, tipp och vingar på alla figurer, och ett reglage för näsans höjd. |
 | 43. Justerbar lugghöjd i Character Designer | 0.12.0 | Reglage för luggens längd på alla frisyrer med lugg. |
-| 46. Migrering från OpenGL till Vulkan | 0.15.0 | Vulkan 1.3 är det enda spelet ritar med, och OpenGL är borttaget. Saknas en drivrutin säger spelet det i en ruta och avslutar. Kvar att mäta på riktiga grafikkort. |
+| 46. Migrering från OpenGL till Vulkan | 0.15.0 | Vulkan 1.3 är det enda spelet ritar med, och OpenGL är borttaget. Saknas en drivrutin säger spelet det i en ruta och avslutar. Ger drivrutinen upp säger spelet det, och loggen berättar vad kortet hade för sig (0.15.1). Kvar att mäta på riktiga grafikkort. |
 | 47. Samlad grafikmeny | 0.12.0 | Effects och Picture ligger under Graphics på en sida som rullar. |
 | 49. Bugg: onormalt hög löphastighet när stamina tar slut | 0.12.0 | Ett språng som tog slut intill någon lämnade kvar sin fart. Den som tappat andan går tills Shift trycks på nytt. |
 

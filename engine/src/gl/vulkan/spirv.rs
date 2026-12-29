@@ -214,6 +214,12 @@ mod tests {
         assert!(v.inputs.iter().find(|i| i.name == "aBone").unwrap().whole);
         assert_eq!(level("a\nconst float uLighting=2., uSurfaces=6., uWater=0.;\nb").1, [2., 6., 0.]);
     }
+    #[test]
+    fn depth_is_fetched_and_never_sampled() {
+        for (name, _, f) in Renderer::shaders() {
+            assert!(!f.contains("texture(uDepth") && !f.contains("textureLod(uDepth"), "{name}: see `deep` in post.frag");
+        }
+    }
     /// Needs `glslangValidator`, from the package glslang-tools.
     #[test]
     #[ignore]

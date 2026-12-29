@@ -9,8 +9,12 @@
 //! Pictures one draws into have the lowest row first. Only the window has the highest first, and is
 //! drawn upside down for that.
 //!
-//! With `ELDORIA_VALIDATE` set, Khronos' own layer looks over the shoulder and says what is wrong.
+//! With `ELDORIA_VALIDATE` set, Khronos' own layer looks over the shoulder and says what is wrong. Everything then has a piece
+//! of memory of its own, so that the layer sees each thing for itself, and what is drawn has to lie within what there is.
+//!
+//! When the driver gives up there is nothing to go on with. `fault` finds out what there is to know about it.
 
+mod fault;
 mod heap;
 pub mod spirv;
 #[allow(dead_code)]
@@ -18,6 +22,7 @@ mod sys;
 use super::{Attr, Kind};
 use crate::math::Mat4;
 use crate::platform::Window;
+pub use fault::lost;
 use heap::Room;
 use spirv::Shader;
 use std::cell::RefCell;
@@ -43,7 +48,10 @@ fn ok(r: i32, what: &str) -> Res<()> {
 #[track_caller]
 fn must(r: i32, what: &str) {
     if let Err(e) = ok(r, what) {
-        panic!("{e}{}", if r == ERROR_DEVICE_LOST { ": the graphics driver has started over" } else { "" });
+        if r == ERROR_DEVICE_LOST {
+            panic!("{e}: the graphics driver has started over.{}", fault::story());
+        }
+        panic!("{e}");
     }
 }
 /// Asks twice, as Vulkan wants it: how many there are, and then for all of them.
@@ -94,6 +102,7 @@ struct Image {
     sampler: u64,
 }
 struct Prog {
+    name: String,
     modules: [u64; 2],
     halves: [Shader; 2],
     /// What each half has been told, and where that lies now if nothing has changed since.
@@ -240,6 +249,11 @@ struct Card {
     /// How long the last picture took that it is done with, in milliseconds, and whether it says how much memory is taken.
     took: Option<f32>,
     budget: bool,
+    /// Whether everything is looked at closely, and whether the card is to remember how far it has come.
+    strict: bool,
+    trail: bool,
+    /// When the pictures of the window were made.
+    linked: Option<std::time::Instant>,
 }
 const NOTHING: u32 = u32::MAX;
 thread_local!(static CARD: RefCell<Option<Box<Card>>> = const { RefCell::new(None) });
@@ -252,9 +266,10 @@ fn if_there(f: impl FnOnce(&mut Card)) {
     let _ = CARD.try_with(|c| if let Ok(mut c) = c.try_borrow_mut() { if let Some(c) = c.as_mut() { f(c) } });
 }
 
-/// Starts it for a window that has been opened for it. Everything that is drawn from now on goes this way.
-pub fn start(w: &Window, cache: Option<Vec<u8>>) -> Res<()> {
-    let c = Card::new(w, cache)?;
+/// Starts it for a window that has been opened for it. Everything that is drawn from now on goes this way. `trail` is for
+/// somebody whose driver has given up before: then the card remembers what it was at, where it can.
+pub fn start(w: &Window, cache: Option<Vec<u8>>, trail: bool) -> Res<()> {
+    let c = Card::new(w, cache, trail)?;
     CARD.with(|h| *h.borrow_mut() = Some(Box::new(c)));
     with(|c| {
         for (i, k) in [Kind::Rgba8, Kind::Depth].into_iter().enumerate() {
@@ -403,7 +418,7 @@ impl Program {
             });
             let told = [0, 1].map(|i| vec![0u8; halves[i].size.max(4)]);
             let units = halves[1].pictures.iter().map(|p| (p.0.clone(), 0)).collect();
-            Program(put(&mut c.programs, Prog { modules, halves, told, sent: [None; 2], units }))
+            Program(put(&mut c.programs, Prog { name: name.into(), modules, halves, told, sent: [None; 2], units }))
         })
     }
     pub fn bind(&self) {
@@ -467,6 +482,13 @@ fn put<T>(l: &mut Vec<Option<T>>, v: T) -> u32 {
     i as u32
 }
 
+/// No corner that does not exist: the card would read whatever lies there.
+fn within(verts: usize, idx: &[u32]) {
+    if cfg!(debug_assertions) || with(|c| c.strict) {
+        let most = idx.iter().max().copied().unwrap_or(0);
+        assert!(idx.is_empty() || (most as usize) < verts, "corner {most} of {verts}");
+    }
+}
 pub struct Mesh {
     verts: Place,
     idx: Place,
@@ -474,6 +496,7 @@ pub struct Mesh {
 }
 impl Mesh {
     pub fn new<V: Copy>(verts: &[V], idx: &[u32], attrs: &[Attr]) -> Mesh {
+        within(verts.len(), idx);
         with(|c| Mesh { verts: c.send(bytes(verts)), idx: c.send(bytes(idx)), cut: c.cut(Cut { stride: std::mem::size_of::<V>(), attrs: attrs.to_vec(), step: 0, each: Vec::new() }) })
     }
     pub fn instanced<I: Copy>(&mut self, attrs: &[Attr]) {
@@ -484,6 +507,11 @@ impl Mesh {
         })
     }
     pub fn refill<V: Copy>(&mut self, verts: &[V], idx: Option<&[u32]>) {
+        match idx {
+            Some(i) => within(verts.len(), i),
+            // the old ones count on as many as there were
+            None => debug_assert!(std::mem::size_of_val(verts) as u64 >= self.verts.len, "fewer corners than before"),
+        }
         with(|c| {
             c.relieve();
             // what is drawn just now may still need the old ones
@@ -599,7 +627,7 @@ unsafe extern "system" fn complain(_how: u32, _kind: u32, d: *const c_void, _me:
 }
 type Finder = unsafe extern "system" fn(Handle, *const c_char) -> *const c_void;
 impl Card {
-    fn new(w: &Window, cache: Option<Vec<u8>>) -> Res<Card> {
+    fn new(w: &Window, cache: Option<Vec<u8>>, trail: bool) -> Res<Card> {
         let find = crate::platform::vulkan().ok_or("there is no Vulkan on this computer")?;
         // the loader's one function that is found by its name
         let find: Finder = unsafe { std::mem::transmute(find) };
@@ -623,7 +651,7 @@ impl Card {
         ok(unsafe { (all_of.CreateInstance)(&info, null(), &mut instance) }, "start")?;
         let ask = Instance::load(&|n| unsafe { find(instance, n.as_ptr()) })?;
         // from here on what has been made is thrown away again if something is missing
-        let r = Self::with_instance(w, cache, find, instance, ask, looked_at);
+        let r = Self::with_instance(w, cache, find, instance, ask, looked_at, trail);
         if r.is_err() {
             if let Ok(ask) = Instance::load(&|n| unsafe { find(instance, n.as_ptr()) }) {
                 unsafe { (ask.DestroyInstance)(instance, null()) };
@@ -631,7 +659,7 @@ impl Card {
         }
         r
     }
-    fn with_instance(w: &Window, cache: Option<Vec<u8>>, find: Finder, instance: Handle, ask: Instance, looked_at: bool) -> Res<Card> {
+    fn with_instance(w: &Window, cache: Option<Vec<u8>>, find: Finder, instance: Handle, ask: Instance, looked_at: bool, trail: bool) -> Res<Card> {
         if looked_at {
             let f = unsafe { find(instance, c"vkCreateDebugUtilsMessengerEXT".as_ptr()) };
             if !f.is_null() {
@@ -695,18 +723,36 @@ impl Card {
         let (_, physical, family, p) = best.ok_or(why)?;
         let one = 1.0f32;
         let queue = DeviceQueueCreateInfo { queueFamilyIndex: family, queueCount: 1, pQueuePriorities: &one, ..Default::default() };
-        let mut new = PhysicalDeviceVulkan13Features { dynamicRendering: 1, ..Default::default() };
-        // colours are mixed while the layer beside them is left alone
-        let old = PhysicalDeviceFeatures { independentBlend: 1, ..Default::default() };
+        // colours are mixed while the layer beside them is left alone, and whoever reads beside a buffer gets nought and
+        // does not bring the driver down
+        let old = PhysicalDeviceFeatures { independentBlend: 1, robustBufferAccess: 1, ..Default::default() };
         let exts = all(|n, l| unsafe { (ask.EnumerateDeviceExtensionProperties)(physical, null(), n, l) });
-        let budget = exts.iter().any(|e: &ExtensionProperties| unsafe { CStr::from_ptr(e.extensionName.as_ptr()) } == c"VK_EXT_memory_budget");
-        let ext = [c"VK_KHR_swapchain".as_ptr(), c"VK_EXT_memory_budget".as_ptr()];
-        let info = DeviceCreateInfo { pNext: (&raw mut new).cast(), queueCreateInfoCount: 1, pQueueCreateInfos: &queue, enabledExtensionCount: 1 + budget as u32, ppEnabledExtensionNames: ext.as_ptr(), pEnabledFeatures: &old, ..Default::default() };
+        let has = |n: &CStr| exts.iter().any(|e: &ExtensionProperties| unsafe { CStr::from_ptr(e.extensionName.as_ptr()) } == n);
+        let mut tells = PhysicalDeviceFaultFeaturesEXT::default();
+        if has(c"VK_EXT_device_fault") {
+            let mut f = PhysicalDeviceFeatures2 { pNext: (&raw mut tells).cast(), ..Default::default() };
+            unsafe { (ask.GetPhysicalDeviceFeatures2)(physical, &mut f) };
+            (tells.pNext, tells.deviceFaultVendorBinary) = (null_mut(), 0);
+        }
+        let mut new = PhysicalDeviceVulkan13Features { dynamicRendering: 1, pNext: if tells.deviceFault != 0 { (&raw mut tells).cast() } else { null_mut() }, ..Default::default() };
+        let budget = has(c"VK_EXT_memory_budget");
+        let trail = trail && has(c"VK_NV_device_diagnostic_checkpoints");
+        let mut ext = vec![c"VK_KHR_swapchain".as_ptr()];
+        for (there, name) in [(budget, c"VK_EXT_memory_budget"), (tells.deviceFault != 0, c"VK_EXT_device_fault"), (trail, c"VK_NV_device_diagnostic_checkpoints")] {
+            if there {
+                ext.push(name.as_ptr());
+            }
+        }
+        let info = DeviceCreateInfo { pNext: (&raw mut new).cast(), queueCreateInfoCount: 1, pQueueCreateInfos: &queue, enabledExtensionCount: ext.len() as u32, ppEnabledExtensionNames: ext.as_ptr(), pEnabledFeatures: &old, ..Default::default() };
         let mut device = null_mut();
         ok(unsafe { (ask.CreateDevice)(physical, &info, null(), &mut device) }, "start the graphics card")?;
         let vk = Device::load(&|n| unsafe { (ask.GetDeviceProcAddr)(device, n.as_ptr()) })?;
         let mut queue = null_mut();
         unsafe { (vk.GetDeviceQueue)(device, family, 0, &mut queue) };
+        let find = |n: &CStr| unsafe { (ask.GetDeviceProcAddr)(device, n.as_ptr()) };
+        let paths = if trail { Trail::load(&find).ok() } else { None };
+        let trail = paths.is_some();
+        fault::watch(fault::Witness { device, queue, fault: if tells.deviceFault != 0 { Fault::load(&find).ok() } else { None }, trail: paths, names: Vec::new() });
         let mut memory = PhysicalDeviceMemoryProperties::default();
         unsafe { (ask.GetPhysicalDeviceMemoryProperties)(physical, &mut memory) };
         let modes = all(|n, l| unsafe { (ask.GetPhysicalDeviceSurfacePresentModesKHR)(physical, surface, n, l) });
@@ -726,7 +772,7 @@ impl Card {
             vk, ask, physical, device, queue, family, surface, memory, limits: p.limits, name, layout, sets, cache: stock, samplers: HashMap::new(), near: Vec::new(), far: Vec::new(), images: Vec::new(), programs: Vec::new(), cuts: Vec::new(), pipelines: HashMap::new(),
             slots: Vec::new(), slot: 0, before: null_mut(), list: null_mut(), waited: false, chain: Chain { stale: true, ..Default::default() }, format: FORMAT_B8G8R8A8_UNORM, size: w.size(), vsync: false, modes, goal: Goal::Window, drawing: false, wipe: [false; 2],
             state: State { depth: false, write: true, cull: false, blend: false, offset: false, scissor: false, mix: [BLEND_FACTOR_ONE, BLEND_FACTOR_ZERO, BLEND_FACTOR_ONE, BLEND_FACTOR_ZERO], masks: [15; 2], bias: [0.; 2], cut: [0; 4], view: [0; 4], clear: [0.; 4] },
-            said: Said::default(), program: NOTHING, units: [NOTHING; 8], blank: [0; 2], instances: (0, 0), zero: Place::default(), took: None, budget,
+            said: Said::default(), program: NOTHING, units: [NOTHING; 8], blank: [0; 2], instances: (0, 0), zero: Place::default(), took: None, budget, strict: looked_at, trail, linked: None,
         };
         for _ in 0..AHEAD {
             let s = c.new_slot()?;
@@ -786,12 +832,14 @@ impl Card {
             return Place::default();
         }
         let l = if near { &mut self.near } else { &mut self.far };
-        for (i, b) in l.iter_mut().enumerate() {
-            if let Some(at) = b.room.take(len, 16) {
-                return Place { near, block: i as u32, at, len };
+        if !self.strict {
+            for (i, b) in l.iter_mut().enumerate() {
+                if let Some(at) = b.room.take(len, 16) {
+                    return Place { near, block: i as u32, at, len };
+                }
             }
         }
-        let size = PIECE.max(len);
+        let size = if self.strict { len } else { PIECE.max(len) };
         let (buffer, memory, map) = self.buffer(size, near);
         let mut b = Block { buffer, memory, map, size, room: Room::new(size) };
         let at = b.room.take(len, 16).unwrap();
@@ -809,7 +857,7 @@ impl Card {
         let b = &mut l[p.block as usize];
         b.room.give(p.at, p.len);
         // a piece that was only made for one thing goes with it
-        if b.size > PIECE && b.room.is_empty() {
+        if (b.size > PIECE || self.strict) && b.room.is_empty() {
             unsafe {
                 (self.vk.DestroyBuffer)(self.device, b.buffer, null());
                 (self.vk.FreeMemory)(self.device, b.memory, null());
@@ -1084,6 +1132,10 @@ impl Card {
     }
     fn present(&mut self) {
         self.turn_to(Goal::Window);
+        // a window that was only wiped is shown as well
+        if self.wipe != [false; 2] {
+            self.begin();
+        }
         self.rest();
         if let Some(i) = self.chain.now {
             let (image, _) = self.chain.images[i as usize];
@@ -1094,12 +1146,20 @@ impl Card {
         if let Some(i) = self.chain.now.take() {
             let info = PresentInfoKHR { waitSemaphoreCount: 1, pWaitSemaphores: &self.chain.done[i as usize], swapchainCount: 1, pSwapchains: &self.chain.chain, pImageIndices: &i, ..Default::default() };
             match unsafe { (self.vk.QueuePresentKHR)(self.queue, &info) } {
-                ERROR_OUT_OF_DATE_KHR | SUBOPTIMAL_KHR => self.chain.stale = true,
-                r => must(r, "show a picture"),
+                ERROR_OUT_OF_DATE_KHR => self.chain.stale = true,
+                r => {
+                    must(r, "show a picture");
+                    self.chain.stale |= r == SUBOPTIMAL_KHR && self.settled();
+                }
             }
         }
         self.slot = (self.slot + 1) % AHEAD;
         self.open();
+    }
+    /// Whether the window's pictures are a while old. Some drivers go on saying of every picture that it could fit better, and
+    /// to stop everything and make them anew each time is hard on both the card and the driver.
+    fn settled(&self) -> bool {
+        self.linked.is_none_or(|t| t.elapsed().as_secs_f32() > 1.0)
     }
     /// The pictures of the window, made anew when it has another size or is to be shown in another way.
     fn link(&mut self) -> bool {
@@ -1143,6 +1203,7 @@ impl Card {
             s
         }).collect();
         self.chain = Chain { chain, layout: vec![IMAGE_LAYOUT_UNDEFINED; l.len()], images: l.iter().map(|i| (*i, self.view(*i, f, IMAGE_ASPECT_COLOR_BIT, 1))).collect(), done, size: (e.width, e.height), now: None, stale: false };
+        self.linked = Some(std::time::Instant::now());
         true
     }
     /// Sees to it that there is a picture of the window to draw in. There is none while it is made small.
@@ -1159,7 +1220,7 @@ impl Card {
                 ERROR_OUT_OF_DATE_KHR => self.chain.stale = true,
                 r => {
                     must(r, "get the next picture of the window");
-                    self.chain.stale |= r == SUBOPTIMAL_KHR;
+                    self.chain.stale |= r == SUBOPTIMAL_KHR && self.settled();
                     self.chain.layout[i as usize] = IMAGE_LAYOUT_UNDEFINED;
                     self.chain.now = Some(i);
                     self.waited = false;
@@ -1362,6 +1423,14 @@ impl Card {
         set
     }
     fn draw(&mut self, m: &Mesh, first: u32, n: u32, instances: u32) {
+        // never more than there is
+        let there = ((m.idx.len / 4) as u32).saturating_sub(first);
+        debug_assert!(n <= there, "{n} corners from {first} on are drawn, and there are {there}");
+        assert!(!self.strict || n <= there, "{n} corners from {first} on are drawn, and there are {there}");
+        let n = n.min(there);
+        if n == 0 || instances == 0 {
+            return;
+        }
         let id = self.program;
         assert_ne!(id, NOTHING, "nothing has been said about how to draw");
         // the pictures it looks at, which must not be drawn in any more
@@ -1392,6 +1461,11 @@ impl Card {
         let list = self.list;
         if self.said.pipeline != pipeline {
             unsafe { (self.vk.CmdBindPipeline)(list, PIPELINE_BIND_POINT_GRAPHICS, pipeline) };
+            if self.trail {
+                let (w, h) = self.goal_size();
+                let into = match &self.goal { Goal::Window => "the window".into(), Goal::Off(c, d) => format!("{} pictures{}", c.len(), if d.is_some() { " with depth" } else { "" }) };
+                fault::step(list, format!("{} into {into}, {w} by {h}", self.programs[id as usize].as_ref().unwrap().name));
+            }
             self.said.pipeline = pipeline;
         }
         // what it has been told

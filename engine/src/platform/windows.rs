@@ -207,9 +207,9 @@ pub fn vulkan() -> Option<*const c_void> {
         (!p.is_null()).then_some(p)
     }
 }
-/// Says something important when there is no window to say it in.
+/// Says something important when there is no window to say it in, in front of everything else.
 pub fn tell(title: &str, text: &str) {
-    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), 0x10) };
+    unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), 0x10 | 0x10000 | 0x40000) };
 }
 /// This thread comes after the others when there is not room for everybody.
 pub fn give_way() {

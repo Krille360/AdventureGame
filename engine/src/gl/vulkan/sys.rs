@@ -1462,6 +1462,85 @@ impl Default for PhysicalDeviceMemoryBudgetPropertiesEXT {
         Self { sType: 1000237000, ..unsafe { std::mem::zeroed() } }
     }
 }
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct PhysicalDeviceFaultFeaturesEXT {
+    pub sType: u32,
+    pub pNext: *mut c_void,
+    pub deviceFault: u32,
+    pub deviceFaultVendorBinary: u32,
+}
+impl Default for PhysicalDeviceFaultFeaturesEXT {
+    fn default() -> Self {
+        Self { sType: 1000341000, ..unsafe { std::mem::zeroed() } }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DeviceFaultCountsEXT {
+    pub sType: u32,
+    pub pNext: *mut c_void,
+    pub addressInfoCount: u32,
+    pub vendorInfoCount: u32,
+    pub vendorBinarySize: u64,
+}
+impl Default for DeviceFaultCountsEXT {
+    fn default() -> Self {
+        Self { sType: 1000341001, ..unsafe { std::mem::zeroed() } }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DeviceFaultInfoEXT {
+    pub sType: u32,
+    pub pNext: *mut c_void,
+    pub description: [c_char; 256],
+    pub pAddressInfos: *mut DeviceFaultAddressInfoEXT,
+    pub pVendorInfos: *mut DeviceFaultVendorInfoEXT,
+    pub pVendorBinaryData: *mut c_void,
+}
+impl Default for DeviceFaultInfoEXT {
+    fn default() -> Self {
+        Self { sType: 1000341002, ..unsafe { std::mem::zeroed() } }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DeviceFaultAddressInfoEXT {
+    pub addressType: u32,
+    pub reportedAddress: u64,
+    pub addressPrecision: u64,
+}
+impl Default for DeviceFaultAddressInfoEXT {
+    fn default() -> Self {
+        unsafe { std::mem::zeroed() }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DeviceFaultVendorInfoEXT {
+    pub description: [c_char; 256],
+    pub vendorFaultCode: u64,
+    pub vendorFaultData: u64,
+}
+impl Default for DeviceFaultVendorInfoEXT {
+    fn default() -> Self {
+        unsafe { std::mem::zeroed() }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CheckpointDataNV {
+    pub sType: u32,
+    pub pNext: *mut c_void,
+    pub stage: u32,
+    pub pCheckpointMarker: *mut c_void,
+}
+impl Default for CheckpointDataNV {
+    fn default() -> Self {
+        Self { sType: 1000206000, ..unsafe { std::mem::zeroed() } }
+    }
+}
 
 pub const FORMAT_UNDEFINED: u32 = 0;
 pub const FORMAT_R8_UNORM: u32 = 9;
@@ -1690,4 +1769,11 @@ table!(Device {
     GetQueryPoolResults: c"vkGetQueryPoolResults" fn(device: Handle, queryPool: u64, firstQuery: u32, queryCount: u32, dataSize: usize, pData: *mut c_void, stride: u64, flags: u32) -> i32;
     CmdResetQueryPool: c"vkCmdResetQueryPool" fn(commandBuffer: Handle, queryPool: u64, firstQuery: u32, queryCount: u32);
     CmdWriteTimestamp: c"vkCmdWriteTimestamp" fn(commandBuffer: Handle, pipelineStage: u32, queryPool: u64, query: u32);
+});
+table!(Fault {
+    GetDeviceFaultInfoEXT: c"vkGetDeviceFaultInfoEXT" fn(device: Handle, pFaultCounts: *mut DeviceFaultCountsEXT, pFaultInfo: *mut DeviceFaultInfoEXT) -> i32;
+});
+table!(Trail {
+    CmdSetCheckpointNV: c"vkCmdSetCheckpointNV" fn(commandBuffer: Handle, pCheckpointMarker: *const c_void);
+    GetQueueCheckpointDataNV: c"vkGetQueueCheckpointDataNV" fn(queue: Handle, pCheckpointDataCount: *mut u32, pCheckpointData: *mut CheckpointDataNV);
 });
