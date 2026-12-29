@@ -292,6 +292,7 @@ pub struct Meal {
     pub rim: f32,
 }
 pub struct Assets {
+    pub wagon: super::haul::Wagon,
     #[allow(clippy::type_complexity)]
     meals: RefCell<HashMap<(String, bool), Option<&'static Meal>>>,
     wares: [gl::Mesh; 3],
@@ -807,7 +808,7 @@ impl Assets {
         door.cube(v3(29.56,1.22,24.),v3(1.51,2.44,0.11),hex(0x955337),mat::WOOD);
         for y in [0.26,2.18] { door.next().cube(v3(29.56,y,24.),v3(1.5,0.1,0.14), timber,mat::WOOD); }
         door.next().ball(v3(30.08,1.1,23.90),Vec3::ONE*0.085,hex(0xe2af55),mat::METAL,12);
-        Assets { sword_lengths: Default::default(), sword_widths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), hanger: crate::actors::gear::hanger(), knife_belt: crate::actors::gear::knife_belt(), knife_sheath: crate::actors::gear::knife_sheath(), hammer_loops: crate::actors::gear::hammer_loops(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), meals: Default::default(), skins: Default::default() }
+        Assets { wagon: super::haul::Wagon::new(), sword_lengths: Default::default(), sword_widths: Default::default(), guest_room:room.upload(), guest_door:door.upload(), models: Models::load(), studio: Studio::new(), props, scabbard: crate::actors::gear::scabbard(), suspension: crate::actors::gear::suspension(), hanger: crate::actors::gear::hanger(), knife_belt: crate::actors::gear::knife_belt(), knife_sheath: crate::actors::gear::knife_sheath(), hammer_loops: crate::actors::gear::hammer_loops(), shield: s.upload(), quiver: q.upload(), empty_quiver, bows:std::array::from_fn(|i|longbow(i).upload()), knife:hunter_knife().upload(), parasols: super::data::UMBRELLAS.iter().map(|u| (u.0, parasol(u.3, u.4, u.5))).collect(), chest: chest(), stone: waystone(), hearth: hearth().upload(), tent: tent().upload(), log: log_seat().upload(), bob: bob().upload(), thread: thread().upload(), wares: [0, 1, 2].map(|k| ware(k).upload()), kept: Default::default(), meals: Default::default(), skins: Default::default() }
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)

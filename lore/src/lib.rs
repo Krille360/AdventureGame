@@ -8,14 +8,17 @@ pub mod books;
 pub mod data;
 pub mod deeds;
 pub mod furniture;
+pub mod goods;
 pub mod growth;
 pub mod kinds;
 pub mod lands;
 pub mod places;
 pub mod prey;
 pub mod rooms;
+pub mod routes;
 pub mod tables;
 pub mod trade;
+pub mod wagons;
 pub mod wells;
 
 pub use books::{Books, Hero};

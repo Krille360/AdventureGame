@@ -674,6 +674,10 @@ impl Flora {
             let y = soil(x, z);
             let y = if kind == Kind::Rock { y - size * 0.12 } else { y };
             let hit = girth(kind, size);
+            // nothing lies in the way of a wagon
+            if hit > 0.0 && road(x as f64, z as f64) < lore::routes::verge(x as f64, z as f64) + hit as f64 {
+                return;
+            }
             if hit > 0.0 {
                 solids.block(Block { x, z, a: hit, b: hit, h: if kind == Kind::Rock { size * 0.60 } else { 4.0 }, round: true });
             }

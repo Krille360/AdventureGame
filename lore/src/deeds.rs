@@ -741,7 +741,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                 return Ok(());
             }
             let (c, v) = once(h, k, to)?;
-            if k.starts_with("gear.") && (to.fract()!=0. || !m.town().or_else(||m.near(-430.,110.,28.).then_some("empire")).is_some_and(|city|crate::equipment::stocks(city,day as u32,k.chars().last().unwrap(),to as usize))){return late("not in stock today")}
+            if k.starts_with("gear.") && (to.fract()!=0. || !m.town().or_else(||m.near(-430.,110.,28.).then_some("empire")).is_some_and(|city|crate::equipment::stocks(w,city,day as u32,k.chars().last().unwrap(),to as usize))){return late("not in stock today")}
             pay_for(h, c)?;
             if k.starts_with("gear.") {
                 let slot = k.chars().last().unwrap();

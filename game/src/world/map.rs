@@ -730,6 +730,15 @@ impl Solids {
     pub fn unblock(&mut self, x: f32, z: f32) {
         self.blocks.values_mut().for_each(|v| v.retain(|b| (b.x - x).abs() > 0.01 || (b.z - z).abs() > 0.01));
     }
+    /// The same for something small that comes and goes, without looking through the whole world for it.
+    pub fn unblock_small(&mut self, x: f32, z: f32) {
+        let (i, j) = ((x / 12.0).floor() as i32, (z / 12.0).floor() as i32);
+        for k in (-1..=1).flat_map(|a| (-1..=1).map(move |b| (i + a, j + b))) {
+            if let Some(v) = self.blocks.get_mut(&k) {
+                v.retain(|b| (b.x - x).abs() > 0.01 || (b.z - z).abs() > 0.01);
+            }
+        }
+    }
     /// The floor something stands on.
     fn foot(&self, b: &Block) -> f32 {
         if b.h == PIT_WALL {

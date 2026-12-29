@@ -323,6 +323,9 @@ impl Play {
                 }]));
             }
         }
+        if let Some(t) = self.supplies(kind, sell) {
+            body.push(Block::Soft(t));
+        }
         let mut cards = Vec::new();
         if !sell {
             for (id, n) in self.stock_of(kind) {
@@ -528,8 +531,9 @@ impl Play {
         let city=self.town();
         let day=self.s.u("day");
         let skill=lore::tables::LADDER[lore::equipment::skill(city,weapon)];
-        let line=format!("{line}   ·   Maker {skill} · new stock daily");
-        let l = names.iter().enumerate().filter(|(i,_)|lore::equipment::stocks(city,day,slot,*i)).map(|(i, n)| {
+        let few = if lore::equipment::supply(&self.s, city) < 75 { " · little iron has come in, and there is less on the rack than usual" } else { "" };
+        let line=format!("{line}   ·   Maker {skill} · new stock daily{few}");
+        let l = names.iter().enumerate().filter(|(i,_)|lore::equipment::stocks(&self.s,city,day,slot,*i)).map(|(i, n)| {
             let (own, old) = (i == mine && lore::growth::dons(&self.s,slot), i <= mine);
             let low = LEVEL[i] > lv;
             let short = SCALES[i] > 0 && self.s.have("scale") < SCALES[i];

@@ -91,6 +91,7 @@ impl Play {
     pub fn trade_hour(&mut self) {
         let level = self.s.level();
         let rng = &mut self.rng;
+        haul::hour(&mut self.s, &mut || rng.f());
         trade_hour(&mut self.s, level, &mut || rng.f());
         self.shops_hour();
     }

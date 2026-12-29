@@ -677,13 +677,12 @@ impl Play {
         let f = &mut self.foes[i];
         let k = f.kind().unwrap();
         if eyes > if !f.camp.is_empty() { 100.0 } else if f.deep { 60.0 } else { 74.0 } {
-            if f.c.active {
-                f.c.active = false;
-                if f.state != State::Idle {
-                    f.state = State::Idle;
-                    f.c.hp = f.c.max;
-                    f.c.pos = f.c.home;
-                }
+            // others of its kind may have called for it after it was left alone
+            f.c.active = false;
+            if f.state != State::Idle {
+                f.state = State::Idle;
+                f.c.hp = f.c.max;
+                f.c.pos = f.c.home;
             }
             return;
         }

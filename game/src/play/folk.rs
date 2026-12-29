@@ -188,6 +188,8 @@ pub struct Folk {
     pub toils: bool,
     pub(super) carries: &'static str,
     pub spot: Option<(Vec3, Vec3)>,
+    /// How far somebody has climbed up on their wagon: 1 is on the bench.
+    pub seat: f32,
     /// Another player's program moves them. This is what was heard last.
     pub ghost: Option<Box<online::Ghost>>,
     /// And this is what others were told last.
@@ -331,7 +333,7 @@ impl Play {
         let guard = d.role == "guard";
         let p = v3(d.x, self.height(d.x, d.z) + d.y, d.z);
         // out at work they are somewhere else
-        let out = self.trip_of(i).map(|(_, t)| self.free_place(v3(t.at[0], self.height(t.at[0], t.at[1]), t.at[1]), 0.38));
+        let out = self.afield(i).map(|t| self.free_place(v3(t[0], self.height(t[0], t[1]), t[1]), 0.38));
         // whoever has no counter or chair to stand at gets a place that is free: not in a wall, and not in somebody
         let bound = d.keeper || d.sit || d.named || d.always || d.y != 0.0 || !d.job.is_empty() || !d.ruler.is_empty() || !d.court.is_empty();
         let crowd = self.folk.iter().any(|f| !f.c.dead && !f.hidden() && (f.c.pos - p).flat() < 0.85);
@@ -372,7 +374,7 @@ impl Play {
         let links = NETS[net].at[at].3;
         self.folk.push(Folk {
             c, vel: Vec3::ZERO, i, d, mind: m, look, form: Form::None, role: if guard { Role::Guard } else { Role::Plain }, realm: d.realm, hollow: d.hollow, state: Calm::Calm, t: r.range(0.0, 5.0), foe: Who::None, threat: Who::None, net, at, next: links[r.below(links.len())], side: r.range(-2.2, 2.2), pause: 0.0, talk_t: r.range(5.0, 40.0), eye_t: r.f(), fright: 0.0,
-            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, toils: false, carries: "", spot: None, ghost, sent: Default::default(),
+            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, toils: false, carries: "", spot: None, seat: 0.0, ghost, sent: Default::default(),
         });
         let _ = net;
         // in the middle of a downpour or a night they are at home already
@@ -406,7 +408,7 @@ impl Play {
             self.folk.retain(|f| !f.gone);
             let twins = super::town::twins();
             let mut l: Vec<(f32, usize)> = PEOPLE.iter().enumerate().filter(|(i, _)| !self.out_there[*i] && !twins[*i]).map(|(i, d)| {
-                let [x, z] = self.trip_of(i).map_or([d.x, d.z], |t| t.1.at);
+                let [x, z] = self.afield(i).unwrap_or([d.x, d.z]);
                 ((x - p.x).hypot(z - p.z), i)
             }).filter(|q| q.0 < 92.0).collect();
             l.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -415,6 +417,7 @@ impl Play {
                 self.appear(i);
             }
         }
+        self.hauls_update(dt);
         self.talks_update(dt);
         for i in 0..self.folk.len() {
             self.person(i, dt);
@@ -444,6 +447,10 @@ impl Play {
             f.steps = Steps::default();
             return self.stand_up(i, dt);
         }
+        if self.rides(i, dt) {
+            return;
+        }
+        let f = &mut self.folk[i];
         if f.ghost.is_some() {
             return self.shade(i, dt);
         }
@@ -586,6 +593,8 @@ impl Play {
             }
         } else if let Some((v, y)) = going {
             way = Go::walk(v, y);
+        } else if let Some(go) = self.loads(i, dt) {
+            way = go;
         } else if let Some(go) = self.at_work(i, dt) {
             way = go;
         } else {

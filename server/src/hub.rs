@@ -130,6 +130,8 @@ pub struct Hub {
     heard: u64,
     /// Seconds since the shops were last filled.
     trade: f64,
+    /// How much those who were here last had learned: the apothecaries brew for them.
+    level: u32,
     began: Instant,
     /// Why nobody is let in just now, if nobody is.
     pub shut: Option<String>,
@@ -176,9 +178,10 @@ impl Hub {
         }
         // nobody stands in the ring when the gates open
         realm.words.remove("ring.by");
+        eldoria::play::haul::prepare();
         realm.open_shops();
         realm.news = Default::default();
-        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), doubles: BTreeMap::new(), stage: None, lame: Vec::new(), fell: 0, groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, heard: 0, trade: 0.0, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new() })
+        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), doubles: BTreeMap::new(), stage: None, lame: Vec::new(), fell: 0, groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, heard: 0, trade: 0.0, level: 5, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new() })
     }
 
     // ---------- telling ----------
@@ -998,7 +1001,10 @@ impl Hub {
         match m {
             Say::Set { key, v } if v.is_finite() && world::number(&key) => {
                 if world::seen(&key) && key.ends_with(".f") {
-                    let i = key.split('.').nth(1).and_then(|i| i.parse().ok()).unwrap_or(0);
+                    let mut i: usize = key.split('.').nth(1).and_then(|i| i.parse().ok()).unwrap_or(0);
+                    if key.starts_with("cart.") {
+                        i = eldoria::play::haul::driver(i.min(lore::routes::PLACES - 1));
+                    }
                     note("errand", &format!("{} {} near {}", eldoria::play::errands::told(i), if v > 1.0 { "is dead" } else { "was attacked and runs home" }, self.name(player)));
                 }
                 self.realm.set(&key, v);
@@ -1518,14 +1524,17 @@ impl Hub {
     // ---------- those who work out of doors ----------
     /// Once a second: people set out from the villages, and what nobody sees of it is decided here.
     fn errands(&mut self) {
-        use eldoria::play::errands::{rounds, Round, SEEN};
+        use eldoria::play::{errands::{rounds, Round, SEEN}, haul};
         let at: Vec<[f32; 2]> = self.peers().filter_map(|p| p.1.at.as_ref()).filter(|a| a.place == 0).map(|a| [a.pos[0], a.pos[2]]).collect();
         let now = Instant::now();
         let empty: HashSet<usize> = self.groups.iter().filter(|(_, g)| !g.dead.is_empty()).flat_map(|(_, g)| g.dead.iter().filter(|d| *d.1 > now).map(|d| (*d.0 as usize).wrapping_sub(1))).collect();
-        let mut l: Vec<f64> = (0..240).map(|_| self.realm.roll()).collect();
-        let r = Round { now: self.realm.day + self.realm.clock, dt: 1.0, roll: &mut || l.pop().unwrap_or(0.5), seen: &|p| at.iter().any(|a| (a[0] - p[0]).hypot(a[1] - p[1]) < SEEN), alive: &|l| !empty.contains(&l) };
-        for t in rounds(&mut self.realm, r) {
+        let mut l: Vec<f64> = (0..400).map(|_| self.realm.roll()).collect();
+        let mut r = Round { now: self.realm.day + self.realm.clock, dt: 1.0, roll: &mut || l.pop().unwrap_or(0.5), seen: &|p| at.iter().any(|a| (a[0] - p[0]).hypot(a[1] - p[1]) < SEEN), alive: &|l| !empty.contains(&l) };
+        for t in rounds(&mut self.realm, &mut r) {
             note("errand", &t);
+        }
+        for t in haul::rounds(&mut self.realm, &mut r) {
+            note("wagon", &t);
         }
     }
 
@@ -1552,12 +1561,13 @@ impl Hub {
             }
             self.empty_shops();
         }
-        // trade goes on as long as somebody is there to see it
-        if self.count() > 0 {
+        // trade goes on whether anybody is there to see it or not
+        {
             self.trade += dt;
             if self.trade > lore::trade::HOUR {
                 self.trade = 0.0;
-                let level = self.peers().map(|p| p.1.card.level as u32).max().unwrap_or(1);
+                self.level = self.peers().map(|p| p.1.card.level as u32).max().unwrap_or(self.level);
+                let level = self.level;
                 let open: Vec<usize> = self.peers().map(|p| p.1.card.name.clone()).collect::<Vec<_>>().iter().flat_map(|n| self.leases(n)).collect();
                 self.realm.trade(level, &open);
                 for id in self.peers().map(|p| p.0).collect::<Vec<_>>() {

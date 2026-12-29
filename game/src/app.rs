@@ -1078,6 +1078,40 @@ pub fn demo(script: &str) {
                 (p.men[0].yaw, p.view.yaw, p.view.pitch) = (n(4), n(4), -0.12);
                 p.arrive();
             }
+            "wagon" => {
+                // the wagon of place N is on its way to place TO since so many seconds, and one stands so far beside it
+                let p = a.play.as_mut().unwrap();
+                let load = [("flour", 20.0), ("apple", 14.0), ("log", 9.0), ("milk", 9.0), ("coal", 8.0)];
+                let Some(h) = p.sent_off(n(1) as usize, n(2) as usize, n(3), &load) else { println!("there is no road"); continue };
+                let (q, d) = h.spot(h.s).unwrap();
+                println!("{h:?} at {q:?}");
+                p.place(0, q[0] - d[1] * n(4), q[1] + d[0] * n(4));
+                p.arrive();
+            }
+            "bereave" => a.play.as_mut().unwrap().left_behind(n(1) as usize),
+            "rigs" => {
+                // all wagons near by, and what time it is, to compare what two players see
+                let p = a.play.as_ref().unwrap();
+                println!("at {:.3}:", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |t| t.as_secs_f64() % 1000.0));
+                for r in &p.rigs {
+                    let who = p.folk.iter().find(|f| haul::wagon_of(f.i) == Some(r.n));
+                    println!("  {} {:?} {:.1} at {:.2} {:.2}, freight {}, driver {}", r.n, r.h.stage, r.h.s, r.at.x, r.at.z, r.freight.len(), who.map_or("nowhere".into(), |f| format!("{:.2} {:.2} seat {:.1}", f.c.pos.x, f.c.pos.z, f.seat)));
+                }
+            }
+            "rig" => {
+                // looks at that wagon: from so far, so high, how wide, and from which side of where it goes
+                a.play.as_mut().unwrap().studied = true;
+                let p = a.play.as_ref().unwrap();
+                match p.rig(n(1) as usize) {
+                    Some(r) => {
+                        let to = (r.at + r.horse) * 0.5 + v3(0., 1.0, 0.);
+                        let eye = to + Vec3::heading(r.yaw + n(5)) * n(2) + v3(0., n(3), 0.);
+                        println!("{:?} at {:?}, the horse at {:?}, freight {:?}", r.h, r.at, r.horse, r.freight);
+                        a.peek = Some(Camera { eye, to, fov: n(4) });
+                    }
+                    None => println!("no such wagon near by"),
+                }
+            }
             "toiler" => {
                 // to the first of those the world says is at work, or the one with this number, so far from them and facing so
                 let p = a.play.as_mut().unwrap();

@@ -122,11 +122,13 @@ impl Realm {
             }
         }
         lore::trade::open_books(self, "guild", "empire");
+        lore::goods::fill_barns(self);
     }
     /// An hour of trade, in the towns and in the shops of those who are there.
     pub fn trade(&mut self, level: u32, open: &[usize]) {
         let mut seed = Realm::new(self.random().to_bits());
         let mut roll = || (seed.random() as f32).min(0.999_999);
+        eldoria::play::haul::hour(self, &mut roll);
         lore::trade::trade_hour(self, level, &mut roll);
         let dark = (0.66..0.93).contains(&self.clock);
         for l in open {
@@ -231,8 +233,16 @@ mod tests {
         let mut r = Realm::new(5);
         r.open_shops();
         assert!(r.get("stock.empire.kitchen.bread") > 0.0 && r.get("store.empire.guild") > 1000.0);
-        for _ in 0..200 {
-            r.trade(20, &[]);
+        // the shelves are filled by the wagons, and by nothing else
+        for i in 0..9000 {
+            use eldoria::play::{errands::Round, haul};
+            r.tick(1.0);
+            let mut l: Vec<f64> = (0..200).map(|_| r.roll()).collect();
+            let now = r.day + r.clock;
+            haul::rounds(&mut r, &mut Round { now, dt: 1.0, roll: &mut || l.pop().unwrap_or(0.5), seen: &|_| false, alive: &|_| true });
+            if i % 45 == 0 {
+                r.trade(20, &[]);
+            }
         }
         assert!(r.numbers.iter().all(|(k, v)| v.is_finite() && *v >= 0.0 && world::number(k)));
         assert!(r.list("stock.empire.fruit.").len() > 3);

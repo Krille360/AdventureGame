@@ -42,6 +42,11 @@ pub fn purse_of(kind: &str) -> (f64, f64, f64) {
     }
 }
 pub fn takes(kind: &str, id: &str) -> bool {
+    // whoever brings what a shop works with is always welcome
+    !matches!(kind, "flowers" | "stewpot" | "pots") && (buys(kind, id) || crate::goods::uses(kind, id))
+}
+/// What belongs to a trade, and is sold on as it is.
+fn buys(kind: &str, id: &str) -> bool {
     match kind {
         "flowers" | "stewpot" | "pots" => false,
         "kitchen" => is_food(id),
@@ -56,8 +61,8 @@ pub fn takes(kind: &str, id: &str) -> bool {
 /// whatever it is brought.
 pub fn sells(kind: &str, id: &str) -> bool {
     match goods(kind) {
-        Some(l) => l.iter().any(|g| g.0 == id) || takes(kind, id),
-        None => kind == "guild" || takes(kind, id),
+        Some(l) => l.iter().any(|g| g.0 == id) || buys(kind, id),
+        None => kind == "guild" || buys(kind, id),
     }
 }
 /// A stall on the market sells what lies on its table, and nothing else: what it has, and how many when it is full.
@@ -154,11 +159,6 @@ pub fn sell_price(b: &impl Books, k: &str, kind: &str, id: &str, cls: &str, merc
     let own = matches!((kind, cls), ("apothecary", "alchemist") | ("kitchen", "hunter") | ("smithy", "smith"));
     ((worth(id) as f32 * d * if own { 1.15 } else { 1.0 }).round() as u32).max(1)
 }
-fn restore(b: &mut impl Books, k: &str, id: &str, cap: f32, n: f64) {
-    if stock(b, k, id) < cap {
-        b.add(&format!("stock.{k}.{id}"), n);
-    }
-}
 /// One hour of trade everywhere. `level` decides which potions are brewed.
 pub fn trade_hour(b: &mut impl Books, level: u32, roll: &mut dyn FnMut() -> f32) {
     let below = |r: &mut dyn FnMut() -> f32, n: usize| ((r() * n as f32) as usize).min(n - 1);
@@ -169,45 +169,16 @@ pub fn trade_hour(b: &mut impl Books, level: u32, roll: &mut dyn FnMut() -> f32)
         let big = size(city);
         let gold = (b.get(&format!("store.{k}")) + (income * big).round()).min(cap * big);
         b.set(&format!("store.{k}"), gold);
-        match kind {
-            "kitchen" => {
-                restore(b, k, "bread", 10.0, 2.0);
-                restore(b, k, "ale", 10.0, 2.0);
-                restore(b, k, "apple", 10.0, 1.0);
-                if roll() < 0.5 {
-                    restore(b, k, "stew", 5.0, 1.0);
-                }
-                if roll() < 0.4 {
-                    restore(b, k, COOKED[below(roll, 5)], 3.0, 1.0);
-                }
-                for _ in 0..3 {
-                    restore(b, k, PANTRY[below(roll, 10)], 9.0, 2.0);
-                }
-                if roll() < 0.6 {
-                    let l = specials(city);
-                    restore(b, k, l[below(roll, l.len())], 3.0, 1.0);
-                }
-            }
-            "apothecary" if roll() < 0.55 => {
-                let id = BREWED[below(roll, BREWED.len())];
-                if level + 3 >= item(id).map_or(1, |i| i.lv) {
-                    let thin = roll() < 0.72;
-                    restore(b, k, &if thin { format!("{id}~0") } else { id.into() }, 4.0, 1.0);
-                }
-            }
-            "smithy" if roll() < 0.6 => restore(b, k, ["copper", "coal", "iron", "coal"][below(roll, 4)], 8.0, 1.0),
-            // a cart comes in with some of everything
-            kind => for &(id, full) in goods(kind).unwrap_or(&[]) {
-                if roll() < 0.55 {
-                    restore(b, k, id, full as f32, 1.0 + (full / 5) as f64);
-                }
-            },
+        if !crate::goods::shops(city).contains(&kind) {
+            continue;
         }
-        // the townsfolk buy most of what lies out
+        crate::goods::work(b, kind, city, level, roll);
+        // the townsfolk buy most of what lies out, but a potion or a sack of coal is not for every day
         if kind != "guild" {
-            let l: Vec<String> = b.list(&format!("stock.{k}.")).into_iter().map(|i| i.0).collect();
+            let eager = if matches!(kind, "apothecary" | "smithy") { 0.1 } else { 0.4 };
+            let l: Vec<String> = b.list(&format!("stock.{k}.")).into_iter().map(|i| i.0).filter(|id| sells(kind, id)).collect();
             for _ in 0..(2.0 + big).ceil() as usize {
-                if l.is_empty() || roll() > 0.4 {
+                if l.is_empty() || roll() > eager {
                     continue;
                 }
                 let id = &l[below(roll, l.len())];
@@ -382,7 +353,7 @@ mod tests {
         }
         for (k, _) in b.list("stock.") {
             let l: Vec<&str> = k.splitn(3, '.').collect();
-            assert!(sells(l[1], l[2]), "{} is sold by the {} in {}", l[2], l[1], l[0]);
+            assert!(sells(l[1], l[2]) || crate::goods::uses(l[1], l[2]), "{} is with the {} in {}", l[2], l[1], l[0]);
         }
         for (kind, id) in [("fruit", "bread"), ("fruit", "carrot"), ("apothecary", "bread"), ("apothecary", "stew"), ("kitchen", "potion"), ("stewpot", "onion"), ("dairy", "honey"), ("smithy", "apple"), ("bakery", "apple")] {
             assert!(!sells(kind, id), "the {kind} has no business with {id}");

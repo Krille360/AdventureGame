@@ -16,7 +16,7 @@ use super::*;
 use crate::actors::clips::*;
 use crate::world::map::{soil, WATER};
 use lore::lands::{SEATS, STOPS};
-use lore::Books;
+use lore::{wagons, Books};
 use std::sync::OnceLock;
 
 /// Seconds in a day, and how fast they walk and run, in metres a second.
@@ -56,7 +56,7 @@ pub struct Worker {
     pub lairs: Vec<usize>,
 }
 /// Which of the hunts on the board a monster belongs to.
-fn hunt(kind: &str) -> Option<usize> {
+pub(super) fn hunt(kind: &str) -> Option<usize> {
     let k = match kind { "goblinthrower" => "goblin", "banditarcher" => "bandit", "orcspear" => "orc", k => k };
     HUNTS.iter().position(|h| h.0 == k)
 }
@@ -155,7 +155,7 @@ pub struct Round<'a> {
     pub alive: &'a dyn Fn(usize) -> bool,
 }
 /// Sends people out, and decides what becomes of those nobody sees. Gives what is worth a line in the log.
-pub fn rounds(b: &mut impl Books, r: Round) -> Vec<String> {
+pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
     let mut told = Vec::new();
     let (day, hour) = (r.now.floor(), r.now.fract());
     for w in workers() {
@@ -185,10 +185,14 @@ pub fn rounds(b: &mut impl Books, r: Round) -> Vec<String> {
                 told.push(format!("{} of {place} was attacked by {} at {:.0} {:.0}, and {}", d.name, lair.kind, t.at[0], t.at[1], if dies { "is dead" } else { "got away" }));
             }
             Stage::Done | Stage::Fallen => {
+                // what they found goes into the barn, unless they let go of it on the way
+                if let Some(p) = super::haul::place_of(w.i).filter(|_| t.stage == Stage::Done && !t.chased) {
+                    lore::goods::bring(b, p, w.trade as usize);
+                }
                 for k in ["t", "l", "f", "a"] {
                     b.set(&key(w.i, k), 0.0);
                 }
-                if t.stage == Stage::Done && t.chased && report(b, w, t.lair, r.roll) {
+                if t.stage == Stage::Done && t.chased && report(b, w.i, t.lair, r.roll) {
                     told.push(format!("{} of {place} has told the Guild about the {} at {:.0} {:.0}", d.name, lair.kind, lair.x, lair.z));
                 }
             }
@@ -198,7 +202,7 @@ pub fn rounds(b: &mut impl Books, r: Round) -> Vec<String> {
     told
 }
 /// The Guild hangs up a note about what somebody has seen, unless there is one about it already.
-fn report(b: &mut impl Books, w: &Worker, lair: usize, roll: &mut dyn FnMut() -> f64) -> bool {
+pub(super) fn report(b: &mut impl Books, i: usize, lair: usize, roll: &mut dyn FnMut() -> f64) -> bool {
     let Some(h) = hunt(LAIRS[lair].kind) else { return false };
     if b.u("serial") < 100 {
         b.set("serial", 100.0);
@@ -212,10 +216,10 @@ fn report(b: &mut impl Books, w: &Worker, lair: usize, roll: &mut dyn FnMut() ->
     if let Some(old) = id.checked_sub(60) {
         b.forget(&format!("bounty.{old}."));
     }
-    let soul = b.get(&format!("{}.n", Play::ident(&PEOPLE[w.i])));
+    let soul = b.get(&format!("{}.n", Play::ident(&PEOPLE[i])));
     let n = 3.0 + (roll() * 3.0).floor();
     let gold = lore::tables::pay(HUNTS[h].3, 0.35 + roll() as f32 * 0.35) as f64;
-    for (k, v) in [("h", h as f64 + 1.0), ("n", n), ("g", gold), ("w", w.i as f64 + 1.0), ("l", lair as f64 + 1.0), ("s", soul)] {
+    for (k, v) in [("h", h as f64 + 1.0), ("n", n), ("g", gold), ("w", i as f64 + 1.0), ("l", lair as f64 + 1.0), ("s", soul)] {
         b.set(&format!("bounty.{id}.{k}"), v);
     }
     true
@@ -243,9 +247,10 @@ pub struct Tale {
     pub text: String,
 }
 /// What somebody has to tell about a lair. `first` is their name, and `seed` picks the words.
-fn tale(i: usize, lair: usize, first: &str, seed: u32) -> Option<Tale> {
-    let (w, l) = (worker(i)?, LAIRS.get(lair)?);
+pub(super) fn tale(i: usize, lair: usize, first: &str, seed: u32) -> Option<Tale> {
+    let l = LAIRS.get(lair)?;
     let (place, they) = (village(i), HUNTS[hunt(l.kind)?].1);
+    let Some(w) = worker(i) else { return Some(waylaid(l, place, they, first, seed, super::haul::wagon_of(i).is_none())) };
     let way = quarter(w.home, [l.x, l.z]);
     let (work, thing) = match w.trade {
         Trade::Wood => (format!("I was cutting wood {way} of {place} when {they} came out from between the trees."), "axe"),
@@ -261,6 +266,33 @@ fn tale(i: usize, lair: usize, first: &str, seed: u32) -> Option<Tale> {
     };
     let short = match HUNTS[hunt(l.kind)?].0 { "slime" => "Slimes", "wolf" => "Wolves", "goblin" => "Goblins", "bandit" => "Bandits", "orc" => "Orcs", "golem" => "Wardens", _ => "Monsters" };
     Some(Tale { title: format!("{short} near {place}"), who: format!("{first} of {place}"), text: format!("“{work} {end}”") })
+}
+
+/// What is told of a wagon that something came for on the road: by whoever drove it, or by somebody who has waited for it at home.
+fn waylaid(l: &Lair, place: &str, they: &str, first: &str, seed: u32, lost: bool) -> Tale {
+    let far = |x: f64, z: f64| (x as f32 - l.x).hypot(z as f32 - l.z);
+    let by = STOPS.iter().map(|s| (far(s.x, s.z), s.name)).chain(SEATS.iter().map(|s| (far(s.x, s.z), s.name))).min_by(|a, b| a.0.total_cmp(&b.0)).unwrap().1;
+    let end = match seed % 4 {
+        0 => "Half the load lies in the ditch, and there it stays until somebody has cleared the road.",
+        1 => "The horse ran, and I let her. She is the clever one of us.",
+        2 => "There is bread in the shops because wagons get through. This one nearly did not.",
+        _ => "Nobody wants to drive there now. Ask in the shops how long that will do.",
+    };
+    let short = match HUNTS[hunt(l.kind).unwrap_or(0)].0 { "slime" => "Slimes", "wolf" => "Wolves", "goblin" => "Goblins", "bandit" => "Bandits", "orc" => "Orcs", _ => "Wardens" };
+    if lost {
+        let end = match seed % 3 {
+            0 => "Nobody has climbed down from it. We have sent for a new horse, and we do not know whom to send with it.",
+            1 => "Whoever drove it is not coming home. Somebody has to see to it that the next one does.",
+            _ => "There is still a plate on the table for whoever drove it.",
+        };
+        return Tale { title: format!("{short} by the road near {by}"), who: format!("{first} of {place}"), text: format!("“Our wagon stands by the road near {by}, and {they} were seen there. {end}”") };
+    }
+    Tale { title: format!("{short} by the road near {by}"), who: format!("{first} of {place}"), text: format!("“The wagon of {place} was on the road near {by} when {they} came for it. {end}”") }
+}
+/// The lair a monster comes from: its own, if it has one, and otherwise the nearest of its kind.
+pub(super) fn lair_of(kind: &str, key: u32, at: [f32; 2]) -> Option<usize> {
+    let far = |l: &Lair| (l.x - at[0]).hypot(l.z - at[1]);
+    (key as usize).checked_sub(1).filter(|l| LAIRS.get(*l).is_some_and(|l| hunt(l.kind) == hunt(kind))).or_else(|| LAIRS.iter().enumerate().filter(|l| l.1.camp.is_empty() && hunt(l.1.kind) == hunt(kind) && far(l.1) < 600.0).min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|l| l.0))
 }
 
 impl Play {
@@ -297,7 +329,9 @@ impl Play {
         let now = self.today();
         let mut s = std::mem::take(&mut self.s);
         let rng = &mut self.rng;
-        rounds(&mut s, Round { now, dt: self.errand_t as f64, roll: &mut || rng.f() as f64, seen: &|p| (p[0] - me.x).hypot(p[1] - me.z) < SEEN, alive: &|_| true });
+        let mut r = Round { now, dt: self.errand_t as f64, roll: &mut || rng.f() as f64, seen: &|p| (p[0] - me.x).hypot(p[1] - me.z) < SEEN, alive: &|_| true };
+        rounds(&mut s, &mut r);
+        haul::rounds(&mut s, &mut r);
         self.s = s;
         self.errand_t = 0.0;
     }
@@ -311,6 +345,7 @@ impl Play {
     }
     /// Somebody who is out has met something with teeth, and will have something to tell.
     pub(super) fn chased(&mut self, i: usize, by: Who) {
+        self.wagon_chased(i, by);
         let f = &self.folk[i];
         let Some((w, t)) = self.trip_of(f.i).filter(|_| f.ghost.is_none()) else { return };
         let Who::Foe(id) = by else { return };
@@ -320,10 +355,8 @@ impl Play {
             return;
         }
         // the lair it came from, if it has one of its own, otherwise the one they knew about, and otherwise the nearest of its kind
-        let lair = (e.key as usize).checked_sub(1).filter(|l| LAIRS.get(*l).is_some_and(|l| hunt(l.kind) == hunt(k.id))).or((hunt(LAIRS[t.lair].kind) == hunt(k.id)).then_some(t.lair)).or_else(|| {
-            let far = |l: &Lair| (l.x - t.at[0]).hypot(l.z - t.at[1]);
-            LAIRS.iter().enumerate().filter(|l| l.1.camp.is_empty() && hunt(l.1.kind) == hunt(k.id) && far(l.1) < 600.0).min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map(|l| l.0)
-        });
+        let own = (e.key as usize).checked_sub(1).filter(|l| LAIRS.get(*l).is_some_and(|l| hunt(l.kind) == hunt(k.id)));
+        let lair = own.or((hunt(LAIRS[t.lair].kind) == hunt(k.id)).then_some(t.lair)).or_else(|| lair_of(k.id, e.key, t.at));
         let Some(lair) = lair else { return };
         let now = self.today();
         self.s.set(&key(w.i, "l"), lair as f64 + 1.0);
@@ -332,6 +365,7 @@ impl Play {
     }
     /// And somebody did not come home.
     pub(super) fn lost(&mut self, i: usize) {
+        self.wagon_lost(i);
         let f = &self.folk[i];
         if let Some((w, _)) = self.trip_of(f.i).filter(|_| f.ghost.is_none()) {
             let now = self.today();
@@ -342,11 +376,12 @@ impl Play {
     /// What they carry and whether they are out, for whoever sees them.
     pub(super) fn dress_for_work(&mut self, i: usize) {
         let t = self.trip_of(self.folk[i].i);
+        let drives = self.haul_of(self.folk[i].i).is_some_and(|h| h.stage != wagons::Stage::Lost);
         let f = &mut self.folk[i];
-        if t.is_some() && !f.toils {
+        if (t.is_some() || drives) && !f.toils {
             f.drop_all();
         }
-        f.toils = t.is_some();
+        f.toils = t.is_some() || drives;
         f.carries = t.filter(|(_, t)| !t.chased).map_or("", |(w, _)| w.trade.tool());
         if t.is_none_or(|t| t.1.stage != Stage::Working) {
             f.spot = None;
@@ -412,7 +447,7 @@ mod told {
         let mut r = Rng::new(7);
         let (mut now, mut l) = (b.get("day"), Vec::new());
         while now < b.get("day") + n {
-            l.extend(rounds(b, Round { now, dt: 1.0, roll: &mut || r.f() as f64, seen: &|_| seen, alive: &|_| true }));
+            l.extend(rounds(b, &mut Round { now, dt: 1.0, roll: &mut || r.f() as f64, seen: &|_| seen, alive: &|_| true }));
             now += 1.0 / DAY;
         }
         b.set("day", now.floor());

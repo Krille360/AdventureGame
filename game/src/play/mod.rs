@@ -13,6 +13,7 @@ pub mod decor;
 pub mod depths;
 pub mod dragon;
 pub mod errands;
+pub mod haul;
 pub mod strays;
 pub mod fighter;
 pub mod foes;
@@ -359,6 +360,9 @@ pub struct Play {
     errand_t: f32,
     /// And until the next monsters without a home turn up.
     stray_t: f32,
+    /// The wagons near by.
+    pub rigs: Vec<haul::Rig>,
+    rig_t: f32,
     pub way: Option<(f32, f32, String)>,
     pub lives: Vec<party::Life>,
     pub cup: Vec<usize>,
@@ -435,6 +439,7 @@ pub const START: f32 = 0.08;
 
 impl Play {
     pub fn new(s: Save, w: World, a: Rc<assets::Assets>) -> Play {
+        haul::prepare();
         let seed = (s.get("exp") as u32).wrapping_mul(31).wrapping_add(s.u("gold") * 7 + s.slot * 977 + 3) | 1;
         let cls = s.cls();
         let mut hero = Fighter::new(0, &s.name, cls, s.dressed(), false, s.level());
@@ -455,7 +460,7 @@ impl Play {
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), talks: Vec::new(), crowd: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
             view: View { course: PI, turned: PI, free: false, sight: [0.0; 2], low: 0.42, yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, knocked: None, bout: None, lesson_t: 0.0,
-            ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, errand_t: 0.0, stray_t: 40.0, way: None,
+            ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, errand_t: 0.0, stray_t: 40.0, rigs: Vec::new(), rig_t: 0.0, way: None,
             lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { course: 0.0, turned: 0.0, free: false, sight: [0.0; 2], low: 0.42, yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, coming: None, came_up: None, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, host_t: 0.0, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
@@ -1068,7 +1073,19 @@ impl Play {
         for f in self.men.iter().filter(|f| f.alive) {
             l.push(Body { w: f.who(), p: f.pos, r: if f.mount.is_some() { 0.75 } else { 0.4 } * if f.buff("giant") { 1.5 } else { 1.0 }, give: if f.id == 0 { 0.5 } else { 0.7 }, h: f.height, air: f.air, dash: f.dash.is_some() });
         }
-        for f in self.folk.iter().filter(|f| f.c.active && !f.c.dead && !f.hidden() && (f.c.pos - me).flat() < 75.0) {
+        for r in self.rigs.iter().filter(|r| r.stands.is_empty()) {
+            // a wagon and its horse go where they go
+            let mut add = |p: Vec3, r: f32| l.push(Body { w: Who::None, p, r, give: 0.0, h: 2.0, air: 0.0, dash: false });
+            for z in [-0.95, 0.0, 0.95] {
+                add(r.side(0.0, 0.0, z), 0.95);
+            }
+            if r.h.stage != lore::wagons::Stage::Lost {
+                let d = Vec3::heading(r.yaw);
+                add(r.horse - d * 0.5, 0.55);
+                add(r.horse + d * 0.6, 0.5);
+            }
+        }
+        for f in self.folk.iter().filter(|f| f.c.active && !f.c.dead && !f.hidden() && f.seat <= 0.0 && (f.c.pos - me).flat() < 75.0) {
             let firm = f.d.keeper || f.d.sit || f.d.named || f.d.always || f.role == folk::Role::Guard && f.foe == Who::None && f.d.walk.is_empty();
             l.push(Body { w: f.who(), p: f.c.pos, r: 0.4, give: if firm { 0.0 } else { 0.06 }, h: 2.0, air: 0.0, dash: false });
         }

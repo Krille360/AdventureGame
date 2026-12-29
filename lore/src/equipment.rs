@@ -42,14 +42,19 @@ fn roll(city: &str, id: &str, day: u32) -> u32 {
     h = (h ^ (h >> 15)).wrapping_mul(0x846ca68b);
     h ^ (h >> 16)
 }
-pub fn stocks(city: &str, day: u32, slot: char, t: usize) -> bool {
+/// How much of what they could make the smiths of a town have on the rack today, out of a hundred: as much as they had iron
+/// and coal for (`crate::goods::forge`). Everybody has the plainest things.
+pub fn supply(b: &impl Books, city: &str) -> u32 {
+    match b.u(&format!("store.{city}.smithy.rack")) { 0 => 100, n => n.min(100) }
+}
+pub fn stocks(b: &impl Books, city: &str, day: u32, slot: char, t: usize) -> bool {
     if t >= DR.len() {
         return false;
     }
     let cap = skill(city, slot == 'w');
     t <= 2
         || (t / 2 <= cap
-            && roll(city, &format!("{slot}{t}"), day) % 100 < [100, 90, 78, 58, 33, 12, 4][t / 2])
+            && roll(city, &format!("{slot}{t}"), day) % 100 * 100 < [100, 90, 78, 58, 33, 12, 4][t / 2] * supply(b, city))
 }
 /// Colour is chosen after manufacture. A dye never rerolls the quality.
 pub fn offer(city: &str, day: u32, key: &str) -> Option<(u32, u32)> {
@@ -180,6 +185,12 @@ mod tests {
     };
     #[test]
     fn stock_and_dyes() {
+        let mut b = crate::books::Hero::default();
+        // a smith without iron has little to show, but never nothing
+        let on = |b: &crate::books::Hero| (0..60).map(|d| (0..14).filter(|t| stocks(b, "empire", d, 'w', *t)).count()).sum::<usize>();
+        let full = on(&b);
+        b.n.insert("store.empire.smithy.rack".into(), 40.0);
+        assert!(on(&b) < full * 3 / 4 && on(&b) >= 60 * 3);
         assert_eq!(tier(0), "F");
         assert_eq!(tier(13), "S");
         assert!(skill("elf", false) > skill("dwarf", false));
@@ -190,8 +201,8 @@ mod tests {
                 offer("elf", day, "closet.jacket.7.a0b123"),
                 offer("elf", day, "closet.jacket.7.666666")
             );
-            assert!(!stocks("elf", day, 'w', 13));
-            rare += u32::from(stocks("dwarf", day, 'w', 13));
+            assert!(!stocks(&b, "elf", day, 'w', 13));
+            rare += u32::from(stocks(&b, "dwarf", day, 'w', 13));
         }
         assert!((1..50).contains(&rare));
         assert!(crate::kinds::gear_of("closet.top.42.123456").is_none());

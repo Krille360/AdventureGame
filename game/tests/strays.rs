@@ -54,7 +54,8 @@ fn some_turn_up_out_of_sight_go_their_way_and_are_gone_again() {
         p.men[0].pos = v3(x + 600.0, soil(x + 600.0, z), z);
         p.update(1.0 / 30.0);
         p.update(1.0 / 30.0);
-        assert!(p.foes.iter().all(|f| f.stray.is_none()));
+        let left: Vec<_> = p.foes.iter().filter(|f| f.stray.is_some()).map(|f| (f.c.name.clone(), f.state, f.c.active, f.c.dead, f.c.pos, f.c.hp)).collect();
+        assert!(left.is_empty(), "{left:?}, and the hero is at {:?}", p.men[0].pos);
     }
     println!("{packs} packs in 42 minutes, {seen} in sight, {far:.0} m from where they came at most: {kinds:?}");
     assert!((8..=30).contains(&packs) && seen == 0 && far > 40.0 && kinds.len() >= 3);

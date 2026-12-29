@@ -77,7 +77,7 @@ impl Play {
             // what another player's world has let out counts as well
             near += (!f.c.dead && !f.prowler && (f.stray.is_some() || f.key & BROOD != 0)) as usize;
             let Some(s) = f.stray.filter(|_| f.ghost.is_none()) else { continue };
-            if self.eyes(f.c.pos) > 105.0 && f.state != State::Fight || f.c.dead && f.c.corpse <= 0.0 {
+            if self.eyes(f.c.pos) > 105.0 && (f.c.dead || f.state != State::Fight) || f.c.dead && f.c.corpse <= 0.0 {
                 self.foes[i].gone = true;
                 continue;
             }

@@ -27,7 +27,7 @@ Alla byggnader i spelet ska ha interiörer som går att beträda. Privata bostä
 Byggnader ska ha faktiska funktioner och användas av både NPC:er och spelare.
 
 ## 4. Resurser och produktionskedjor
-**Läge:** Byborna hämtar ved, örter och sten (0.16.0). Kvar: att det de bär hem blir varor som någon använder.
+**Läge:** Allt i butikerna har ett ursprung (0.17.0). Byarna odlar, fångar och samlar, och ladan fylls bara så länge någon lever som kan göra det. Kockar, bagare och apotekare lagar och brygger efter samma recept som spelarna av det som har kommit in, och vad smeden har på väggen beror på järnet och kolet. Spelare får betalt för det en butik behöver. Kvar: skräddarnas tyg, och att arbetet på åkrarna syns.
 
 NPC:ernas yrken ska vara beroende av faktiska resurser och andra NPC:ers arbete.
 En smed behöver exempelvis material som andra NPC:er samlar in, bearbetar och transporterar.
@@ -35,11 +35,15 @@ Resurser ska kunna hämtas från skogar, berg, gruvor, dungeons och andra områd
 Produktionen ska bilda ett sammanhängande system där olika yrkesgrupper är beroende av varandra.
 
 ## 5. Ekonomi och gemensam marknad
+**Läge:** Varje stad har egna lager och kassor, priset följer tillgången, och varorna köps, säljs och körs mellan städerna på riktigt (0.17.0). Kommer ingen vagn fram blir hyllorna tomma och varorna dyrare. Kvar: handelsavtal (avsnitt 19) och att Merchant Guild driver egen handel.
+
 Varje stad ska ha en egen lokal ekonomi, samtidigt som städerna ingår i en större sammanhängande marknad där internationell handel regleras av handelsavtal.
 Butiker, handelsmän och Merchant Guilds ska bedriva faktisk handel med varandra. Varor ska produceras, köpas, säljas och transporteras fysiskt i världen.
 Tillgång, efterfrågan och resursbrist ska kunna påverka marknaden. Händelser i en stad ska därmed kunna få ekonomiska konsekvenser för andra städer.
 
 ## 6. Handelsmän och handelsvägar
+**Läge:** Varje by har en kusk och varje stad en handelsman, med häst och vagn och varor man ser på flaket (0.17.0). De kör på vägarna, köar utanför portarna, lastar av och köper något med sig hem. Monster kan överfalla dem, och då får gillet veta det. Kvar: nya handelsvägar när nya städer uppstår (avsnitt 10 och 15).
+
 Handelsmän ska färdas mellan städer med häst och vagn för att transportera och handla med faktiska varor.
 Handelsvägar ska utvecklas organiskt när nya städer etableras och handelsbehov uppstår.
 Handeln ska vara en viktig del av städernas ekonomiska utveckling och tillväxt.
