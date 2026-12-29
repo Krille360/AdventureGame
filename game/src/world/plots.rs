@@ -31,6 +31,11 @@ impl Plot {
             d.dot(*a).abs() - reach(&p, self.half) - reach(&q, o.half)
         }).fold(f32::MIN, f32::max) - self.round - o.round
     }
+    /// The way one of its four sides looks, and how far out it lies.
+    fn side(&self, k: usize) -> (Vec3, f32) {
+        let [u, v] = self.axes();
+        [(v, self.half[1]), (u, self.half[0]), (v * -1.0, self.half[1]), (u * -1.0, self.half[0])][k % 4]
+    }
     /// Places all over it, and along its edge, so far outside of it.
     fn grid(&self, m: f32) -> impl Iterator<Item = Vec3> {
         let (at, [u, v]) = (self.at, self.axes());
@@ -63,6 +68,16 @@ fn settled() -> Vec<Plot> {
     l.extend(lore::rooms::LOTS.iter().filter(|l| !l.hall).map(|l| Plot::new("a shop to let", l.x, l.z, l.ry, l.a + 0.7, l.b + 0.7)));
     l
 }
+/// How far it is to a street from each of its sides, straight out from the middle of it.
+fn looks(seat: &Seat, p: &Plot) -> [f32; 4] {
+    std::array::from_fn(|k| {
+        let (d, far) = p.side(k);
+        (0..80).map(|i| i as f32 * 0.5).find(|l| {
+            let q = p.at + d * (far + l);
+            seat_street(seat, q.x as f64, q.z as f64).min(road(q.x as f64, q.z as f64) - 2.0) < 0.3
+        }).unwrap_or(40.0)
+    })
+}
 /// Whether there is room for something within so many metres of a point that stays clear of all that.
 pub fn is_free(x: f32, z: f32, r: f32) -> bool {
     static ALL: OnceLock<Vec<Plot>> = OnceLock::new();
@@ -86,17 +101,10 @@ pub(super) struct Rest<'a> {
 }
 /// Takes every house that stands on somebody else's plot to one of its own. Says what stands where in the end.
 pub(super) fn sort_out(h: &mut Heap, solids: &mut Solids, rest: Rest) -> Vec<Plot> {
-    let mut plots = settled();
+    let plots = settled();
     let shops = shops();
     let posts: Vec<Vec3> = solids.all().filter(|b| !b.round && b.a < 0.2 && b.b < 0.2 && b.h < 6.0).map(|b| v3(b.x, 0., b.z)).collect();
     // an ordinary house is a square block with a step in front of its door
-    struct Old {
-        block: Block,
-        porch: Vec3,
-        parts: Vec<usize>,
-        plot: Plot,
-        seat: &'static Seat,
-    }
     let mut blocks: Vec<Block> = solids.all().filter(|b| !b.round && (b.a - b.b).abs() < 0.01 && (2.0..3.8).contains(&b.a) && (3.4..6.4).contains(&b.h)).collect();
     blocks.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.z.total_cmp(&b.z)));
     let mut old: Vec<Old> = Vec::new();
@@ -108,7 +116,7 @@ pub(super) fn sort_out(h: &mut Heap, solids: &mut Solids, rest: Rest) -> Vec<Plo
         }).collect();
         l.sort_by(|a, b| a.1.x.total_cmp(&b.1.x).then(a.1.z.total_cmp(&b.1.z)));
         l.dedup_by(|a, b| a.1.x == b.1.x && a.1.z == b.1.z);
-        old.extend(l.into_iter().map(|(porch, block)| Old { block, porch, parts: Vec::new(), plot: Plot::new("a house", block.x, block.z, 0.0, block.a, block.a), seat }));
+        old.extend(l.into_iter().map(|(porch, block)| Old { block, porch, parts: Vec::new(), plot: Plot::new("a house", block.x, block.z, 0.0, block.a, block.a), seat, at: None }));
     }
     // to whom each piece belongs
     for i in 0..h.kind.len() {
@@ -141,81 +149,171 @@ pub(super) fn sort_out(h: &mut Heap, solids: &mut Solids, rest: Rest) -> Vec<Plo
         o.plot.half = [(to[1] - to[0]) * 0.5, (to[3] - to[2]) * 0.5];
     }
     // whoever stands well keeps the place
+    let mut town = Town { h, solids, rest, posts, plots };
     let mut lost: Vec<usize> = Vec::new();
-    for (k, o) in old.iter().enumerate() {
-        if plots.iter().all(|p| p.gap(&o.plot) > 0.6) { plots.push(o.plot); } else { lost.push(k); }
+    for (k, o) in old.iter_mut().enumerate() {
+        if town.plots.iter().all(|p| p.gap(&o.plot) > 0.6) {
+            o.at = Some(town.plots.len());
+            town.plots.push(o.plot);
+        } else {
+            lost.push(k);
+        }
     }
-    let mut gone = vec![false; h.kind.len()];
+    let mut gone = vec![false; town.h.kind.len()];
     for k in lost {
-        let o = &old[k];
-        let (cx, cz) = (o.seat.x as f32, o.seat.z as f32);
-        let mid = v3(cx, 0., cz);
+        let o = &mut old[k];
+        let mid = v3(o.seat.x as f32, 0., o.seat.z as f32);
         let from = o.plot.at - mid;
-        let mut walls: Vec<Block> = solids.all().filter(|b| {
-            let sides = [b.a.min(b.b), b.a.max(b.b)];
-            b.a.max(b.b) < 4.5 && (b.x - o.block.x).hypot(b.z - o.block.z) < o.block.a + 1.8 && !posts.iter().any(|q| q.x == b.x && q.z == b.z)
-                && !SHOP_BLOCKS.iter().any(|q| (q[0] - sides[0]).abs() < 0.01 && (q[1] - sides[1]).abs() < 0.03)
-        }).collect();
-        walls.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.z.total_cmp(&b.z)).then(a.h.total_cmp(&b.h)));
-        walls.iter().for_each(|b| solids.unblock(b.x, b.z));
+        let walls = town.lift(o);
         // the same way towards the middle of the town as before, a little further round or out
         let mut l: Vec<(f32, f32, f32)> = (0..180).flat_map(|a| (0..60).map(move |r| (a as f32 * PI / 90.0, r as f32))).map(|(a, r)| {
             let r = o.seat.core as f32 + 4.0 + r;
             ((Quat::axis(Vec3::Y, a).rot(from.norm()) * r - from).len(), a, r)
         }).filter(|q| q.2 < o.seat.r as f32).collect();
         l.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let to = l.into_iter().find_map(|(_, a, r)| {
-            let q = Quat::axis(Vec3::Y, a);
-            let at = mid + q.rot(from.norm()) * r;
-            let move_to = |p: Vec3| q.rot(p - o.plot.at) + at;
-            let plot = Plot { at, yaw: o.plot.yaw + a, ..o.plot };
-            let step = move_to(v3(o.porch.x, 0., o.porch.z));
-            let fits = plots.iter().all(|p| p.gap(&plot) > 1.6) && plot.grid(0.5).all(|p| {
-                (p - mid).flat() < o.seat.r as f32 - 4.2 && seat_street(o.seat, p.x as f64, p.z as f64) > 0.2 && !solids.blocked(p.x, p.z, 0.5)
-            }) && !solids.blocked(step.x, step.z, 0.9) && plots.iter().all(|p| p.gap(&Plot::new("", step.x, step.z, 0.0, 0.9, 0.9)) > 0.0)
-                && rest.porches.iter().all(|p| *p == o.porch || Plot::new("", p.x, p.z, 0.0, 1.0, 1.0).gap(&plot) > 0.4)
-                && !crate::play::people::PEOPLE.iter().any(|p| Plot::new("", p.x, p.z, 0.0, 0.4, 0.4).gap(&plot) < 0.4);
-            fits.then_some((q, plot))
-        });
-        let Some((q, plot)) = to else {
+        let to = l.into_iter().find_map(|(_, a, r)| town.fits(o, a, mid + Quat::axis(Vec3::Y, a).rot(from.norm()) * r, 1.6));
+        match to {
+            Some((q, plot)) => town.put(o, walls, q, plot),
             // no room for it anywhere: then there is one house less
-            o.parts.iter().for_each(|&i| gone[i] = true);
-            let near = |p: Vec3| (p - o.plot.at).flat() < o.block.a + 2.4;
-            rest.porches.retain(|p| *p != o.porch);
-            rest.chimneys.retain(|p| !near(*p));
-            rest.lamps.retain(|l| !(near(l.pos) && !posts.iter().any(|q| (*q - l.pos).flat() < 0.05)));
-            for v in rest.spires.iter_mut().filter(|v| near(v3(v.0[0], 0., v.0[2]))) { v.0[3] = 0.0; }
-            for v in rest.flags.iter_mut().filter(|v| near(v3(v.0[0], 0., v.0[2]))) { v.0[4] = 0.0; }
-            continue;
-        };
-        let up = soil(plot.at.x, plot.at.z) - soil(o.plot.at.x, o.plot.at.z);
-        let go = |p: Vec3| {
-            let d = q.rot(v3(p.x, 0., p.z) - o.plot.at) + plot.at;
-            v3(d.x, p.y + up, d.z)
-        };
-        let near = |x: f32, z: f32| (v3(x, 0., z) - o.plot.at).flat() < o.block.a + 2.4;
-        for &i in &o.parts {
-            h.place[i] = go(h.place[i]);
-            let t = (q * Quat { x: h.turn[i][0], y: h.turn[i][1], z: h.turn[i][2], w: h.turn[i][3] }).norm();
-            h.turn[i] = [t.x, t.y, t.z, t.w];
+            None => town.lose(o, &mut gone),
         }
-        for v in rest.spires.iter_mut().chain(rest.flags.iter_mut()).filter(|v| near(v.0[0], v.0[2])) {
-            let p = go(v3(v.0[0], v.0[1], v.0[2]));
-            (v.0[0], v.0[1], v.0[2]) = (p.x, p.y, p.z);
-        }
-        rest.chimneys.iter_mut().filter(|p| near(p.x, p.z)).for_each(|p| *p = go(*p));
-        rest.porches.iter_mut().filter(|p| **p == o.porch).for_each(|p| *p = go(*p));
-        rest.lamps.iter_mut().filter(|l| near(l.pos.x, l.pos.z) && !posts.iter().any(|q| (*q - l.pos).flat() < 0.05)).for_each(|l| l.pos = go(l.pos));
-        for b in walls {
-            let p = go(v3(b.x, 0., b.z));
-            solids.block(Block { x: p.x, z: p.z, ..b });
-        }
-        plots.push(plot);
     }
+    // and whoever turns their back on the street turns round, or goes a few steps to where there is room for that
+    for o in old.iter_mut().filter(|o| o.at.is_some()) {
+        if well_turned(o.seat, &o.plot, o.door()) {
+            continue;
+        }
+        let walls = town.lift(o);
+        let mut l: Vec<(f32, Vec3, f32)> = (-14..=14).flat_map(|i| (-14..=14).map(move |j| v3(i as f32, 0., j as f32))).filter(|d| d.len() < 14.5)
+            .flat_map(|d| [0.0, 1.0, 3.0, 2.0].map(|t| (d.len() + t * 0.1, d, t * PI * 0.5))).collect();
+        l.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let to = l.into_iter().find_map(|(_, d, a)| {
+            let to = town.fits(o, a, o.plot.at + d, 0.6)?;
+            well_turned(o.seat, &to.1, to.0.rot(o.door())).then_some(to)
+        });
+        let (q, plot) = to.unwrap_or((Quat::axis(Vec3::Y, 0.0), o.plot));
+        town.put(o, walls, q, plot);
+    }
+    let Town { h, plots, .. } = town;
     if gone.iter().any(|g| *g) {
         discard(h, &gone);
     }
     plots
+}
+/// An ordinary house out of the old maps: a square block with a step in front of its door, and all that belongs to it.
+struct Old {
+    block: Block,
+    porch: Vec3,
+    parts: Vec<usize>,
+    plot: Plot,
+    seat: &'static Seat,
+    /// Which of all the plots is its own, when it has one.
+    at: Option<usize>,
+}
+impl Old {
+    /// The way its door looks.
+    fn door(&self) -> Vec3 {
+        (v3(self.porch.x, 0., self.porch.z) - self.plot.at).norm()
+    }
+}
+/// Whether a house with its door there looks at the street that is nearest, more or less.
+fn well_turned(seat: &Seat, p: &Plot, door: Vec3) -> bool {
+    let l = looks(seat, p);
+    let mine = (0..4).max_by(|a, b| p.side(*a).0.dot(door).total_cmp(&p.side(*b).0.dot(door))).unwrap();
+    l[mine] <= l.iter().copied().fold(f32::MAX, f32::min) + 2.0
+}
+/// A town while its houses are moved about.
+struct Town<'a> {
+    h: &'a mut Heap,
+    solids: &'a mut Solids,
+    rest: Rest<'a>,
+    posts: Vec<Vec3>,
+    plots: Vec<Plot>,
+}
+impl Town<'_> {
+    fn a_post(&self, p: Vec3) -> bool {
+        self.posts.iter().any(|q| (*q - p).flat() < 0.05)
+    }
+    /// Takes away what one walks into of a house, so that it can be put down again somewhere.
+    fn lift(&mut self, o: &Old) -> Vec<Block> {
+        let mut walls: Vec<Block> = self.solids.all().filter(|b| {
+            let sides = [b.a.min(b.b), b.a.max(b.b)];
+            b.a.max(b.b) < 4.5 && (b.x - o.block.x).hypot(b.z - o.block.z) < o.block.a + 1.8 && !self.posts.iter().any(|q| q.x == b.x && q.z == b.z)
+                && !SHOP_BLOCKS.iter().any(|q| (q[0] - sides[0]).abs() < 0.01 && (q[1] - sides[1]).abs() < 0.03)
+        }).collect();
+        walls.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.z.total_cmp(&b.z)).then(a.h.total_cmp(&b.h)));
+        walls.iter().for_each(|b| self.solids.unblock(b.x, b.z));
+        walls
+    }
+    /// Whether a house that has been lifted can stand there, turned by so much: clear of everybody else's plot, of the
+    /// streets and of whoever stands about, and with room before its door.
+    fn fits(&self, o: &Old, turn: f32, at: Vec3, apart: f32) -> Option<(Quat, Plot)> {
+        let mid = v3(o.seat.x as f32, 0., o.seat.z as f32);
+        let q = Quat::axis(Vec3::Y, turn);
+        let plot = Plot { at, yaw: o.plot.yaw + turn, ..o.plot };
+        let step = q.rot(v3(o.porch.x, 0., o.porch.z) - o.plot.at) + at;
+        let others = || self.plots.iter().enumerate().filter(|p| Some(p.0) != o.at).map(|p| p.1);
+        let fits = others().all(|p| p.gap(&plot) > apart) && plot.grid(0.5).all(|p| {
+            (p - mid).flat() < o.seat.r as f32 - 4.2 && seat_street(o.seat, p.x as f64, p.z as f64) > 0.2 && !self.solids.blocked(p.x, p.z, 0.5)
+        }) && !self.solids.blocked(step.x, step.z, 0.9) && others().all(|p| p.gap(&Plot::new("", step.x, step.z, 0.0, 0.9, 0.9)) > 0.0)
+            && self.rest.porches.iter().all(|p| *p == o.porch || Plot::new("", p.x, p.z, 0.0, 1.0, 1.0).gap(&plot) > 0.4)
+            && !crate::play::people::PEOPLE.iter().any(|p| Plot::new("", p.x, p.z, 0.0, 0.4, 0.4).gap(&plot) < 0.4);
+        fits.then_some((q, plot))
+    }
+    /// Puts a house that has been lifted down again, with everything that belongs to it.
+    fn put(&mut self, o: &mut Old, walls: Vec<Block>, q: Quat, plot: Plot) {
+        let (old, up) = (o.plot.at, soil(plot.at.x, plot.at.z) - soil(o.plot.at.x, o.plot.at.z));
+        let go = |p: Vec3| {
+            let d = q.rot(v3(p.x, 0., p.z) - old) + plot.at;
+            v3(d.x, p.y + up, d.z)
+        };
+        let reach = o.block.a + 2.4;
+        let near = |x: f32, z: f32| (v3(x, 0., z) - old).flat() < reach;
+        for &i in &o.parts {
+            self.h.place[i] = go(self.h.place[i]);
+            let t = self.h.turn[i];
+            let t = (q * Quat { x: t[0], y: t[1], z: t[2], w: t[3] }).norm();
+            self.h.turn[i] = [t.x, t.y, t.z, t.w];
+        }
+        for v in self.rest.spires.iter_mut().chain(self.rest.flags.iter_mut()).filter(|v| near(v.0[0], v.0[2])) {
+            let p = go(v3(v.0[0], v.0[1], v.0[2]));
+            (v.0[0], v.0[1], v.0[2]) = (p.x, p.y, p.z);
+        }
+        self.rest.chimneys.iter_mut().filter(|p| near(p.x, p.z)).for_each(|p| *p = go(*p));
+        self.rest.porches.iter_mut().filter(|p| **p == o.porch).for_each(|p| *p = go(*p));
+        for i in 0..self.rest.lamps.len() {
+            let p = self.rest.lamps[i].pos;
+            if near(p.x, p.z) && !self.a_post(p) {
+                self.rest.lamps[i].pos = go(p);
+            }
+        }
+        for b in walls {
+            let p = go(v3(b.x, 0., b.z));
+            // they lie along the map, and one that is longer than it is wide goes along when the house turns
+            let (a, c) = if q.rot(v3(1., 0., 0.)).x.abs() < 0.7 { (b.b, b.a) } else { (b.a, b.b) };
+            self.solids.block(Block { x: p.x, z: p.z, a, b: c, ..b });
+        }
+        let b = go(v3(o.block.x, 0., o.block.z));
+        (o.block.x, o.block.z, o.porch, o.plot) = (b.x, b.z, go(o.porch), plot);
+        match o.at {
+            Some(i) => self.plots[i] = plot,
+            None => {
+                o.at = Some(self.plots.len());
+                self.plots.push(plot);
+            }
+        }
+    }
+    /// Takes a house away for good.
+    fn lose(&mut self, o: &Old, gone: &mut [bool]) {
+        o.parts.iter().for_each(|&i| gone[i] = true);
+        let near = |p: Vec3| (p - o.plot.at).flat() < o.block.a + 2.4;
+        self.rest.porches.retain(|p| *p != o.porch);
+        self.rest.chimneys.retain(|p| !near(*p));
+        let posts = &self.posts;
+        self.rest.lamps.retain(|l| !(near(l.pos) && !posts.iter().any(|q| (*q - l.pos).flat() < 0.05)));
+        for v in self.rest.spires.iter_mut().filter(|v| near(v3(v.0[0], 0., v.0[2]))) { v.0[3] = 0.0; }
+        for v in self.rest.flags.iter_mut().filter(|v| near(v3(v.0[0], 0., v.0[2]))) { v.0[4] = 0.0; }
+    }
 }
 
 #[cfg(test)]
@@ -238,5 +336,28 @@ mod told {
         let mut l: Vec<_> = count.into_iter().collect();
         l.sort();
         for ((town, what), n) in l { println!("{town}: {n} x {what}"); }
+    }
+    /// Every house turns its door to the street that is nearest, and not its back.
+    #[test]
+    fn every_house_looks_at_a_street() {
+        gl::blind();
+        let f = crate::ui::fonts();
+        let w = Built::new(&f[2], &f[0], &mut |_| {});
+        let mut wrong: HashMap<&str, Vec<String>> = HashMap::new();
+        let mut all = 0;
+        for p in w.plots.iter().filter(|p| p.what == "a house") {
+            let seat = SEATS.iter().min_by(|a, b| (a.x as f32 - p.at.x).hypot(a.z as f32 - p.at.z).total_cmp(&(b.x as f32 - p.at.x).hypot(b.z as f32 - p.at.z))).unwrap();
+            let door = w.porches.iter().min_by(|a, b| (**a - p.at).flat().total_cmp(&(**b - p.at).flat())).unwrap();
+            all += 1;
+            let l = looks(seat, p);
+            let d = v3(door.x - p.at.x, 0., door.z - p.at.z).norm();
+            let mine = (0..4).max_by(|a, b| p.side(*a).0.dot(d).total_cmp(&p.side(*b).0.dot(d))).unwrap();
+            let best = l.iter().copied().fold(f32::MAX, f32::min);
+            if l[mine] > best + 2.0 { wrong.entry(seat.name).or_default().push(format!("{:.0} {:.0}: {:.1} m from its door and {best:.1} from another side", p.at.x, p.at.z, l[mine])); }
+        }
+        for (k, v) in &wrong { println!("{k}: {}\n  {}", v.len(), v.join("\n  ")); }
+        // none was lost on the way
+        assert_eq!(all, 127);
+        assert!(wrong.is_empty(), "{} of {all} houses turn their backs on the street", wrong.values().map(Vec::len).sum::<usize>());
     }
 }

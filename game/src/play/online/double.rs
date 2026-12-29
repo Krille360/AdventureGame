@@ -63,6 +63,7 @@ impl Play {
         self.press_apart();
         self.fly(dt);
         self.night_hunt(dt);
+        self.strays_update(dt);
         self.wrath(dt);
         self.clock(dt);
         // whoever is spoken to waits as long as something is heard of it
@@ -168,9 +169,9 @@ impl Play {
         }
     }
     /// What a double may say. It has no purse, and nothing it does is worth anything to itself.
-    pub(super) fn may_be_told(m: &Say) -> bool {
+    pub(in crate::play) fn may_be_told(m: &Say) -> bool {
         match m {
-            Say::Set { key, .. } | Say::Add { key, .. } => wire::world::number(key) && wire::world::free(key),
+            Say::Set { key, .. } | Say::Add { key, .. } => wire::world::number(key) && (wire::world::free(key) || wire::world::seen(key)),
             Say::Deed { .. } | Say::Save { .. } | Say::Word { .. } | Say::Open { .. } | Say::Camp { .. } | Say::Move { .. } | Say::Card { .. } | Say::Bury { .. } | Say::Claim { .. } | Say::Chat { .. } => false,
             _ => true,
         }

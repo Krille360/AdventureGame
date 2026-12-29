@@ -25,6 +25,7 @@ pub fn put<'a>(s: &mut Scene<'a>, p: &Person, name: &str, mesh: &'a gl::Mesh) {
     let at = match name {
         _ if p.anim.plays.is_some() => p.instrument(),
         "hand.hammer" => p.hold(WEAPON),
+        _ if name.starts_with("tool.") => p.hold(WEAPON),
         // whatever the hand does, a cloth hangs straight down
         "hand.rag" => Mat4::trs(fist.pos(), Quat::axis(Vec3::Y, p.yaw), Vec3::ONE * p.scale),
         _ => fist,

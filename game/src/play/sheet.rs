@@ -180,6 +180,8 @@ pub struct Rack {
 /// A place on the body, and what is there. Four of them stand to the left of the figure and the rest to the right.
 pub struct Worn {
     pub place: &'static str,
+    /// The button that uses it, for what is held in the hands.
+    pub key: String,
     pub name: String,
     pub face: Face,
     /// What is told about it when it is picked. Nothing for what is only there to be seen.
@@ -1343,9 +1345,16 @@ impl Desk {
                 Face::Line(d, c) => p.ui.icon(q, d, 2.6, bright(*c, see)),
                 Face::Art(k, c) => p.ui.art(q, 38.0, &icons::art(k, false).replace("{c}", &format!("#{c:06x}")), see),
             }
-            p.ui.text(r.x + 32.0, r.y + 68.0, SYS, 11.0, Align::Mid, tint(0x94bfe0, 1.0), s.place);
+            let place = match s.place { "Weapon" => "Primary", "Off hand" => "Secondary", p => p };
+            p.ui.text(r.x + 32.0, r.y + 68.0, SYS, 11.0, Align::Mid, tint(0x94bfe0, 1.0), place);
+            if !s.key.is_empty() {
+                let w = 8.0 + 7.0 * s.key.chars().count() as f32;
+                p.ui.panel(rect(r.x + 3.0, r.y + 3.0, w, 14.0), 3.0, tint(0x0d2747, 0.85));
+                p.ui.text(r.x + 3.0 + w * 0.5, r.y + 13.5, SYSB, 9.5, Align::Mid, tint(0xbfe8ff, 1.0), &s.key);
+            }
             if over {
-                self.about = if s.name.is_empty() { format!("{}: nothing", s.place) } else { format!("{}: {}", s.place, s.name) };
+                let with = if s.key.is_empty() { String::new() } else { format!(" [{}]", s.key) };
+                self.about = format!("{place}{with}: {}", if s.name.is_empty() { "nothing" } else { &s.name });
             }
             if !s.pick.is_empty() && p.ui.pressed(r) {
                 let id = if let Face::Goods(id) = s.face { id } else { String::new() };

@@ -1068,6 +1068,28 @@ pub fn demo(script: &str) {
                 let q = p.men[0].front(n(2), 0.0);
                 p.summon(n(1) as usize, q, Box::leak(w[3].to_string().into_boxed_str()));
             }
+            "errand" => {
+                // somebody of those who live in the villages is out at work since so many seconds, and one stands so far from them
+                let p = a.play.as_mut().unwrap();
+                let Some(t) = p.sent_out(n(1) as usize, n(2)) else { println!("nobody with work"); continue };
+                println!("{t:?}");
+                let q = v3(t.at[0], 0., t.at[1]) - Vec3::heading(n(4)) * n(3);
+                p.place(0, q.x, q.z);
+                (p.men[0].yaw, p.view.yaw, p.view.pitch) = (n(4), n(4), -0.12);
+                p.arrive();
+            }
+            "toiler" => {
+                // to the first of those the world says is at work, or the one with this number, so far from them and facing so
+                let p = a.play.as_mut().unwrap();
+                let all = errands::workers().iter().filter_map(|w| p.trip_of(w.i)).filter(|t| t.1.stage == errands::Stage::Working);
+                let Some((w, t)) = all.into_iter().find(|t| w.len() < 4 || n(3) as usize == t.0.i) else { println!("nobody is out at work"); continue };
+                let l = &lore::data::LAIRS[t.lair];
+                println!("number {} {t:?}, {} at {:.0} {:.0}", w.i, l.kind, l.x, l.z);
+                let q = v3(t.at[0], 0., t.at[1]) - Vec3::heading(n(2)) * n(1);
+                p.place(0, q.x, q.z);
+                (p.men[0].yaw, p.view.yaw, p.view.pitch) = (n(2), n(2), -0.12);
+                p.arrive();
+            }
             "settle" => {
                 // an adventurer makes camp where they are
                 let p = a.play.as_mut().unwrap();
@@ -1151,6 +1173,11 @@ pub fn demo(script: &str) {
                 let h = p.men[0].pos;
                 for m in p.men.iter().skip(1) {
                     println!("  {} at {:.1} {:.1} ({:.1} m away) speed {:.1} clip {} tool {:?} level {} life {:.0}/{:.0} foe {:?} {}", m.name, m.pos.x, m.pos.z, (m.pos - h).flat(), m.vel.flat(), m.person().is_some_and(|p| p.anim.clip.is_some()), m.tool, m.level, m.life, m.max, m.foe, m.rival.map_or(String::new(), |i| format!("{} carved {}", p.lives[i].task, p.lives[i].spoils)));
+                }
+                println!("  {} figures left to make", a.assets.studio.waiting());
+                for f in p.folk.iter().filter(|f| f.toils) {
+                    let made = match &f.form { fighter::Form::Person(q) => format!("clip {}, drawn at {:.1} {:.1} {:.1}", q.anim.clip.is_some(), q.pos.x, q.pos.y, q.pos.z), _ => "not made yet".into() };
+                    println!("  {} (number {}) out at {:.1} {:.1} {:.1}, the ground at {:.1}, speed {:.1}, {:?}, spot {:?}, {made}", f.c.name, f.i, f.c.pos.x, f.c.pos.y, f.c.pos.z, p.height(f.c.pos.x, f.c.pos.z), f.vel.flat(), f.state, f.spot.map(|s| (s.0.x, s.0.z)));
                 }
                 for b in &p.bivouacs {
                     println!("  camp of {} at {:.1} {:.1}: {:?}, fire {}, tent {}", party::RIVALS[b.who].name, b.fire.x, b.fire.z, b.stage, b.lit, b.up);

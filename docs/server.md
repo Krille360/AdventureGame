@@ -257,6 +257,8 @@ The server does not simulate every blow. It keeps the heroes, the world's memory
 
 Everything that moves belongs to a group: a camp, a dungeon floor, a village, a herd, a dragon. **The server owns them all.** It has the whole world in it, the same as the game has but without pictures, and thinks for the monsters, animals, dragons, townsfolk, guards and adventurers there. For that it keeps a *double* of each player, who stands where the player stands, so that somebody near them can see them, talk to them, chase them and strike them. A game is only told of the groups near its own hero and draws them where the server says they are. When a hero strikes one of them, the game says so, and the server decides what came of it.
 
+The villages live on when nobody is there. People go out to work in the morning and come home again, and the server decides once a second what becomes of those nobody sees: now and then somebody is attacked, and some of them do not come back. Those who do tell the Guild, and a note about it hangs on the board. The log says so under `errand`. When a player is within 150 m, it is not decided but happens, before their eyes. Monsters without a home also turn up now and then around whoever goes about in the country, and are gone again when nobody is near.
+
 Some things are still worked out where the player sits, so that they answer at once:
 
 - whether a blow hits the hero, so what one sees is what one gets,

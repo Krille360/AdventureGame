@@ -146,7 +146,7 @@ impl Play {
     /// The nearest one who is up to something, and where to stand to see them without a wall in between.
     pub fn somebody(&self, what: &str, far: f32, up: f32, side: f32) -> Option<(Vec3, Vec3)> {
         let hero = self.men[0].pos;
-        let mut l: Vec<&folk::Folk> = self.folk.iter().filter(|f| f.c.active && !f.hidden() && !f.c.dead && (f.errand_name() == Some(what) || what == "umbrella" && f.umbrella.is_some() || f.d.name == what || f.d.job == what && f.d.job.len() > 1)).collect();
+        let mut l: Vec<&folk::Folk> = self.folk.iter().filter(|f| f.c.active && !f.hidden() && !f.c.dead && (f.errand_name() == Some(what) || what == "umbrella" && f.umbrella.is_some() || what == "toiler" && f.toils && f.vel.flat() < 0.2 || f.d.name == what || f.d.job == what && f.d.job.len() > 1)).collect();
         l.sort_by(|a, b| (a.c.pos - hero).flat().total_cmp(&(b.c.pos - hero).flat()));
         l.into_iter().find_map(|f| {
             let to = f.c.pos + v3(0., 1.15, 0.);

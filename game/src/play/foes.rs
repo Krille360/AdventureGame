@@ -90,6 +90,8 @@ pub struct Foe {
     pub deep: bool,
     pub guardian: bool,
     pub prowler: bool,
+    /// It has no home and goes its own way.
+    pub stray: Option<strays::Stray>,
     pub grudge: bool,
     rally_t: f32,
     rallied: bool,
@@ -117,7 +119,7 @@ impl Foe {
     pub fn bare(c: Creature, sort: Sort) -> Foe {
         Foe {
             c, vel: Vec3::ZERO, sort, form: Form::None, look: None, scale: 1.0, holds: "", state: State::Idle, t: 0.0, cds: vec![], wait: 0.0, side: 1.0, arc: 0.6, los: true, eye: 0.0, wit: 0, nerve: 1.0, force: 1.0, tier: 0, camp: "", post: "", facing: 0.0, goal: None, lost: 0.0, blind: 0.0, last: Vec3::ZERO, focus: Who::None, atk: None, fly: None,
-            nimble: 1.0, saw: 0, cried: false, drank: false, sipping: 0.0, tired: 0.0, mend: 0.0, respawn: 95.0, born: 0, deep: false, guardian: false, prowler: false, grudge: false, rally_t: 14.0, rallied: false, leader: false, nav: Nav::default(), step_t: 0.0, scare: Who::None, howl: 0.0, revel: 0.0, prey: 0, hunger: 0.0, turn: 6.0, lair: None, news: None, gone: false, key: 0, group: 0, ghost: None,
+            nimble: 1.0, saw: 0, cried: false, drank: false, sipping: 0.0, tired: 0.0, mend: 0.0, respawn: 95.0, born: 0, deep: false, guardian: false, prowler: false, stray: None, grudge: false, rally_t: 14.0, rallied: false, leader: false, nav: Nav::default(), step_t: 0.0, scare: Who::None, howl: 0.0, revel: 0.0, prey: 0, hunger: 0.0, turn: 6.0, lair: None, news: None, gone: false, key: 0, group: 0, ghost: None,
         }
     }
     pub fn who(&self) -> Who {
@@ -617,6 +619,14 @@ impl Play {
                 d -= (1.0 - m.life / m.max) * 5.0 + if matches!(m.cls.id, "mage" | "alchemist") { 2.5 } else { 0.0 } + if m.playing(&EAT) { 4.0 } else { 0.0 };
             }
             if d < best.0 {
+                best = (d, m.who());
+            }
+        }
+        // somebody from a village who works out here is easier prey than most, if they are near enough
+        for m in self.folk.iter().filter(|m| m.toils && m.c.active && !m.c.dead && !m.hidden()) {
+            let chased = f.state == State::Fight && f.focus == m.who();
+            let d = (m.c.pos - f.c.pos).flat() + if chased { 1.0 } else { 4.0 };
+            if d < best.0 && d < if chased { 44.0 } else { 26.0 } && !self.safe(m.c.pos) {
                 best = (d, m.who());
             }
         }
@@ -1335,6 +1345,15 @@ impl Play {
                 hits += 1;
                 if id == 0 {
                     self.ease("habit.dodge", 0.0, 0.1);
+                }
+            }
+        }
+        // whoever moves the monster decides whether somebody who works out here is hit
+        if self.foes[i].ghost.is_none() {
+            for m in self.folk.iter().filter(|m| m.toils && !m.c.dead && !m.hidden()).filter_map(|m| self.mark(m.who())).collect::<Vec<_>>() {
+                let d = (m.pos - p).flat();
+                if d <= a.reach + m.r && (turn(yaw, (m.pos - p).yaw()).abs() <= a.half || d <= 0.9) && m.pos.y - p.y <= 2.4 {
+                    self.take(m.who, dmg * 0.9, Hit { src, kb: a.kb, ..Default::default() });
                 }
             }
         }

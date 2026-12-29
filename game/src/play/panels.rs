@@ -596,18 +596,20 @@ impl Play {
         let (s, p) = (&self.s, &self.men[0]);
         let c = p.cls;
         let [w, a] = ['w', 'a'].map(|k| s.gear(c.id, k));
-        let one = |place: &'static str, name: String, face: Face| Worn { place, on: self.bag_selection == place, pick: if matches!(face, Face::Nothing) { "" } else { place }, name, face, under: false };
+        let one = |place: &'static str, name: String, face: Face| Worn { place, key: String::new(), on: self.bag_selection == place, pick: if matches!(face, Face::Nothing) { "" } else { place }, name, face, under: false };
         let dress = s.word("dress.active");
         let on = wardrobe::worn(&s.look);
         let (armed, clad) = (!p.bare[0], !p.bare[1]);
         let mut l = vec![
-            if armed { one("Weapon", format!("{} · {}", c.weapons[w], lore::equipment::tier(w)), Face::Goods(format!("w.{}.{w}", c.id))) } else { one("Weapon", String::new(), Face::Nothing) },
-            match c.id {
-                // what belongs to the weapon goes where that goes
-                "knight" if armed => Worn { pick: "", ..one("Off hand", "Shield · hold the right button to raise it".into(), Face::Art("guard", GEMS[w].0)) },
-                "hunter" if armed => Worn { pick: "", ..one("Off hand", format!("Hunter’s knife [{}] · {} of 50 arrows in the quiver", self.bindings.label("RMB"), s.arrows()), Face::Art("knife", 0xcfd8dd)) },
+            // the two hands, and what the two buttons of the mouse do with them
+            Worn { key: self.bindings.label("LMB"), ..if armed { one("Weapon", format!("{} · {}. {}: {}", c.weapons[w], lore::equipment::tier(w), c.basic.name, c.basic.desc), Face::Goods(format!("w.{}.{w}", c.id))) } else { one("Weapon", String::new(), Face::Nothing) } },
+            // what belongs to the weapon goes where that goes
+            Worn { pick: "", key: self.bindings.label("RMB"), ..match (c.id, fighter::secondary_skill(c.id)) {
+                ("knight", Some((_, k))) if armed => one("Off hand", format!("{}. {}", k.name, k.desc), Face::Art("guard", GEMS[w].0)),
+                ("hunter", Some((_, k))) if armed => one("Off hand", format!("{}. {} {} of 50 arrows in the quiver.", k.name, k.desc, s.arrows()), Face::Art("knife", 0xcfd8dd)),
+                (_, Some((_, k))) if armed => one("Off hand", format!("{}. {}", k.name, k.desc), Face::Line(super::icons::line(k.icon), hex(GEMS[w].0))),
                 _ => one("Off hand", String::new(), Face::Nothing),
-            },
+            } },
             match GARMENTS.iter().find(|g| g.0 == dress) {
                 Some(g) => one("Outfit", format!("{} · {}",g.1,super::closet::stats(&format!("wardrobe.{dress}"),s.u(&format!("wardrobe.{dress}")))), Face::Goods(format!("wardrobe.{dress}"))),
                 None if clad => one("Outfit", format!("{} · {}", c.armours[a],super::closet::stats(&format!("a.{}.{a}",c.id),0)), Face::Goods(format!("a.{}.{a}", c.id))),
@@ -1056,7 +1058,7 @@ impl Play {
         let mut opts = vec![];
         match self.task_of(d.name) {
             Some(q) => {
-                body.push(Block::P(q.text.into()));
+                body.push(Block::P(q.text.clone()));
                 opts.extend(self.errand_buttons(&q));
             }
             None => body.push(Block::P("“You have done enough for one legend. Rest.”".into())),
@@ -1078,7 +1080,7 @@ impl Play {
         let mut body = vec![Block::P(quote(elder_line(d.elder, d.name.len())))];
         let mut opts = vec![];
         if let Some(q) = self.task_of(d.name) {
-            body.push(Block::P(q.text.into()));
+            body.push(Block::P(q.text.clone()));
             opts.extend(self.errand_buttons(&q));
         }
         opts.push(button("Rest by the fire", |p| {

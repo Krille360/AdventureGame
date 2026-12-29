@@ -251,6 +251,9 @@ impl Folk {
     }
     /// What they hold in the right hand, or play on.
     pub(super) fn prop(&self) -> &'static str {
+        if !self.carries.is_empty() {
+            return self.carries;
+        }
         match (self.life.trade, self.d.job) {
             // spread out on the table, or hanging from the hand
             (Trade::Hands, "wipe") => if self.anim().is_some_and(|a| a.playing(&SCRUB) && a.since() > 0.4) { "hand.cloth" } else { "hand.rag" },

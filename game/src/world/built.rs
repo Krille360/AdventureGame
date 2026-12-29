@@ -1403,7 +1403,7 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>, plots:
         }
     }
     for sign in [-1., 1.] {
-        for (dx, dz) in [(15., 17.), (19., 7.), (19., -8.)] {
+        for (dx, dz) in [(15., 17.), (19., 7.), (19., -8.), (15., -17.)] {
             let p = centre + v3(dx * sign, 0., dz);
             if solids.blocked(p.x,p.z,2.85) { continue; }
             let b = cell(cells, p, false);
@@ -1416,6 +1416,43 @@ fn masonry(cells: &mut Cells, solids: &mut Solids, lamps: &mut Vec<Lamp>, plots:
             b.next().cube(q + Vec3::Y * 0.39, v3(0.62, 0.78, 3.6), hex(0x74422b), mat::WOOD);
             b.next().cube(q + Vec3::Y * 0.81, v3(0.78, 0.09, 3.8), copper, mat::METAL);
             solids.block(Block { x: q.x, z: q.z, a: 0.34, b: 1.8, h: 0.85, round: false });
+            // dwarves see over it from a step
+            b.next().cube(p + v3(sign * 0.12, 0.15, 0.), v3(1.1, 0.30, 3.2), hex(0x5c3524), mat::WOOD);
+            // what whoever stands there sells lies on the counter
+            let shop = crate::play::people::PEOPLE.iter().find(|k| k.keeper && (k.x - p.x).hypot(k.z - p.z) < 1.0).map_or("", |k| k.shop);
+            for j in -2i32..=2 {
+                let n = (j + 2) as usize;
+                b.push(Mat4::trs(q + v3(0., 0.86, j as f32 * 0.68), Quat::axis(Vec3::Y, j as f32 * 0.9), Vec3::ONE));
+                match shop {
+                    "potions" => wares::flask(b, 0.17, hex([0xb64752, 0x68ad77, 0x7798dc][n % 3]), 2),
+                    "bakery" => wares::bread(b, n % 3, 0.20, n as f32, 2),
+                    "stewpot" => {
+                        wares::dish(b, 0.21, hex(0x8a5a3a), 2);
+                        b.next().ball(Vec3::Y * 0.07, v3(0.15, 0.05, 0.15), hex(0xb4572f), mat::PLAIN, 5);
+                    }
+                    "cook" if n % 2 == 0 => wares::roast(b, n as f32, 2),
+                    "cook" => wares::fish(b, n % 3, 0.42, n as f32, 2),
+                    "armour" => wares::cloth(b, 0, hex([0x53608c, 0x7a4a34, 0x514f59][n % 3]), 2),
+                    "weapons" => {
+                        let sword = crate::actors::gear::Weapon::Dagger.model();
+                        b.push(Mat4::at(Vec3::Y * 0.03));
+                        b.append(&sword.verts, &sword.idx);
+                        b.pop();
+                    }
+                    // books, some of them lying on others
+                    "tomes" => for k in 0..1 + n % 3 {
+                        let c = hex([0x7a2f3a, 0x35507f, 0x2f6a58, 0x8a6a2a][(n + k) % 4]);
+                        b.next().block(v3(0., 0.035 + k as f32 * 0.07, 0.), v3(0.24, 0.066, 0.32), v3(0., k as f32 * 0.4, 0.), c, mat::CLOTH);
+                        b.next().block(v3(0.012, 0.035 + k as f32 * 0.07, 0.), v3(0.235, 0.046, 0.305), v3(0., k as f32 * 0.4, 0.), hex(0xefe3c4), mat::PLAIN);
+                    },
+                    // a forge master has ingots
+                    "lessons" => {
+                        b.next().block(v3(0., 0.045, 0.), v3(0.15, 0.09, 0.34), Vec3::ZERO, hex([0xb46739, 0x9aa0aa, 0xd2a64a][n % 3]), mat::METAL);
+                    }
+                    _ => {}
+                }
+                b.pop();
+            }
             let light = q + v3(0., 2.13, 1.4);
             b.next().cube(light, v3(0.26, 0.6, 0.26), ember, mat::LAMP);
             lamps.push(Lamp::out(light));

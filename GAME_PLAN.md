@@ -7,6 +7,8 @@ Målet är att skapa en levande spelvärld som utvecklas organiskt genom NPC:ern
 Spelvärlden ska fortsätta leva och utvecklas även utan spelarnas direkta inblandning.
 
 ## 2. Unika NPC:er och identiteter
+**Läge:** Alla har namn, utseende, humör och ett förflutet, och den som dör ersätts efter några dagar av någon ny. Byborna i småbyarna, som förut inte hade något att göra, har riktiga arbeten ute i markerna (0.16.0). Kvar: egna bostäder, familjer och relationer.
+
 Varje NPC ska vara en unik individ med ett verkligt syfte i spelvärlden.
 Varje NPC ska kunna ha:
 - Ett unikt namn och utseende.
@@ -19,10 +21,14 @@ Varje NPC ska kunna ha:
 Ingen NPC ska existera enbart som utfyllnad. Alla ska ha en funktion i samhället och kunna bidra till världens utveckling.
 
 ## 3. Bostäder och byggnader
+**Läge:** Gillehusen, värdshusen, gillet, slottet och de butiker man hyr går att gå in i. Kvar: de vanliga husen i städerna och dvärgarnas hallar.
+
 Alla byggnader i spelet ska ha interiörer som går att beträda. Privata bostäder ska däremot kräva rätt nyckel eller behörighet.
 Byggnader ska ha faktiska funktioner och användas av både NPC:er och spelare.
 
 ## 4. Resurser och produktionskedjor
+**Läge:** Byborna hämtar ved, örter och sten (0.16.0). Kvar: att det de bär hem blir varor som någon använder.
+
 NPC:ernas yrken ska vara beroende av faktiska resurser och andra NPC:ers arbete.
 En smed behöver exempelvis material som andra NPC:er samlar in, bearbetar och transporterar.
 Resurser ska kunna hämtas från skogar, berg, gruvor, dungeons och andra områden i spelvärlden.
@@ -37,12 +43,6 @@ Tillgång, efterfrågan och resursbrist ska kunna påverka marknaden. Händelser
 Handelsmän ska färdas mellan städer med häst och vagn för att transportera och handla med faktiska varor.
 Handelsvägar ska utvecklas organiskt när nya städer etableras och handelsbehov uppstår.
 Handeln ska vara en viktig del av städernas ekonomiska utveckling och tillväxt.
-
-## 7. Monster och dynamiska quests
-Monster ska kunna uppstå slumpmässigt ute i spelvärlden.
-NPC:er som befinner sig ute i världen för att samla resurser eller utföra andra arbetsuppgifter ska kunna bli attackerade och dödade.
-Om en NPC överlever ett möte med ett monster ska NPC:n kunna rapportera händelsen till Adventurers Guild.
-Guilden ska därefter kunna skapa ett dynamiskt quest baserat på den faktiska händelsen.
 
 ## 8. Storskaliga monsterattacker mot städer
 Etablerade städer ska i mycket sällsynta fall kunna utsättas för större monsterattacker.
@@ -72,16 +72,9 @@ NPC:ernas arbete ska vara synligt och faktiskt utföras i spelvärlden.
 När byggnader, vägar eller stadsmurar ska byggas eller förändras ska NPC:erna själva bege sig till platsen och utföra arbetet grafiskt.
 Förändringar ska inte bara ske genom osynliga bakgrundsprocesser eller genom att färdiga byggnader plötsligt dyker upp.
 
-## 14. Expansion av spelvärlden
-Den befintliga spelkartan ska först utökas till hela den fyrkantiga yta som minimapen kan representera.
-Därefter ska kartans storlek fördubblas ytterligare för att skapa ett betydligt större utrymme för utforskning, bosättningar och framtida stadsutveckling.
-Alla områden som inte redan innehåller städer eller etablerad bebyggelse ska bestå av vildmark.
-Den befintliga kartdelen har en rundad form och redan etablerad terräng. Vid expansionen ska den befintliga terrängen fortsätta naturligt ut över den gamla kartgränsen och fylla den nya fyrkantiga kartytan. Höjdskillnader, landskapsformer, vegetation och biomer ska övergå sömlöst i den nya vildmarken. Den ursprungliga kartdelen får inte framstå som en synlig cirkel, isolerad rund yta eller ö mitt i den större kartan. Befintlig terräng ska vara utgångspunkten för expansionen, inte ersättas av en fristående terräng runtomkring.
-
-Exakta kartdimensioner och om fördubblingen avser total yta eller sidlängd återstår att specificera.
-Exakt metod för terränggenerering och sammanfogning beslutas senare.
-
 ## 15. Orörd och dynamisk vildmark
+**Läge:** Marken utanför de gamla vägarna är vildmark utan vägar (0.14.0). Kvar: att NPC:erna själva bygger vägar när de behövs.
+
 Vildmarken ska från början sakna färdigbyggda vägar och annan etablerad infrastruktur.
 Vägar ska uppstå naturligt när nya bosättningar etableras och ett faktiskt behov av transport och handel uppstår.
 NPC:erna ska själva bygga dessa vägar synligt i spelvärlden.
@@ -122,24 +115,29 @@ Med tiden ska självständiga städer kunna gå samman eller en stad kunna infö
 Exakta villkor för sammanslagning och införlivande, val av nationell ledare och hur nya landsgränser fastställs återstår att utforma. Spelarbyggda bosättningar ska på så sätt kunna bli ursprunget till helt nya länder utan att dessa behöver vara förutbestämda.
 
 ## 28. Omarbetning av dvärgarnas huvudstad
+**Läge:** Khazrun har nya hallar, gillehus och värdshus (0.14.0–0.15.0). Det som fattades jämfört med de andra folkens huvudstäder, en bokhandlare och en kock, har tillkommit, och det som säljs ligger på diskarna (0.16.0). Kvar: hallar man kan gå in i, och en hövding med egen hall.
+
 Dvärgarnas huvudstad och startområde ska ses över. De befintliga lågupplösta byggnadsmodellerna ska ersättas med nya, mer detaljerade modeller skapade i Blender, med en sammanhängande arkitektonisk identitet anpassad för dvärgar. Hela huvudstadens byggnadsbestånd ska inventeras och jämföras med övriga städer, så att saknade butiker, verksamheter och relevanta byggnadstyper kan läggas till. Staden ska även uppfylla spelplanens tidigare krav på funktionella byggnader, tillgängliga interiörer, NPC-arbete och ekonomi. Exakt arkitektur och modellista fastställs efter genomgång av den befintliga staden.
 
 ## 31. Primary- och Secondary-utrustning
+**Läge:** Väskan visar Primary och Secondary med sin musknapp och vad den gör, för alla klasser, och vapnet kan bytas och tas av (0.13.0–0.16.0). Kvar: flera saker att välja mellan i Secondary, och regler för vapen som tar båda händerna.
+
 Vänster musknapp ska vara kopplad till utrustad Primary och höger musknapp till utrustad Secondary. Alla vapen som karaktären bär ska finnas i inventoryt, där spelaren kan välja vilka som utrustas i respektive plats och tydligt se aktuell utrustning. Visuell placering och animation ska följa vald utrustning och om den används aktivt. Exakta regler för exempelvis tvåhandsvapen återstår att specificera.
 
-## 32. Klasspecifik vapendesign
-Blacksmith och Heavy Knight använder i nuläget visuellt identiska stora hammare. Utrustningen ska ses över för att ge klasserna tydligare identitet. Blacksmith kan få en mindre, mer yrkesanpassad hammare; hammaren kan även övervägas för Alchemist. Heavy Knight kan i stället få ett längre och grövre svärd än Swordsman. Den slutliga vapenfördelningen och modellerna är öppna designfrågor.
-
 ## 33. Renderingsoptimering och synlighetsavstånd
+**Läge:** Det som är utanför bild eller helt skymt ritas inte (0.15.0). Träd har tre detaljnivåer som bara beror på avståndet, så inget ändras när man vrider kameran. Servern berättar om allt inom 320 m, och monster och folk syns på högst 90 till 175 m, så de finns alltid innan de kan ses. Kvar: mjuka övergångar mellan detaljnivåerna när man går.
+
 Trädens lövverk ska använda lämplig detaljnivå (LOD) och undvika onödigt detaljerad rendering utanför kamerans synfält. En marginal utanför bild och snabba, stabila detaljövergångar ska förhindra synliga förändringar när spelaren vrider kameran.
 Servern ska fortsatt äga och simulera NPC:er och monster. Klientens synlighetsavstånd och serverns distribution av relevanta entiteter ska samordnas så att entiteter finns tillgängliga innan spelaren kan se dem, utan synlig pop-in framför spelaren. Exakta avstånd, marginaler och prestandabudgetar ska fastställas genom tester.
 
 ## 35. Dynamisk NPC-befolkning och äventyrare
+**Läge:** Åtta äventyrare lever egna liv: de jagar, tränar, slår läger och tävlar. Den som dör i en stad ersätts av någon av samma folk. Kvar: familjer, barn som växer upp och nya äventyrare som kommer ur befolkningen.
+
 Antalet äventyrar-NPC:er ska initialt utökas från de få fasta karaktärerna (i nuläget tre på samma plats) och på sikt ersättas av ett dynamiskt system. Som en vidareutveckling av avsnitt 2, 9 och 11 ska NPC:er kunna bilda familjer, skaffa bostäder och få barn. Barn ska inte visas som karaktärer i spelvärlden, men ska kunna växa upp över simulerad tid och tillkomma som nya vuxna NPC:er. Befolkningstillväxt ska kunna skapa behov av nya bostäder som NPC:erna bygger.
 Vissa nya vuxna NPC:er ska kunna bli äventyrare med individuella namn, klass, medfödda abilities och förmågor enligt samma grundprinciper som för spelarkaraktärer. De ska kunna ge sig ut i världen som självständiga äventyrare. NPC:ernas folk, ursprung och uppväxt ska vara förenliga med platsens befolkning och lore, exempelvis alver som växer upp i alvernas samhällen, inte slumpmässigt blandade folk på olämpliga platser. Servern ska ansvara för simuleringen. Exakta tillväxttakter, klassval och populationsregler beslutas senare.
 
 ## 36. Övergripande prestandaoptimering och GPU-belastning
-**Läge:** Löpningen hackar inte längre, bildfrekvensen kan begränsas och trånga gator räknas ut ungefär fyra gånger snabbare (0.11.9). Kvar: mätning av GPU-tid och VRAM på ett riktigt grafikkort.
+**Läge:** Löpningen hackar inte längre, bildfrekvensen kan begränsas och trånga gator räknas ut ungefär fyra gånger snabbare (0.11.9). Det som inte syns ritas inte, och alla lampor tänds utan att det kostar mer (0.15.0). Startsidan ritar högst 120 bilder i sekunden (0.15.1). Kvar: mätning av GPU-tid och VRAM på ett riktigt grafikkort.
 
 Spelet upplevs som trögt och har enligt rapport från speltest nått 100 % GPU-belastning på ett NVIDIA GeForce RTX 3060 med 12 GB VRAM. Detta är en rapporterad observation, inte en verifierad benchmark. Hög GPU-belastning i sig behöver inte vara ett fel, men låg eller ojämn bildfrekvens och onödigt resursarbete ska utredas.
 
@@ -161,15 +159,12 @@ Spelet ska stödja multithreading och utnyttja flera CPU-kärnor. Rendering ska 
 Målet är stabilare bildtider, bättre respons och effektivare användning av tillgängliga CPU-kärnor. Exakt trådfördelning och antal workers bestäms efter profilering och genomgång av motorns begränsningar. Multithreading ersätter inte separat GPU-optimering.
 
 ## 45. Kodrevision och sanering av teknisk skuld
+**Läge:** Gammal kod som inget använde är borta (0.13.0), och all OpenGL (0.15.0). Kvar: att gå igenom verktygen i `tools/` och det som bara skripten använder.
+
 Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponenter. Inventera föråldrad och oanvänd kod, gamla implementationer, duplicerad logik, övergivna experiment, oanvända resurser och shaders, inaktuella konfigurationer, beroenden och kvarlämnade byggartefakter. Kontrollera referenser och dynamisk användning innan något tas bort; bevara funktionalitet, sparade data och nödvändig kompatibilitet. Rensa stegvis i avgränsade commits med byggkontroller och regressionstester. Dokumentera kvarvarande teknisk skuld och mät relevanta prestandaeffekter.
 
 ## 48. Dynamiskt husbyggande i NPC-städer
 NPC:er ska själva kunna planera och bygga nya hus i befintliga städer och bosättningar, så att dessa kan växa organiskt även utan spelarens medverkan. Byggandet ska utgå från behov, exempelvis befolkningstillväxt och bostadsbrist, samt tillgängliga resurser, arbetskraft och lämplig mark. Nya hus ska integreras med stadens vägar och befintliga byggnader utan överlappning. Byggprojekt ska kunna fortskrida över tid och färdiga hus ska sparas som bestående förändringar i världen. Exakta byggregler och simuleringens detaljnivå fastställs vid implementation.
-
-## 50. Bugg: byggnaders orientering och blockerade entréer
-**Läge:** Alla träningsgårdar vetter mot en gata med fri väg in, och ett prov ser till att varje dörr i världen går att nå (0.12.0). Inget hus står längre i ett annat, i en butik eller på en träningsgård, och ett prov ser till det (0.15.0). Kvar: ett tjugotal hus med baksidan mot gatan, mest i Thornfang och Lastlight Keep.
-
-Vissa byggnader och anläggningar, exempelvis Training Grounds i NPC-städer, placeras med entrén bort från vägen eller så att dörren hamnar inuti en annan byggnad och inte går att nå. Alla byggnader ska placeras och roteras så att huvudentrén (eller motsvarande ingång för öppna anläggningar) vetter mot en anslutande väg. Entrén ska ha fri passage och vara nåbar för både spelare och NPC:er. Kontrollera byggnadens hela fotavtryck, entréposition och gångväg till vägnätet innan placering godkänns. Om placeringen inte är giltig ska byggnaden flyttas, roteras eller få en annan lämplig tomt. Reglerna ska gälla både vid initial stadsgenerering och vid dynamiskt NPC-byggande enligt avsnitt 48. Inventera och korrigera även befintliga felplacerade byggnader med hänsyn till sparade världar. Testa särskilt Training Grounds, täta stadskvarter och olika byggnadsstorlekar. Exakt teknisk lösning och grundorsak återstår att fastställa.
 
 ---
 
@@ -179,10 +174,13 @@ Vissa byggnader och anläggningar, exempelvis Training Grounds i NPC-städer, pl
 | --- | --- | --- |
 | 12. Party-system | 0.11.9 | All XP delas lika i partyt, och namn, nivå och hälsa syns på skärmen. Ingen teleportering. |
 | 13. Karta och spelarpositioner | 0.11.9 | Inga kartor visar andra spelare, och servern berättar inte var de är. |
+| 7. Monster och dynamiska quests | 0.16.0 | Monster dyker upp slumpmässigt ute i markerna, av de slag som hör hemma där, och drar vidare åt sitt håll. Ingen ser dem komma, och aldrig nära husen. Bybor går ut för att hämta ved, örter och sten, även när ingen spelar. Monster kan överfalla dem. Den som undkommer springer hem och berättar för Adventurers Guild, som hänger upp ett uppdrag om just den händelsen: vem, var, vad och vilka. Den som dör ersätts efter fyra dagar. Nära en spelare händer allt på riktigt, och annars avgör servern det. |
+| 14. Expansion av spelvärlden | 0.14.0 | Världen fyller hela den fyrkantiga kartan och har sedan fått dubbelt så stor yta: 8 011 m i sidled mot 3 770 från början. Allt utanför den gamla bebyggelsen är vildmark, och terrängen fortsätter utan synlig gräns. |
 | 26. Dvärgarnas karaktärsdesign | 0.11.9 | Egna ansikten, öron och kraftiga kroppar. |
 | 27. Gemensamt karaktärssystem för hår, skägg och muskulatur | 0.11.9 | Tio skägg, frisyrer per kön och betydligt större muskler för alla folk. |
 | 29. Ljudbugg vid återgång till huvudmenyn | 0.11.9 | Världens musik tystnar när man lämnar den. |
 | 30. Vapenanimationer, fästen och förstapersonsvy | 0.12.1 | Den som inte har slagits på en stund lägger undan vapnet: hammaren på ryggen med huvudet uppåt, under skölden, bågen över kogret och svärdet vid höften, och armarna är fria. Prov ser till att hammare och sköld aldrig går in i varandra, varken på ryggen eller i ett slag. Sköld, hammare och koger hänger i remmar, och kniven i en slida vid bältet. Magiker går med staven som en vandringsstav, och varken stav eller hammare skymmer sikten i förstaperson. |
+| 32. Klasspecifik vapendesign | 0.12.2 | Heavy Knight har ett längre och grövre svärd än Swordsman, och en sköld. Blacksmith är ensam om hammaren, och den växer med graden. |
 | 34. Handlarspecifika butikssortiment | 0.11.9 | Alla säljer bara det som hör till deras yrke, och servern kontrollerar det. Kopplingen till verkliga lager hör till avsnitt 4–6. |
 | 37. Sparade fönster- och bildskärmsinställningar | 0.11.9 | Fönsterläge, storlek och plats sparas. Första starten är i helskärm. |
 | 38. Grafikloggning och prestandadiagnostik | 0.12.1 | Loggen säger hur lång tid bilderna tar på processorn och på grafikkortet, hur mycket som ritas och hur mycket minne som är taget, för både OpenGL och Vulkan. En ovanligt långsam bild skrivs ner genast, med vad som gjordes då. "Detailed log" under Display skriver oftare. Det kortet inte berättar gissas inte. |
@@ -194,6 +192,7 @@ Vissa byggnader och anläggningar, exempelvis Training Grounds i NPC-städer, pl
 | 46. Migrering från OpenGL till Vulkan | 0.15.0 | Vulkan 1.3 är det enda spelet ritar med, och OpenGL är borttaget. Saknas en drivrutin säger spelet det i en ruta och avslutar. Ger drivrutinen upp säger spelet det, och loggen berättar vad kortet hade för sig (0.15.1). Kvar att mäta på riktiga grafikkort. |
 | 47. Samlad grafikmeny | 0.12.0 | Effects och Picture ligger under Graphics på en sida som rullar. |
 | 49. Bugg: onormalt hög löphastighet när stamina tar slut | 0.12.0 | Ett språng som tog slut intill någon lämnade kvar sin fart. Den som tappat andan går tills Shift trycks på nytt. |
+| 50. Bugg: byggnaders orientering och blockerade entréer | 0.16.0 | Alla träningsgårdar vetter mot en gata och varje dörr går att nå (0.12.0). Inget hus står i ett annat (0.15.0). Fyrtio hus som vände ryggen mot gatan har vänt sig om eller flyttat några steg. Prov ser till alltihop. Det nya husbyggandet i avsnitt 48 får följa samma regler. |
 
 ---
 

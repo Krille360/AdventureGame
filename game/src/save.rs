@@ -113,7 +113,7 @@ impl Save {
     }
     /// Whether a change has to be told to everybody else.
     fn shared(&mut self, k: &str, word: bool) -> Option<&mut Vec<wire::Say>> {
-        self.away.as_mut().filter(|_| wire::world::free(k) && if word { wire::world::word(k) } else { wire::world::number(k) }).map(|a| &mut a.news)
+        self.away.as_mut().filter(|_| (wire::world::free(k) || wire::world::seen(k)) && if word { wire::world::word(k) } else { wire::world::number(k) }).map(|a| &mut a.news)
     }
     /// Says what is being done. On a server everything that is worth something has to have a reason, and it has to be one
     /// that `lore::deeds` knows. An empty one is over: from then on things can only be lost.

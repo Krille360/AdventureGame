@@ -184,6 +184,10 @@ pub struct Folk {
     pub heed: bool,
     /// Has left the place where they usually stand.
     pub(super) away: bool,
+    /// Out of the village at work, with what in the hand, and by what: where they stand and what they turn to.
+    pub toils: bool,
+    pub(super) carries: &'static str,
+    pub spot: Option<(Vec3, Vec3)>,
     /// Another player's program moves them. This is what was heard last.
     pub ghost: Option<Box<online::Ghost>>,
     /// And this is what others were told last.
@@ -282,8 +286,18 @@ pub fn realm_name(r: &str) -> &'static str {
 }
 
 impl Play {
-    fn ident(d: &F) -> String {
+    pub fn ident(d: &F) -> String {
         format!("grave.{}|{}|{}|{}", d.realm, d.name.replace(' ', "_"), d.x.round(), d.z.round())
+    }
+    /// How whoever has a place looks: the first who had it, or somebody who has come after them. And what decided it.
+    pub(super) fn look_of(d: &F, soul: u32) -> (&'static L, Rng) {
+        let l = &LOOKS[d.look];
+        let mut r = Rng::new(hash(&Play::ident(d)) ^ (soul * 7919));
+        if soul == 0 {
+            return (l, r);
+        }
+        let q: Vec<&L> = LOOKS.iter().filter(|q| q.race == l.race && q.outfit == l.outfit).collect();
+        (q[r.below(q.len())], r)
     }
     fn appear(&mut self, i: usize) {
         let d = &PEOPLE[i];
@@ -294,16 +308,11 @@ impl Play {
             return;
         }
         let id = self.fresh();
-        let mut l = &LOOKS[d.look];
+        let (l, mut r) = Play::look_of(d, soul);
         let mut look = l.look(d.look as u32 + 200);
         let mut name = d.name.to_string();
         if soul > 0 {
-            let mut r = Rng::new(hash(&k) ^ (soul * 7919));
-            let q: Vec<&L> = LOOKS.iter().filter(|q| q.race == l.race && q.outfit == l.outfit).collect();
-            let crown = l.crown;
-            l = q[r.below(q.len())];
-            look = l.look(d.look as u32 + 200);
-            look.extra.crown = crown;
+            look.extra.crown = LOOKS[d.look].crown;
             if d.keeper || d.named {
                 let n: Vec<&&str> = NAMES[(look.build.race as usize).min(4)].iter().enumerate().filter(|n| n.0 % 2 == look.build.female as usize).map(|n| n.1).collect();
                 name = n[r.below(n.len())].to_string();
@@ -321,11 +330,14 @@ impl Play {
         }
         let guard = d.role == "guard";
         let p = v3(d.x, self.height(d.x, d.z) + d.y, d.z);
+        // out at work they are somewhere else
+        let out = self.trip_of(i).map(|(_, t)| self.free_place(v3(t.at[0], self.height(t.at[0], t.at[1]), t.at[1]), 0.38));
         // whoever has no counter or chair to stand at gets a place that is free: not in a wall, and not in somebody
         let bound = d.keeper || d.sit || d.named || d.always || d.y != 0.0 || !d.job.is_empty() || !d.ruler.is_empty() || !d.court.is_empty();
         let crowd = self.folk.iter().any(|f| !f.c.dead && !f.hidden() && (f.c.pos - p).flat() < 0.85);
         let p = if !bound && crowd || self.w.solids.blocked(p.x, p.z, if bound { 0.0 } else { 0.36 }) && p.x < DEPTH { self.free_place(p, if bound { 0.2 } else { 0.38 }) } else { p };
         let mut c = Creature::new(id, &name, p, if guard { 900.0 } else { 160.0 });
+        c.pos = out.unwrap_or(c.pos);
         c.r = 0.42;
         let mut front = d.yaw;
         if d.sit && indoors(d.x, d.z).is_some() {
@@ -360,7 +372,7 @@ impl Play {
         let links = NETS[net].at[at].3;
         self.folk.push(Folk {
             c, vel: Vec3::ZERO, i, d, mind: m, look, form: Form::None, role: if guard { Role::Guard } else { Role::Plain }, realm: d.realm, hollow: d.hollow, state: Calm::Calm, t: r.range(0.0, 5.0), foe: Who::None, threat: Who::None, net, at, next: links[r.below(links.len())], side: r.range(-2.2, 2.2), pause: 0.0, talk_t: r.range(5.0, 40.0), eye_t: r.f(), fright: 0.0,
-            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, ghost, sent: Default::default(),
+            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, toils: false, carries: "", spot: None, ghost, sent: Default::default(),
         });
         let _ = net;
         // in the middle of a downpour or a night they are at home already
@@ -393,7 +405,10 @@ impl Play {
             }
             self.folk.retain(|f| !f.gone);
             let twins = super::town::twins();
-            let mut l: Vec<(f32, usize)> = PEOPLE.iter().enumerate().filter(|(i, _)| !self.out_there[*i] && !twins[*i]).map(|(i, d)| ((d.x - p.x).hypot(d.z - p.z), i)).filter(|q| q.0 < 92.0).collect();
+            let mut l: Vec<(f32, usize)> = PEOPLE.iter().enumerate().filter(|(i, _)| !self.out_there[*i] && !twins[*i]).map(|(i, d)| {
+                let [x, z] = self.trip_of(i).map_or([d.x, d.z], |t| t.1.at);
+                ((x - p.x).hypot(z - p.z), i)
+            }).filter(|q| q.0 < 92.0).collect();
             l.sort_by(|a, b| a.0.total_cmp(&b.0));
             for (_, i) in l.into_iter().take(if self.time < 1.0 { 200 } else { 2 }) {
                 self.out_there[i] = true;
@@ -417,6 +432,7 @@ impl Play {
         let hero = self.men[0].pos;
         // as long as somebody talks with them they stay
         let host = self.open != Page::None && self.host == Some(self.folk[i].c.id);
+        self.dress_for_work(i);
         let f = &mut self.folk[i];
         f.heed |= host;
         f.steps.held = false;
@@ -570,6 +586,8 @@ impl Play {
             }
         } else if let Some((v, y)) = going {
             way = Go::walk(v, y);
+        } else if let Some(go) = self.at_work(i, dt) {
+            way = go;
         } else {
             way = self.live(i, dt, d, hero);
         }
@@ -623,7 +641,7 @@ impl Play {
             let care = (f.d.named || f.d.keeper) as u8;
             let mut look = f.look;
             look.wear.slung = slung(match f.d.stance { "bow" => "hunter", "hammer" if f.d.job != "smith" => "smith", _ => "" });
-            let Some(c) = a.cast(&look, care) else { return };
+            let Some(c) = a.cast_at(&look, care, (at - eye).flat()) else { return };
             // whoever has their blade at the belt stands like anybody else
             let mut p = Person::new(c, stance_of(if matches!(f.d.stance, "spear" | "staff") { f.d.stance } else if f.d.job == "smith" { "hammer" } else { "" }), f.mind.warm);
             p.pos = f.c.pos;
@@ -643,6 +661,11 @@ impl Play {
             p.flash = tint;
             // spears and staves are carried, blades and bows are put away, and tools are in the hand all day
             props::grip(p, prop);
+            if prop.starts_with("tool.") {
+                let m = a.models.get(prop);
+                let (low, high) = m.span();
+                (p.anim.handle, p.anim.shaft) = (m.handle.max(0.012), [low.y, high.y]);
+            }
             if let Some(k) = match f.d.stance { "spear" => Some([-0.6, 1.8]), "staff" => Some([-0.1, 1.1]), _ => None } {
                 (p.anim.grip, p.anim.shaft) = (true, k);
             }
@@ -842,6 +865,9 @@ impl Play {
             f.say(t, 3.4);
         }
         f.play(&HURT, 1.0);
+        if let Some(i) = self.folk.iter().position(|f| f.c.id == id) {
+            self.chased(i, o.src);
+        }
     }
     pub fn folk_dies(&mut self, w: Who, o: Hit) {
         let Who::Folk(id) = w else { return };
@@ -851,6 +877,8 @@ impl Play {
         f.express(face::SHUT, 99.0);
         f.line = None;
         let (d, guard, name) = (f.d, f.role == Role::Guard, f.c.name.clone());
+        self.lost(i);
+        let f = &self.folk[i];
         // whoever moved them digs the grave
         if f.ghost.is_none() {
             self.grave(d, guard);

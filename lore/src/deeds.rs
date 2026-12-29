@@ -870,6 +870,12 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                 for (q, v) in ["h", "n", "g"].iter().zip(n) {
                     h.set(&format!("taken.{id}.{q}"), v as f64);
                 }
+                for q in crate::prey::BEHIND {
+                    let v = w.get(&format!("bounty.{id}.{q}"));
+                    if v != 0.0 {
+                        h.set(&format!("taken.{id}.{q}"), v);
+                    }
+                }
             }
             let key = task(h, id).unwrap().key;
             h.set(&k, tally(h, key) + 1.0);

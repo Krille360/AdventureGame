@@ -74,6 +74,7 @@ impl Play {
         if r < 0.45 {
             f.say(t, 2.8);
         }
+        self.chased(i, who);
     }
     /// The door to make for. Not everybody takes the same one, and nobody runs towards what they run from.
     pub(super) fn refuge(&self, i: usize, from: Option<Vec3>, far: f32) -> Option<Vec3> {
@@ -136,7 +137,7 @@ impl Play {
     /// Reasons to go in: it is late, or it pours and there is no umbrella to stand under.
     pub(super) fn wants_in(&self, i: usize) -> bool {
         let f = &self.folk[i];
-        if f.role == Role::Guard || f.d.keeper || f.d.named || !f.d.ruler.is_empty() || !f.d.court.is_empty() || indoors(f.c.pos.x, f.c.pos.z).is_some() || f.c.pos.x > DEPTH {
+        if f.toils || f.role == Role::Guard || f.d.keeper || f.d.named || !f.d.ruler.is_empty() || !f.d.court.is_empty() || indoors(f.c.pos.x, f.c.pos.z).is_some() || f.c.pos.x > DEPTH {
             return false;
         }
         let late = self.night > 0.55 && !f.owl && f.sleeps();

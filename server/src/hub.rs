@@ -997,6 +997,10 @@ impl Hub {
         self.takes_the_stage(player);
         match m {
             Say::Set { key, v } if v.is_finite() && world::number(&key) => {
+                if world::seen(&key) && key.ends_with(".f") {
+                    let i = key.split('.').nth(1).and_then(|i| i.parse().ok()).unwrap_or(0);
+                    note("errand", &format!("{} {} near {}", eldoria::play::errands::told(i), if v > 1.0 { "is dead" } else { "was attacked and runs home" }, self.name(player)));
+                }
                 self.realm.set(&key, v);
                 self.spread();
             }
@@ -1511,12 +1515,27 @@ impl Hub {
         }
     }
 
+    // ---------- those who work out of doors ----------
+    /// Once a second: people set out from the villages, and what nobody sees of it is decided here.
+    fn errands(&mut self) {
+        use eldoria::play::errands::{rounds, Round, SEEN};
+        let at: Vec<[f32; 2]> = self.peers().filter_map(|p| p.1.at.as_ref()).filter(|a| a.place == 0).map(|a| [a.pos[0], a.pos[2]]).collect();
+        let now = Instant::now();
+        let empty: HashSet<usize> = self.groups.iter().filter(|(_, g)| !g.dead.is_empty()).flat_map(|(_, g)| g.dead.iter().filter(|d| *d.1 > now).map(|d| (*d.0 as usize).wrapping_sub(1))).collect();
+        let mut l: Vec<f64> = (0..240).map(|_| self.realm.roll()).collect();
+        let r = Round { now: self.realm.day + self.realm.clock, dt: 1.0, roll: &mut || l.pop().unwrap_or(0.5), seen: &|p| at.iter().any(|a| (a[0] - p[0]).hypot(a[1] - p[1]) < SEEN), alive: &|l| !empty.contains(&l) };
+        for t in rounds(&mut self.realm, r) {
+            note("errand", &t);
+        }
+    }
+
     // ---------- time ----------
     /// Twenty times a second.
     pub fn tick(&mut self, dt: f64) {
         self.beat += 1;
         if self.beat.is_multiple_of(20) {
             self.realm.regrow(lore::deeds::wall_time());
+            self.errands();
             self.spread();
         }
         let day = self.realm.day;
@@ -1881,6 +1900,8 @@ mod tests {
         assert!(others(&heard(&e), rival) && yours(&told(&ear), rival).is_some());
         // what a double says about the world is written down, but it has no purse
         h.hear(twin, Say::Add { key: "rival.3.w".into(), v: 1.0 });
+        h.hear(twin, Say::Set { key: "errand.83.f".into(), v: 1.0 });
+        assert_eq!(h.realm.get("errand.83.f"), 1.0, "how it went for somebody at work");
         h.hear(twin, Say::Deed { why: String::new(), list: vec![("gold".into(), 50.0)], words: vec![] });
         assert!(h.realm.get("rival.3.w") == 1.0 && h.watch(1).unwrap().hero.get("gold") == 5.0);
         // somebody else comes: their double takes over what they speak with
@@ -1933,6 +1954,43 @@ mod tests {
     }
     fn did(h: &mut Hub, id: u32, why: &str, list: &[(&str, f64)]) -> Option<String> {
         h.hear(id, Say::Deed { why: why.into(), list: list.iter().map(|(k, v)| (k.to_string(), *v)).collect(), words: vec![] })
+    }
+    #[test]
+    fn people_go_to_work_and_the_guild_hears_what_they_met() {
+        let mut h = hub("errands", |_| {});
+        // nobody is there, and the world goes on all the same
+        h.realm.clock = 0.0;
+        for _ in 0..(1500 * 8) {
+            h.realm.tick(1.0);
+            h.errands();
+        }
+        assert!(h.realm.numbers.keys().any(|k| k.starts_with("grave.")), "nobody was unlucky in eight days");
+        let notes: Vec<u32> = (100..h.realm.u("serial")).filter(|i| h.realm.on(&format!("bounty.{i}.w"))).collect();
+        assert!((2..=6).contains(&notes.len()), "{notes:?}");
+        // somebody takes one of them down, and has all that stands on it
+        let id = *notes.iter().find(|i| matches!(h.realm.u(&format!("bounty.{i}.h")), 1..=3)).expect("nothing for a beginner");
+        let ea = join(&mut h, 1, "Anna", 0.);
+        h.watch(1).unwrap().hero.set("adventurer", 1.0);
+        h.watch(1).unwrap().hero.set("rank", 2.0);
+        heard(&ea);
+        let on = ["h", "n", "g", "w", "l", "s"].map(|k| (format!("taken.{id}.{k}"), h.realm.get(&format!("bounty.{id}.{k}"))));
+        let mut list: Vec<(&str, f64)> = on.iter().filter(|k| k.1 != 0.0).map(|k| (k.0.as_str(), k.1)).collect();
+        let job = format!("job.{id}");
+        list.push((job.as_str(), 1.0));
+        assert_eq!(did(&mut h, 1, &format!("accept {id}"), &list), None);
+        let l = heard(&ea);
+        assert!(l.iter().all(|m| !matches!(m, Hear::Truth { .. })), "the server has it otherwise: {l:?} and not {list:?}");
+        assert!(on.iter().all(|k| purse(&mut h, 1, &k.0) == k.1));
+        // where people are is the server's business
+        h.hear(1, Say::Set { key: "errand.83.f".into(), v: 2.0 });
+        assert_eq!(h.realm.get("errand.83.f"), 0.0);
+        // nobody is told by the server what happens where somebody stands and looks
+        h.realm.clock = 0.1;
+        let w = &eldoria::play::errands::workers()[0];
+        h.hear(1, at(w.home[0]));
+        for k in h.realm.numbers.keys().filter(|k| k.starts_with("errand.")).cloned().collect::<Vec<_>>() { h.realm.set(&k, 0.0); }
+        h.tick(0.05);
+        assert!(h.realm.numbers.keys().all(|k| !k.starts_with("errand.") || !k.ends_with(".f")));
     }
     #[test]
     fn the_shops_are_the_same_for_everybody() {

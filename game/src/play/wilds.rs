@@ -787,6 +787,8 @@ impl Play {
         // on a server the double does this
         if !self.kept() {
             self.night_hunt(dt);
+            self.strays_update(dt);
+            self.errands_update(dt);
         }
         if let Some(f) = &mut self.camp.fire {
             f.1 -= dt;

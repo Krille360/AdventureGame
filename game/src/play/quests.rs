@@ -11,8 +11,8 @@ use crate::world::data::{CAMPS, CHESTS, SHRINES};
 pub struct Quest {
     pub id: u32,
     pub title: String,
-    pub npc: &'static str,
-    pub text: &'static str,
+    pub npc: String,
+    pub text: String,
     pub action: String,
     pub key: &'static str,
     pub n: u32,
@@ -29,7 +29,7 @@ impl Quest {
     }
 }
 fn of(j: &Job) -> Quest {
-    Quest { id: j.id, title: j.title.into(), npc: j.npc, text: j.text, action: j.action.into(), key: j.key, n: j.n, gold: j.gold, rank: j.rank, lv: j.lv, k: j.k, bounty: false }
+    Quest { id: j.id, title: j.title.into(), npc: j.npc.into(), text: j.text.into(), action: j.action.into(), key: j.key, n: j.n, gold: j.gold, rank: j.rank, lv: j.lv, k: j.k, bounty: false }
 }
 pub struct Trial(pub &'static str, pub bool, pub String);
 
@@ -102,12 +102,17 @@ impl Play {
     }
     fn bounty(&self, id: u32) -> Option<Quest> {
         let k = self.note_key(id);
-        self.written(id, self.s.u(&format!("{k}.h")), self.s.u(&format!("{k}.n")), self.s.u(&format!("{k}.g")))
+        let q = self.written(id, self.s.u(&format!("{k}.h")), self.s.u(&format!("{k}.n")), self.s.u(&format!("{k}.g")))?;
+        // somebody is behind it who has seen it with their own eyes
+        Some(match self.told_by(&k, id) {
+            Some(t) => Quest { title: t.title, npc: t.who, text: t.text, ..q },
+            None => q,
+        })
     }
     /// A bounty as it stands on a note: which hunt, how many, and what it pays.
     pub fn written(&self, id: u32, hunt: u32, n: u32, gold: u32) -> Option<Quest> {
         let h = HUNTS.get((hunt as usize).checked_sub(1)?)?;
-        Some(Quest { id, title: format!("Bounty: {}", h.1), npc: h.5, text: h.6, action: format!("Hunt {}", h.1), key: h.0, n, gold, rank: h.3, lv: h.4, k: 0.3, bounty: true })
+        Some(Quest { id, title: format!("Bounty: {}", h.1), npc: h.5.into(), text: h.6.into(), action: format!("Hunt {}", h.1), key: h.0, n, gold, rank: h.3, lv: h.4, k: 0.3, bounty: true })
     }
     /// Copies a note, so that it is still there when the one on the board is gone.
     pub fn copy_note(&mut self, id: u32, hunt: u32, n: u32, gold: u32) {
@@ -161,6 +166,13 @@ impl Play {
             let of = |w: &str| self.s.u(&format!("{k}.{w}"));
             let (h, n, g) = (of("h"), of("n"), of("g"));
             self.copy_note(c.id, h, n, g);
+            // and who wrote it, about which lair
+            for w in lore::prey::BEHIND {
+                let v = self.s.get(&format!("{k}.{w}"));
+                if v != 0.0 {
+                    self.s.set(&format!("taken.{}.{w}", c.id), v);
+                }
+            }
         }
         self.s.set(&format!("job.{}", c.id), v);
         self.s.set("track", c.id as f64 + 1.0);
@@ -270,6 +282,7 @@ impl Play {
                 "rulers" => close(&mut ["elf", "beast", "human"].iter().filter(|r| !self.s.on(&format!("met.{r}"))).map(|r| spot(&format!("courts.{r}.{}", if self.s.on(&format!("pass.{r}")) { "ruler" } else { "steward" })))),
                 "d0" | "d1" | "d2" => self.wyrm_at(c.key[1..].parse().unwrap_or(0)),
                 k if k.contains(':') => self.deep_goal(k),
+                _ if c.bounty && self.source(&self.note_key(c.id)).is_some() => self.source(&self.note_key(c.id)).map(|l| v3(LAIRS[l].x, 0., LAIRS[l].z)),
                 k => CAMPS.iter().find(|c| c.id == k).map(|c| v3(c.x as f32, 0., c.z as f32)).or_else(|| self.nearest_lair(k)),
             };
         }

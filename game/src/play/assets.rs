@@ -13,7 +13,22 @@ use std::sync::mpsc::{sync_channel, Receiver};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
-type Queue = Arc<(Mutex<Vec<(u8, Look)>>, Condvar)>;
+/// Somebody who is to be made: how much care it takes, how far off they are, and when they were last asked for.
+#[derive(Clone, Copy)]
+struct Order {
+    care: u8,
+    look: Look,
+    far: f32,
+    last: f32,
+}
+impl Order {
+    /// The hero comes first, and then whoever is nearest. Those with a name or a counter of their own count as a little nearer
+    /// than they are, and those nobody has asked for lately, because everybody has left, wait for all the others.
+    fn haste(&self, now: f32) -> (bool, bool, f32) {
+        (self.care >= 2, now - self.last < 1.5, self.care as f32 * 8.0 - self.far)
+    }
+}
+type Queue = Arc<(Mutex<(Vec<Order>, f32)>, Condvar)>;
 /// Makes figures in the background, those that matter most first, and keeps them as long as they are used.
 pub struct Studio {
     hero: Cell<u8>,
@@ -181,12 +196,12 @@ impl Studio {
             let (queue, give) = (queue.clone(), give.clone());
             aside(move || loop {
                 let mut q = queue.0.lock().unwrap();
-                while q.is_empty() {
+                while q.0.is_empty() {
                     q = queue.1.wait(q).unwrap();
                 }
-                // the newest wish of the most important sort
-                let i = (0..q.len()).max_by_key(|i| (q[*i].0, *i)).unwrap();
-                let (k, l) = q.remove(i);
+                let now = q.1;
+                let i = (0..q.0.len()).max_by(|a, b| q.0[*a].haste(now).partial_cmp(&q.0[*b].haste(now)).unwrap_or(std::cmp::Ordering::Equal).then(a.cmp(b))).unwrap();
+                let Order { care: k, look: l, .. } = q.0.remove(i);
                 drop(q);
                 let d = Draft::new(l, PORTRAITS[k as usize].0);
                 let pixels = crate::actors::face::pixels(&d.look.paint(), PORTRAITS[k as usize].1, 1);
@@ -199,6 +214,10 @@ impl Studio {
     }
     /// `care`: 0 for the crowd, 1 for those one speaks with, 2 for the hero.
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
+        self.cast_at(l, care, 30.0)
+    }
+    /// The same for somebody who stands so far away: whoever is nearest is made first.
+    pub fn cast_at(&self, l: &Look, care: u8, far: f32) -> Option<Rc<Cast>> {
         let care = if care == 2 { self.hero.get() } else { care };
         // A portrait may finish before the hero enters the game. Never use a
         // thumbnail sculpt for the full-size figure just because its look matches.
@@ -212,10 +231,13 @@ impl Studio {
             return Some(c);
         }
         let mut a = self.asked.borrow_mut();
+        let mut q = self.queue.0.lock().unwrap();
         if !a.iter().any(|q| q.1 == *l) {
             a.push((care, *l));
-            self.queue.0.lock().unwrap().push((care, *l));
+            q.0.push(Order { care, look: *l, far, last: self.time.get() });
             self.queue.1.notify_one();
+        } else if let Some(w) = q.0.iter_mut().find(|q| q.look == *l) {
+            (w.far, w.last) = (far, self.time.get());
         }
         None
     }
@@ -236,6 +258,7 @@ impl Studio {
     /// Takes in one finished figure and forgets those nobody has looked at for long.
     pub fn update(&self, dt: f32) {
         self.time.set(self.time.get() + dt);
+        self.queue.0.lock().unwrap().1 = self.time.get();
         if let Ok((k, d, pixels)) = self.made.try_recv() {
             self.asked.borrow_mut().retain(|l| l.1 != d.asked);
             let c = Rc::new(d.upload(&pixels, PORTRAITS[k as usize].1));
@@ -788,6 +811,9 @@ impl Assets {
     }
     pub fn cast(&self, l: &Look, care: u8) -> Option<Rc<Cast>> {
         self.studio.cast(l, care)
+    }
+    pub fn cast_at(&self, l: &Look, care: u8, far: f32) -> Option<Rc<Cast>> {
+        self.studio.cast_at(l, care, far)
     }
     pub fn prop(&self, p: Prop) -> &gl::Mesh {
         &self.props[&p]

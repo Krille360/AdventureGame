@@ -47,9 +47,9 @@ impl Play {
     // ---------- what is told ----------
     /// What one's monsters do. With nobody near only the server listens, and it wants to know who is fighting.
     pub(super) fn tell_beasts(&mut self, near: bool) -> Vec<Say> {
-        // whatever came out of the night belongs to whoever it hunts
+        // whatever came out of the night or out of nowhere belongs to whoever it came to
         let n = self.net.as_ref().unwrap();
-        for f in self.foes.iter_mut().filter(|f| f.key == 0 && f.prowler) {
+        for f in self.foes.iter_mut().filter(|f| f.key == 0 && (f.prowler || f.stray.is_some())) {
             (f.key, f.group) = n.own_key(f.c.id);
         }
         let all: Vec<wire::Beast> = self.foes.iter().filter(|f| f.key != 0 && f.ghost.is_none() && f.c.active && !f.c.dead && (near || f.state == State::Fight || f.c.hp < f.c.max)).filter_map(beast).collect();

@@ -153,6 +153,9 @@ pub fn count(s: &impl Books, id: u32, key: &str, n: u32) -> u32 {
     let base = if LASTING.contains(&key) || key.starts_with("ore:") { 0.0 } else { s.get(&format!("job.{id}")) - 1.0 };
     ((tally(s, key) - base.max(0.0)).max(0.0) as u32).min(n)
 }
+/// What stands on a note besides the hunt when somebody has seen it with their own eyes: who, by which lair, and which of
+/// those who have had that place in the world.
+pub const BEHIND: [&str; 3] = ["w", "l", "s"];
 /// Experience follows how hard it is, not how well it pays.
 pub fn quest_xp(rank: &str, k: f32) -> f32 {
     (XP[step(rank)] * (0.8 + k * 0.5)).round()

@@ -93,7 +93,8 @@ impl Ways {
             Wall { shape: Shape::Box(CITY.x0, CITY.x1, CITY.z0, CITY.z1), gates: vec![[0., CITY.z1, 0., 1.], [CITY.x0, 10., -1., 0.], [CITY.x1, 10., 1., 0.], [0., CITY.z0, 0., -1.]] },
             Wall { shape: Shape::Box(-64., 64., CITY.back, CITY.z0), gates: vec![[0., CITY.z0, 0., 1.]] },
         ];
-        for s in &SEATS {
+        // the dwarves have built no wall: the mountains are enough
+        for s in SEATS.iter().filter(|s| s.realm != Realm::Dwarf) {
             let (x, z, r) = (s.x as f32, s.z as f32, s.r as f32);
             walls.push(Wall { shape: Shape::Round(x, z, r), gates: vec![[x, z + r, 0., 1.], [x + r, z, 1., 0.], [x - r, z, -1., 0.]] });
         }
