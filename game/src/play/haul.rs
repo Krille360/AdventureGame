@@ -29,12 +29,14 @@ pub fn prepare() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| drop(std::thread::Builder::new().name("roads".into()).spawn(lore::routes::find_all)));
 }
-/// Whoever drives the wagon of a place. They are the last of all people.
+/// The first of those who drive. Only whoever moves into a new house comes after them.
+pub const DRIVERS: usize = PEOPLE.len() - lore::sites::SITES.len() * masons::FAMILY - PLACES;
+/// Whoever drives the wagon of a place.
 pub fn driver(n: usize) -> usize {
-    PEOPLE.len() - PLACES + n
+    DRIVERS + n
 }
 pub fn wagon_of(i: usize) -> Option<usize> {
-    i.checked_sub(PEOPLE.len() - PLACES)
+    i.checked_sub(DRIVERS).filter(|n| *n < PLACES)
 }
 /// Which place somebody lives in, by the numbers of `lore::routes`, if it is one.
 pub fn place_of(i: usize) -> Option<usize> {
@@ -44,8 +46,8 @@ pub fn place_of(i: usize) -> Option<usize> {
 }
 /// Whoever stands for a place, and misses a wagon that does not come home.
 fn waits(n: usize) -> Option<usize> {
-    let home = |i: &usize| *i < PEOPLE.len() - PLACES && place_of(*i).unwrap_or(0) == n;
-    let all = || (0..PEOPLE.len()).filter(home);
+    let home = |i: &usize| *i < DRIVERS && place_of(*i).unwrap_or(0) == n;
+    let all = || (0..DRIVERS).filter(home);
     all().find(|i| !PEOPLE[*i].elder.is_empty() || PEOPLE[*i].shop == "steward").or_else(|| all().find(|i| PEOPLE[*i].role.is_empty()))
 }
 fn dead(b: &impl Books, i: usize, day: f64) -> bool {
@@ -57,7 +59,7 @@ pub fn hour(b: &mut impl Books, roll: &mut dyn FnMut() -> f32) {
     static HOMES: std::sync::OnceLock<Vec<Vec<usize>>> = std::sync::OnceLock::new();
     let homes = HOMES.get_or_init(|| {
         let mut l = vec![Vec::new(); PLACES - VILLAGES];
-        for i in (0..PEOPLE.len() - PLACES).filter(|i| PEOPLE[*i].elder.is_empty()) {
+        for i in (0..PEOPLE.len()).filter(|i| wagon_of(*i).is_none() && PEOPLE[*i].elder.is_empty()) {
             if let Some(p) = place_of(i).and_then(|p| p.checked_sub(VILLAGES)) {
                 l[p].push(i);
             }
@@ -65,8 +67,9 @@ pub fn hour(b: &mut impl Books, roll: &mut dyn FnMut() -> f32) {
         l
     });
     let day = b.get("day");
-    let hands: [u32; VILLAGES_HANDS] = std::array::from_fn(|v| homes[v].iter().filter(|i| !dead(b, **i, day) && !b.on(&format!("errand.{i}.t"))).count() as u32);
+    let hands: [u32; VILLAGES_HANDS] = std::array::from_fn(|v| homes[v].iter().filter(|i| masons::here(b, **i) && !dead(b, **i, day) && !b.on(&format!("errand.{i}.t"))).count() as u32);
     harvest(b, &hands, roll);
+    lore::sites::hour(b, roll);
 }
 /// What lies on a wagon, in words: "12 flour, 9 eggs".
 fn list(b: &impl Books, n: usize) -> String {
@@ -219,7 +222,7 @@ impl Play {
     }
     /// Where one of all people is when they are not at home: at work, or on a wagon.
     pub(super) fn afield(&self, i: usize) -> Option<[f32; 2]> {
-        if wagon_of(i).is_some() { self.haul_of(i).filter(|h| h.stage != Stage::Lost).map(|h| h.at()) } else { self.trip_of(i).map(|t| t.1.at) }
+        if wagon_of(i).is_some() { self.haul_of(i).filter(|h| h.stage != Stage::Lost).map(|h| h.at()) } else { self.trip_of(i).map(|t| t.1.at).or_else(|| self.builds_at(i)) }
     }
     pub fn rig(&self, n: usize) -> Option<&Rig> {
         self.rigs.iter().find(|r| r.n == n)
@@ -542,7 +545,7 @@ impl Play {
     }
 }
 /// Something of one metre along z, stretched from one point to another.
-fn stick(a: Vec3, b: Vec3, thick: f32) -> Mat4 {
+pub(super) fn stick(a: Vec3, b: Vec3, thick: f32) -> Mat4 {
     let d = b - a;
     let q = Quat::axis(Vec3::Y, d.yaw()) * Quat::axis(v3(1., 0., 0.), -(d.y / d.len().max(1e-4)).clamp(-1.0, 1.0).asin());
     Mat4::trs(a, q, v3(thick, thick, d.len()))

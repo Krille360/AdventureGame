@@ -187,6 +187,9 @@ pub struct Folk {
     /// Out of the village at work, with what in the hand, and by what: where they stand and what they turn to.
     pub toils: bool,
     pub(super) carries: &'static str,
+    /// What lies on their shoulder, and where they are on the platform by a house that is being built.
+    pub(super) loaded: &'static str,
+    pub(super) perch: Option<masons::Perch>,
     pub spot: Option<(Vec3, Vec3)>,
     /// How far somebody has climbed up on their wagon: 1 is on the bench.
     pub seat: f32,
@@ -374,7 +377,7 @@ impl Play {
         let links = NETS[net].at[at].3;
         self.folk.push(Folk {
             c, vel: Vec3::ZERO, i, d, mind: m, look, form: Form::None, role: if guard { Role::Guard } else { Role::Plain }, realm: d.realm, hollow: d.hollow, state: Calm::Calm, t: r.range(0.0, 5.0), foe: Who::None, threat: Who::None, net, at, next: links[r.below(links.len())], side: r.range(-2.2, 2.2), pause: 0.0, talk_t: r.range(5.0, 40.0), eye_t: r.f(), fright: 0.0,
-            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, toils: false, carries: "", spot: None, seat: 0.0, ghost, sent: Default::default(),
+            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, loaded: "", perch: None, toils: false, carries: "", spot: None, seat: 0.0, ghost, sent: Default::default(),
         });
         let _ = net;
         // in the middle of a downpour or a night they are at home already
@@ -389,6 +392,7 @@ impl Play {
         }
     }
     pub fn folk_update(&mut self, dt: f32) {
+        self.homes_update(dt);
         self.folk_t -= dt;
         let p = self.men[0].pos;
         if self.folk_t < 0.0 {
@@ -410,7 +414,7 @@ impl Play {
             let mut l: Vec<(f32, usize)> = PEOPLE.iter().enumerate().filter(|(i, _)| !self.out_there[*i] && !twins[*i]).map(|(i, d)| {
                 let [x, z] = self.afield(i).unwrap_or([d.x, d.z]);
                 ((x - p.x).hypot(z - p.z), i)
-            }).filter(|q| q.0 < 92.0).collect();
+            }).filter(|q| q.0 < 92.0 && masons::here(&self.s, q.1)).collect();
             l.sort_by(|a, b| a.0.total_cmp(&b.0));
             for (_, i) in l.into_iter().take(if self.time < 1.0 { 200 } else { 2 }) {
                 self.out_there[i] = true;
@@ -447,7 +451,7 @@ impl Play {
             f.steps = Steps::default();
             return self.stand_up(i, dt);
         }
-        if self.rides(i, dt) {
+        if self.rides(i, dt) || self.mounts(i, dt) {
             return;
         }
         let f = &mut self.folk[i];
@@ -597,6 +601,8 @@ impl Play {
             way = go;
         } else if let Some(go) = self.at_work(i, dt) {
             way = go;
+        } else if let Some(go) = self.builds(i, dt) {
+            way = go;
         } else {
             way = self.live(i, dt, d, hero);
         }
@@ -658,7 +664,7 @@ impl Play {
         }
         let (pos, yaw, tint, guard) = (f.c.pos, f.c.yaw, f.c.tint(), f.role == Role::Guard);
         let angry = f.foe != Who::None;
-        let brolly = f.umbrella.is_some();
+        let brolly = f.umbrella.is_some() || !f.loaded.is_empty();
         let prop = f.prop();
         let id = f.c.id;
         let mut blade = None;
@@ -911,7 +917,7 @@ impl Play {
     /// A village that burned while one was elsewhere: some who lived there are no more.
     pub fn mourn(&mut self, x: f32, z: f32, n: usize) -> usize {
         let day = self.s.get("day");
-        let l: Vec<&F> = PEOPLE.iter().filter(|d| (d.x - x).hypot(d.z - z) < 30.0 && !d.named && self.s.get(&Play::ident(d)) <= day).take(n).collect();
+        let l: Vec<&F> = PEOPLE.iter().enumerate().filter(|(i, _)| masons::here(&self.s, *i)).map(|q| q.1).filter(|d| (d.x - x).hypot(d.z - z) < 30.0 && !d.named && self.s.get(&Play::ident(d)) <= day).take(n).collect();
         for d in &l {
             self.grave(d, false);
         }

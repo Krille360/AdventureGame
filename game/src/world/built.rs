@@ -17,6 +17,8 @@ mod gaols;
 pub mod houses;
 #[path = "plots.rs"]
 pub mod plots;
+#[path = "cottages.rs"]
+pub mod cottages;
 use super::map::*;
 use super::joinery;
 use super::wares::{self, Trade};

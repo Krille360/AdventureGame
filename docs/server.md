@@ -261,6 +261,8 @@ The villages live on when nobody is there. People go out to work in the morning 
 
 The same goes for the trade. The villages grow, gather and catch things, and wagons take them to the towns, where the shops make bread, potions and swords out of them. Merchants drive between the towns, wherever there is a road. All of it goes on by itself, whether anybody plays or not, and the log says so under `wagon`: who set out with what, what was sold, and what came for them on the way. If nobody drives any more, the shelves of that town grow empty and dear.
 
+Villages and towns grow. Where there is plenty in the barn, or on the shelves, somebody wants to move there sooner or later, and those who live there build them a house, of wood and stone that they have carried home or that has come on a wagon. It takes them two or three days, and longer if something is missing. The log says so under `house`: where they begin, and when somebody moves in. A house that is finished stays, and the next one in the same place takes longer to be wanted. When a player is near it is built before their eyes.
+
 Monsters without a home also turn up now and then around whoever goes about in the country, and are gone again when nobody is near.
 
 Some things are still worked out where the player sits, so that they answer at once:

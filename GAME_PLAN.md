@@ -7,7 +7,7 @@ Målet är att skapa en levande spelvärld som utvecklas organiskt genom NPC:ern
 Spelvärlden ska fortsätta leva och utvecklas även utan spelarnas direkta inblandning.
 
 ## 2. Unika NPC:er och identiteter
-**Läge:** Alla har namn, utseende, humör och ett förflutet, och den som dör ersätts efter några dagar av någon ny. Byborna i småbyarna, som förut inte hade något att göra, har riktiga arbeten ute i markerna (0.16.0). Kvar: egna bostäder, familjer och relationer.
+**Läge:** Alla har namn, utseende, humör och ett förflutet, och den som dör ersätts efter några dagar av någon ny. Byborna i småbyarna, som förut inte hade något att göra, har riktiga arbeten ute i markerna (0.16.0). De som flyttar in i ett nybyggt hus har det som sitt hem (0.18.0). Kvar: egna bostäder för alla andra, familjer och relationer.
 
 Varje NPC ska vara en unik individ med ett verkligt syfte i spelvärlden.
 Varje NPC ska kunna ha:
@@ -60,6 +60,8 @@ När en attack inträffar ska Adventurers Guild utfärda ett Emergency Quest dä
 Dessa händelser ska vara mycket ovanliga och fungera som större dynamiska världsevent.
 
 ## 9. Organisk stadsutveckling
+**Läge:** Byar och städer växer med nya bostäder på ledig mark (avsnitt 48, 0.18.0). Kvar: butiker, gator och murar som följer med.
+
 Befintliga städer ska kunna växa och förändras organiskt.
 Om en spelare bygger ett hus utanför stadsmuren ska NPC:erna kunna bygga om muren för att inkludera den nya bostaden.
 Gatunät, butiker, bostäder och annan infrastruktur ska utvecklas i takt med att staden växer.
@@ -72,6 +74,8 @@ En mindre spelarbyggd bosättning ska på så sätt kunna utvecklas till en full
 När staden har etablerat butiker och vägnät ska handelsförbindelser med andra städer kunna uppstå. Handelsmän börjar besöka staden, vilket bidrar till ytterligare ekonomisk utveckling och tillväxt.
 
 ## 11. Fysiskt och grafiskt NPC-arbete
+**Läge:** Hus byggs på riktigt (0.18.0): de som bor där går till tomten, gräver, murar grunden, reser stommen, sågar, bär, slår igen väggarna, klättrar upp på en ställning och lägger taket. Huset växer bit för bit där någon arbetar, och ingenting dyker upp färdigt. Kvar: vägar och stadsmurar.
+
 NPC:ernas arbete ska vara synligt och faktiskt utföras i spelvärlden.
 När byggnader, vägar eller stadsmurar ska byggas eller förändras ska NPC:erna själva bege sig till platsen och utföra arbetet grafiskt.
 Förändringar ska inte bara ske genom osynliga bakgrundsprocesser eller genom att färdiga byggnader plötsligt dyker upp.
@@ -135,7 +139,7 @@ Trädens lövverk ska använda lämplig detaljnivå (LOD) och undvika onödigt d
 Servern ska fortsatt äga och simulera NPC:er och monster. Klientens synlighetsavstånd och serverns distribution av relevanta entiteter ska samordnas så att entiteter finns tillgängliga innan spelaren kan se dem, utan synlig pop-in framför spelaren. Exakta avstånd, marginaler och prestandabudgetar ska fastställas genom tester.
 
 ## 35. Dynamisk NPC-befolkning och äventyrare
-**Läge:** Åtta äventyrare lever egna liv: de jagar, tränar, slår läger och tävlar. Den som dör i en stad ersätts av någon av samma folk. Kvar: familjer, barn som växer upp och nya äventyrare som kommer ur befolkningen.
+**Läge:** Åtta äventyrare lever egna liv: de jagar, tränar, slår läger och tävlar. Den som dör i en stad ersätts av någon av samma folk. Där det går bra flyttar nya invånare in, och då byggs det hus åt dem (0.18.0). Kvar: familjer, barn som växer upp och nya äventyrare som kommer ur befolkningen.
 
 Antalet äventyrar-NPC:er ska initialt utökas från de få fasta karaktärerna (i nuläget tre på samma plats) och på sikt ersättas av ett dynamiskt system. Som en vidareutveckling av avsnitt 2, 9 och 11 ska NPC:er kunna bilda familjer, skaffa bostäder och få barn. Barn ska inte visas som karaktärer i spelvärlden, men ska kunna växa upp över simulerad tid och tillkomma som nya vuxna NPC:er. Befolkningstillväxt ska kunna skapa behov av nya bostäder som NPC:erna bygger.
 Vissa nya vuxna NPC:er ska kunna bli äventyrare med individuella namn, klass, medfödda abilities och förmågor enligt samma grundprinciper som för spelarkaraktärer. De ska kunna ge sig ut i världen som självständiga äventyrare. NPC:ernas folk, ursprung och uppväxt ska vara förenliga med platsens befolkning och lore, exempelvis alver som växer upp i alvernas samhällen, inte slumpmässigt blandade folk på olämpliga platser. Servern ska ansvara för simuleringen. Exakta tillväxttakter, klassval och populationsregler beslutas senare.
@@ -167,9 +171,6 @@ Målet är stabilare bildtider, bättre respons och effektivare användning av t
 
 Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponenter. Inventera föråldrad och oanvänd kod, gamla implementationer, duplicerad logik, övergivna experiment, oanvända resurser och shaders, inaktuella konfigurationer, beroenden och kvarlämnade byggartefakter. Kontrollera referenser och dynamisk användning innan något tas bort; bevara funktionalitet, sparade data och nödvändig kompatibilitet. Rensa stegvis i avgränsade commits med byggkontroller och regressionstester. Dokumentera kvarvarande teknisk skuld och mät relevanta prestandaeffekter.
 
-## 48. Dynamiskt husbyggande i NPC-städer
-NPC:er ska själva kunna planera och bygga nya hus i befintliga städer och bosättningar, så att dessa kan växa organiskt även utan spelarens medverkan. Byggandet ska utgå från behov, exempelvis befolkningstillväxt och bostadsbrist, samt tillgängliga resurser, arbetskraft och lämplig mark. Nya hus ska integreras med stadens vägar och befintliga byggnader utan överlappning. Byggprojekt ska kunna fortskrida över tid och färdiga hus ska sparas som bestående förändringar i världen. Exakta byggregler och simuleringens detaljnivå fastställs vid implementation.
-
 ---
 
 ## Klart
@@ -195,6 +196,7 @@ NPC:er ska själva kunna planera och bygga nya hus i befintliga städer och bos�
 | 43. Justerbar lugghöjd i Character Designer | 0.12.0 | Reglage för luggens längd på alla frisyrer med lugg. |
 | 46. Migrering från OpenGL till Vulkan | 0.15.0 | Vulkan 1.3 är det enda spelet ritar med, och OpenGL är borttaget. Saknas en drivrutin säger spelet det i en ruta och avslutar. Ger drivrutinen upp säger spelet det, och loggen berättar vad kortet hade för sig (0.15.1). Kvar att mäta på riktiga grafikkort. |
 | 47. Samlad grafikmeny | 0.12.0 | Effects och Picture ligger under Graphics på en sida som rullar. |
+| 48. Dynamiskt husbyggande i NPC-städer | 0.18.0 | Byar och städer bygger egna hus, även när ingen spelar. Går det bra för en plats vill någon flytta dit, och finns det ved och sten i ladan går de som bor där till en ledig tomt och bygger. Materialet kommer från skogen, från stenbrotten och på vagnarna, och tar det slut blir huset stående tills det kommer mer. 109 tomter är utvalda med dörren mot gatan, ur vägen för vagnar, folk och vatten, och prov ser till att de är fria. Ett färdigt hus står kvar för alltid, syns på kartan, och ett par flyttar in och börjar arbeta i byn. Varje nytt hus på samma plats dröjer längre än det förra. |
 | 49. Bugg: onormalt hög löphastighet när stamina tar slut | 0.12.0 | Ett språng som tog slut intill någon lämnade kvar sin fart. Den som tappat andan går tills Shift trycks på nytt. |
 | 50. Bugg: byggnaders orientering och blockerade entréer | 0.16.0 | Alla träningsgårdar vetter mot en gata och varje dörr går att nå (0.12.0). Inget hus står i ett annat (0.15.0). Fyrtio hus som vände ryggen mot gatan har vänt sig om eller flyttat några steg. Prov ser till alltihop. Det nya husbyggandet i avsnitt 48 får följa samma regler. |
 

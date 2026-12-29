@@ -186,6 +186,11 @@ impl Builder {
     /// A box whose surfaces know their own measures, so that grain runs along a beam whichever way it lies.
     /// `own` is a number from 0 to 1 that makes this piece different from the next.
     pub fn hewn(&mut self, c: Vec3, q: Quat, s: Vec3, col: Rgb, m: u8, own: f32) -> &mut Self {
+        self.sawn(c, q, s, col, m, own, 0.0)
+    }
+    /// The same with no face at one end of its first axis, where another one goes on: at `open`, which is 1 or -1.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sawn(&mut self, c: Vec3, q: Quat, s: Vec3, col: Rgb, m: u8, own: f32, open: f32) -> &mut Self {
         let wood = m == mat::WOOD;
         let long = if s.x >= s.y && s.x >= s.z { 0 } else if s.y >= s.z { 1 } else { 2 };
         let size = [s.x, s.y, s.z];
@@ -194,6 +199,9 @@ impl Builder {
         // the axis a face looks along, and the two in it
         for (n, a, b) in [(2usize, 0usize, 1usize), (0, 2, 1), (1, 0, 2)] {
             for side in [1.0f32, -1.0] {
+                if n == 0 && side == open {
+                    continue;
+                }
                 let i = self.verts.len() as u32;
                 let mut nn = [0.0; 3];
                 nn[n] = side;

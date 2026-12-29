@@ -674,8 +674,8 @@ impl Flora {
             let y = soil(x, z);
             let y = if kind == Kind::Rock { y - size * 0.12 } else { y };
             let hit = girth(kind, size);
-            // nothing lies in the way of a wagon
-            if hit > 0.0 && road(x as f64, z as f64) < lore::routes::verge(x as f64, z as f64) + hit as f64 {
+            // nothing lies in the way of a wagon, or where people are going to build
+            if hit > 0.0 && (road(x as f64, z as f64) < lore::routes::verge(x as f64, z as f64) + hit as f64 || lore::sites::gap(x, z) < hit + 0.6) {
                 return;
             }
             if hit > 0.0 {
@@ -952,6 +952,12 @@ impl Flora {
             }
         }
         self.blades = l;
+    }
+    /// Grass grows anew around a place, where there is still ground for it.
+    pub fn mown(&mut self, p: Vec3, r: f32) {
+        let f = |v: f32| (v / PATCH).floor() as i32;
+        self.lawn.retain(|k, _| k.0 < f(p.x - r) || k.0 > f(p.x + r) || k.1 < f(p.z - r) || k.1 > f(p.z + r));
+        (self.prepared, self.anew) = (None, true);
     }
     /// The nearest thing of some sorts that can be picked or cut.
     pub fn growing(&self, p: Vec3, r: f32, kinds: &[Kind]) -> Option<Grown> {

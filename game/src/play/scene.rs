@@ -412,7 +412,10 @@ impl Play {
             let but = |q: Vec3| door.is_some_and(|d| (q - d).len() < 14.0);
             match &self.deep {
                 Some(d) => d.still.iter().for_each(|q| q.veil(&mut v, &view, eye, &but)),
-                None => self.w.veil(&mut v, &view, eye, &but),
+                None => {
+                    self.w.veil(&mut v, &view, eye, &but);
+                    self.homes.near.iter().for_each(|c| c.veil(&mut v, &view, eye, &but));
+                }
             }
             v
         });
@@ -704,6 +707,7 @@ impl Play {
     /// The fire and the tent, and the line in the water.
     fn camping<'a>(&'a self, s: &mut Scene<'a>) {
         self.draw_wagons(s, self.fx.eye);
+        self.draw_homes(s, self.fx.eye);
         if let Some(q)=self.field_forge().filter(|q|s.sees(*q,4.)){
             self.a.home(s,furniture::furniture("forge").unwrap(),0,0,Mat4::trs(q,Quat::axis(Vec3::Y,self.s.f("bench.r")),Vec3::ONE),q,[0.;4]);
         }

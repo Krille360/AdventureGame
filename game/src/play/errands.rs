@@ -163,8 +163,9 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
         let grave = Play::ident(d);
         let place = village(w.i);
         let Some(t) = trip(w, b, r.now) else {
+            let busy = !masons::here(b, w.i) || masons::employed(b, w.i);
             let buried = b.on(&format!("{grave}.n")) && day < b.get(&grave);
-            if buried || !MORNING.contains(&hour) || (r.roll)() > r.dt / IDLE {
+            if buried || busy || !MORNING.contains(&hour) || (r.roll)() > r.dt / IDLE {
                 continue;
             }
             let lair = w.lairs[((r.roll)() * w.lairs.len() as f64) as usize % w.lairs.len()];
@@ -332,6 +333,7 @@ impl Play {
         let mut r = Round { now, dt: self.errand_t as f64, roll: &mut || rng.f() as f64, seen: &|p| (p[0] - me.x).hypot(p[1] - me.z) < SEEN, alive: &|_| true };
         rounds(&mut s, &mut r);
         haul::rounds(&mut s, &mut r);
+        masons::rounds(&mut s, &mut r);
         self.s = s;
         self.errand_t = 0.0;
     }
@@ -377,12 +379,17 @@ impl Play {
     pub(super) fn dress_for_work(&mut self, i: usize) {
         let t = self.trip_of(self.folk[i].i);
         let drives = self.haul_of(self.folk[i].i).is_some_and(|h| h.stage != wagons::Stage::Lost);
+        let chore = self.chore_of(self.folk[i].i);
         let f = &mut self.folk[i];
         if (t.is_some() || drives) && !f.toils {
             f.drop_all();
         }
         f.toils = t.is_some() || drives;
         f.carries = t.filter(|(_, t)| !t.chased).map_or("", |(w, _)| w.trade.tool());
+        f.loaded = "";
+        if let Some(c) = chore.filter(|_| f.state == super::folk::Calm::Calm) {
+            (f.carries, f.loaded) = (c.tool, c.load);
+        }
         if t.is_none_or(|t| t.1.stage != Stage::Working) {
             f.spot = None;
         }

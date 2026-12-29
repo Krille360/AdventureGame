@@ -47,6 +47,8 @@ enum Made {
 pub struct Paint {
     solids: Solids,
     city: Vec<[f32; 2]>,
+    /// The houses that people have built since.
+    homes: std::sync::Mutex<Vec<Block>>,
 }
 /// A painted piece of the world, shared with whoever cuts the map in the corner out of it.
 type Piece = Arc<Vec<[u8; 3]>>;
@@ -65,6 +67,9 @@ struct Laid {
 /// Which sheet to show, and where its middle is.
 pub type Sheet = (&'static str, [f32; 2]);
 pub struct Atlas {
+    paint: Arc<Paint>,
+    /// Which of the houses people have built are on it.
+    homes: u64,
     ask: Sender<(i32, i32)>,
     made: Receiver<Made>,
     lay: Sender<([f32; 2], Under)>,
@@ -130,7 +135,7 @@ fn way(x: f64, z: f64) -> (f32, Rgb) {
 const EDGE: u32 = 0x6b4a36;
 impl Paint {
     pub fn new(solids: &Solids, city: &[[f32; 2]]) -> Paint {
-        Paint { solids: solids.plan(), city: city.to_vec() }
+        Paint { solids: solids.plan(), city: city.to_vec(), homes: Default::default() }
     }
     /// The whole continent as painted paper.
     fn whole(&self) -> Vec<u8> {
@@ -276,6 +281,7 @@ impl Paint {
                 blocks.extend(self.solids.near(i as f32 * 12.0 + 6.0, j as f32 * 12.0 + 6.0));
             }
         }
+        blocks.extend(self.homes.lock().unwrap().iter().filter(|b| (b.x as f64) > x0 - 6.0 && (b.x as f64) < x0 + side + 6.0 && (b.z as f64) > z0 - 6.0 && (b.z as f64) < z0 + side + 6.0));
         for w in blocks.iter().filter(|b| b.x < DEPTH && (b.a > 0.55 || b.b > 0.55)) {
             let c = if w.h > 2.0 { hex(0x5b3a35) } else { hex(0x7d6450) };
             if w.round {
@@ -297,7 +303,7 @@ impl Atlas {
         let paint = Arc::new(paint);
         let (ask, todo) = channel::<(i32, i32)>();
         let (give, made) = channel();
-        let (w, g) = (paint.clone(), give.clone());
+        let (w, g, own) = (paint.clone(), give.clone(), paint.clone());
         ink::platform::aside(move || {
             let _ = g.send(Made::Whole(w.whole()));
         });
@@ -317,7 +323,23 @@ impl Atlas {
                 }
             }
         });
-        Atlas { ask, made, lay, laid, ordered: None, coming: None, sheet: None, asked: HashSet::new(), tiles: HashMap::new(), shown: HashSet::new(), view: None, at: [0.0; 2], zoom: 1.0, grip: None, paper: 0 }
+        Atlas { paint: own, homes: 0, ask, made, lay, laid, ordered: None, coming: None, sheet: None, asked: HashSet::new(), tiles: HashMap::new(), shown: HashSet::new(), view: None, at: [0.0; 2], zoom: 1.0, grip: None, paper: 0 }
+    }
+    /// People have built houses, and what has been painted already is painted again where they stand. `mark` says which ones.
+    pub fn homes(&mut self, mark: u64, l: impl FnOnce() -> Vec<Block>) {
+        if self.homes == mark {
+            return;
+        }
+        self.homes = mark;
+        let l = l();
+        let old = std::mem::replace(&mut *self.paint.homes.lock().unwrap(), l.clone());
+        let there = |l: &[Block], b: &Block| l.iter().any(|q| q.x == b.x && q.z == b.z);
+        let new = l.iter().filter(|b| !there(&old, b)).chain(old.iter().filter(|b| !there(&l, b)));
+        let key = |v: f32| (v as f64 / TILE_M).floor() as i32;
+        let again: HashSet<(i32, i32)> = new.flat_map(|b| [(-5.0, -5.0), (5.0, -5.0), (-5.0, 5.0), (5.0, 5.0)].map(|d| (key(b.x + d.0), key(b.z + d.1)))).collect();
+        for k in again.into_iter().filter(|k| self.asked.contains(k)) {
+            let _ = self.ask.send(k);
+        }
     }
     /// Takes in what has been painted, and paints the map in the corner anew when one has moved.
     pub fn update(&mut self, ui: &mut Ui, p: Vec3, deep: Option<&Deep>) {
@@ -325,7 +347,11 @@ impl Atlas {
             match m {
                 Made::Whole(px) => ui.set_picture("world", WHOLE as u32, WHOLE as u32, &px),
                 Made::Tile(k, px) => {
-                    self.tiles.insert(k, Arc::new(px));
+                    if self.tiles.insert(k, Arc::new(px)).is_some() {
+                        // somebody has built a house there since the last time
+                        self.shown.remove(&k);
+                        self.ordered = None;
+                    }
                 }
             }
         }

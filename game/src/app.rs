@@ -500,6 +500,7 @@ impl App {
         let mut bare = me;
         bare.extra.helm = false;
         self.stage.want("face", &bare, "", 0, Shot2::Bust);
+        self.atlas.homes(p.homes.mark, || p.homes.standing());
         self.atlas.update(&mut self.ui, p.men[0].pos, p.deep.as_ref());
         self.hud.sheet = self.atlas.sheet;
         match self.hud.draw(&mut self.ui, p, dt, self.free) {
@@ -1089,6 +1090,41 @@ pub fn demo(script: &str) {
                 p.arrive();
             }
             "bereave" => a.play.as_mut().unwrap().left_behind(n(1) as usize),
+            "house" => {
+                // on this plot people have done so many strokes on a house: 240 and it is finished
+                let p = a.play.as_mut().unwrap();
+                p.half_built(n(1) as usize, n(2) as u32);
+                let s = &lore::sites::SITES[n(1) as usize];
+                println!("a house in {} at {:.0} {:.0}: {:?}, built by {:?}", lore::routes::name(s.place as usize), s.x, s.z, lore::sites::state(&p.s, n(1) as usize), masons::crew(n(1) as usize));
+            }
+            "yard" => {
+                // looks at that plot: from so far, so high, how wide, and from which side of the street
+                a.play.as_mut().unwrap().studied = true;
+                let i = n(1) as usize;
+                let to = crate::world::built::cottages::spot(i, v3(0.8, 1.6, 0.));
+                let eye = to + Vec3::heading(lore::sites::SITES[i].yaw() + n(5)) * n(2) + v3(0., n(3), 0.);
+                a.peek = Some(Camera { eye, to, fov: n(4) });
+            }
+            "mason" => {
+                // one of those who build on that plot: which of them, from how far, how high, how wide, and from which side of them
+                // (or 8 for the next who climbs up, and 9 for the next who carries something)
+                a.play.as_mut().unwrap().studied = true;
+                let mut j = Some(n(2) as usize).filter(|j| *j < 8);
+                for _ in 0..(30 * 90) {
+                    if j.is_some() { break }
+                    a.blind = true;
+                    input.take(&std::mem::take(&mut fire));
+                    a.frame(1.0 / 30.0, &input);
+                    j = a.play.as_ref().unwrap().who_builds(n(1) as usize, n(2) == 8.0);
+                }
+                a.blind = false;
+                let p = a.play.as_ref().unwrap();
+                let who = masons::crew(n(1) as usize).get(j.unwrap_or(9)).and_then(|i| p.folk.iter().find(|f| f.i == *i));
+                let Some(f) = who else { println!("nobody"); continue };
+                println!("{} at {:?}: {:?}", f.d.name, f.c.pos, p.chore_of(f.i).map(|c| (c.tool, c.load, c.up)));
+                let to = f.c.pos + v3(0., 1.0, 0.);
+                a.peek = Some(Camera { eye: to + Vec3::heading(f.c.yaw + n(6)) * n(3) + v3(0., n(4), 0.), to, fov: n(5) });
+            }
             "rigs" => {
                 // all wagons near by, and what time it is, to compare what two players see
                 let p = a.play.as_ref().unwrap();

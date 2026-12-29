@@ -6,6 +6,7 @@ use crate::books::Books;
 use crate::goods::*;
 use crate::kinds::*;
 use crate::routes::{self, way, PLACES, VILLAGES};
+use crate::sites;
 use crate::trade::stock;
 
 /// Seconds in a day, metres in a second at a walk and at a gallop, and seconds at the other end.
@@ -189,6 +190,16 @@ pub fn load(b: &impl Books, n: usize) -> Vec<(String, f64)> {
 fn coming(b: &impl Books, to: usize, id: &str) -> f64 {
     (0..PLACES).filter(|n| b.u(&key(*n, "g")) as usize == to + 1 && !b.on(&key(*n, "u"))).map(|n| b.get(&key(n, &format!("load.{id}")))).sum()
 }
+/// How much more wood or stone for building a town has room for.
+fn yard(b: &impl Books, to: usize, id: &str) -> f64 {
+    if !BUILDING.contains(&id) || !sites::grows(b, to) {
+        return 0.0;
+    }
+    let have = b.get(&format!("{}{id}", barn(to)));
+    (sites::YARD - have - (coming(b, to, id) - shops(city(to)).iter().map(|k| room(b, city(to), k, id)).sum::<f64>()).max(0.0)).max(0.0)
+}
+/// What houses are built of.
+const BUILDING: [&str; 2] = ["log", "stone"];
 /// What a town has room for, all its shops together.
 fn wanted(b: &impl Books, to: usize, id: &str) -> f64 {
     (shops(city(to)).iter().map(|k| room(b, city(to), k, id)).sum::<f64>() - coming(b, to, id)).max(0.0)
@@ -200,12 +211,27 @@ type Cargo = Vec<(String, f64)>;
 /// What a villager would take to a town, and what it is worth to go there.
 fn offer(b: &impl Books, n: usize, to: usize) -> (Cargo, f64) {
     let mut left = LOAD;
-    let mut l: Cargo = CROFTS[n - VILLAGES].iter().chain(&GATHERED).map(|id| (id.to_string(), b.get(&format!("{}{id}", barn(n))).floor())).filter(|g| g.1 > 0.0).collect();
+    // a village that builds keeps some wood and stone for itself
+    let keeps = |id: &str| if sites::grows(b, n) { sites::RESERVE.iter().find(|r| r.0 == id).map_or(0.0, |r| r.1) } else { 0.0 };
+    let has = |id: &str| (b.get(&format!("{}{id}", barn(n))).floor() - keeps(id)).max(0.0);
+    let mut l: Cargo = CROFTS[n - VILLAGES].iter().chain(&GATHERED).map(|id| (id.to_string(), has(id))).filter(|g| g.1 > 0.0).collect();
     l.sort_by(|a, b| a.0.cmp(&b.0));
     l.dedup_by(|a, b| a.0 == b.0);
     for g in &mut l {
         g.1 = g.1.min(wanted(b, to, &g.0)).min(left);
         left -= g.1;
+    }
+    // and if there is room left they take something to build with, for whoever builds in town
+    for id in BUILDING {
+        let had = l.iter().position(|g| g.0 == id);
+        let k = (has(id) - had.map_or(0.0, |i| l[i].1)).min(yard(b, to, id)).min(left).min(14.0);
+        if k >= 1.0 {
+            left -= k;
+            match had {
+                Some(i) => l[i].1 += k,
+                None => l.push((id.to_string(), k)),
+            }
+        }
     }
     l.retain(|g| g.1 >= 1.0);
     // flour is worth little and somebody needs it all the same
@@ -213,7 +239,7 @@ fn offer(b: &impl Books, n: usize, to: usize) -> (Cargo, f64) {
     (l, v)
 }
 /// Whatever those who go out for wood, herbs and stone carry home.
-pub const GATHERED: [&str; 9] = ["log", "bark", "herb", "leaf", "shroom", "berries", "coal", "copper", "iron"];
+pub const GATHERED: [&str; 10] = ["log", "bark", "herb", "leaf", "shroom", "berries", "coal", "copper", "iron", "stone"];
 /// What a merchant with so much gold would buy in one town for another: where there is plenty of something, and little of it there.
 fn bargain(b: &impl Books, from: usize, to: usize, mut purse: f64) -> (Cargo, f64) {
     let (mut l, mut v, mut left): (Cargo, f64, f64) = (vec![], 0.0, LOAD);
@@ -274,6 +300,17 @@ fn sell(b: &mut impl Books, n: usize, to: usize) -> (u32, f64) {
             b.add(&format!("store.{s}"), -part * c);
             b.add(&format!("{}purse", barn(n)), part * c);
             (k, sold, sum) = (k - part, sold + part as u32, sum + part * c);
+        }
+        // whoever builds takes the rest of the wood and the stone
+        let (purse, heap) = (format!("{}purse", barn(to)), format!("{}{id}", barn(to)));
+        if BUILDING.contains(&id.as_str()) && n >= VILLAGES && sites::grows(b, to) {
+            let part = k.min(sites::YARD - b.get(&heap)).min(((b.get(&purse) - 60.0) / c).floor());
+            if part >= 1.0 {
+                b.add(&heap, part);
+                b.add(&purse, -part * c);
+                b.add(&format!("{}purse", barn(n)), part * c);
+                (k, sold, sum) = (k - part, sold + part as u32, sum + part * c);
+            }
         }
         b.set(&key(n, &format!("load.{id}")), k);
     }
@@ -370,6 +407,19 @@ pub fn unload(b: &mut impl Books, n: usize) -> (u32, f64) {
                     b.add(&purse, -k * c);
                     b.set(&key(n, &format!("load.{id}")), k);
                 }
+            }
+        }
+        // whatever is missing at home for a house one can buy from those who build in town
+        let grows = sites::grows(b, n);
+        for (id, keep) in sites::RESERVE.into_iter().filter(|_| grows) {
+            let (heap, c) = (format!("{}{id}", barn(to)), value(id));
+            let short = keep * 1.5 - b.get(&format!("{}{id}", barn(n)));
+            let k = short.min(b.get(&heap) - 8.0).min((b.get(&purse) / c).floor()).floor();
+            if k >= 1.0 && !b.on(&key(n, &format!("load.{id}"))) {
+                b.add(&heap, -k);
+                b.add(&format!("{}purse", barn(to)), k * c);
+                b.add(&purse, -k * c);
+                b.set(&key(n, &format!("load.{id}")), k);
             }
         }
     }

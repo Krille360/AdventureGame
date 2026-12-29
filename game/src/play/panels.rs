@@ -181,7 +181,7 @@ impl Play {
         if self.talker.0 != id {
             self.talker = (id, (4.0 + m.warm * 4.0 + m.open * 2.0).round() as i32);
         }
-        let t = self.about_the_wagon(&self.folk[i]).unwrap_or_else(|| self.greeting(i).to_string());
+        let t = self.about_the_wagon(&self.folk[i]).or_else(|| self.about_the_house(&self.folk[i])).unwrap_or_else(|| self.greeting(i).to_string());
         self.meet(i);
         Page::Chat(id, t)
     }

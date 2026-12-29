@@ -1524,17 +1524,20 @@ impl Hub {
     // ---------- those who work out of doors ----------
     /// Once a second: people set out from the villages, and what nobody sees of it is decided here.
     fn errands(&mut self) {
-        use eldoria::play::{errands::{rounds, Round, SEEN}, haul};
+        use eldoria::play::{errands::{rounds, Round, SEEN}, haul, masons};
         let at: Vec<[f32; 2]> = self.peers().filter_map(|p| p.1.at.as_ref()).filter(|a| a.place == 0).map(|a| [a.pos[0], a.pos[2]]).collect();
         let now = Instant::now();
         let empty: HashSet<usize> = self.groups.iter().filter(|(_, g)| !g.dead.is_empty()).flat_map(|(_, g)| g.dead.iter().filter(|d| *d.1 > now).map(|d| (*d.0 as usize).wrapping_sub(1))).collect();
-        let mut l: Vec<f64> = (0..400).map(|_| self.realm.roll()).collect();
+        let mut l: Vec<f64> = (0..700).map(|_| self.realm.roll()).collect();
         let mut r = Round { now: self.realm.day + self.realm.clock, dt: 1.0, roll: &mut || l.pop().unwrap_or(0.5), seen: &|p| at.iter().any(|a| (a[0] - p[0]).hypot(a[1] - p[1]) < SEEN), alive: &|l| !empty.contains(&l) };
         for t in rounds(&mut self.realm, &mut r) {
             note("errand", &t);
         }
         for t in haul::rounds(&mut self.realm, &mut r) {
             note("wagon", &t);
+        }
+        for t in masons::rounds(&mut self.realm, &mut r) {
+            note("house", &t);
         }
     }
 

@@ -311,6 +311,12 @@ pub fn bring(b: &mut impl Books, p: usize, trade: usize) -> u32 {
                 b.add(&format!("stock.{}.{kind}.{id}", city(p)), k);
                 n += k;
             }
+            // and stone is for whoever builds
+            if id == "stone" && crate::sites::grows(b, p) {
+                let k = k.min(crate::sites::YARD - b.get(&format!("{}{id}", barn(p)))).max(0.0);
+                b.add(&format!("{}{id}", barn(p)), k);
+                n += k;
+            }
         }
     }
     n as u32
