@@ -108,12 +108,14 @@ impl Play {
             self.folk[i].shelter.wait = 6.0 + (door.x * 1.3).sin().abs() * 9.0;
             return true;
         }
-        if night || wet {
+        // whoever has work to go to goes there in any weather
+        let toils = self.folk[i].toils;
+        if (night || wet) && !toils {
             // they come out one by one afterwards, not all at the stroke of the last drop
             self.folk[i].shelter.wait = 2.0 + (self.folk[i].c.id as f32 * 7.31).sin().abs() * 24.0;
             return true;
         }
-        self.folk[i].shelter.wait -= dt;
+        self.folk[i].shelter.wait = if toils && !scared { 0.0 } else { self.folk[i].shelter.wait - dt };
         if self.folk[i].shelter.wait > 0.0 {
             return true;
         }

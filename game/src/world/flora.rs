@@ -527,6 +527,10 @@ fn girth(kind: Kind, size: f32) -> f32 {
         _ => 0.36,
     }
 }
+/// Whether something that would grow there stands on ground where people build houses.
+fn cleared(kind: Kind, size: f32, x: f32, z: f32) -> bool {
+    lore::sites::gap(x, z) < match kind { Kind::Bush => 0.8 * size, Kind::Rock | Kind::Pebble | Kind::Glowcap => 0.3 + 0.9 * size.min(4.0) * (kind == Kind::Rock) as u8 as f32, k => girth(k, size) + 0.6 }
+}
 fn tint(c: Rgb) -> [u8; 4] {
     // half strength means the colour itself, as the leaves are painted in middle grey
     [c.0, c.1, c.2, 255]
@@ -616,7 +620,7 @@ pub fn crowns(city: &[[f32; 2]], built: &Solids, x0: f32, z0: f32, x1: f32, z1: 
     (f(x0 - 5.0)..=f(x1 + 5.0)).flat_map(|i| (f(z0 - 5.0)..=f(z1 + 5.0)).map(move |j| (i, j))).flat_map(|(i, j)| {
         let mut s = built.within(i as f32 * t - 12.0, j as f32 * t - 12.0, (i + 1) as f32 * t + 12.0, (j + 1) as f32 * t + 12.0);
         Flora::sow(city, i, j, &mut s)
-    }).filter_map(|p| {
+    }).filter(|p| !p.gone).filter_map(|p| {
         let wide = match p.kind {
             Kind::Broad => 2.3,
             Kind::Pine => 1.7,
@@ -674,14 +678,17 @@ impl Flora {
             let y = soil(x, z);
             let y = if kind == Kind::Rock { y - size * 0.12 } else { y };
             let hit = girth(kind, size);
-            // nothing lies in the way of a wagon, or where people are going to build
-            if hit > 0.0 && (road(x as f64, z as f64) < lore::routes::verge(x as f64, z as f64) + hit as f64 || lore::sites::gap(x, z) < hit + 0.6) {
+            // nothing lies in the way of a wagon
+            if hit > 0.0 && road(x as f64, z as f64) < lore::routes::verge(x as f64, z as f64) + hit as f64 {
                 return;
             }
-            if hit > 0.0 {
+            // and where people are going to build it has been cleared, but keeps its place among the others, so that they stand
+            // where they always stood
+            let gone = cleared(kind, size, x, z);
+            if hit > 0.0 && !gone {
                 solids.block(Block { x, z, a: hit, b: hit, h: if kind == Kind::Rock { size * 0.60 } else { 4.0 }, round: true });
             }
-            o.push(Plant { origin: v3(x, y, z), kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
+            o.push(Plant { origin: v3(x, y, z), kind, at: Inst { pos: v3(x, y, z), scale: size, yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone });
         };
         let (x0, z0) = (i as f64 * TILE, j as f64 * TILE);
         for (n, t) in city.iter().enumerate().filter(|(_, t)| (t[0] as f64 / TILE).floor() as i32 == i && (t[1] as f64 / TILE).floor() as i32 == j) {
@@ -760,7 +767,7 @@ impl Flora {
                 continue;
             }
             let c = hex(wood(biome(dx, dz)).3).mix(hex(0xb8b2ac), r.f() * 0.35);
-            o.push(Plant { origin: v3(x, h as f32, z), kind: Kind::Pebble, at: Inst { pos: v3(x, h as f32 - 0.01, z), scale: r.range(0.85, 1.35), yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: -9.0, gone: false });
+            o.push(Plant { origin: v3(x, h as f32, z), kind: Kind::Pebble, at: Inst { pos: v3(x, h as f32 - 0.01, z), scale: r.range(0.85, 1.35), yaw: r.f() * TAU, tint: tint(c) }, picks: 0, day: if cleared(Kind::Pebble, 1.0, x, z) { f64::MAX } else { -9.0 }, gone: cleared(Kind::Pebble, 1.0, x, z) });
         }
         // Append rather than interleave, keeping existing saved harvest indices stable.
         if x0+TILE>590. && x0<1520. && z0<330. {
@@ -1033,6 +1040,9 @@ impl Flora {
     fn apply(&mut self, key: (i32, i32), n: usize, m: [f64; 2], solids: &mut Solids) -> Option<Grown> {
         let q = self.tiles.get_mut(&key)?.get_mut(n)?;
         let g = Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day };
+        if cleared(q.kind, q.at.scale, q.origin.x, q.origin.z) {
+            return None;
+        }
         let small = matches!(q.kind, Kind::Pebble | Kind::Glowcap) || q.kind == Kind::Rock && q.at.scale <= BOULDER;
         if q.kind == Kind::Glowcap && m[1] < 0.0 {
             let mut rng = Rng::new((-m[1] as u32).wrapping_add(n as u32) | 1);
