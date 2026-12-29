@@ -98,7 +98,9 @@ impl Play {
             let t = 7.0 + r[1] * 6.0;
             for f in self.foes.iter_mut().filter(|f| f.stray.is_some_and(|q| q.pack == s.pack) && !f.c.dead) {
                 if let Some(y) = step {
-                    f.c.home += Vec3::heading(y) * 13.0;
+                    // each beside the others, unless that would be out in a pond or down a cliff
+                    let q = f.c.home + Vec3::heading(y) * 13.0;
+                    f.c.home = if country(q.x, q.z) { q } else { home + Vec3::heading(y) * 13.0 };
                 }
                 f.stray = Some(Stray { way: step.unwrap_or(s.way + PI), t, ..s });
             }
