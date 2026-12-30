@@ -2197,6 +2197,59 @@ mod tests {
         assert!(heard(&eb).iter().any(|m| matches!(m, Hear::Numbers { list } if list.iter().any(|n| n.0 == "siege.w" && n.1 == 1.0))));
     }
     #[test]
+    fn orcs_settle_and_are_driven_out() {
+        use lore::tribes::{self, Tribe};
+        let mut h = hub("tribe", |_| {});
+        // in time some of them settle somewhere, with nobody there
+        for _ in 0..(1500 * 8) {
+            h.realm.tick(1.0);
+            h.errands();
+        }
+        let now = |h: &Hub| h.realm.day + h.realm.clock;
+        let l: Vec<Tribe> = tribes::all(&h.realm, now(&h)).collect();
+        assert!(l.len() >= 2, "{l:?}");
+        let t = l[0];
+        assert!(eldoria::play::tribe::ground(t.x, t.z));
+        let place = |h: &mut Hub, id: u32, x: f32, z: f32| {
+            let w = h.watch(id).unwrap();
+            *w = Watch::new(w.hero.clone());
+            let Say::Move { mut at } = at(x) else { unreachable!() };
+            at.pos[2] = z;
+            h.hear(id, Say::Move { at });
+        };
+        let ea = join(&mut h, 1, "Anna", 0.);
+        join(&mut h, 2, "Bo", 9.);
+        place(&mut h, 1, t.x + 4.0, t.z);
+        h.hear(1, Say::Set { key: tribes::key(t.slot, "f"), v: 3.0 });
+        assert!(tribes::read(&h.realm, t.slot, now(&h)).unwrap().lives(), "nobody says so for themselves");
+        h.hear(1, Say::Near { list: vec![(t.group(), [t.x, t.z])] });
+        heard(&ea);
+        let t = tribes::read(&h.realm, t.slot, now(&h)).unwrap();
+        for i in t.folk() {
+            let key = t.key(i);
+            let (kind, tier) = Tribe::kind(i);
+            let k = lore::data::TYPES.iter().position(|k| k.id == kind).unwrap() as u8;
+            h.hear(1, Say::Beasts { beasts: vec![wire::Beast { key, group: t.group(), kind: k, tier: tier as u8, pos: [t.x, 0., t.z], vel: [0.; 2], air: 0., yaw: 0., hp: 5., max: 5., flags: wire::mood::FIGHT, act: vec![] }] });
+            if let Some(g) = h.groups.get_mut(&t.group()).and_then(|g| g.seen.get_mut(&key)) {
+                g.since = Some(-1e4);
+            }
+            h.hear(1, Say::Slain { key, group: t.group(), by: 1, secs: 900. });
+            did(&mut h, 1, &format!("kill {key}"), &[]);
+        }
+        let n = purse(&mut h, 1, "warband.n");
+        assert_eq!(n as usize, t.folk().count());
+        did(&mut h, 1, &format!("rout {}", t.no), &[("gold", 1e6)]);
+        assert_eq!(purse(&mut h, 1, "deed.tribes"), 0.0, "the server has not seen it yet");
+        h.errands();
+        let after = tribes::read(&h.realm, t.slot, now(&h)).unwrap();
+        assert!(!after.lives());
+        let gold = purse(&mut h, 1, "gold");
+        for id in [2, 1, 1] {
+            did(&mut h, id, &format!("rout {}", t.no), &[("gold", 1e6)]);
+        }
+        assert_eq!((purse(&mut h, 1, "gold") - gold, purse(&mut h, 1, "deed.tribes"), purse(&mut h, 2, "deed.tribes")), (tribes::plunder(&after) as f64, 1.0, 0.0));
+    }
+    #[test]
     fn the_shops_are_the_same_for_everybody() {
         let mut h = hub("shops", |_| {});
         let ea = join(&mut h, 1, "Anna", 0.);

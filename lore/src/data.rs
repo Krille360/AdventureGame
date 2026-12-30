@@ -4942,7 +4942,7 @@ pub static FISH: [(&str, f32, f32, u32); 11] = [
 ];
 /// What may stand on a note: what it is about, what that is called, how many, the rank, the level, who asks and what they say.
 /// New ones go last: a note that hangs somewhere knows them by their number.
-pub static HUNTS: [(&str, &str, u32, &str, u32, &str, &str); 41] = [
+pub static HUNTS: [(&str, &str, u32, &str, u32, &str, &str); 42] = [
     ("slime", "crowned slimes", 6, "F", 1, "Miller", "“They are in the flour again.”"),
     ("wolf", "rime wolves", 6, "E", 2, "Shepherd", "“I had forty sheep. I have a very fat wolf.”"),
     ("goblin", "goblins", 7, "D", 3, "Merchant", "“They pay in buttons. My buttons.”"),
@@ -4984,6 +4984,7 @@ pub static HUNTS: [(&str, &str, u32, &str, u32, &str, &str); 41] = [
     ("ore:iron", "lumps of iron ore", 10, "D", 6, "Smith", ""),
     ("ore:flour", "bags of flour", 8, "F", 1, "Cook", ""),
     ("ore:shroom", "mushrooms", 6, "E", 2, "Apothecary", ""),
+    ("tribe", "a new settlement of orcs", 1, "B", 14, "Charcoal burner", "“First there were three of them and a tent. I said nothing. Then there was a fence. Now there is a tower, and it looks at me.”"),
 ];
 pub static BREWS: [Recipe; 24] = [
     Recipe { id: "potion", need: &[("herb", 2), ("jelly", 1)], lv: 0, n: 2, simple: false },

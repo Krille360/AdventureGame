@@ -163,7 +163,7 @@ impl Tribe {
         let mut l = Vec::new();
         let mut add = |what, at: [f32; 2], yaw: f32, size: f32, from: f64, days: f64, d: &mut Dice| {
             // what is made of hide goes first, and what is dug in stands longest
-            let (holds, gone) = match what { What::Fire => (0.0, 1.5), What::Tent => (1.0, 9.0), What::Hut => (2.0, 14.0), What::Rack => (1.5, 8.0), What::Totem => (3.0, 15.0), What::Stakes => (2.0, 13.0), What::Tower => (2.5, 12.0) };
+            let (holds, gone) = match what { What::Fire => (0.0, 11.0), What::Tent => (1.0, 9.0), What::Hut => (2.0, 14.0), What::Rack => (1.5, 8.0), What::Totem => (3.0, 15.0), What::Stakes => (2.0, 13.0), What::Tower => (2.5, 12.0) };
             let slack = d.f() as f64 * 2.0;
             l.push(Part { what, at, yaw, size, from, days, holds: holds + slack * 0.6, gone: (gone + slack).min(ROTTEN - 0.2), seed: (d.f() * 65535.0) as u32 });
         };
@@ -208,10 +208,14 @@ impl Tribe {
     pub fn kind(i: u32) -> (&'static str, i32) {
         if i == 0 { ("general", 0) } else { (if i % 3 == 2 { "orcspear" } else { "orc" }, (i % 5 == 4) as i32) }
     }
+    /// Whether somebody has their place by the fire, and sits there.
+    pub fn sits(i: u32) -> bool {
+        i > 0 && i % 2 == 0
+    }
     /// Where each of them belongs: by the hut, by the gate, around the fire and between the tents.
     pub fn home(&self, i: u32) -> [f32; 2] {
         let mut a = i as f32 * 2.399 + self.no as f32;
-        let r = if i % 2 == 0 { 3.0 } else { 5.6 };
+        let r = if Tribe::sits(i) { 3.0 } else { 5.6 };
         // not in the meat that hangs to dry
         while (a.sin() * r - 3.6).hypot(a.cos() * r + 2.7) < 2.4 {
             a += 0.3;
@@ -414,7 +418,7 @@ mod tests {
         assert!(!t.lives() && all(&b, now).filter(|t| t.lives()).count() == 2);
         let left = |t: &Tribe| t.parts().iter().filter(|p| { let (g, r) = p.now(t); g > 0.0 && r < 1.0 }).count();
         let had = left(&t);
-        run(&mut b, &mut now, 7.0, &[], &|_| false, &mut told);
+        run(&mut b, &mut now, 10.0, &[], &|_| false, &mut told);
         let later = read(&b, t.slot, now).unwrap();
         assert!((1..had).contains(&left(&later)), "{} of {had}", left(&later));
         assert_eq!(later.days, t.days, "nothing more is built");

@@ -35,13 +35,13 @@ pub struct Stands {
 /// Whether the ground is good for it: level, dry, and a good way from any road. The server asks the same.
 pub fn ground(x: f32, z: f32) -> bool {
     let y = soil(x, z);
-    if y < WATER + 1.4 || y > 26.0 || shore(x as f64, z as f64) < 45.0 || road(x as f64, z as f64).min(lore::routes::verge(x as f64, z as f64)) < 70.0 {
+    if y < WATER + 1.4 || y > 34.0 || shore(x as f64, z as f64) < 45.0 || road(x as f64, z as f64) < 68.0 {
         return false;
     }
     (0..24).all(|i| {
         let d = Vec3::heading(i as f32 * TAU / 24.0) * if i % 2 == 0 { REACH } else { REACH * 0.5 };
         let h = soil(x + d.x, z + d.z);
-        h > WATER + 0.9 && (h - y).abs() < d.flat() * 0.10 + 0.5
+        h > WATER + 0.9 && (h - y).abs() < d.flat() * 0.13 + 0.5
     })
 }
 fn camp_of(slot: usize) -> String {
@@ -103,9 +103,14 @@ impl Play {
         let blind = ink::gl::is_blind();
         let mut moved = false;
         let lived = s.tribe.lives();
+        let more = s.tribe.crew() != t.crew();
         s.tribe = t;
         for p in &mut s.pieces {
             let step = orcish::step(&p.part, &t);
+            if more && p.part.what == lore::tribes::What::Fire {
+                // there is one more to sit there
+                p.mesh = None;
+            }
             if step != p.step {
                 p.step = step;
                 p.mesh = None;
@@ -193,7 +198,7 @@ impl Play {
             let inwards = (v3(t.x, 0., t.z) - at).yaw();
             match i {
                 3 | 7 => f.post_at("guard", t.turn),
-                _ if i % 2 == 0 && i > 0 => f.post_at("fire", inwards),
+                _ if Tribe::sits(i) => f.post_at("fire", inwards),
                 _ => {}
             }
             came += 1;

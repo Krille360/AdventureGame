@@ -92,6 +92,10 @@ impl Play {
         if let Some(p) = (self.s.u(&format!("{k}.p")) as usize).checked_sub(1).filter(|p| *p < lore::routes::PLACES) {
             return Some(needed(q, p));
         }
+        if q.key == "tribe" {
+            let name = self.tribe_no(self.s.u(&format!("{k}.t"))).map_or("the settlement", |t| t.name());
+            return Some(Quest { title: format!("{name} has to go"), action: format!("Drive the orcs out of {name}"), ..q });
+        }
         // somebody is behind it who has seen it with their own eyes
         Some(match self.told_by(&k, id) {
             Some(t) => Quest { title: t.title, npc: t.who, text: t.text, ..q },
@@ -262,6 +266,7 @@ impl Play {
             return match c.key {
                 "ore:log" | "ore:stone" | "ore:herb" | "ore:shroom" | "ore:flour" => None,
                 "d0" | "d1" | "d2" => self.wyrm_at(c.key[1..].parse().unwrap_or(0)),
+                "tribe" => self.tribe_no(self.s.u(&format!("{}.t", self.note_key(c.id)))).map(|t| v3(t.x, 0., t.z)),
                 k if k.contains(':') => self.deep_goal(k),
                 _ if self.source(&self.note_key(c.id)).is_some() => self.source(&self.note_key(c.id)).map(|l| v3(LAIRS[l].x, 0., LAIRS[l].z)),
                 k => CAMPS.iter().find(|c| c.id == k).map(|c| v3(c.x as f32, 0., c.z as f32)).or_else(|| self.nearest_lair(k)),

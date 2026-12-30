@@ -980,6 +980,13 @@ pub fn demo(script: &str) {
                 let s = p.attacked(n(1) as usize, n(2) as usize, n(3) as f64).expect("nobody comes there");
                 println!("{} of {} by the road from {}, to the gate at {:?}", s.n, s.host().many, lore::routes::name(s.from), s.gate());
             }
+            // orcs settled here so many days ago, and were driven out some days after that: x z turn days empty
+            "tribe" => {
+                let p = a.play.as_mut().unwrap();
+                if !tribe::ground(n(1), n(2)) { println!("nobody would settle there"); }
+                let t = p.settled(0, n(1), n(2), n(3), n(4) as f64, n(5) as f64);
+                println!("{} at {} {}, {} live there", t.name(), t.x, t.z, t.crew());
+            }
             // from so far in front of one of those who attack it, with a sack or without
             "raider" => {
                 a.play.as_mut().unwrap().studied = true;

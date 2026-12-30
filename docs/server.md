@@ -272,6 +272,8 @@ Players build in the same way, out in the country. The server looks at the groun
 
 Once in a long while a whole host of monsters comes for a town: by day, when two players or more of level 3 or higher are near it, and never a town whose guards have fallen. A bell rings, and all who play are told by the Adventure Guild that there is an Emergency Quest. They come down the road in three waves, and whoever leads them comes last. Guards gather by the gate and hold some of them up, everybody else goes indoors, and those who get past run off with what they find in the shops. Whoever helps to beat them has gold, experience and standing for it if two thirds of them are kept from it. If all players leave, the server decides how it ends. The console says when it begins and how it went, and the log says under `siege` how much of what is missing from which shop.
 
+Orcs settle in the wilds as well, at most in three places at a time and far from roads and houses. They begin with a tent and a fire, and if nobody does anything about it there is a palisade, a hut, a tower and somebody who gives the orders within ten days. The roads near them are more dangerous than others. When all of them have fallen at the same time the place stands empty and rots, and after two weeks grass grows there. The console says when they come, when they are driven out and when nothing is left.
+
 Monsters without a home also turn up now and then around whoever goes about in the country, and are gone again when nobody is near.
 
 Some things are still worked out where the player sits, so that they answer at once:

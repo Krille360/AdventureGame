@@ -79,12 +79,6 @@ Vägar ska uppstå naturligt när nya bosättningar etableras och ett faktiskt b
 NPC:erna ska själva bygga dessa vägar synligt i spelvärlden.
 Vildmarken ska ge utrymme för utforskning, resurshämtning, monster, nya bosättningar och framtida expansion.
 
-## 16. Orc Settlements och visuellt förfall
-Orc Settlements ska kunna uppstå dynamiskt ute i vildmarken.
-Om spelare besegrar en sådan bosättning ska den inte omedelbart försvinna från spelvärlden.
-Istället ska bosättningen gradvis förfalla visuellt över tid. Byggnader och konstruktioner ska successivt brytas ner och ruttna bort.
-Världen ska på så sätt bära synliga spår av tidigare händelser och spelarnas handlingar.
-
 ## 17. Ett sammanhängande världsekosystem
 Samtliga system ska vara sammankopplade. En monsterattack kan påverka resurstillgången, vilket kan påverka produktionen, handeln, ekonomin och städernas utveckling. Samtidigt kan spelarnas handlingar skapa nya städer, handelsvägar och ekonomiska möjligheter.
 
@@ -178,6 +172,7 @@ Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponent
 | 7 (tillägg). Bara dynamiska uppdrag | 0.19.0 | Huvudberättelsen och de fasta uppdragen är borta. Allt på tavlan handlar om något som är så i världen just nu: vem som blev överfallen, vad en stad har slut på och vem som sitter i ett läger eller längst ner i en grotta. Det man hämtar till en stad hamnar i butiken eller på bygget som saknade det. |
 | 8. Storskaliga monsterattacker mot städer | 0.20.0 | Någon enstaka gång, på dagen och bara när minst två spelare är nära en stad som har sina vakter kvar, kommer en hel här av monster: goblins, rövare, odöda, orcher eller Avgrundens folk, efter hur bra spelarna är. Klockan ringer, Adventurers Guild utlyser ett Emergency Quest för alla som spelar, vakterna ställer upp vid porten och resten går in. Härarna kommer längs vägen i tre vågor med anföraren sist. De som tar sig förbi länsar butikerna, och varorna saknas där sedan om de kommer undan. Vakterna klarar det inte ensamma. Håller staden får alla som hjälpte till guld, XP och anseende, och servern räknar själv ut vem det är. Faller anföraren flyr resten. Alla tio städer har mur, så nya byar och orter som spelare grundar anfalls inte än. |
 | 14. Expansion av spelvärlden | 0.14.0 | Världen fyller hela den fyrkantiga kartan och har sedan fått dubbelt så stor yta: 8 011 m i sidled mot 3 770 från början. Allt utanför den gamla bebyggelsen är vildmark, och terrängen fortsätter utan synlig gräns. |
+| 16. Orc Settlements och visuellt förfall | 0.20.0 | Orcher slår läger ute i vildmarken, långt från vägar och hus och på högst tre platser samtidigt. De börjar med ett tält och en eld, och varje dag blir de fler: skinntält, totempålar med skallar, en palissad av spetsade stockar, en hydda åt hövdingen och ett vakttorn. Vägarna i närheten blir farligare, och gillet sätter upp ett uppdrag om just det lägret. Fäller man alla är platsen tom för gott och man hittar det de har rövat. Sedan förfaller lägret i två veckor: skinnen lossnar, stockarna lutar och faller, tornet rasar, och till sist växer gräset där elden brann. Servern sköter allt, även när ingen spelar. |
 | 26. Dvärgarnas karaktärsdesign | 0.11.9 | Egna ansikten, öron och kraftiga kroppar. |
 | 27. Gemensamt karaktärssystem för hår, skägg och muskulatur | 0.11.9 | Tio skägg, frisyrer per kön och betydligt större muskler för alla folk. |
 | 29. Ljudbugg vid återgång till huvudmenyn | 0.11.9 | Världens musik tystnar när man lämnar den. |

@@ -49,9 +49,9 @@ impl Shape {
         let (p, q) = (self.on(foot[0], -0.3, foot[1]), self.on(top[0], top[1], top[2]));
         let long = (q - p).len();
         if self.rot > falls {
-            // down it goes, and moss grows on it
+            // down it goes, and moss grows on what is left of it: it broke where it was rotten
             let (e, y) = (Vec3::heading(a), r * 0.6);
-            let o = p + e * long;
+            let o = p + e * (long * 0.72);
             self.b.next().bar(v3(p.x, soil(p.x, p.z) + y, p.z), v3(o.x, soil(o.x, o.z) + y, o.z), r, r * 0.8, 6, col, mat::WOOD);
             return None;
         }
@@ -101,7 +101,10 @@ pub fn build(t: &Tribe, p: &Part, s: Step) -> Builder {
     let yaw = t.turn + p.yaw;
     let mut h = Shape { b: Builder::new(), dice: Rng::new(p.seed.wrapping_mul(7919) | 1), c: v3(c[0], 0., c[1]), right: Vec3::heading(yaw + PI * 0.5), ahead: Vec3::heading(yaw), up: s.0 as f32 / UP, rot: s.1 as f32 / DOWN };
     match p.what {
-        What::Fire => fire(&mut h),
+        What::Fire => {
+            fire(&mut h);
+            seats(&mut h, t);
+        }
         What::Tent => tent(&mut h, p.size),
         What::Rack => rack(&mut h),
         What::Totem => totem(&mut h, p.size),
@@ -131,6 +134,17 @@ fn fire(h: &mut Shape) {
         // the pot has seen better days
         let p = h.on(1.7, 0.30, 0.5);
         h.b.next().lathe(p, &[(0.0, -0.28), (0.24, -0.26), (0.36, -0.05), (0.33, 0.16), (0.38, 0.20)], 12, worn(h.rot, 0x46424a), mat::METAL);
+    }
+}
+/// A piece of a trunk for each of those who sit there, and more of them as there are more to sit.
+fn seats(h: &mut Shape, t: &Tribe) {
+    for i in (1..=t.crew()).filter(|i| Tribe::sits(*i)) {
+        let q = t.home(i);
+        let (long, r) = (h.dice.range(0.42, 0.62), h.dice.range(0.19, 0.23));
+        let across = Vec3::heading((v3(t.x, 0., t.z) - v3(q[0], 0., q[1])).yaw() + PI * 0.5 + (h.dice.f() - 0.5) * 0.3);
+        let c = v3(q[0], soil(q[0], q[1]) + r * 0.86, q[1]);
+        let at = |d: f32| { let p = c + across * d; v3(p.x, soil(p.x, p.z) + r * 0.86, p.z) };
+        h.b.next().bar(at(-long), at(long), r, r * 0.96, 11, worn(h.rot, 0x6b4a38), mat::WOOD);
     }
 }
 fn tent(h: &mut Shape, k: f32) {
@@ -482,7 +496,9 @@ mod tests {
             for s in (1..=UP as u8).map(|g| (g, 0)).chain((1..DOWN as u8).map(|r| (UP as u8, r))) {
                 let b = build(&t, &p, s);
                 let c = t.at(p.at);
-                assert!(b.verts.len() <= whole * 3 / 2 && b.verts.iter().all(|v| v.pos.y.is_finite() && (-1.2..7.6).contains(&(v.pos.y - soil(v.pos.x, v.pos.z))) && (v.pos.x - c[0]).hypot(v.pos.z - c[1]) < 6.5), "{:?} at {s:?}", p.what);
+                assert!(b.verts.len() <= whole * 3 / 2, "{:?} at {s:?} has {} corners, and {whole} when it is new", p.what, b.verts.len());
+                let odd = b.verts.iter().find(|v| !(v.pos.y.is_finite() && (-1.2..7.6).contains(&(v.pos.y - soil(v.pos.x, v.pos.z))) && (v.pos.x - c[0]).hypot(v.pos.z - c[1]) < 6.5)).map(|v| (v.pos, v.pos.y - soil(v.pos.x, v.pos.z), (v.pos.x - c[0]).hypot(v.pos.z - c[1])));
+                assert!(odd.is_none() && b.verts.iter().all(|v| v.pos.y.is_finite() && (-1.2..7.6).contains(&(v.pos.y - soil(v.pos.x, v.pos.z))) && (v.pos.x - c[0]).hypot(v.pos.z - c[1]) < 6.5), "{:?} at {s:?}: {odd:?}", p.what);
             }
             assert!(!stands((UP as u8, DOWN as u8)) && blocks(&t, &p, (UP as u8, DOWN as u8 - 1)).is_empty());
             // what stands in the way is where one sees it

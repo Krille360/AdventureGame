@@ -125,6 +125,9 @@ pub fn tally(s: &impl Books, key: &str) -> f64 {
     if let Some(o) = key.strip_prefix("ore:") {
         return s.get(&format!("bag.{o}"));
     }
+    if key == "tribe" {
+        return s.get("deed.tribes");
+    }
     if key.starts_with("boss:") {
         return s.get(&format!("deed.{key}"));
     }
@@ -146,8 +149,8 @@ pub fn count(s: &impl Books, id: u32, key: &str, n: u32) -> u32 {
     ((tally(s, key) - base.max(0.0)).max(0.0) as u32).min(n)
 }
 /// What stands on a note besides the hunt when somebody has seen it with their own eyes: who, by which lair, and which of
-/// those who have had that place in the world. And where something is needed that one has to bring.
-pub const BEHIND: [&str; 4] = ["w", "l", "s", "p"];
+/// those who have had that place in the world. Where something is needed that one has to bring, and which settlement it is.
+pub const BEHIND: [&str; 5] = ["w", "l", "s", "p", "t"];
 /// Experience follows how hard it is, not how well it pays.
 pub fn quest_xp(rank: &str, k: f32) -> f32 {
     (XP[step(rank)] * (0.8 + k * 0.5)).round()
@@ -217,6 +220,13 @@ pub fn fill_board(b: &mut impl Books, level: u32, rank: usize, shared: bool, rol
             empty.push(i);
             continue;
         }
+        // nobody asks for orcs to be driven out where there are none, nor before there is more than a tent
+        let day = b.get("day");
+        let tribe = (h.0 == "tribe").then(|| crate::tribes::all(b, day).filter(|t| t.lives() && t.days >= 1.0).max_by(|p, q| p.days.total_cmp(&q.days)).map(|t| t.no));
+        if tribe == Some(None) {
+            empty.push(i);
+            continue;
+        }
         let x = 0.1 + roll() * 0.35 + (level as f32 * 0.02).min(0.5);
         let rich = h.2 > 1 && roll() < 0.25;
         let id = b.add("serial", 1.0) as u32 - 1;
@@ -235,6 +245,9 @@ pub fn fill_board(b: &mut impl Books, level: u32, rank: usize, shared: bool, rol
         b.set(&format!("bounty.{id}.g"), gold as f64);
         if let Some(p) = place {
             b.set(&format!("bounty.{id}.p"), p as f64 + 1.0);
+        }
+        if let Some(Some(no)) = tribe {
+            b.set(&format!("bounty.{id}.t"), no as f64);
         }
     }
 }
@@ -273,6 +286,35 @@ mod tests {
             let r = HUNTS[h.u(&format!("bounty.{i}.h")) as usize - 1].3;
             assert!(h.on(&format!("bounty.{i}.p")) || (PAY[step(r)].0..=PAY[step(r)].1).contains(&h.u(&format!("bounty.{i}.g"))));
         }
+    }
+    #[test]
+    fn nobody_asks_for_orcs_to_be_driven_out_where_there_are_none() {
+        let mut x = 0.0f32;
+        let mut roll = || { x = (x + 0.37) % 1.0; x };
+        let k = HUNTS.iter().position(|h| h.0 == "tribe").unwrap() as u32 + 1;
+        let mut b = Hero::default();
+        b.set("day", 9.0);
+        let mut asked = |b: &mut Hero| {
+            let mut l = Vec::new();
+            for _ in 0..30 {
+                fill_board(b, 15, 2, false, &mut roll);
+                for i in 100..b.u("serial") {
+                    if b.u(&format!("bounty.{i}.h")) == k {
+                        l.push(b.u(&format!("bounty.{i}.t")));
+                    }
+                    b.forget(&format!("bounty.{i}."));
+                }
+            }
+            l
+        };
+        assert!(asked(&mut b).is_empty());
+        crate::tribes::found(&mut b, 1, 900.0, 900.0, 0.0, 8.9).unwrap();
+        assert!(asked(&mut b).is_empty(), "there is only a tent yet");
+        b.set("day", 12.0);
+        let l = asked(&mut b);
+        assert!(!l.is_empty() && l.iter().all(|t| *t == 1), "{l:?}");
+        b.set("tribe.1.f", 11.5);
+        assert!(asked(&mut b).is_empty(), "they are gone already");
     }
     #[test]
     fn what_hangs_on_the_board_is_so_in_the_world() {
@@ -328,7 +370,7 @@ mod tests {
         for h in &HUNTS {
             let k = h.0;
             let floor = |s: &str| s.split_once('.').is_some_and(|(d, f)| DUNGEONS.iter().any(|q| q.id == d && f.parse::<usize>().is_ok_and(|f| f < q.floors.len())));
-            assert!(TYPES.iter().any(|t| t.id == k) || CAMPS.iter().any(|c| c.id == k) || k.strip_prefix("boss:").is_some_and(floor) || k.strip_prefix("ore:").is_some_and(|o| worth(o) > 0) || matches!(k, "d0" | "d1" | "d2"), "{k}");
+            assert!(TYPES.iter().any(|t| t.id == k) || CAMPS.iter().any(|c| c.id == k) || k.strip_prefix("boss:").is_some_and(floor) || k.strip_prefix("ore:").is_some_and(|o| worth(o) > 0) || matches!(k, "d0" | "d1" | "d2" | "tribe"), "{k}");
         }
     }
 }
