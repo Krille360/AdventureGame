@@ -1,6 +1,6 @@
 /// Where there is room for another house: in which place, the middle of the plot, and which way it looks, in quarters of a turn.
 /// Found by `find_room_for_more_houses` in `game/tests/sites.rs`.
-pub static SITES: [Site; 109] = [
+pub static SITES: [Site; 108] = [
     Site { place: 0, x: -68.0, z: 23.0, turn: 1 },
     Site { place: 0, x: -68.0, z: 41.0, turn: 1 },
     Site { place: 0, x: -68.0, z: -28.0, turn: 1 },
@@ -30,7 +30,6 @@ pub static SITES: [Site; 109] = [
     Site { place: 6, x: -534.0, z: 981.0, turn: 1 },
     Site { place: 6, x: -513.0, z: 981.0, turn: 0 },
     Site { place: 6, x: -548.0, z: 1036.0, turn: 3 },
-    Site { place: 6, x: -514.0, z: 1001.0, turn: 3 },
     Site { place: 7, x: 416.0, z: 749.0, turn: 1 },
     Site { place: 7, x: 402.0, z: 804.0, turn: 3 },
     Site { place: 7, x: 436.0, z: 769.0, turn: 3 },

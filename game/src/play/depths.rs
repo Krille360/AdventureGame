@@ -314,7 +314,7 @@ impl Play {
         let r = self.fetch(index);
         let day = self.s.get("day");
         let solids = &mut self.w.solids;
-        solids.deck(Deck { x0: PIT - 2.0, x1: PIT + SIDE as f32 * TILE + 2.0, z0: Z0 - 2.0, z1: -Z0 + 2.0, h0: FLOOR, h1: FLOOR });
+        solids.deck(Deck { x0: PIT - 2.0, x1: PIT + SIDE as f32 * TILE + 2.0, z0: Z0 - 2.0, z1: -Z0 + 2.0, h0: FLOOR, h1: FLOOR, across: false });
         for b in &r.blocks {
             solids.block(Block { x: b[0], z: b[1], a: b[2], b: b[3], h: b[4], round: b[5] > 0.0 });
         }

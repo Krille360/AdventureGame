@@ -61,6 +61,7 @@ impl Play {
         self.foes_update(dt);
         self.folk_update(dt);
         self.press_apart();
+        self.leaves_update(dt);
         self.fly(dt);
         self.night_hunt(dt);
         self.strays_update(dt);
@@ -148,6 +149,11 @@ impl Play {
                 }
             }
             (deal::HEED, None, Some(i)) => self.attends(i),
+            (deal::LEAD, None, None) => {
+                if let Some(i) = self.resident(key).filter(|i| self.folk[*i].ghost.is_none()) {
+                    self.lead_on(i, v.clamp(0.0, 9.0) as usize);
+                }
+            }
             (deal::FOLLOW, None, Some(i)) => {
                 if let Some(id) = self.lives[i].f {
                     self.mm(id).follow = self.time + v.clamp(-1.0, 900.0);

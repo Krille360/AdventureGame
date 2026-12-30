@@ -327,6 +327,11 @@ pub fn indoors(x: f32, z: f32) -> Option<(f32, f32)> {
     hall_at(x, z).map(|h| (CITY.h, h.h)).or_else(|| room_at(x, z).map(|r| (r.y, r.h)))
 }
 
+/// The same for somebody whose height counts too: whoever is upstairs has another floor and another ceiling.
+pub fn indoors_at(p: Vec3) -> Option<(f32, f32)> {
+    houses::shelter_of(p).or_else(|| indoors(p.x, p.z))
+}
+
 pub struct Built {
     pub still: Vec<Still>,
     pub solids: Solids,
@@ -786,7 +791,7 @@ impl Built {
         }
         for d in f.list(|f| f.floats::<6>()) {
             // a ramp runs from its foot in the south up to the floor in the north
-            solids.deck(Deck { x0: d[0], x1: d[1], z0: d[2], z1: d[3], h0: d[4], h1: d[5] });
+            solids.deck(Deck { x0: d[0], x1: d[1], z0: d[2], z1: d[3], h0: d[4], h1: d[5], across: false });
         }
         let rooms = f.list(|f| {
             let (key, name, court) = (f.text(), f.text(), f.text());
@@ -843,6 +848,19 @@ impl Built {
         let removed: Vec<_> = heap.place.iter().zip(&heap.size)
             .map(|(&p, &size)| frontier::replaced(p.x,p.z) || sylvanor::old_part(p,size)).collect();
         discard(&mut heap,&removed);
+        // the old inn of the capital has made way for a larger one
+        {
+            let h = lore::places::HOUSES.iter().find(|h| h.town == "Lightholm" && h.inn()).unwrap();
+            let gone = |x: f32, z: f32| (x - h.x).abs() < 9.0 && (z - 20.8).abs() < 6.9;
+            let l: Vec<bool> = heap.place.iter().map(|p| gone(p.x, p.z)).collect();
+            discard(&mut heap, &l);
+            solids.clear_out(gone);
+            lamps.retain(|q| !gone(q.pos.x, q.pos.z));
+            fires.retain(|q| !gone(q.pos.x, q.pos.z));
+            chimneys.retain(|q| !gone(q.x, q.z));
+            signs.retain(|q| !gone(q.2[0], q.2[2]));
+            spots.retain(|k, _| !k.starts_with("inn."));
+        }
         let mut plots = plots::sort_out(&mut heap, &mut solids, plots::Rest { spires: &mut spires, flags: &mut flags, lamps: &mut lamps, chimneys: &mut chimneys, porches: &mut porches });
         let roof = frontier::model(include_bytes!("../../assets/leaf_vault.mesh"), None);
         for (v, c) in spires {
@@ -891,7 +909,7 @@ impl Built {
         masonry(&mut cells, &mut solids, &mut lamps, &mut plots);
         tell(0.04);
         let mut laid = lay_out(&mut heap);
-        laid.extend(houses::build(&mut solids, &mut signs, &mut lamps, &mut fires, &mut chimneys, &mut spots));
+        laid.extend(houses::build(&mut solids, houses::Things { signs: &mut signs, lamps: &mut lamps, fires: &mut fires, chimneys: &mut chimneys, spots: &mut spots }));
         laid.extend(frontier::build(&mut solids,&mut signs,&mut lamps,&mut spots));
         laid.extend(gates);
         laid.extend(gaols::build(&mut solids, &mut signs, &mut lamps, &mut spots));

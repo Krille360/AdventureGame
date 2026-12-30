@@ -257,7 +257,7 @@ fn somebody_builds_everywhere() {
         let q = s.at(q[0], q[1]);
         assert!(d.shop == "store" && (d.x - q[0]).hypot(d.z - q[1]) < 0.05 && (d.yaw - s.yaw()).abs() < 0.01, "the keeper of {} at {} {}", name(s.place as usize), d.x, d.z);
     }
-    assert_eq!(masons::KEEPERS + PLACES - VILLAGES, PEOPLE.len());
+    assert_eq!(masons::STAFF + lore::places::STAFF, PEOPLE.len());
 }
 fn play() -> Box<Play> {
     let w = world();
@@ -470,4 +470,36 @@ fn find_room_for_more_houses() {
     let line = |l: &[Site]| l.iter().map(|s| format!("    Site {{ place: {}, x: {:?}, z: {:?}, turn: {} }},\n", s.place, s.x, s.z, s.turn)).collect::<String>();
     let l = line(&all);
     std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../lore/src/plots.rs"), format!("{head}pub static SITES: [Site; {}] = [\n{l}];\n/// Where there is room for a store in the villages, in their order.\npub static STORES: [Site; {}] = [\n{}];\n/// Where a palisade can stand around each village.\npub static RINGS: [Ring; {}] = [\n{}];\n", all.len(), stores.len(), line(&stores), rings.len(), rings.iter().map(|r| format!("    Ring {{ r: {:?}, steps: {:?} }},\n", r.0, r.1)).collect::<String>())).unwrap();
+}
+/// Nothing is in the way of the large houses of the towns either, and they are in nobody's way: they stand clear of the
+/// streets, the wagons, the ways people walk and whoever stands somewhere, and one comes straight out into a street.
+#[test]
+fn the_large_houses_stand_clear() {
+    use lore::places::{HOUSE, HOUSES};
+    let w = world();
+    let mut wrong: Vec<String> = Vec::new();
+    for h in &HOUSES {
+        let p = (0..VILLAGES).find(|p| name(*p) == h.town).unwrap();
+        let r = Around::of(&w, p);
+        let s = Site { place: p as u8, x: h.x, z: h.z, turn: h.turn };
+        let mut bad = |t: String| wrong.push(format!("{} in {}: {t}", h.name, h.town));
+        for i in 0..=16 {
+            for j in 0..=12 {
+                let q = h.at(HOUSE[0] * (i as f32 / 8.0 - 1.0), HOUSE[1] * (j as f32 / 6.0 - 1.0));
+                if paving(p, q[0], q[1]) < -0.65 { bad(format!("in the street at {q:?}")); }
+            }
+        }
+        if let Some(q) = r.ways.iter().find(|q| s.beyond(HOUSE, q[0], q[1]) < 2.4) { bad(format!("a wagon goes by at {q:?}")); }
+        for (a, b) in &r.walks {
+            if (0..=20).any(|i| { let t = i as f32 / 20.0; s.beyond(HOUSE, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) < 0.35 }) { bad(format!("somebody walks through it from {a:?} to {b:?}")); }
+        }
+        for d in PEOPLE[..masons::STAFF].iter().filter(|d| s.beyond(HOUSE, d.x, d.z) < 0.4 && d.shop.is_empty() && d.job.is_empty()) { bad(format!("{} stands at {} {}", d.name, d.x, d.z)); }
+        for q in SITES[of(p)].iter() {
+            let (a, b) = (ground(&s, HOUSE), ground(q, PLOT));
+            if ((a.0[0] - b.0[0]).abs() - a.1[0] - b.1[0]).max((a.0[1] - b.0[1]).abs() - a.1[1] - b.1[1]) < 0.3 { bad(format!("on the plot at {} {}", q.x, q.z)); }
+        }
+        let Some(l) = (0..40).map(|i| i as f32 * 0.5).find(|l| { let q = h.at(0.0, HOUSE[1] + l); paving(p, q[0], q[1]) < 0.4 }) else { bad("no street before the door".into()); continue };
+        if let Some(k) = (0..(l * 4.0) as i32 + 4).find(|k| { let q = h.at(0.0, HOUSE[1] + 0.4 + *k as f32 * 0.25); w.solids.founded(q[0], q[1], 0.42) }) { bad(format!("something stands {} m before the door", k as f32 * 0.25)); }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

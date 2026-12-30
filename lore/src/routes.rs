@@ -7,6 +7,14 @@ use std::sync::OnceLock;
 pub const PLACES: usize = 1 + SEATS.len() + STOPS.len();
 pub const VILLAGES: usize = 1 + SEATS.len();
 
+/// The middle of a place.
+pub fn middle(p: usize) -> (f32, f32) {
+    match p {
+        0 => (0.0, 10.0),
+        p if p < VILLAGES => (SEATS[p - 1].x as f32, SEATS[p - 1].z as f32),
+        p => (STOPS[p - VILLAGES].x as f32, STOPS[p - VILLAGES].z as f32),
+    }
+}
 pub fn name(p: usize) -> &'static str {
     match p {
         0 => "Lightholm",

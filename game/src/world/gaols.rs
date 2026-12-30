@@ -127,7 +127,7 @@ pub(super) fn build(solids: &mut Solids, signs: &mut Vec<(String, String, [f32; 
         }
         // nothing grows in there
         solids.pave(Slab { x, z, a: w + 0.3, b: d + 0.3, side: turn.rot(v3(1., 0., 0.)), round: false });
-        solids.deck(Deck { x0: x - if u != 0.0 { d } else { w } - 0.25, x1: x + if u != 0.0 { d } else { w } + 0.25, z0: z - if u != 0.0 { w } else { d } - 0.25, z1: z + if u != 0.0 { w } else { d } + 0.25, h0: y, h1: y });
+        solids.deck(Deck { x0: x - if u != 0.0 { d } else { w } - 0.25, x1: x + if u != 0.0 { d } else { w } + 0.25, z0: z - if u != 0.0 { w } else { d } - 0.25, z1: z + if u != 0.0 { w } else { d } + 0.25, h0: y, h1: y, across: false });
         spots.insert(format!("gaol.{id}"), Spot { pos: put(v3(0.13 + cell, 0., -0.4)), yaw, r: 0.0 });
         Still::new(b, 230., true)
     }).collect()

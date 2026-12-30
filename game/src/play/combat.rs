@@ -94,7 +94,7 @@ impl Creature {
                 self.vy = 0.0;
             }
         }
-        self.pos.y = w.height(self.pos.x, self.pos.z) + self.air;
+        self.pos.y = w.footing(self.pos) + self.air;
     }
     /// How the figure is tinted by what it goes through.
     pub fn tint(&self) -> [f32; 4] {
@@ -219,7 +219,7 @@ impl Play {
         self.w.solids.height(x, z)
     }
     pub fn ground(&self, p: Vec3) -> Vec3 {
-        v3(p.x, self.height(p.x, p.z), p.z)
+        v3(p.x, self.w.solids.footing(p), p.z)
     }
     pub fn shock(&mut self, p: Vec3, r: f32, c: u32, life: f32) {
         let s = &self.w.solids;
@@ -756,7 +756,7 @@ impl Play {
                     break;
                 }
                 p.pos += p.vel * (dt / n as f32);
-                let g = self.height(p.pos.x, p.pos.z);
+                let g = self.w.solids.footing(p.pos);
                 if p.pos.y < g + 0.05 || p.t > 0.06 && !p.ghost && self.w.solids.hits_solid(p.pos, p.r.clamp(0.1, 0.32)) {
                     p.pos.y = p.pos.y.max(g + 0.05);
                     self.shot_lands(p);

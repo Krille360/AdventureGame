@@ -13,6 +13,7 @@ pub mod decor;
 pub mod depths;
 pub mod dragon;
 pub mod errands;
+pub mod guilds;
 pub mod haul;
 pub mod masons;
 pub mod strays;
@@ -23,6 +24,7 @@ pub mod fx;
 pub mod hands;
 pub mod hud;
 pub mod icons;
+pub mod inns;
 pub mod life;
 pub use lore::{data, kinds, rooms as furniture};
 pub mod market;
@@ -223,7 +225,6 @@ pub enum Page {
     Tools(bool),
     Draper,
     Angler,
-    Inn,
     Gossip(usize),
     Stable,
     Arena,
@@ -232,6 +233,10 @@ pub enum Page {
     Tour,
     Broker,
     Lodge,
+    /// The desk of the merchants, whoever leads them in that town, and what is wanted in others.
+    Merchants,
+    Trademaster,
+    Wanted,
     Guard,
     // ---------- making things ----------
     Kitchen,
@@ -390,8 +395,8 @@ pub struct Play {
     pub prowl_t: f32,
     pub grow_t: f32,
     pub bindings: crate::input::Bindings,
-    pub inn_walk: usize,
-    pub inn_open: bool,
+    /// The doors of the rooms at the inn.
+    pub leaves: inns::Leaves,
     pub shop_fires: Vec<(Vec3, f32)>,
     pub deep: Option<depths::Deep>,
     /// The floor that will be needed next, and from which floor one came up the stairs one is on.
@@ -462,11 +467,10 @@ impl Play {
             view: View { course: PI, turned: PI, free: false, sight: [0.0; 2], low: 0.42, yaw: PI, pitch: -0.2, far: s.f("zoom").max(2.4), now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 0.98, cam: Camera { eye: Vec3::ZERO, to: Vec3::Y, fov: 0.98 } },
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, knocked: None, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, errand_t: 0.0, stray_t: 40.0, rigs: Vec::new(), left: Vec::new(), homes: Default::default(), rig_t: 0.0, way: None,
-            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { course: 0.0, turned: 0.0, free: false, sight: [0.0; 2], low: 0.42, yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), inn_walk: 0, inn_open: true, shop_fires: Vec::new(), deep: None, coming: None, came_up: None, rooms: Vec::new(),
+            lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { course: 0.0, turned: 0.0, free: false, sight: [0.0; 2], low: 0.42, yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), leaves: Default::default(), shop_fires: Vec::new(), deep: None, coming: None, came_up: None, rooms: Vec::new(),
             open: Page::None, trail: Vec::new(), host: None, host_t: 0.0, talker: (0, 0), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
-        p.setup_inn();
         p.first_steps();
         // Move legacy invisible armour into the bag once.
         if !p.s.on("off.a") && p.s.word("dress.active")!="armour" {p.strip('a');}
@@ -501,9 +505,9 @@ impl Play {
             }
         };
         self.place(0, x, z);
-        if (25.5..30.83).contains(&x) && (23.48..26.8).contains(&z) && !self.inn_open {
-            self.w.solids.unblock(29.56,24.0);
-            self.inn_open = true;
+        // whoever went to sleep upstairs wakes up there
+        if let Some(l) = self.w.solids.house(x, z).filter(|_| old && self.s.on("up")) {
+            self.men[0].pos.y = l.floor(x, z);
         }
         let yaw = if old { self.s.f("yaw") } else { PI };
         self.men[0].yaw = yaw;
@@ -572,7 +576,8 @@ impl Play {
             None if self.men[0].pos.x > DEPTH => self.w.built.spot("guild.stairs").pos + v3(1.0, 0., 0.),
             None => self.men[0].pos,
         };
-        for (k, v) in [("x", p.x), ("z", p.z), ("yaw", self.view.yaw), ("life", self.men[0].life), ("zoom", self.view.far)] {
+        let up = self.w.solids.loft(p).is_some() as u32 as f32;
+        for (k, v) in [("up", up), ("x", p.x), ("z", p.z), ("yaw", self.view.yaw), ("life", self.men[0].life), ("zoom", self.view.far)] {
             self.s.set(k, v as f64);
         }
         if self.men[0].is("mage") {
@@ -871,7 +876,7 @@ impl Play {
         self.depths_update(dt);
         self.wrath(dt);
         self.clock(dt);
-        self.inn_lock();
+        self.leaves_update(dt);
         self.places(dt);
         self.moods(dt);
         self.fx.eye = self.view.cam.eye;
@@ -1151,7 +1156,7 @@ impl Play {
                     if (to - p).flat() > 0.002 {
                         let (dx, dz) = (to.x - p.x, to.z - p.z);
                         self.w.solids.walk(&mut p, dx, dz, r);
-                        p.y = self.w.solids.height(p.x, p.z) + air;
+                        p.y = self.w.solids.footing(p - Vec3::Y * air) + air;
                         if let Some(c) = self.creature(w) {
                             c.pos = p;
                         }
@@ -1243,7 +1248,7 @@ impl Play {
         let p = &self.men[0];
         let v = &mut self.view;
         let up = if p.mount.is_some() { 1.1 } else { 0.0 } + if p.buff("giant") { 0.9 } else { 0.0 };
-        let hall = indoors(p.pos.x, p.pos.z);
+        let hall = crate::world::built::indoors_at(p.pos);
         let roof = deep.or(hall.map(|h| h.0 + h.1));
         let calm = !self.comfort.rush;
         let fast = if calm { 0.0 } else { self.fx.speed };
@@ -1295,7 +1300,7 @@ impl Play {
             // and it comes nearer rather than going into the ground
             if d.y > 0.05 {
                 let (x, z) = (side.x - d.x * len, side.z - d.z * len);
-                let ground = self.w.solids.height(x, z).min(p.pos.y + 0.6);
+                let ground = self.w.solids.footing(v3(x, side.y, z)).min(p.pos.y + 0.6);
                 // nor under the water, unless one is all the way down there oneself
                 let ground = if x < DEPTH && ground < WATER && p.pos.y + 1.2 > WATER { WATER } else { ground };
                 len = len.min(((side.y - ground - LOWEST) / d.y).max(0.9));
@@ -1322,7 +1327,7 @@ impl Play {
             let side = v.pivot + offset * self.w.solids.clear(v.pivot, v.pivot + offset, 0.18);
             side - back * v.now + jolt + breath
         };
-        let floor = self.w.solids.height(eye.x, eye.z) + LOWEST;
+        let floor = self.w.solids.footing(eye) + LOWEST;
         let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
         self.view.cam = Camera { eye, to: eye + d, fov: self.comfort.wide(self.view.fov) };
         self.look_after(dt);
@@ -1350,7 +1355,7 @@ impl Play {
         let len = v.far * self.w.solids.clear(v.pivot, v.pivot - d * v.far, 0.22);
         v.now = if len < v.now { len } else { damp(v.now, len, 4.0, dt) };
         let eye = v.pivot - d * v.now;
-        let floor = self.w.solids.height(eye.x, eye.z) + 0.35;
+        let floor = self.w.solids.footing(eye) + 0.35;
         let eye = v3(eye.x, eye.y.max(floor.min(eye.y + 2.0)), eye.z);
         v.cam = Camera { eye, to: eye + d, fov: self.comfort.wide(v.fov) };
     }
@@ -1385,12 +1390,12 @@ impl Play {
         let mut d = 0.25;
         while d < 60.0 {
             let q = c.eye + ray * d;
-            if q.y < self.w.solids.height(q.x, q.z) {
+            if q.y < self.w.solids.footing(q + Vec3::Y * 0.6) {
                 let (mut lo, mut hi) = ((d - 1.2).max(0.0), d);
                 for _ in 0..6 {
                     let mid = (lo + hi) * 0.5;
                     let hit = c.eye + ray * mid;
-                    if hit.y < self.w.solids.height(hit.x, hit.z) { hi = mid; } else { lo = mid; }
+                    if hit.y < self.w.solids.footing(hit + Vec3::Y * 0.6) { hi = mid; } else { lo = mid; }
                 }
                 at = c.eye + ray * hi;
                 break;

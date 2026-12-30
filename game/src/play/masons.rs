@@ -36,12 +36,17 @@ const CARRY: f64 = 18.0;
 const LADDER: f32 = 0.85;
 const CLIMB: f32 = 1.1;
 
-/// The first of those who move into new houses. They come last of all people, two for each plot, and after them only those
+/// The first of those who move into new houses. Two for each plot, and after them those
 /// who keep the stores, one for each village.
 pub const NEWCOMERS: usize = DRIVERS + PLACES;
 pub const KEEPERS: usize = NEWCOMERS + SITES.len() * FAMILY;
+/// Whoever works in the large houses of the towns (`lore::places::HOUSES`) or sits there, last of all.
+pub const STAFF: usize = KEEPERS + PLACES - lore::routes::VILLAGES;
 /// The job that has to be finished before somebody lives there who is not there from the beginning.
 pub fn home_of(i: usize) -> Option<usize> {
+    if i >= STAFF {
+        return None;
+    }
     if i >= KEEPERS {
         return Some(sites::job(Kind::Store, i - KEEPERS));
     }

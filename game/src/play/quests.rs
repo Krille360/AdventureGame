@@ -26,7 +26,6 @@ impl Quest {
         lore::prey::quest_xp(self.rank, self.k)
     }
 }
-pub struct Trial(pub &'static str, pub bool, pub String);
 
 impl Play {
     pub fn rank(&self) -> &'static str {
@@ -55,26 +54,12 @@ impl Play {
         let r = self.rank();
         self.notice("Promotion", &[format!("Your guild card now says rank {r}."), "Better quests hang on the board. So do worse ideas.".into()]);
     }
-    /// What the guildmaster asks for the last letter. All of it at once.
-    pub fn trials(&self) -> Vec<Trial> {
-        let s = &self.s;
-        let count = |name, n: u32, of: u32| Trial(name, n >= of, format!("{n} / {of}"));
-        let bottoms = super::depths::DUNGEONS.iter().filter(|d| s.on(&format!("conquered.{}", d.id))).count() as u32;
-        let dragons = (0..8).filter(|i| s.on(&format!("slain.{i}")) || s.get(&format!("wyrm.{i}.r")) > 28.0).count() as u32;
-        vec![
-            Trial("Hold rank A", s.u("rank") >= 5, String::new()),
-            Trial("Reach level 45", s.level() >= 45, String::new()),
-            count("Finish 50 quests", s.u("done"), 50),
-            count("Finish 8 quests of rank A or higher", s.u("deed.high"), 8),
-            count("Finish 2 quests of rank SS or higher", s.u("deed.ss"), 2),
-            count("Reach the bottom of every dungeon", bottoms, 3),
-            count("Slay or befriend 3 dragons", dragons, 3),
-            count("Win the arena championship", s.u("arena"), 6),
-            Trial("Owe nothing to any crown", !s.all("debts.").any(|d| d.1 > 0.0), String::new()),
-        ]
+    /// Whoever has finished a quest of rank S is wanted upstairs, and gets the last letter there.
+    pub fn summoned(&self) -> bool {
+        self.s.u("rank") == 5 && (self.s.on("deed.s") || self.s.on("deed.ss"))
     }
     pub fn crown_s(&mut self) -> bool {
-        if self.s.u("rank") >= 6 || !self.trials().iter().all(|t| t.1) {
+        if !self.summoned() {
             return false;
         }
         self.s.why("crown");
@@ -211,11 +196,11 @@ impl Play {
         if step(c.rank) >= 5 {
             self.s.add("deed.high", 1.0);
         }
+        if step(c.rank) >= 6 {
+            self.s.add("deed.s", 1.0);
+        }
         if step(c.rank) >= 7 {
             self.s.add("deed.ss", 1.0);
-            if !self.s.on("upstairs") {
-                self.s.set("upstairs", 1.0);
-            }
         }
         self.s.add("gold", c.gold as f64);
         let xp = c.xp();

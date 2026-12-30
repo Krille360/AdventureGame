@@ -81,6 +81,8 @@ pub mod deal {
     pub const FOLLOW: u8 = 5;
     /// The bout is over, and the server looks after the adventurer again.
     pub const BACK: u8 = 6;
+    /// Somebody is asked to show the way: to one of the rooms upstairs.
+    pub const LEAD: u8 = 7;
     /// The trial is over, and won or not.
     pub const SPARRED: u8 = 10;
     /// Aurelion has come down on a village: which one, and how many have died there if one was too far away to see it.

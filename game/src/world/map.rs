@@ -522,6 +522,39 @@ impl Block {
         let k = r / d2.sqrt() - 1.;
         Some((dx*k, dz*k))
     }
+    /// Whether a line from somewhere and so far goes through it, when it stands on a floor that is so high.
+    fn cuts(&self, from: Vec3, d: Vec3, foot: impl Fn() -> f32) -> bool {
+        let (mut lo, mut hi) = (0.0001_f32, 0.9999_f32);
+        if self.round {
+            let (x,z) = (from.x-self.x, from.z-self.z);
+            let a = d.x*d.x+d.z*d.z;
+            let k = x*d.x+z*d.z;
+            let c = x*x+z*z-self.a*self.a;
+            if a < 1e-10 {
+                if c > 0. { return false; }
+            } else {
+                let disc = k*k-a*c;
+                if disc < 0. { return false; }
+                let root = disc.sqrt();
+                lo = lo.max((-k-root)/a);
+                hi = hi.min((-k+root)/a);
+            }
+        } else {
+            for (x, dx, r) in [(from.x-self.x,d.x,self.a),(from.z-self.z,d.z,self.b)] {
+                if dx.abs() < 1e-6 {
+                    if x.abs() > r { return false; }
+                } else {
+                    let (a,b) = ((-r-x)/dx,(r-x)/dx);
+                    lo = lo.max(a.min(b));
+                    hi = hi.min(a.max(b));
+                }
+            }
+        }
+        if lo > hi { return false; }
+        let foot = foot();
+        let (a,z) = (from.y+d.y*lo, from.y+d.y*hi);
+        a.min(z) <= foot+self.h && a.max(z) >= foot
+    }
 }
 
 /// Something close by that hands and blades have to stay out of.
@@ -585,6 +618,98 @@ pub struct Deck {
     pub z1: f32,
     pub h0: f32,
     pub h1: f32,
+    /// The ramp goes along x instead.
+    pub across: bool,
+}
+impl Deck {
+    /// How high it is there, if it is there at all.
+    fn at(&self, x: f32, z: f32) -> Option<f32> {
+        if !(x > self.x0 && x < self.x1 && z > self.z0 && z < self.z1) {
+            return None;
+        }
+        let k = if self.across { (x - self.x0) / (self.x1 - self.x0) } else { (z - self.z0) / (self.z1 - self.z0) };
+        Some(self.h0 + (self.h1 - self.h0) * k)
+    }
+}
+/// A floor above the ground floor of a house. Everything else here is told from above, one height for every spot, so what
+/// stands up there is kept by itself, and whoever is up there bumps into that and not into what is below.
+#[derive(Clone)]
+pub struct Loft {
+    /// The house to the outside of its walls: x, z, and half of it each way.
+    pub area: [f32; 4],
+    /// The floor below, and the one above.
+    pub low: f32,
+    pub high: f32,
+    /// From the upper floor to its ceiling.
+    pub tall: f32,
+    /// The flight of stairs: a ramp from the one to the other.
+    pub flight: Deck,
+    /// The hole in the floor above it: from and to along x, and from and to along z.
+    pub hole: [f32; 4],
+    /// The parts of the house that people go between: 0 is all of the ground, then where one steps onto the stairs, the
+    /// stairs, and after them the rooms of the upper floor. From and to along x, and from and to along z.
+    pub parts: Vec<[f32; 4]>,
+    /// What leads from one of them to another, and a point on either side of that.
+    pub doors: Vec<(usize, usize, Vec3, Vec3)>,
+    pub walls: Vec<Block>,
+}
+/// So much below the upper floor one is on it, as far as walls go. That is somewhere on the stairs.
+const BELOW: f32 = 1.0;
+impl Loft {
+    pub fn has(&self, x: f32, z: f32) -> bool {
+        (x - self.area[0]).abs() < self.area[2] && (z - self.area[1]).abs() < self.area[3]
+    }
+    fn open(&self, x: f32, z: f32) -> bool {
+        x > self.hole[0] && x < self.hole[1] && z > self.hole[2] && z < self.hole[3]
+    }
+    pub fn floor(&self, x: f32, z: f32) -> f32 {
+        self.flight.at(x, z).unwrap_or(self.high)
+    }
+    /// Which part of the house that is. In a doorway it is none of them.
+    pub fn part(&self, p: Vec3) -> Option<usize> {
+        if !self.has(p.x, p.z) {
+            return Some(0);
+        }
+        let l = |r: &[f32; 4]| p.x >= r[0] && p.x <= r[1] && p.z >= r[2] && p.z <= r[3];
+        let up = p.y > self.high - BELOW;
+        match self.parts.iter().enumerate().skip(1).find(|(i, r)| (*i == 2 || (*i > 2) == up) && l(r)) {
+            Some((i, _)) => Some(i),
+            None => (!up).then_some(0),
+        }
+    }
+    /// How many doors there are from every part to one of them.
+    fn far(&self, to: usize) -> Vec<usize> {
+        let mut d = vec![99; self.parts.len()];
+        d[to] = 0;
+        for _ in 0..d.len() {
+            for (a, b, ..) in &self.doors {
+                (d[*a], d[*b]) = (d[*a].min(d[*b] + 1), d[*b].min(d[*a] + 1));
+            }
+        }
+        d
+    }
+    /// Where to go next for somebody who is on their way from one floor to the other, or from room to room up there, and
+    /// whether that is straight ahead. Nothing if they may go as they do anywhere else.
+    pub fn hop(&self, p: Vec3, to: Vec3) -> Option<(Vec3, bool)> {
+        let (here, there) = (self.part(p), self.part(to).unwrap_or(0));
+        if here == Some(there) {
+            return (there != 0).then_some((to, true));
+        }
+        let d = self.far(there);
+        // whoever stands between two parts goes on to the one that is nearer to where they are going
+        let off = |a: &Vec3, b: &Vec3| {
+            let (l, q) = (v3(b.x - a.x, 0., b.z - a.z), v3(p.x - a.x, 0., p.z - a.z));
+            (q - l * (q.dot(l) / l.dot(l).max(1e-3)).clamp(0.0, 1.0)).len()
+        };
+        let good = |i: usize, j: usize| here.is_none_or(|h| h == i || h == j) && d[i] != d[j];
+        let (i, j, a, b) = self.doors.iter().filter(|q| good(q.0, q.1)).min_by(|q, r| {
+            let k = |q: &&(usize, usize, Vec3, Vec3)| if here.is_some() { d[q.0].min(d[q.1]) as f32 * 100.0 } else { 0.0 } + off(&q.2, &q.3);
+            k(q).total_cmp(&k(r))
+        })?;
+        let (from, a, b) = if d[*i] > d[*j] { (*i, *a, *b) } else { (*j, *b, *a) };
+        let near = off(&a, &b) < 0.36;
+        Some(if near || here.is_none() || from == 2 { (b, true) } else { (a, from != 0) })
+    }
 }
 /// One end of the stairs to a dungeon, or between two of its floors: `lore::wells` says what they look like.
 pub type Shaft = wells::End;
@@ -599,6 +724,9 @@ pub struct Solids {
     pub(super) kerbs: std::collections::HashMap<(i32,i32),Vec<super::kerb::Kerb>>,
     blocks: std::collections::HashMap<(i32, i32), Vec<Block>>,
     decks: std::collections::HashMap<(i32, i32), Vec<Deck>>,
+    lofts: Vec<Loft>,
+    /// Which of them there are in each square.
+    above: std::collections::HashMap<(i32, i32), Vec<usize>>,
     slabs: std::collections::HashMap<(i32, i32), Vec<Slab>>,
     /// Stairs that lead down into the ground, or up out of a floor below it.
     shafts: Vec<Shaft>,
@@ -613,7 +741,7 @@ impl Solids {
     }
     /// What was built, by itself, for whoever draws the map in the background.
     pub fn plan(&self) -> Solids {
-        Solids { kerbs: self.kerbs.clone(), blocks: self.first.clone(), slabs: self.slabs.clone(), first: self.first.clone(), decks: Default::default(), shafts: Vec::new() }
+        Solids { kerbs: self.kerbs.clone(), blocks: self.first.clone(), slabs: self.slabs.clone(), first: self.first.clone(), ..Default::default() }
     }
     /// The squares of it that lie within a frame.
     pub(super) fn within(&self, x0: f32, z0: f32, x1: f32, z1: f32) -> Solids {
@@ -690,6 +818,56 @@ impl Solids {
             e.has(q[0], q[2]).then(|| e.frame.at[1] + wells::floor(q[0], q[2]))
         })
     }
+    /// Puts a floor above the one of a house.
+    pub fn raise(&mut self, l: Loft) {
+        let f = |v: f32| (v / 12.0).floor() as i32;
+        let [x, z, a, b] = l.area;
+        for i in f(x - a)..=f(x + a) {
+            for j in f(z - b)..=f(z + b) {
+                self.above.entry((i, j)).or_default().push(self.lofts.len());
+            }
+        }
+        self.deck(l.flight);
+        self.lofts.push(l);
+    }
+    /// The upper floors around there, whatever the height.
+    fn over(&self, x: f32, z: f32) -> impl Iterator<Item = &Loft> {
+        self.above.get(&((x / 12.0).floor() as i32, (z / 12.0).floor() as i32)).into_iter().flatten().map(|i| &self.lofts[*i]).filter(move |l| l.has(x, z))
+    }
+    /// All the upper floors there are.
+    pub fn lofts(&self) -> &[Loft] {
+        &self.lofts
+    }
+    /// The house with an upper floor that a point is in, on either floor.
+    pub fn house(&self, x: f32, z: f32) -> Option<&Loft> {
+        self.over(x, z).next()
+    }
+    /// The upper floor somebody is on whose feet are there.
+    pub fn loft(&self, p: Vec3) -> Option<&Loft> {
+        self.over(p.x, p.z).find(|l| p.y > l.high - BELOW)
+    }
+    /// The same, for whoever goes to and fro there and changes what stands on it.
+    pub fn loft_mut(&mut self, x: f32, z: f32) -> Option<&mut Loft> {
+        let i = self.lofts.iter().position(|l| l.has(x, z))?;
+        self.lofts.get_mut(i)
+    }
+    /// The stairs between two floors of a house that somebody is on: how far up they are, from 0 to 1.
+    pub fn flight(&self, p: Vec3) -> Option<f32> {
+        let l = self.house(p.x, p.z)?;
+        l.flight.at(p.x, p.z).filter(|y| (p.y - y).abs() < 1.6).map(|y| (y - l.low) / (l.high - l.low))
+    }
+    /// The ground under somebody whose feet are about there: the upper floor for whoever is on it.
+    pub fn footing(&self, p: Vec3) -> f32 {
+        self.loft(p).map_or_else(|| self.height(p.x, p.z), |l| l.floor(p.x, p.z))
+    }
+    /// What stands around somebody on the floor they are on, and how high that floor is if it is an upper one.
+    fn around(&self, p: Vec3) -> (&[Block], Option<f32>) {
+        self.loft(p).map_or_else(|| (self.near(p.x, p.z), None), |l| (&l.walls[..], Some(l.high)))
+    }
+    /// The same as `blocked` on the floor that a point is on.
+    pub fn shut(&self, p: Vec3, r: f32) -> bool {
+        self.around(p).0.iter().any(|b| b.contact(p.x, p.z, r).is_some())
+    }
     pub fn deck(&mut self, d: Deck) {
         let cell = |v: f32| (v / 12.).floor() as i32;
         for i in cell(d.x0)..=cell(d.x1) {
@@ -727,6 +905,12 @@ impl Solids {
         });
         self.shafts.retain(|e| e.place == 0);
     }
+    /// Takes away everything whose middle is there, walls and floors.
+    pub(super) fn clear_out(&mut self, gone: impl Fn(f32, f32) -> bool) {
+        self.blocks.values_mut().for_each(|v| v.retain(|b| !gone(b.x, b.z)));
+        self.decks.values_mut().for_each(|v| v.retain(|d| !gone((d.x0 + d.x1) * 0.5, (d.z0 + d.z1) * 0.5)));
+        self.slabs.values_mut().for_each(|v| v.retain(|s| !gone(s.x, s.z)));
+    }
     pub fn unblock(&mut self, x: f32, z: f32) {
         self.blocks.values_mut().for_each(|v| v.retain(|b| (b.x - x).abs() > 0.01 || (b.z - z).abs() > 0.01));
     }
@@ -757,8 +941,9 @@ impl Solids {
     pub fn beside(&self, p: Vec3, r: f32) -> Beside {
         let mut out: Beside = [None; 4];
         let mut far = [f32::MAX; 4];
-        for b in self.near(p.x, p.z).iter().filter(|b| b.contact(p.x, p.z, r).is_some()) {
-            let top = self.foot(b) + b.h;
+        let (l, floor) = self.around(p);
+        for b in l.iter().filter(|b| b.contact(p.x, p.z, r).is_some()) {
+            let top = floor.unwrap_or_else(|| self.foot(b)) + b.h;
             if top < p.y + 0.6 {
                 continue;
             }
@@ -775,7 +960,8 @@ impl Solids {
     /// Something at the height of the hands right in front of somebody: a counter, a table, an anvil.
     pub fn bench(&self, p: Vec3, yaw: f32) -> bool {
         [0.55, 0.8, 1.05, 1.3].iter().map(|k| p + Vec3::heading(yaw) * *k).any(|q| {
-            self.near(q.x, q.z).iter().any(|b| b.contact(q.x, q.z, 0.12).is_some() && (0.55..1.6).contains(&(self.foot(b) + b.h - p.y)))
+            let (l, floor) = self.around(q);
+            l.iter().any(|b| b.contact(q.x, q.z, 0.12).is_some() && (0.55..1.6).contains(&(floor.unwrap_or_else(|| self.foot(b)) + b.h - p.y)))
         })
     }
     pub fn blocked(&self, x: f32, z: f32, r: f32) -> bool {
@@ -786,41 +972,18 @@ impl Solids {
     pub fn sight(&self, from: Vec3, to: Vec3) -> bool {
         let d = to - from;
         let cell = |v: f32| (v/12.).floor() as i32;
+        let mut seen = usize::MAX;
         for i in cell(from.x.min(to.x))..=cell(from.x.max(to.x)) {
             for j in cell(from.z.min(to.z))..=cell(from.z.max(to.z)) {
-                let Some(blocks) = self.blocks.get(&(i,j)) else { continue };
-                for b in blocks {
-                    let mut lo = 0.0001_f32;
-                    let mut hi = 0.9999_f32;
-                    if b.round {
-                        let (x,z) = (from.x-b.x, from.z-b.z);
-                        let a = d.x*d.x+d.z*d.z;
-                        let k = x*d.x+z*d.z;
-                        let c = x*x+z*z-b.a*b.a;
-                        if a < 1e-10 {
-                            if c > 0. { continue; }
-                        } else {
-                            let disc = k*k-a*c;
-                            if disc < 0. { continue; }
-                            let root = disc.sqrt();
-                            lo = lo.max((-k-root)/a);
-                            hi = hi.min((-k+root)/a);
-                        }
-                    } else {
-                        for (x, dx, r) in [(from.x-b.x,d.x,b.a),(from.z-b.z,d.z,b.b)] {
-                            if dx.abs() < 1e-6 {
-                                if x.abs() > r { hi = -1.; break; }
-                            } else {
-                                let (a,b) = ((-r-x)/dx,(r-x)/dx);
-                                lo = lo.max(a.min(b));
-                                hi = hi.min(a.max(b));
-                            }
-                        }
-                    }
-                    if lo > hi { continue; }
-                    let foot = self.foot(b);
-                    let (a,z) = (from.y+d.y*lo, from.y+d.y*hi);
-                    if a.min(z) <= foot+b.h && a.max(z) >= foot { return false; }
+                if self.blocks.get(&(i,j)).is_some_and(|l| l.iter().any(|b| b.cuts(from, d, || self.foot(b)))) { return false; }
+                for k in self.above.get(&(i, j)).into_iter().flatten() {
+                    if std::mem::replace(&mut seen, *k) == *k { continue; }
+                    let l = &self.lofts[*k];
+                    if from.y.max(to.y) > l.high && l.walls.iter().any(|b| b.cuts(from, d, || l.high)) { return false; }
+                    // and nobody sees through the floor, but where the stairs come up through it
+                    let t = (l.high - 0.15 - from.y) / if d.y.abs() < 1e-4 { 1e-4 } else { d.y };
+                    let q = from + d * t;
+                    if (0.0..1.0).contains(&t) && l.has(q.x, q.z) && !l.open(q.x, q.z) { return false; }
                 }
             }
         }
@@ -832,9 +995,10 @@ impl Solids {
         true
     }
     pub fn hits_solid(&self, p: Vec3, r: f32) -> bool {
-        self.near(p.x, p.z).iter().any(|b| {
+        let (l, floor) = self.around(p);
+        l.iter().any(|b| {
             if b.contact(p.x, p.z, r).is_none() { return false; }
-            let floor = self.foot(b);
+            let floor = floor.unwrap_or_else(|| self.foot(b));
             p.y + r >= floor && p.y - r <= floor + b.h
         })
     }
@@ -854,8 +1018,8 @@ impl Solids {
         let cell = ((x / 12.).floor() as i32, (z / 12.).floor() as i32);
         let Some(decks) = self.decks.get(&cell) else { return h };
         for d in decks {
-            if x > d.x0 && x < d.x1 && z > d.z0 && z < d.z1 {
-                h = h.max(d.h0 + (d.h1 - d.h0) * (z - d.z0) / (d.z1 - d.z0));
+            if let Some(y) = d.at(x, z) {
+                h = h.max(y);
             }
         }
         h
@@ -865,12 +1029,13 @@ impl Solids {
         self.pass(p, x, z, r, f32::NEG_INFINITY)
     }
     /// Is this low enough to get over for someone whose feet are at a height? Knees come up a little on the way.
-    fn under(&self, b: &Block, feet: f32) -> bool {
-        b.h <= HURDLE && feet > f32::NEG_INFINITY && self.foot(b) + b.h <= feet + 0.34
+    fn under(&self, b: &Block, feet: f32, floor: Option<f32>) -> bool {
+        b.h <= HURDLE && feet > f32::NEG_INFINITY && floor.unwrap_or_else(|| self.foot(b)) + b.h <= feet + 0.34
     }
     /// The top of something low and broad that somebody stands on or comes down on: a crate, a boulder, a table.
     pub fn perch(&self, x: f32, z: f32, feet: f32) -> Option<f32> {
-        self.near(x, z).iter().filter(|b| b.a.min(b.b) > 0.22 && self.under(b, feet - 0.16) && b.contact(x, z, 0.05).is_some()).map(|b| self.foot(b) + b.h).max_by(f32::total_cmp)
+        let (l, floor) = self.around(v3(x, feet, z));
+        l.iter().filter(|b| b.a.min(b.b) > 0.22 && self.under(b, feet - 0.16, floor) && b.contact(x, z, 0.05).is_some()).map(|b| floor.unwrap_or_else(|| self.foot(b)) + b.h).max_by(f32::total_cmp)
     }
     /// The same as `walk` for someone whose feet are at a height: low things below them are not in the way.
     pub fn pass(&self, p: &mut Vec3, x: f32, z: f32, r: f32, feet: f32) -> bool {
@@ -885,9 +1050,10 @@ impl Solids {
             // Resolve corners iteratively. Requery the cell after large corrections.
             for _ in 0..4 {
                 let mut moved = false;
-                for b in self.near(p.x, p.z) {
+                let (l, floor) = self.around(*p);
+                for b in l {
                     if let Some((dx, dz)) = b.contact(p.x, p.z, r) {
-                        if self.under(b, feet) {
+                        if self.under(b, feet, floor) {
                             continue;
                         }
                         hit = true;
@@ -924,9 +1090,12 @@ impl Solids {
         for i in 1..=n as usize {
             let t = i as f32 / n;
             let p = from.lerp(to, t);
-            let touches = |point: Vec3| point.y < self.height(point.x, point.z) + 0.15
+            let touches = |point: Vec3| point.y < self.footing(point) + 0.15
                 || self.steps(point.x, point.z).is_some_and(|y| point.y > y + wells::HIGH - 0.15)
-                || self.near(point.x, point.z).iter().any(|b| b.h > 2.2 && b.contact(point.x, point.z, r).is_some() && point.y < self.foot(b) + b.h);
+                || {
+                    let (l, floor) = self.around(point);
+                    l.iter().any(|b| b.h > 2.2 && b.contact(point.x, point.z, r).is_some() && point.y < floor.unwrap_or_else(|| self.foot(b)) + b.h)
+                };
             if touches(p) {
                 let (mut lo, mut hi) = ((i - 1) as f32 / n, t);
                 for _ in 0..4 {

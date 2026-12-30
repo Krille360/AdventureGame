@@ -348,11 +348,21 @@ impl Play {
         if let Some(d) = deep {
             d.lamps.iter().filter(|q| near(**q)).for_each(|q| put(*q, 13.0 + (self.time * 9.0 + q.x).sin() * 0.6, 0.0, OPEN));
         } else {
+            let home = lore::places::house_at(p.x, p.z);
+            let steps = self.w.solids.flight(self.men[0].pos).is_some();
             for q in self.w.built.lamps.iter().filter(|q| near(q.pos)) {
+                if let Some(h) = lore::places::house_at(q.pos.x, q.pos.z).filter(|_| q.room[2] > 0.0) {
+                    // light in the large houses is for whoever is on that floor, or looks in through the door
+                    let y = crate::world::built::houses::floor(h) + lore::places::UP - 0.6;
+                    let here = home.is_some_and(|o| std::ptr::eq(o, h));
+                    if !(here && (steps || (q.pos.y > y) == (p.y > y)) || !here && q.pos.y < y && (q.pos - p).flat() < 34.0) { continue; }
+                }
                 if !q.street {
                     // a house is lit around the clock, and its light stays in it
                     let k = if inside || q.room[2] > 0.0 { dark.max(0.62) } else { lit(dark) };
-                    put(q.pos, 13.0 * k, if inside { 9.0 } else { 0.0 }, q.room);
+                    // a lantern in a narrow hallway is a small one
+                    let narrow = q.room[2] > 0.0 && q.room[2].min(q.room[3]) < 2.6;
+                    put(q.pos, if narrow { 6.5 } else { 13.0 } * k, if inside { 9.0 } else { 0.0 }, q.room);
                     continue;
                 }
                 let elven = lore::lands::SEATS.iter().any(|s| s.realm==lore::places::Realm::Elf && (q.pos.x as f64-s.x).hypot(q.pos.z as f64-s.z)<s.r+5.);
@@ -363,7 +373,7 @@ impl Play {
                 put(q, if fire { 9.0 } else { 8.0 } * dark.max(if inside { 0.62 } else { 0.35 }), 0.0, OPEN);
             }
         }
-        for (q, size) in self.fires().filter(|q| near(q.0)) {
+        for (q, size) in self.fires().filter(|q| near(q.0) && lore::places::house_at(q.0.x, q.0.z).is_none()) {
             put(q + Vec3::Y, (6.0 + size * 4.0) * (0.35 + 0.65 * e.night) * (0.93 + 0.07 * (self.time * 9.0).sin() * (self.time * 5.3).sin()), 5.0, OPEN);
         }
         for s in self.shots.iter().filter(|s| !s.trail.is_empty()) {
@@ -434,9 +444,12 @@ impl Play {
         // what stands in the inns and the houses of the Guild, for whoever is close enough to see in
         if !deep {
             use crate::world::built::houses;
+            // whoever is on the one floor sees nothing of the other, but from the stairs
+            let on = |h: &lore::places::House| (h.has(eye.x, eye.z, 0.5), eye.y > houses::floor(h) + lore::places::UP - 0.6, self.w.solids.flight(self.men[0].pos).is_some());
             for h in lore::places::HOUSES.iter().filter(|h| h.has(eye.x, eye.z, 26.0)) {
                 let y = houses::floor(h);
-                for i in houses::inside(h) {
+                let (inside, up, between) = on(h);
+                for i in houses::inside(h).filter(|i| between || if i.y >= lore::places::UP - 0.05 { inside && up } else { !inside || !up }) {
                     let q = h.at(i.x, i.z);
                     let p = v3(q[0], y + i.y, q[1]);
                     if s.sees(p + Vec3::Y * 0.8, 1.8) {
@@ -444,14 +457,9 @@ impl Play {
                     }
                 }
             }
-        }
-        let bed = self.ground(v3(27.27,0.,25.31));
-        if (eye - bed).flat() < 65.0 {
-            let base = Mat4::at(v3(0.,bed.y,0.));
-            self.a.model(&mut s, &self.a.guest_room, base, bed, 7.);
-            if !self.inn_open { self.a.model(&mut s, &self.a.guest_door, base, bed, 6.); }
-            if let Some(k) = super::furniture::FURNITURE.iter().position(|f| f.id == "bed") {
-                self.a.home(&mut s,k,0,0,Mat4::trs(bed,Quat::axis(Vec3::Y,PI*0.5),Vec3::ONE),bed,[0.;4]);
+            for m in self.leaves() {
+                let p = m.point(v3(0.5, 1.0, 0.));
+                self.a.model(&mut s, &self.a.leaf, m, p, 2.);
             }
         }
         if let Some(b) = &self.notes {

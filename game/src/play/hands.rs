@@ -273,9 +273,6 @@ impl Play {
                 offer(c.0, 2.2, "Open the coffer", Deed::Coffer(i), false);
             }
         } else {
-            if self.at_inn_bed() {
-                offer(v3(27.27, p.y, 25.31), 2.45, "Guest bed · rest and log out", Deed::SleepBed(2), false);
-            }
             let inside = hall_at(p.x, p.z).is_some();
             if calm > 1.5 && me.mount.is_none() {
                 if let Some((t, _)) = self.camp.tent {
@@ -361,26 +358,27 @@ impl Play {
             }
             // the Guild
             offer(spot("guild.board"), 3.2, "Read the quest board", Deed::Board, false);
+            for h in lore::places::HOUSES.iter().filter(|h| h.what == lore::places::Use::Merchants) {
+                let q = h.at(lore::places::DESK[0], lore::places::DESK[1]);
+                offer(v3(q[0], self.w.solids.height(q[0], q[1]), q[1]), 2.65, &format!("Merchant Guild · {}", h.town), Deed::Merchants, false);
+            }
             for &(_,town,x,z) in &lore::places::BRANCHES {
-                offer(v3(x,0.,z),2.65,&format!("Adventure Guild · {town}"),Deed::Branch,false);
+                offer(v3(x,self.w.solids.height(x,z),z),2.65,&format!("Adventure Guild · {town}"),Deed::Branch,false);
             }
-            if let Some(h) = lore::places::house_at(p.x, p.z) {
-                if h.inn {
-                    for b in lore::places::BEDS {
-                        let q = h.at(b[0], b[1]);
-                        offer(v3(q[0], 0., q[1]), 2.2, if self.inn_key() { "Your bed · rest" } else { "A bed for the night" }, Deed::Lodge, false);
-                    }
-                } else {
-                    let q = h.at(-5.2, -1.3);
-                    offer(v3(q[0], 0., q[1]), 2.2, "Read the quest board", Deed::Board, false);
-                }
+            if let Some(h) = lore::places::house_at(p.x, p.z).filter(|h| h.what == lore::places::Use::Guild) {
+                let q = h.at(-7.9, 3.9);
+                offer(v3(q[0], p.y, q[1]), 2.2, "Read the quest board", Deed::Board, false);
             }
-            offer(v3(-435.,0.,123.),2.9,"Guest tent · rent or rest",Deed::Lodge,false);
+            if self.at_rented_bed() {
+                offer(p, 1.0, "Your bed · rest", Deed::SleepBed(2), false);
+            } else {
+                offer(v3(-435.,0.,123.),2.9,"Guest tent · rent a bed",Deed::Lodge,false);
+            }
             offer(v3(-425.,0.,123.),2.9,"Mess tent · food and drink",Deed::Mess,false);
             if p.x > DEPTH {
                 offer(spot("office.door"), 2.2, "Go downstairs", Deed::StairDown, false);
             } else {
-                let open = self.s.u("upstairs") >= 2;
+                let open = self.summoned() || self.s.u("rank") >= 6;
                 offer(spot("guild.stairs"), 1.8, if open { "Go up to the guildmaster" } else { "The stairs" }, Deed::Stair, false);
                 offer(spot("guild.bunk"), 1.7, "Rest on a bunk", Deed::SleepBed(1), false);
             }
@@ -500,6 +498,7 @@ impl Play {
             Deed::Stone(_) => self.open = Page::Map,
             Deed::Branch => self.open=Page::Broker,
             Deed::Lodge => self.open=Page::Lodge,
+            Deed::Merchants => self.open = Page::Merchants,
             Deed::Mess => self.open=Page::Trade("kitchen","Cinderhollow mess".into(),"Hot meals and provisions for the road.".into(),false),
             Deed::Board => self.open = Page::Board,
             Deed::Forage => self.forage(),
@@ -526,7 +525,7 @@ impl Play {
             Deed::Bench("brew") => self.open = Page::Brew,
             Deed::Bench(_) => self.open = Page::Kitchen,
             Deed::Stair => {
-                if self.s.u("upstairs") >= 2 { self.climb(true, false) } else { self.open = Page::Upstairs }
+                if self.s.u("rank") >= 6 { self.climb(true, false) } else { self.open = Page::Upstairs }
             }
             Deed::StairDown => self.climb(false, false),
             Deed::Bail => self.open = Page::Guard,

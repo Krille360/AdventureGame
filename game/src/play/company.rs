@@ -144,11 +144,13 @@ impl Play {
         let (p, top, mut tag) = (f.pos, f.cls.speed, f.tag);
         tag.place = place;
         // the place beside the leader, or right behind where there is no room beside
-        let free = |s: &Play, q: Vec3| !s.w.solids.blocked(q.x, q.z, 0.35);
+        let free = |s: &Play, q: Vec3| !s.w.solids.shut(q, 0.35);
         let slot = [lead + right * ox - fw * oz, lead + right * (ox * 0.35) - fw * oz, lead - fw * (oz + 0.6)].into_iter().find(|q| free(self, *q)).unwrap_or(lead);
-        let gap = (slot - p).flat();
+        // whoever is on another floor of the same house is not near, wherever they stand on the map
+        let floors = (lead.y - p.y).abs() > 1.6 && self.w.solids.house(lead.x, lead.z).or(self.w.solids.house(p.x, p.z)).is_some();
+        let gap = (slot - p).flat().max(if floors { 6.0 } else { 0.0 });
         let rel = v3(p.x - lead.x, 0., p.z - lead.z);
-        let (along, aside, d) = (rel.dot(fw), rel.dot(right), rel.len());
+        let (along, aside, d) = if floors { (-6.0, 0.0, 6.0) } else { (rel.dot(fw), rel.dot(right), rel.len()) };
         tag.idle += dt;
         let base = |hurry: bool| if hurry { HASTE } else { PACE } * top;
         // the leader is walking towards somebody who stands in the way: a step to the side, and let them pass

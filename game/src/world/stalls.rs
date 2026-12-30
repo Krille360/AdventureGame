@@ -87,6 +87,6 @@ fn every_town_sells_food_where_one_can_get_at_it() {
     }
     // wherever there are remedies there is food too, but not from the same hands
     for q in PEOPLE.iter().filter(|p| p.shop == "potions") {
-        assert!(PEOPLE.iter().any(|p| matches!(p.shop, "cook" | "stewpot" | "bakery" | "inn") && (p.x - q.x).hypot(p.z - q.z) < 60.0), "there is nothing to eat near {}", q.name);
+        assert!(PEOPLE.iter().any(|p| matches!(p.shop, "cook" | "stewpot" | "bakery" | "lodge") && (p.x - q.x).hypot(p.z - q.z) < 60.0), "there is nothing to eat near {}", q.name);
     }
 }

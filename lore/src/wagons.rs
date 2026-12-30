@@ -268,6 +268,26 @@ fn bargain(b: &impl Books, from: usize, to: usize, mut purse: f64) -> (Cargo, f6
     }
     (l, v)
 }
+/// What the towns have too little of, the worst first: which town, what, and how much of it they would take. Those in `here`
+/// know that of their own.
+pub fn wants(b: &impl Books, here: usize) -> Vec<(usize, String, u32)> {
+    let mut l: Vec<(f64, usize, String, u32)> = Vec::new();
+    for to in (0..VILLAGES).filter(|t| *t != here) {
+        let there = city(to);
+        let mut best: Option<(f64, &str, f64)> = None;
+        for kind in shops(there) {
+            for (id, _) in wares(kind) {
+                let few = shops(there).iter().filter(|k| uses(k, id)).map(|k| stock(b, &format!("{there}.{k}"), id) as f64).sum::<f64>();
+                let need = wanted(b, to, id);
+                let (bad, lacks) = ((need - few) / need.max(1.0) * (1.0 + value(id).max(1.0).ln()), (need - few).floor());
+                if lacks >= 2.0 && best.as_ref().is_none_or(|q| bad > q.0) { best = Some((bad, id, lacks)); }
+            }
+        }
+        if let Some((bad, id, n)) = best { l.push((bad, to, id.to_string(), n as u32)); }
+    }
+    l.sort_by(|a, b| b.0.total_cmp(&a.0));
+    l.into_iter().map(|q| (q.1, q.2, q.3)).collect()
+}
 /// Buys what is on a list over the counter, from whoever in the town has it.
 fn fetch(b: &mut impl Books, n: usize, from: usize, l: &Cargo) {
     for (id, k) in l {

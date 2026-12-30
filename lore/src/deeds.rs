@@ -7,7 +7,7 @@ use crate::data::*;
 use crate::growth::*;
 use crate::kinds::*;
 use crate::lands::{CHESTS, PEAKS, SEATS, SHRINES};
-use crate::places::{in_city, ARENA, SHOPS_OF, YARDS};
+use crate::places::{in_city, room_key, Use, ARENA, AUDIENCE, DESK, HOUSES, OFFICE, RENT, SHOPS_OF, TENT, YARDS};
 use crate::prey::{count, number, quest_xp, tally, Prey, Sort, BELOWS};
 use crate::rooms::*;
 use crate::tables::*;
@@ -24,12 +24,12 @@ pub const SHARE: f32 = 25.0;
 const TILE: f32 = 96.0;
 
 /// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
-const KEPT: [&str; 45] = [
+const KEPT: [&str; 49] = [
     "wardrobe.", "closet.", "off.", "bench.",
     "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
     "conquered.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
     // whole names
-    "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.ss", "arena", "cups", "relic.dew", "rod",
+    "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.s", "deed.ss", "arena", "cups", "relic.dew", "rod", "inn.camp", "inn.room", "inn.until",
 ];
 const ALSO: [&str; 9] = ["adventurer", "merchant", "skins", "vigor", "boots", "spell.skywalk", "quiver.spent", "duels.w", "born"];
 /// Whether a number is one of those the server keeps itself.
@@ -106,6 +106,13 @@ impl Mind {
     }
     fn guild_desk(&self) -> bool {
         self.near(-22.2,41.5,10.) || crate::places::BRANCHES.iter().any(|&(_,_,x,z)|self.near(x,z,4.5))
+    }
+    /// Somewhere in one of the large houses of that kind, near a place in it.
+    fn in_house(&self, what: Use, [u, v]: [f32; 2], r: f32) -> bool {
+        HOUSES.iter().filter(|h| h.what == what).any(|h| { let q = h.at(u, v); self.near(q[0], q[1], r) })
+    }
+    fn merchants_desk(&self) -> bool {
+        self.in_house(Use::Merchants, DESK, 4.5)
     }
     /// So much of something at a time, and so much more of it every second.
     pub fn pail(&mut self, what: &'static str, n: f64, most: f64, rate: f64) -> bool {
@@ -691,8 +698,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         "join" => {
             let guild = arg(1);
             need(matches!(guild, "adventurer" | "merchant"), "unknown guild")?;
-            need(m.guild_desk()
-                || guild == "merchant" && m.near(-82., -19., 18.), "visit the guild desk")?;
+            need(if guild == "merchant" { m.merchants_desk() } else { m.guild_desk() }, "visit that guild’s desk")?;
             h.set(guild, 1.0);
         }
         "buy" | "sell" => {
@@ -700,8 +706,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             need(matches!(kind, "kitchen" | "apothecary" | "smithy" | "guild" | "store") || goods(kind).is_some(), "there is no such shop")?;
             if kind == "guild" {
                 need(p[0] == "sell" && (h.on("merchant") || h.on("adventurer")), "members only")?;
-                need(m.guild_desk()
-                    || h.on("merchant") && m.near(-82., -19., 18.), "visit the guild desk")?;
+                need(h.on("adventurer") && m.guild_desk() || h.on("merchant") && m.merchants_desk(), "visit the guild desk")?;
             } else if kind == "store" {
                 // a village has one when it has built it
                 need(village_of(city).is_some(), "there is no such village")?;
@@ -866,6 +871,33 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             }
         }
 
+        // a room at an inn, or the guest tent, for a day and a night. Whoever has one somewhere else gives that key back
+        "lodge" => {
+            let now = day + w.get("clock");
+            let (place, room, cost) = if arg(1) == "tent" {
+                need(m.near(TENT.0[0], TENT.0[1], 12.0), "that tent is somewhere else")?;
+                (1, 0, TENT.1)
+            } else {
+                let (i, r) = (int(1)?, int(2)?);
+                let Some(q) = HOUSES.get(i).filter(|q| q.inn() && r < RENT.len()) else { return lie("there is no such room") };
+                need(m.near(q.x, q.z, 18.0), "that inn is somewhere else")?;
+                if w.get(&format!("{}.t", room_key(i, r))) > now {
+                    return late("somebody has that room already");
+                }
+                (2 + i, r, RENT[r])
+            };
+            pay_for(h, cost as f64)?;
+            if h.get("inn.until") > now && h.u("inn.camp") >= 2 {
+                w.set(&format!("{}.t", room_key(h.u("inn.camp") as usize - 2, h.u("inn.room") as usize)), 0.0);
+            }
+            if place > 1 {
+                w.set(&format!("{}.t", room_key(place - 2, room)), now + 1.0);
+            }
+            h.set("inn.camp", place as f64);
+            h.set("inn.room", room as f64);
+            h.set("inn.until", now + 1.0);
+        }
+
         // ---------- quests ----------
         "accept" => {
             let id = int(1)? as u32;
@@ -907,6 +939,9 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             if step(q.rank) >= 5 {
                 h.add("deed.high", 1.0);
             }
+            if step(q.rank) >= 6 {
+                h.add("deed.s", 1.0);
+            }
             if step(q.rank) >= 7 {
                 h.add("deed.ss", 1.0);
             }
@@ -918,10 +953,10 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             need(NEED.get(r).is_some_and(|n| h.u("standing") >= n.0 && level(h) >= n.1), "that rank has to be earned")?;
             h.add("rank", 1.0);
         }
+        // whoever has finished a quest of rank S gets the card for it from the master of the Guild, face to face
         "crown" => {
-            let bottoms = DUNGEONS.iter().filter(|d| h.on(&format!("conquered.{}", d.id))).count();
-            let dragons = (0..8).filter(|i| h.on(&format!("slain.{i}")) || h.get(&format!("wyrm.{i}.r")) > 28.0).count();
-            need(h.u("rank") == 5 && level(h) >= 45 && h.u("done") >= 50 && h.u("deed.high") >= 8 && h.u("deed.ss") >= 2 && bottoms >= 3 && dragons >= 3 && h.u("arena") >= 6, "that rank has to be earned")?;
+            need(h.u("rank") == 5 && (h.on("deed.s") || h.on("deed.ss")), "that rank has to be earned")?;
+            need(m.in_house(Use::Guild, AUDIENCE, 6.0) || m.near(OFFICE[0], OFFICE[1], 12.0), "the guildmaster is somewhere else")?;
             h.set("rank", 6.0);
         }
         "meet" => {
@@ -1260,12 +1295,66 @@ mod frontier_tests {
         }
         m.pos = [-22.2, 41.5];
         assert!(act(&mut h, &mut w, &mut m, "sell guild empire hide").is_err());
+        // the merchants have houses of their own, and so do their members' prices
+        assert!(act(&mut h, &mut w, &mut m, "join merchant").is_err());
+        let hall = HOUSES.iter().find(|q| q.what == Use::Merchants).unwrap();
+        m.pos = hall.at(DESK[0], DESK[1]);
+        assert!(act(&mut h, &mut w, &mut m, "join adventurer").is_err());
         act(&mut h, &mut w, &mut m, "join merchant").unwrap();
         assert!(act(&mut h, &mut w, &mut m, "accept 1").is_err());
         act(&mut h, &mut w, &mut m, "sell guild empire hide").unwrap();
         assert_eq!(h.u("bag.hide"), 1);
+        m.pos = [-22.2, 41.5];
+        assert!(act(&mut h, &mut w, &mut m, "sell guild empire hide").is_err());
         act(&mut h, &mut w, &mut m, "join adventurer").unwrap();
+        act(&mut h, &mut w, &mut m, "sell guild empire hide").unwrap();
         assert!(h.on("merchant") && h.on("adventurer"));
+    }
+    #[test]
+    fn a_room_is_paid_for_and_nobody_else_gets_it() {
+        let (mut ada, mut bo) = (Hero::fresh("Ada", "knight", "human"), Hero::fresh("Bo", "hunter", "elf"));
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        (ada.set("gold", 200.0), bo.set("gold", 100.0));
+        w.set("day", 3.0);
+        w.set("clock", 0.5);
+        let i = HOUSES.iter().position(|h| h.inn()).unwrap();
+        let g = HOUSES.iter().position(|h| !h.inn()).unwrap();
+        assert!(["inn.camp", "inn.room", "inn.until"].iter().all(|k| kept(k)));
+        assert!(act(&mut ada, &mut w, &mut m, &format!("lodge {i} 0")).is_err(), "from afar");
+        m.pos = [HOUSES[i].x, HOUSES[i].z];
+        for odd in [format!("lodge {i} 4"), format!("lodge {g} 0"), "lodge 99 0".into(), "lodge".into(), "lodge tent".into()] {
+            assert!(act(&mut ada, &mut w, &mut m, &odd).is_err(), "{odd}");
+        }
+        act(&mut ada, &mut w, &mut m, &format!("lodge {i} 0")).unwrap();
+        assert_eq!((ada.get("gold"), ada.get("inn.until"), ada.u("inn.camp"), ada.u("inn.room")), (200.0 - RENT[0] as f64, 4.5, 2 + i as u32, 0));
+        assert!(act(&mut bo, &mut w, &mut m, &format!("lodge {i} 0")).is_err());
+        assert_eq!(bo.get("gold"), 100.0);
+        act(&mut bo, &mut w, &mut m, &format!("lodge {i} 2")).unwrap();
+        // whoever takes another room gives the first one back
+        act(&mut ada, &mut w, &mut m, &format!("lodge {i} 1")).unwrap();
+        assert_eq!((w.get(&format!("room.{i}-0.t")), w.get(&format!("room.{i}-1.t"))), (0.0, 4.5));
+        // and the day after it is free again
+        w.set("day", 4.0);
+        w.set("clock", 0.6);
+        act(&mut bo, &mut w, &mut m, &format!("lodge {i} 1")).unwrap();
+    }
+    #[test]
+    fn the_last_letter_is_given_by_a_guildmaster_for_a_quest_of_that_rank() {
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        h.set("adventurer", 1.0);
+        h.set("rank", 5.0);
+        let q = HOUSES.iter().find(|q| q.what == Use::Guild).unwrap();
+        m.pos = q.at(AUDIENCE[0], AUDIENCE[1]);
+        assert!(act(&mut h, &mut w, &mut m, "crown").is_err(), "for nothing");
+        h.set("deed.s", 1.0);
+        let there = std::mem::replace(&mut m.pos, [0.0, 0.0]);
+        assert!(act(&mut h, &mut w, &mut m, "crown").is_err(), "from afar");
+        m.pos = there;
+        act(&mut h, &mut w, &mut m, "crown").unwrap();
+        assert_eq!(h.u("rank"), 6);
+        assert!(act(&mut h, &mut w, &mut m, "crown").is_err());
+        assert!(kept("deed.s"));
     }
 
     #[test]

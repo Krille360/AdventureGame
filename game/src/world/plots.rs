@@ -61,7 +61,7 @@ fn shops() -> Vec<Plot> {
 /// Everything in the towns that stays where it is.
 fn settled() -> Vec<Plot> {
     let mut l = shops();
-    l.extend(HOUSES.iter().map(|h| Plot::new("a new house", h.x, h.z, h.yaw(), HOUSE[0] + 0.7, HOUSE[1] + 0.9)));
+    l.extend(HOUSES.iter().map(|h| Plot::new("a new house", h.x, h.z, h.yaw(), HOUSE[0] + 0.1, HOUSE[1] + 0.1)));
     l.extend(yards::Yard::all().map(|y| Plot::new("a yard", y.at.x, y.at.z, y.front.yaw(), y.w + 0.1, y.d + 0.1)));
     l.extend(gaols::plots().map(|(x, z, yaw, w, d)| Plot::new("a gaol", x, z, yaw, w, d)));
     l.extend(LARDERS.iter().map(|&(_, x, z, yaw)| Plot::new("a food stall", x, z, yaw, 1.9, 1.05)));
@@ -257,7 +257,12 @@ impl Town<'_> {
             (p - mid).flat() < o.seat.r as f32 - 4.2 && seat_street(o.seat, p.x as f64, p.z as f64) > 0.2 && !self.solids.blocked(p.x, p.z, 0.5)
         }) && !self.solids.blocked(step.x, step.z, 0.9) && others().all(|p| p.gap(&Plot::new("", step.x, step.z, 0.0, 0.9, 0.9)) > 0.0)
             && self.rest.porches.iter().all(|p| *p == o.porch || Plot::new("", p.x, p.z, 0.0, 1.0, 1.0).gap(&plot) > 0.4)
-            && !crate::play::people::PEOPLE.iter().any(|p| Plot::new("", p.x, p.z, 0.0, 0.4, 0.4).gap(&plot) < 0.4);
+            && !crate::play::people::PEOPLE.iter().any(|p| Plot::new("", p.x, p.z, 0.0, 0.4, 0.4).gap(&plot) < 0.4)
+            // and clear of where people may build later on
+            && lore::sites::SITES.iter().filter(|s| (s.x - mid.x).hypot(s.z - mid.z) < o.seat.r as f32).all(|s| {
+                let q = Plot::new("", s.x, s.z, s.yaw(), lore::sites::PLOT[0], lore::sites::PLOT[1]);
+                q.gap(&plot) > 1.0 && q.gap(&Plot::new("", step.x, step.z, 0.0, 0.0, 0.0)) > 2.1
+            });
         fits.then_some((q, plot))
     }
     /// Puts a house that has been lifted down again, with everything that belongs to it.

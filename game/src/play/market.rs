@@ -2,7 +2,6 @@
 
 use super::craft::*;
 use super::furniture::LOTS;
-use lore::places::HOUSES;
 use super::kinds::*;
 use super::panels::*;
 use super::party::*;
@@ -40,7 +39,7 @@ fn homely(kind: &str) -> &'static str {
         _ => "“Second-hand spells. Some still have the previous wizard’s notes.”",
     }
 }
-const GOSSIP: [&str; 7] = ["Dragons watch your feet. If you always roll left, they breathe left.", "Fire on acid goes boom. Ask any alchemist with eyebrows. If you find one.", "Lights in the ruins off the old roads. Somebody ought to look. Not me.", "Hild once parried a cart.", "The Undefeated is not a title. It is her name. Her parents were confident.", "An orc general blows his horn when he is scared. Do not tell him I said so.", "A Phoenix Tear in your pocket is worth ten in your will."];
+pub(super) const GOSSIP: [&str; 7] = ["Dragons watch your feet. If you always roll left, they breathe left.", "Fire on acid goes boom. Ask any alchemist with eyebrows. If you find one.", "Lights in the ruins off the old roads. Somebody ought to look. Not me.", "Hild once parried a cart.", "The Undefeated is not a title. It is her name. Her parents were confident.", "An orc general blows his horn when he is scared. Do not tell him I said so.", "A Phoenix Tear in your pocket is worth ten in your will."];
 fn need_text(p: &Play, l: &[(&str, u32)]) -> String {
     l.iter().map(|(k, n)| {
         let name = match *k {
@@ -69,12 +68,14 @@ impl Play {
         match shop {
             "reception" => Page::Reception,
             "broker" => Page::Broker,
+            "merchants" => Page::Merchants,
+            "guildmaster" => Page::Master,
+            "trademaster" => Page::Trademaster,
             "steward" => Page::Steward,
             "tomes" => Page::Tomes,
             "potions" => Page::Potions,
             "weapons" => Page::Smithy(true),
             "armour" => Page::Smithy(false),
-            "inn" => Page::Inn,
             "lodge" => Page::Lodge,
             "stable" => Page::Stable,
             "trainer" => Page::Trainer,
@@ -112,7 +113,6 @@ impl Play {
                 Page::Tomes => Some(self.host_name("Professor Quill")),
                 Page::Trainer | Page::Techniques => Some(self.master_at_arms()),
                 Page::Smithy(w) => Some(self.host_name(if *w { "Hakon" } else { "Madame Plume" })),
-                Page::Inn => Some(self.host_name("Old Tam")),
                 Page::Lodge => Some(self.host_name("The innkeeper")),
                 Page::Stable => Some("Fenna".into()),
                 Page::Broker => Some(self.host_name("Rook")),
@@ -177,21 +177,6 @@ impl Play {
                 Sheet::new("The Wet Wager", vec![Block::P("“People laugh at the price. Then they see what lives down there. Then they pay.”".into()), self.wallet(), Block::Soft("Stand at the water’s edge and press O to cast. When the float dives, press E or attack at once. Then hold the button to reel in, and let go before the line snaps. Better rods reach rarer fish.".into()), Block::List(l)], vec![button("Buy and sell fish", |p| p.go(Page::Trade("fishery", "The Wet Wager".into(), "“Fresh? I will be the judge of fresh.”".into(), p.selling)))]).wide()
             }
             Page::Draper => self.draper(),
-            Page::Inn => Sheet::new("The Sleeping Griffin", vec![Block::P("“Follow me around the counter for your key. Log out at the guest bed for a rested bonus once per stay.”".into()), self.wallet()], vec![
-                button(if self.inn_key() { "Room rented · key in bag" } else { "Rent room · 24 game hours · 40 gold" }, Play::rent_inn)
-                    .off(self.inn_key() || self.inn_walk != 0),
-                button("Sit down · stew and water · 12 gold", Play::dine),
-                button("Food and drink", |p| p.go(Page::Trade("kitchen", "The kitchen at the Griffin".into(), "“Hunters bring it in, I cook it, you eat it. If the hunters are slow, so is the kitchen. Bring me meat and I will pay for it.”".into(), false))),
-                button("Use the kitchen · 5 gold", |p| {
-                    if p.pay(5) {
-                        p.go(Page::Kitchen);
-                    }
-                }),
-                button("Gossip", |p| {
-                    let i = p.rng.below(GOSSIP.len());
-                    p.go(Page::Gossip(i));
-                }),
-            ]),
             Page::Gossip(i) => Sheet::new("Gossip", vec![Block::P(format!("Old Tam leans in. “{}”", GOSSIP[i]))], vec![button("Another one", move |p| {
                 let j = (i + 1 + p.rng.below(GOSSIP.len() - 1)) % GOSSIP.len();
                 p.turn_to(Page::Gossip(j));
@@ -243,39 +228,7 @@ impl Play {
                 let l: &[&str] = if king { &["“Straight ahead, the Grand Foyer. Beyond it the Throne Room, where the King sits and the Queen decides.”", "“To the west: the Banquet Hall, then the Royal Library, then the War Council. To the east: the Hall of Heroes, the Music Salon and the Royal Chambers. You did not hear about the chambers from me.”", "“The Treasury does not exist. It is behind the War Council.”"] } else { &["“The hall, the throne, a study and a bedroom. We are not the King. We manage.”"] };
                 Sheet::new("A short tour", l.iter().map(|t| Block::P(t.to_string())).collect(), vec![])
             }
-            Page::Lodge => {
-                let (place, name) = self.lodging().unwrap_or((0.0, "A bed for the night"));
-                let rented = self.inn_key() && self.s.get("inn.camp") == place;
-                let host = place > 1.0;
-                let mut opts = vec![if rented {
-                    button("Rest and log out", |p| p.go(Page::Rest(true))).off(!self.at_rented_bed())
-                } else {
-                    button("Rent a bed · 24 game hours · 40 gold", |p| {
-                        let Some((place, _)) = p.lodging() else { return };
-                        if p.inn_key() || !p.hands_free() || !p.pay(40) { return; }
-                        let until = p.s.get("day") + p.s.get("clock") + 1.0;
-                        p.s.set("inn.camp", place);
-                        p.s.set("inn.until", until);
-                        p.s.set("inn.used", 0.0);
-                        p.store();
-                    }).off(self.inn_key() || place == 0.0)
-                }];
-                if host {
-                    opts.push(button("Sit down · stew and water · 12 gold", Play::dine));
-                    opts.push(button("Food and drink", move |p| p.go(Page::Trade("kitchen", format!("The kitchen at {name}"), "“What the land gives, and what the hunters bring. Bring me meat and I will pay for it.”".into(), false))));
-                    opts.push(button("Use the kitchen · 5 gold", |p| {
-                        if p.pay(5) {
-                            p.go(Page::Kitchen);
-                        }
-                    }));
-                }
-                Sheet::new(name, vec![self.wallet(), Block::P(if rented {
-                    format!("Your bed is yours for another {:.1} hours.{}", self.inn_hours(), if host { " The beds are behind the curtain. Stand beside one to rest and log out." } else { "" })
-                } else if self.inn_key() {
-                    let other = self.s.get("inn.camp") as usize;
-                    format!("You still have a bed at {}.", if other == 0 { "the Sleeping Griffin" } else if other == 1 { "Cinderhollow" } else { HOUSES.get(other - 2).map_or("another inn", |h| h.name) })
-                } else { "One bed for 24 game hours. Rest there to log out and wake refreshed.".into() })], opts)
-            }
+            Page::Lodge => self.lodge_page(),
             Page::Broker => self.broker(),
             Page::Guard => self.guard_page(),
             Page::Kitchen => self.kitchen(),
@@ -313,15 +266,6 @@ impl Play {
                 body.push(Block::Soft("This stall only sells goods.".into()));
             } else {
                 body.push(Block::Tabs(vec![button("Buy", turn(false)).on(!sell), button("Sell", turn(true)).on(sell)]));
-            }
-            let p = self.men[0].pos;
-            if (p.x + 82.).hypot(p.z + 19.) < 16. && lore::trade::goods(kind).is_some() {
-                let member = self.s.on("merchant");
-                body.push(Block::Tabs(vec![if member {
-                    button("Merchant Guild · sell goods", |p| p.go(Page::Trade("guild", "Merchant Guild".into(), "We buy across trades at member prices.".into(), true)))
-                } else {
-                    button("Join Merchant Guild · sell at member prices", |p| p.join_guild("merchant"))
-                }]));
             }
         }
         if let Some(t) = self.supplies(kind, sell) {
@@ -881,61 +825,6 @@ impl Play {
             }
         })])
     }
-    /// Rook: a board, wages, and letters from those in the city who do not mind horns.
-    fn broker(&mut self) -> Sheet {
-        let out = self.outcast();
-        let p=self.men[0].pos;
-        let town=lore::places::BRANCHES.iter().find(|b|(p.x-b.2).hypot(p.z-b.3)<4.5).map_or("Cinderhollow",|b|b.1);
-        let local=town!="Cinderhollow";
-        let mut body = vec![Block::P(if local { "Register here, collect contract rewards and look at the notes." } else if out { "“Another one the city threw back. Good. The Guild posts work it is too polite to do, and Mira sends it out here with a crow. She counts results. Not horns.”" } else { "“A visitor from the clean side! Sit. Do not touch the tail. The Guild sends me the notes nobody wants.”" }.into()), Block::Soft(self.standing_line())];
-        if out {
-            let l = ["empire", "elf", "beast", "human"].iter().map(|r| format!("{} {}", short(r), self.repute(r).round())).collect::<Vec<_>>().join(", ");
-            body.push(Block::Soft(format!("Folk in the cities run from your kind, and the guards attack on sight. Slay what threatens them and finish quests: at a reputation of {PARDON} a country lets you walk in the open. {l}.")));
-        }
-        let l = self.paid(|q| format!("{} will hear of it", q.npc));
-        if !l.is_empty() {
-            body.push(Block::List(l));
-        }
-        let mut opts = vec![];
-        if let Some(p) = self.progress().filter(|p| p.3) {
-            opts.push(button(format!("Claim rank {}", p.0), |p| p.promote()));
-        }
-        if self.s.u("rank") == 5 {
-            let trials = self.trials();
-            let ready = trials.iter().all(|t| t.1);
-            body.push(Block::Trials(trials.into_iter().map(|t| (t.1, format!("{} {}", t.0, t.2))).collect()));
-            if ready {
-                opts.push(button("Accept rank S", |p| {
-                    p.close();
-                    p.crown_s();
-                }));
-            }
-        }
-        if !self.s.on("adventurer") {
-            opts.push(button("Join Adventure Guild · contracts", |p| p.join_guild("adventurer")));
-        } else {
-            opts.push(button("Look at the notes", |p| p.go(Page::Board)));
-        }
-        if !self.s.on("merchant") {
-            opts.push(button("Join Merchant Guild · better prices", |p| p.join_guild("merchant")));
-        }
-        if !local && !self.s.on("tools.glamour") {
-            opts.push(button("Buy the Quiet Charm · 400 gold", |p| {
-                if p.buys("tools.glamour", lore::deeds::CHARM) {
-                    p.s.set("tools.glamour", 1.0);
-                    p.snd("equip", None, 1.0);
-                    p.tell("The Quiet Charm hums. Guards must be very close to notice what you are.");
-                    p.store();
-                }
-            }));
-        }
-
-        if self.s.on("adventurer") || self.s.on("merchant") {
-            opts.push(button("Sell what you carry", |p| p.go(Page::Trade("guild", "Guild counter".into(), "Sell goods at member prices.".into(), true))));
-        }
-        Sheet::new(format!("{town} · Adventure Guild"), body, opts)
-    }
-
     // ---------- a shop of one's own ----------
     fn lot_page(&mut self, l: usize) -> Sheet {
         let lot = &LOTS[l];

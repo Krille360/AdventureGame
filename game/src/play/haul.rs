@@ -30,8 +30,9 @@ pub fn prepare() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| drop(std::thread::Builder::new().name("roads".into()).spawn(lore::routes::find_all)));
 }
-/// The first of those who drive. Only whoever moves into a new house or keeps a new store comes after them.
-pub const DRIVERS: usize = PEOPLE.len() - VILLAGES_HANDS - lore::sites::SITES.len() * masons::FAMILY - PLACES;
+/// The first of those who drive. After them come whoever moves into a new house or keeps a new store, and whoever works in
+/// the large houses of the towns.
+pub const DRIVERS: usize = PEOPLE.len() - lore::places::STAFF - VILLAGES_HANDS - lore::sites::SITES.len() * masons::FAMILY - PLACES;
 /// Whoever drives the wagon of a place.
 pub fn driver(n: usize) -> usize {
     DRIVERS + n

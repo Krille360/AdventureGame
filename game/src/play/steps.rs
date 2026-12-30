@@ -63,7 +63,7 @@ const CLOSE: f32 = 0.30;
 
 /// Which way to go among others, how fast, and how far that is turned aside. `free` says whether there is room somewhere.
 pub(super) fn give_way(p: Vec3, v: f32, y: f32, was: f32, l: &[Body], room: f32, free: impl Fn(Vec3) -> bool) -> (f32, f32) {
-    let near: Vec<(Vec3, Vec3, f32)> = l.iter().map(|b| (v3(b.pos.x - p.x, 0., b.pos.z - p.z), b.vel, b.r + room)).filter(|b| b.0.len() < 1.2 + (v + b.1.flat()) * SOON).collect();
+    let near: Vec<(Vec3, Vec3, f32)> = l.iter().filter(|b| (b.pos.y - p.y).abs() < 1.7).map(|b| (v3(b.pos.x - p.x, 0., b.pos.z - p.z), b.vel, b.r + room)).filter(|b| b.0.len() < 1.2 + (v + b.1.flat()) * SOON).collect();
     let ahead = Vec3::heading(y);
     // whoever is behind, and not catching up, is their own business
     if near.iter().all(|b| b.0.dot(ahead) < -0.2 && b.1.dot(ahead) < v) {
@@ -225,7 +225,7 @@ impl Play {
             return (1.0, y);
         }
         let l = self.others(me, p, but);
-        let (s, a) = give_way(p, v, y, 0.0, &l, CLOSE, |q| !self.w.solids.blocked(q.x, q.z, 0.32));
+        let (s, a) = give_way(p, v, y, 0.0, &l, CLOSE, |q| !self.w.solids.shut(v3(q.x, p.y, q.z), 0.32));
         (s, y + a)
     }
     /// One moment on somebody's feet. `able` is how much of themselves they are, chilled or stunned.
@@ -245,7 +245,7 @@ impl Play {
                 v = 0.0;
             }
             let l = self.others(me, p, go.but);
-            let (s, a) = give_way(p, v, y, steps.aside, &l, if go.snug { CLOSE } else { ROOM }, |q| !self.w.solids.blocked(q.x, q.z, 0.32));
+            let (s, a) = give_way(p, v, y, steps.aside, &l, if go.snug { CLOSE } else { ROOM }, |q| !self.w.solids.shut(v3(q.x, p.y, q.z), 0.32));
             let a = steps.sway(a, dt);
             steps.waited = if s == 0.0 { steps.waited + dt } else { (steps.waited - dt).max(0.0) };
             // two who are too polite would stand there for ever

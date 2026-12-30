@@ -89,6 +89,7 @@ pub enum Deed {
     Board,
     Branch,
     Lodge,
+    Merchants,
     Mess,
     Forage,
     Chop,
@@ -285,56 +286,11 @@ impl Play {
         }
         self.store();
     }
-    pub fn inn_hours(&self) -> f64 {
-        room_hours(&self.s)
-    }
-    pub fn inn_key(&self) -> bool { self.inn_hours() > 0.0 }
-    pub fn setup_inn(&mut self) {
-        for (x,z,a,b,h) in ROOM_BLOCKS {
-            self.w.solids.block(crate::world::map::Block { x,z,a,b,h,round:false });
-        }
-        self.inn_lock();
-    }
-    pub fn inn_lock(&mut self) {
-        let p = self.men[0].pos;
-        // Never close the door on a guest or lock them inside after expiry.
-        let open = self.inn_key() && !self.s.on("inn.camp") || ((25.5..30.83).contains(&p.x) && (23.48..26.8).contains(&p.z) && self.inn_open);
-        if open == self.inn_open { return; }
-        self.inn_open = open;
-        if open { self.w.solids.unblock(29.56,24.0); }
-        else { self.w.solids.block(crate::world::map::Block { x:29.56,z:24.0,a:0.78,b:0.07,h:5.2,round:false }); }
-    }
-    pub fn rent_inn(&mut self) {
-        if self.inn_key() || self.inn_walk != 0 { return; }
-        if self.s.get("gold") < 40.0 { return self.tell("You need 40 gold to rent a room."); }
-        if !self.hands_free() { return self.tell("Dismount and finish what you are doing first."); }
-        self.close();
-        self.inn_walk = 1;
-        self.tell("Follow Old Tam around the counter. Pay 40 gold when he hands you the key.");
-    }
-    /// Where one can rent a bed for the night outside of the capital: 1 for the tent at Cinderhollow, and then the inns
-    /// of the other towns in their order. That is what stands in `inn.camp` about the one that is rented.
-    pub fn lodging(&self) -> Option<(f64, &'static str)> {
-        let p = self.men[0].pos;
-        if (p.x + 435.0).hypot(p.z - 123.0) < 3.0 { return Some((1.0, "Cinderhollow guest tent")); }
-        let h = lore::places::house_at(p.x, p.z).filter(|h| h.inn)?;
-        Some((2.0 + lore::places::HOUSES.iter().position(|q| std::ptr::eq(q, h))? as f64, h.name))
-    }
-    /// Beside a bed that one has rented in such a place.
-    pub fn at_rented_bed(&self) -> bool {
-        let p = self.men[0].pos;
-        self.inn_key() && self.lodging().is_some_and(|l| l.0 == self.s.get("inn.camp") && (l.0 == 1.0 || lore::places::by_a_bed(p.x, p.z).is_some()))
-    }
-    pub fn at_inn_bed(&self) -> bool {
-        let p = self.men[0].pos;
-        self.inn_key() && !self.s.on("inn.camp") && (25.7..30.32).contains(&p.x) && (24.07..26.65).contains(&p.z)
-            && (p - v3(27.27,0.,25.31)).flat() < 2.45
-    }
     pub fn bed_logout(&mut self, guest: bool) {
         if !self.hands_free() || self.men[0].in_bout || self.foes.iter().any(|e| !e.c.dead && e.c.active && e.fighting()) {
             return self.tell("You cannot rest during a fight or another action.");
         }
-        if guest && !(self.at_inn_bed() || self.at_rented_bed()) { return self.tell("You need a valid room key and must stand beside the guest bed."); }
+        if guest && !self.at_rented_bed() { return self.tell("You need the key to a room, and have to stand beside a bed in it."); }
         let bonus = guest && !self.s.on("inn.used");
         self.close();
         if bonus {
@@ -866,47 +822,6 @@ impl Play {
             !over
         });
         self.broken = l;
-    }
-}
-
-const ROOM_BLOCKS: [(f32,f32,f32,f32,f32); 3] = [
-    (27.27,24.0,1.52,0.07,5.2), (30.39,25.32,0.07,1.39,5.2),
-    (27.27,25.31,1.19,0.78,0.8),
-];
-
-fn room_hours(save: &Save) -> f64 {
-    (save.get("inn.until") - save.get("day") - save.get("clock")).max(0.0) * 24.0
-}
-
-#[cfg(test)]
-mod lodging_tests {
-    use super::*;
-    #[test]
-    fn rent_crosses_dawn_without_advancing_time() {
-        let mut s = Save::default();
-        s.set("clock", 0.875);
-        s.set("inn.until", 1.875);
-        assert_eq!(room_hours(&s), 24.0);
-        let mut t = Save::parse(&s.text());
-        assert_eq!(t.get("clock"), 0.875);
-        t.set("day", 1.);
-        t.set("clock", 0.125);
-        assert_eq!(room_hours(&t), 18.0);
-        t.set("clock", 0.875);
-        assert_eq!(room_hours(&t), 0.);
-    }
-    #[test]
-    fn key_opens_the_door_but_leaves_the_wall_and_bed_solid() {
-        let mut world = Solids::default();
-        for (x,z,a,b,h) in ROOM_BLOCKS {
-            world.block(crate::world::map::Block {x,z,a,b,h,round:false});
-        }
-        world.block(crate::world::map::Block {x:29.56,z:24.,a:0.78,b:0.07,h:5.2,round:false});
-        assert!(world.blocked(29.56,24.,0.35));
-        world.unblock(29.56,24.);
-        for i in 0..24 { assert!(!world.blocked(29.56,23.1+i as f32*0.1,0.35)); }
-        assert!(world.blocked(27.27,24.,0.35));
-        assert!(world.blocked(27.27,25.31,0.35));
     }
 }
 

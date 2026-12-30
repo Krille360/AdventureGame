@@ -8,6 +8,8 @@ use std::collections::{BinaryHeap, HashMap};
 const C: i32 = 32;
 const WALK: u8 = 1;
 const SEE: u8 = 2;
+/// Not even the slimmest get through there.
+const SHUT: u8 = 4;
 /// A town, castle or camp with a wall around it, and where one gets in.
 pub struct Wall {
     pub shape: Shape,
@@ -144,6 +146,15 @@ impl Ways {
                     }
                 }
             }
+            // the stairs in a house are walked as `Loft::hop` says, and nobody finds a way through the rail beside them
+            for r in s.lofts().iter().flat_map(|l| &l.parts[1..3]) {
+                let f = |v: f32| v.clamp(-1.0, C as f32) as i32;
+                for u in f((r[0] - x0 - 0.5).ceil()).max(0)..=f((r[1] - x0 - 0.5).floor()).min(C - 1) {
+                    for v in f((r[2] - z0 - 0.5).ceil()).max(0)..=f((r[3] - z0 - 0.5).floor()).min(C - 1) {
+                        g[(v * C + u) as usize] |= WALK | SHUT;
+                    }
+                }
+            }
             g
         });
         let (u, v) = ((x - (i * C) as f32) as i32, (z - (j * C) as f32) as i32);
@@ -151,6 +162,9 @@ impl Ways {
     }
     /// Is there a free way, or free sight, between two places?
     pub fn clear(&mut self, s: &Solids, a: Vec3, b: Vec3, sight: bool) -> bool {
+        if s.loft(a).is_some() || s.loft(b).is_some() {
+            return s.sight(a + Vec3::Y, b + Vec3::Y);
+        }
         let bit = if sight { SEE } else { WALK };
         let d = b - a;
         let l = d.flat();
@@ -167,9 +181,10 @@ impl Ways {
     /// What one step onto a square costs. Beside a wall it is dear, so that people keep to the middle of an alley, and use a
     /// narrow door only when it is worth it.
     fn toll(&mut self, s: &Solids, x: f32, z: f32, slim: bool) -> f32 {
-        if self.at(s, x, z) & WALK == 0 {
+        let g = self.at(s, x, z);
+        if g & WALK == 0 {
             1.0
-        } else if slim && !s.blocked(x, z, 0.27) {
+        } else if slim && g & SHUT == 0 && !s.blocked(x, z, 0.27) {
             3.6
         } else {
             f32::INFINITY
@@ -289,6 +304,17 @@ impl Ways {
     }
     /// Which way to go just now.
     pub fn steer(&mut self, s: &Solids, n: &mut Nav, p: Vec3, to: Vec3, dt: f32) -> f32 {
+        // up or down some stairs, and from room to room up there
+        let to = match s.house(p.x, p.z).and_then(|l| l.hop(p, to)).or_else(|| s.house(to.x, to.z).and_then(|l| l.hop(p, to))) {
+            Some((q, true)) => {
+                (n.hold, n.lost) = (false, false);
+                n.path.clear();
+                n.t = 0.0;
+                return (q - p).yaw();
+            }
+            Some((q, false)) => q,
+            None => to,
+        };
         n.t -= dt;
         n.k += dt;
         // someone who stands and pushes against something is not on a free way, whatever the eye says

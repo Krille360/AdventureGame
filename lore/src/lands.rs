@@ -120,13 +120,12 @@ pub static CAMPS: [Camp; 26] = [
     Camp { id: "poachers-rest", name: "Poachers’ Rest", kind: "bandit", boss: "Trapper Queen Vale", x: 1114., z: 339., r: 19., count: 18 },
     Camp { id: "wreckers-cove", name: "Wreckers’ Cove", kind: "bandit", boss: "Captain Saltblood", x: 1387., z: 246., r: 18., count: 14 },
 ];
-pub static HALLS: [Hall; 9] = [
+pub static HALLS: [Hall; 8] = [
     Hall { id: "guild", name: "Adventure Guild", sub: "", x: -20.5, z: 43., w: 20., d: 26., h: 6.4, up: 4.4, turn: 1, roof: 0x35507f, wall: 0xe9dcc0 },
     Hall { id: "tomes", name: "The Inkwell Arcanum", sub: "Magic Tomes", x: 13.5, z: 43., w: 14., d: 13., h: 5.4, up: 0., turn: 3, roof: 0x5b4a86, wall: 0xddd3e0 },
     Hall { id: "potions", name: "The Bubbling Cauldron", sub: "Potions", x: 31., z: -0.8, w: 13., d: 12., h: 5., up: 0., turn: 0, roof: 0x4d7a5a, wall: 0xe4e0c4 },
     Hall { id: "weapons", name: "Ironheart Arms", sub: "Weapons", x: -31., z: -0.8, w: 14., d: 12., h: 5., up: 0., turn: 0, roof: 0x7a3f3a, wall: 0xdccbb4 },
     Hall { id: "armour", name: "Plate & Thread", sub: "Armour", x: -34., z: 20.8, w: 13., d: 12., h: 5., up: 0., turn: 2, roof: 0x6b7280, wall: 0xe2d6c0 },
-    Hall { id: "inn", name: "The Sleeping Griffin", sub: "Inn & Kitchen", x: 33., z: 20.8, w: 15., d: 12., h: 5.2, up: 0., turn: 2, roof: 0xa8643c, wall: 0xecd9b2 },
     Hall { id: "lot1", name: "Vacant Shop", sub: "To let", x: 67.5, z: -70., w: 14., d: 12., h: 5., up: 0., turn: 3, roof: 0x7a5a3d, wall: 0xdcd2bd },
     Hall { id: "lot2", name: "Vacant Shop", sub: "To let", x: -67.5, z: -70., w: 14., d: 12., h: 5., up: 0., turn: 1, roof: 0x5e7f4d, wall: 0xe2d6c0 },
     Hall { id: "lot3", name: "Vacant Shop", sub: "To let", x: -67.5, z: 84., w: 14., d: 12., h: 5., up: 0., turn: 1, roof: 0x7a5276, wall: 0xe6dccb },

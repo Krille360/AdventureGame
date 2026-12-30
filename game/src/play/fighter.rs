@@ -1093,7 +1093,9 @@ impl Play {
         if f.draw.is_some() {
             walk *= 0.5;
         }
-        let stairs = self.w.solids.shaft(f.pos).is_some();
+        let stairs = self.w.solids.shaft(f.pos).is_some() || self.w.solids.flight(f.pos).is_some();
+        // under the floor of a room, or its roof
+        let lid = crate::world::built::houses::lid(f.pos);
         let outside = f.pos.x < DEPTH && !stairs;
         let depth = if outside && f.air == 0. {
             self.sky.surface.height(f.pos.x, f.pos.z, f.pos.y) - f.pos.y
@@ -1140,7 +1142,7 @@ impl Play {
             let by = f.pos - start - v * dt;
             (f.vel, f.push) = (steps::stopped(f.vel, by), steps::stopped(f.push, by));
         }
-        let mut ground = self.w.solids.height(f.pos.x, f.pos.z);
+        let mut ground = self.w.solids.footing(v3(f.pos.x, y0, f.pos.z));
         if let Some(top) = self.w.solids.perch(f.pos.x, f.pos.z, feet) {
             ground = ground.max(top);
         }
@@ -1166,9 +1168,10 @@ impl Play {
         }
         let was = f.air;
         f.air = (f.air + f.vy * dt).max(0.0);
-        if stairs && f.air > lore::wells::HIGH - 2.1 {
+        let most = lid.map_or(if stairs { lore::wells::HIGH - 2.1 } else { f32::MAX }, |y| (y - 2.0 - ground).max(0.0));
+        if f.air > most {
             // there is a ceiling
-            (f.air, f.vy) = (lore::wells::HIGH - 2.1, f.vy.min(0.0));
+            (f.air, f.vy) = (most, f.vy.min(0.0));
         }
         let mut dust = None;
         if f.air == 0.0 {
@@ -1478,7 +1481,7 @@ impl Play {
             let i = self.men.iter().position(|f| f.id == id).unwrap();
             self.w.solids.walk(&mut self.men[i].pos, v.x, v.z, 0.3);
             let q = self.men[i].pos;
-            self.men[i].pos.y = self.w.solids.height(q.x, q.z);
+            self.men[i].pos.y = self.w.solids.footing(q);
         } else if foe.is_some() && f.wait <= 0.0 {
             f.wait = 0.8;
             f.squash = 1.6;

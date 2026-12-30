@@ -589,8 +589,9 @@ impl Play {
                     "potions" => (0x4d7a5a, "P"),
                     "weapons" => (0x7a3f3a, "W"),
                     "armour" => (0x5b6577, "A"),
-                    "inn" | "lodge" | "cook" | "stewpot" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" | "store" => (0xb75c22, "F"),
+                    "lodge" | "cook" | "stewpot" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" | "store" => (0xb75c22, "F"),
                     "reception" | "broker" => (0xa93a3f, "G"),
+                    "merchants" => (0x2f6f66, "$"),
                     "yard" => (0x8a6a3c, "Y"),
                     "arena" => (0x8a6a3c, "×"),
                     "stable" => (0x8a6a3c, "H"),
@@ -666,8 +667,8 @@ impl Play {
         l.extend([("arena", ARENA[0], ARENA[1]), ("stable", STABLE[0], STABLE[1])]);
         l.extend(lore::places::BRANCHES.iter().map(|b|("guild",b.2,b.3)));
         l.extend(lore::places::YARDS.iter().map(|y| ("yard", y[0], y[1])));
-        l.push(("inn",-435.,123.));
-        l.extend(lore::places::HOUSES.iter().filter(|h| h.inn).map(|h| ("inn", h.x, h.z)));
+        l.push(("lodge",-435.,123.));
+        l.extend(lore::places::HOUSES.iter().filter_map(|h| match h.what { lore::places::Use::Inn => Some(("lodge", h.x, h.z)), lore::places::Use::Merchants => Some(("merchants", h.x, h.z)), _ => None }));
         l.retain(|q| self.chart.knows(q.1, q.2));
         l.extend(self.known_shops().map(|f| (f.shop, f.x, f.z)));
         l
@@ -910,7 +911,7 @@ impl Play {
         if z >= 4.0 {
             for f in self.known_shops() {
                 let (x, y) = at(f.x, f.z);
-                let food = matches!(f.shop, "cook" | "stewpot" | "inn" | "lodge" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" | "store");
+                let food = matches!(f.shop, "cook" | "stewpot" | "lodge" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" | "store");
                 dot(ui, x, y, 4., tint(if food { 0xffaa44 } else { 0x74cde7 }, 1.), INK);
                 if (m.pos[0]-x).hypot(m.pos[1]-y) < 9. || z > 32. {
                     mark(ui, if f.title.is_empty() { f.shop } else { f.title }, x, y - 9., 11.5, 0xffe6be);

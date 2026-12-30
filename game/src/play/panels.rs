@@ -126,7 +126,7 @@ impl Play {
     pub fn hunted(&self) -> bool {
         self.wanted.contains_key(&Who::Man(0))
     }
-    fn refused(&self, who: impl Into<String>) -> Sheet {
+    pub(super) fn refused(&self, who: impl Into<String>) -> Sheet {
         Sheet::new(who, vec![Block::P("“I do not serve people who are being chased by the guards. Come back when you are boring again.”".into())], vec![button("Leave", |p| p.close())])
     }
     fn folk_at(&self, id: u32) -> Option<usize> {
@@ -208,6 +208,9 @@ impl Play {
             Page::Board => self.board_page(),
             Page::Quest(id) => self.quest_page(id),
             Page::Reception => self.reception(),
+            Page::Merchants => self.merchants_page(),
+            Page::Trademaster => self.trademaster(),
+            Page::Wanted => self.wanted_page(),
             Page::Maps => {
                 let here = self.men[0].pos;
                 let l = chart::road_maps().map(|(i, name, x, z, price)| {
@@ -224,16 +227,13 @@ impl Play {
                 p.place(0, b.x, b.z);
                 p.arrive();
             }), button("Back", |p| p.back())]),
-            Page::Upstairs => match self.s.u("upstairs") {
-                2 => Sheet::new("The stairs", vec![Block::P("“She is in. Knock first. She throws things at people who do not knock.”".into())], vec![button("Go up", |p| {
-                    p.close();
-                    p.climb(true, false);
-                }), button("Not now", |p| p.close())]),
-                1 => Sheet::new("The stairs", vec![Block::P("“The guildmaster asked for you by name. That has happened four times in eleven years.”".into())], vec![button("Follow her", |p| p.go(Page::Escort))]),
-                _ => Sheet::new("The stairs", vec![Block::P("“That is the guildmaster’s floor. Nobody goes up without leave, and leave is not something you ask for. It is something that happens to you.”".into()), Block::Soft("Finish a quest of rank SS or higher and the staff may have something to say.".into())], vec![button("Fine", |p| p.close())]),
-            },
-            Page::Escort => Sheet::new("Elsie puts down her pen", vec![Block::P("“That was an SS. You are standing here, on your own legs, and that was an SS.” She stamps the form without looking at it.".into()), Block::P("“The guildmaster wants to see you. Now. Upstairs. Come, I will take you. Do not touch the banister, it is new.”".into())], vec![button("Follow her up the stairs", |p| {
-                p.s.set("upstairs", 2.0);
+            Page::Upstairs if self.s.u("rank") >= 6 => Sheet::new("The stairs", vec![Block::P("“She is in. Knock first. She throws things at people who do not knock.”".into())], vec![button("Go up", |p| {
+                p.close();
+                p.climb(true, false);
+            }), button("Not now", |p| p.close())]),
+            Page::Upstairs if self.summoned() => Sheet::new("The stairs", vec![Block::P("“The guildmaster asked for you by name. That has happened four times in eleven years.”".into())], vec![button("Follow her", |p| p.go(Page::Escort))]),
+            Page::Upstairs => Sheet::new("The stairs", vec![Block::P("“That is the guildmaster’s floor. Nobody goes up without leave, and leave is not something you ask for. It is something that happens to you.”".into()), Block::Soft("Finish a quest of rank S and the staff may have something to say.".into())], vec![button("Back", |p| p.back())]),
+            Page::Escort => Sheet::new("Elsie puts down her pen", vec![Block::P("“That was an S. You are standing here, on your own legs, and that was an S.” She stamps the form without looking at it.".into()), Block::P("“The guildmaster wants to see you. Now. Upstairs. Come, I will take you. Do not touch the banister, it is new.”".into())], vec![button("Follow her up the stairs", |p| {
                 p.close();
                 p.climb(true, true);
             }), button("In a moment", |p| p.close())]),
@@ -828,15 +828,6 @@ impl Play {
         }
         Sheet::new("Quests", body, vec![]).tab(4)
     }
-    /// Money, quests and what is left to the next rank.
-    pub fn standing_line(&self) -> String {
-        if !self.s.on("adventurer") { return "Join the Adventure Guild at Elsie’s desk or with Rook to take contracts.".into(); }
-        let mut t = format!("{} gold · {} quests completed · rank {}", money(self.s.get("gold")), self.s.u("done"), self.rank());
-        if let Some((r, a, l, _)) = self.progress() {
-            t += &format!(". For rank {r}: standing {} of {a}, level {l}", self.s.u("standing"));
-        }
-        t
-    }
     /// Finished tasks to be paid for.
     pub fn paid(&self, who: impl Fn(&Quest) -> String) -> Vec<Row> {
         self.accepted().into_iter().filter(|q| self.ready(q)).map(|q| {
@@ -849,66 +840,10 @@ impl Play {
         let Some(q) = self.find_quest(id) else { return };
         let xp = self.claim(&q);
         self.tell(format!("+{} gold, +{} XP", money(q.gold as f64), money(xp as f64)));
-        if self.s.u("upstairs") == 1 && step(q.rank) >= 7 && matches!(self.open, Page::Reception) {
+        // Elsie does not let whoever has done such a thing sit down
+        if self.summoned() && matches!(self.open, Page::Reception) {
             self.go(Page::Escort);
         }
-    }
-    fn reception(&mut self) -> Sheet {
-        if self.hunted() {
-            return self.refused("Elsie");
-        }
-        if !self.s.on("adventurer") {
-            let mut opts = vec![button("Join Adventure Guild", |p| p.join_guild("adventurer"))];
-            if self.s.on("merchant") {
-                opts.push(button("Sell goods", |p| p.go(Page::Trade("guild", "Merchant Guild".into(), "Member prices apply.".into(), true))));
-            } else {
-                opts.push(button("Join Merchant Guild", |p| p.join_guild("merchant")));
-            }
-            return Sheet::new("Elsie · Guild registration", vec![Block::P("Both guilds are optional and you can join both. Adventurers unlock contracts, ranks and the guild counter. Merchants get better prices and can also sell at the market counter.".into())], opts);
-        }
-        let l = self.paid(|q| format!("{} is pleased", q.npc));
-        let hi = if !l.is_empty() { "“You are back! And finished! Let me find the good stamp.”".into() } else if self.s.on("done") { format!("“Welcome back, {}. Quests are on the board, on your left. The soup is hot. I would not call it good.”", self.s.name) } else { "“Welcome to the Adventure Guild! You must be the zero. Quests hang on the board to your left. Bring them to me when they are done.”".to_string() };
-        let mut opts = Vec::new();
-        if let Some(p) = self.progress().filter(|p| p.3) {
-            opts.push(button(format!("Claim rank {}", p.0), |p| p.promote()));
-        }
-        opts.extend([
-            button("Sell to the Guild", |p| p.go(Page::Trade("guild", "The Guild counter".into(), "“Anything an adventurer can carry, we can buy. As long as there is money in the box.”".into(), true))),
-            button("Party", |p| p.go(Page::Party)),
-            button("The backroom", |p| p.go(Page::Backroom)),
-            button("Upstairs", |p| p.go(Page::Upstairs)),
-            button("Road maps", |p| p.go(Page::Maps)),
-            button("How does this work?", |p| p.go(Page::Help)),
-        ]);
-        if !self.s.on("merchant") {
-            opts.push(button("Join Merchant Guild · better prices", |p| p.join_guild("merchant")));
-        }
-        let mut body = vec![Block::P(hi), Block::Soft(self.standing_line())];
-        if !l.is_empty() {
-            body.push(Block::List(l));
-        }
-        Sheet::new("Elsie, Receptionist", body, opts)
-    }
-    fn guildmaster(&mut self) -> Sheet {
-        let n = "Isolde Ravenhart";
-        let down = || button("Go down", |p| {
-            p.close();
-            p.climb(false, false);
-        });
-        if self.s.u("rank") >= 6 {
-            return Sheet::new(n, vec![Block::P(format!("“{}. Sit. You are the only one who comes up here without wanting something. Well? What do you want?”", self.s.name))], vec![button("Just the view", |p| p.close()), down()]);
-        }
-        let t = self.trials();
-        let left = t.iter().filter(|t| !t.1).count();
-        if left == 0 {
-            return Sheet::new(n, vec![Block::P("She closes the window, and then the ledger, and then looks at you for a long time.".into()), Block::P("“I have a list. It hangs behind that painting. In eleven years, nobody has crossed out the last line. You did, this morning, and you did not even know that there was a list.”".into()), Block::P("She takes a card from the drawer. It has no picture. It has one letter.".into())], vec![button("Accept the card", |p| {
-                p.close();
-                p.crown_s();
-            })]);
-        }
-        let hi = if left > 6 { "So you are the one Elsie will not stop talking about. Good work. One good day does not make a legend, though." } else if left > 3 { "You keep coming back. I like that. The stairs do not." } else { "Closer. Close enough that I have started sleeping badly." };
-        let l = t.into_iter().map(|t| (t.1, if t.2.is_empty() { t.0.to_string() } else { format!("{} {}", t.0, faint(t.2)) })).collect();
-        Sheet::new(n, vec![Block::P(quote(hi)), Block::P("“People ask me about the S. I tell them to ask somebody else. But you have earned a look at the list.”".into()), Block::Trials(l)], vec![button("I will be back", |p| p.close()), down()])
     }
     // ---------- people with a name ----------
     fn named(&mut self, id: u32) -> Option<Sheet> {
@@ -1592,32 +1527,12 @@ mod pages {
         let Block::Arts(l, false) = &p.quests_page().body[2] else { panic!("no notes on the page") };
         assert_eq!((l.len(), l.iter().filter(|a| a.have).count()), (2, 1));
     }
+    /// The desk of the Guild is close enough for the server as well, wherever it has a house.
     #[test]
-    fn a_bed_is_rented_at_an_inn_and_slept_in_there_and_nowhere_else() {
-        let mut p = play("hunter", "elf");
-        p.s.set("gold", 100.0);
-        let inns: Vec<_> = lore::places::HOUSES.iter().filter(|h| h.inn).collect();
-        let stand = |p: &mut Play, h: &lore::places::House, u: f32, v: f32| {
-            let q = h.at(u, v);
-            p.men[0].pos = v3(q[0], p.height(q[0], q[1]), q[1]);
-        };
-        stand(&mut p, inns[0], -1.0, -0.8);
-        assert_eq!(p.lodging().map(|l| l.1), Some("The Silver Bough"));
-        let sheet = p.market_sheet(Page::Lodge).unwrap();
-        let rent = sheet.opts.into_iter().next().unwrap().act.unwrap();
-        rent(&mut p);
-        assert_eq!(p.s.get("gold"), 60.0);
-        assert!(p.inn_key() && !p.at_rented_bed(), "not at the counter");
-        let bed = lore::places::BEDS[0];
-        stand(&mut p, inns[0], bed[0] - 1.6, bed[1]);
-        assert!(p.at_rented_bed());
-        stand(&mut p, inns[2], bed[0] - 1.6, bed[1]);
-        assert!(!p.at_rented_bed(), "that one belongs to somebody else");
-        // the desk of the Guild is close enough for the server as well
-        for h in lore::places::HOUSES.iter().filter(|h| !h.inn) {
-            stand(&mut p, h, 0.0, -0.9);
-            let me = p.men[0].pos;
-            assert!(lore::places::BRANCHES.iter().any(|b| (b.2 - me.x).hypot(b.3 - me.z) < 1.0));
+    fn the_guild_is_met_at_its_desk() {
+        for h in lore::places::HOUSES.iter().filter(|h| h.what == lore::places::Use::Guild) {
+            let q = h.at(lore::places::DESK[0], lore::places::DESK[1]);
+            assert!(lore::places::BRANCHES.iter().any(|b| (b.2 - q[0]).hypot(b.3 - q[1]) < 1.0));
         }
     }
 }
