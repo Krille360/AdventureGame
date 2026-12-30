@@ -57,11 +57,27 @@ pub(super) fn seed(n: usize) -> u32 {
 /// How long the street is from the steps before a house to the road, the square or the street that is there already: from
 /// where to where, seen from the middle of the floor.
 pub fn lane(n: usize) -> [f32; 2] {
-    static ALL: OnceLock<Vec<[f32; 2]>> = OnceLock::new();
+    lanes()[n].0
+}
+/// Whether that street is laid with stones: only where the one it leads to is. Otherwise it is a trodden path with gravel on
+/// it, of the same earth as the road.
+pub fn paved(n: usize) -> bool {
+    lanes()[n].1
+}
+fn lanes() -> &'static [([f32; 2], bool)] {
+    static ALL: OnceLock<Vec<([f32; 2], bool)>> = OnceLock::new();
     ALL.get_or_init(|| (0..SITES.len()).map(|n| {
         let p = SITES[n].place as usize;
         let q = spot(n, v3(0., 0., HALF[1] + 0.9));
         let from = HALF[1] + 0.42 + 0.27 * steps(floor(n) - soil(q.x, q.z)) as f32;
+        let on_stones = |z: f32| {
+            let q = spot(n, v3(0., 0., z));
+            match p {
+                0 => street(q.x, q.z) < 0.1,
+                p if p < lore::routes::VILLAGES => seat_street(&lore::lands::SEATS[p - 1], q.x as f64, q.z as f64) < 0.1 && lore::lands::SEATS[p - 1].realm != Realm::Beast,
+                _ => false,
+            }
+        };
         let end = (0..60).map(|i| from + i as f32 * 0.25).find(|z| {
             let q = spot(n, v3(0., 0., *z));
             match p {
@@ -70,8 +86,9 @@ pub fn lane(n: usize) -> [f32; 2] {
                 p => { let c = &lore::lands::STOPS[p - lore::routes::VILLAGES]; road(q.x as f64, q.z as f64) < 3.4 || (q.x - c.x as f32).hypot(q.z - c.z as f32) < SQUARE + 0.3 }
             }
         });
-        [from, end.unwrap_or(from + 2.0).max(from + 0.5)]
-    }).collect())[n]
+        let to = end.unwrap_or(from + 2.0).max(from + 0.5);
+        ([from, to], on_stones(to + 0.3))
+    }).collect())
 }
 /// How many steps there are from the ground up to a door that is so high.
 fn steps(high: f32) -> usize {
@@ -556,6 +573,10 @@ fn house(n: usize) -> Plan {
     let rows = ((to - from) / 0.50).round().max(1.0) as usize;
     let l = (to - from) / rows as f32;
     for row in 0..rows {
+        if !paved(n) {
+            piece!(trodden_earth(&mut b, n, [from + l * row as f32, from + l * (row + 1) as f32], &ground, &mut dice, s.base));
+            continue;
+        }
         piece!({
             // three flat stones in a row, now and then two, and no two alike
             let count = 2 + (dice.f() < 0.7) as usize;
@@ -575,6 +596,41 @@ fn house(n: usize) -> Plan {
     ends.push(b.idx.len() as u32);
     b.pop();
     Plan { b, ends, parts }
+}
+/// A step of a path of bare earth, drawn like the roads: its edges fray into the grass, and there is gravel on it.
+fn trodden_earth(b: &mut Builder, n: usize, z: [f32; 2], ground: &dyn Fn(Vec3) -> f32, dice: &mut Rng, stone: Rgb) {
+    const HALF_WIDE: f32 = 0.92;
+    const X: [f32; 9] = [-1.75, -1.3, -0.95, -0.5, 0.0, 0.5, 0.95, 1.3, 1.75];
+    let first = b.verts.len();
+    // a little above the ground in the middle, and below it where the grass begins
+    let at = |x: f32, z: f32| v3(x, ground(v3(x, 0., z)) + 0.055 - 0.10 * ease(1.0, 1.75, x.abs()), z);
+    let mid = (z[0] + z[1]) * 0.5;
+    for x in X.windows(2) {
+        for z in [[z[0], mid], [mid, z[1]]] {
+            b.quad([at(x[0], z[0]), at(x[0], z[1]), at(x[1], z[1]), at(x[1], z[0])], stone, mat::GROUND);
+        }
+    }
+    let (c, side) = (spot(n, Vec3::ZERO), Quat::axis(Vec3::Y, yaw(n)).rot(v3(1., 0., 0.)));
+    for v in &mut b.verts[first..] {
+        let (q, e) = (v.pos, 0.4);
+        let up = v3(soil(q.x - e, q.z) - soil(q.x + e, q.z), 2.0 * e, soil(q.x, q.z - e) - soil(q.x, q.z + e)).norm();
+        let k = super::super::ground::colour(q.x as f64, q.z as f64, q.y as f64);
+        // the ground is painted by how far it is to the middle of a road, and one frays two metres and eighty from there
+        let d = 2.8 + ((q - c).dot(side).abs() - HALF_WIDE) * 2.4;
+        *v = ink::mesh::vert(q, up, k, mat::GROUND, 0);
+        v.normal[3] = (d / 12.0 * 127.0).clamp(-127.0, 127.0) as i8;
+    }
+    // gravel, and a larger stone at the edge now and then
+    for _ in 0..5 {
+        let (x, z) = (dice.range(-0.8, 0.8), dice.range(z[0], z[1]));
+        let k = dice.range(0.020, 0.045);
+        b.next().ball(v3(x, ground(v3(x, 0., z)) + 0.06, z), v3(k, k * 0.6, k * 0.85), stone.lit(dice.range(0.82, 1.1)), mat::ROCK, 5);
+    }
+    if dice.f() < 0.6 {
+        let (x, z) = (dice.range(0.92, 1.12) * if dice.f() < 0.5 { 1.0 } else { -1.0 }, dice.range(z[0], z[1]));
+        let k = dice.range(0.12, 0.2);
+        b.next().hewn(v3(x, ground(v3(x, 0., z)) + 0.03, z), Quat::axis(Vec3::Y, dice.range(0.0, 3.0)), v3(k, 0.10, k * 0.8), stone.lit(dice.range(0.9, 1.1)), mat::ROCK, dice.f());
+    }
 }
 /// Where the lantern hangs, seen from the middle of the floor.
 fn lantern() -> Vec3 {

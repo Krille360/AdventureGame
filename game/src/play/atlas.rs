@@ -269,8 +269,8 @@ impl Paint {
         // streets and squares that people have laid
         let near = |b: &&Block| { let r = 6.0 + b.a.max(b.b) as f64; (b.x as f64) > x0 - r && (b.x as f64) < x1 + r && (b.z as f64) > z0 - r && (b.z as f64) < z1 + r };
         let homes: Vec<Block> = self.homes.lock().unwrap().iter().filter(near).copied().collect();
-        let laid = |c: Rgb| c.mix(hex(0xc2b49e), 0.8);
-        for w in homes.iter().filter(|b| b.h == 0.0) {
+        for w in homes.iter().filter(|b| b.h <= 0.0) {
+            let laid = |c: Rgb| c.mix(hex(if w.h < 0.0 { 0xdcb585 } else { 0xc2b49e }), 0.8);
             disc(&mut px, w.x, w.z, w.a.max(w.b), &|u, v, c| if w.round || u.abs() * w.a.max(w.b) < w.a && v.abs() * w.a.max(w.b) < w.b { laid(c) } else { c });
         }
         // what stands there: first the shadows, then the thing itself
