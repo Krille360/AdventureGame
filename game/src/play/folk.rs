@@ -459,6 +459,16 @@ impl Play {
             f.c.flash = (f.c.flash - dt * 8.0).max(0.0);
             f.c.active = d < 80.0 && f.c.dead_t < 150.0;
             f.steps = Steps::default();
+            if f.seat > 0.0 {
+                // whoever falls from the bench of a wagon does not stay up there: they end up beside it
+                let (k, off) = (f.seat.min(dt / 0.45), Vec3::heading(f.c.yaw + PI * 0.5) * 1.5);
+                let share = k / f.seat;
+                f.seat -= k;
+                let (x, z) = (f.c.pos.x + off.x * k, f.c.pos.z + off.z * k);
+                let low = self.w.solids.height(x, z);
+                let f = &mut self.folk[i];
+                f.c.pos = v3(x, lerp(f.c.pos.y, low, share), z);
+            }
             return self.stand_up(i, dt);
         }
         if self.rides(i, dt) || self.mounts(i, dt) {

@@ -251,6 +251,8 @@ pub struct Look<'a> {
     pub dead: &'a dyn Fn(u32) -> bool,
     /// Whether a town has guards enough to stand up to anybody.
     pub guarded: &'a dyn Fn(usize) -> bool,
+    /// Hears of the smaller things.
+    pub note: &'a mut dyn FnMut(String),
 }
 fn around(town: usize, players: &[Near]) -> Vec<Near> {
     let (x, z) = routes::middle(town);
@@ -332,7 +334,7 @@ pub fn rounds(b: &mut impl Books, r: &mut Look) -> Vec<String> {
     let (dead, loot) = (s.dead(), s.loot());
     for _ in b.u("siege.l")..loot {
         if let Some(t) = plunder(b, s.town, r.roll) {
-            told.push(t);
+            (r.note)(t);
         }
     }
     if loot != b.u("siege.l") {
@@ -354,7 +356,7 @@ fn plunder(b: &mut impl Books, town: usize, roll: &mut dyn FnMut() -> f64) -> Op
     let (id, n) = crate::goods::wares(k).iter().map(|w| (w.0, b.get(&format!("stock.{city}.{k}.{}", w.0)))).max_by(|a, b| a.1.total_cmp(&b.1)).filter(|w| w.1 >= 1.0)?;
     let took = (n * 0.4).ceil();
     b.add(&format!("stock.{city}.{k}.{id}"), -took);
-    Some(format!("{took} {id} are gone from the {k} in {}", routes::name(town)))
+    Some(format!("{took} {id} gone from the {k} in {}", routes::name(town)))
 }
 
 #[cfg(test)]
@@ -407,7 +409,7 @@ mod tests {
             let mut n = 0;
             let mut now = from;
             while now < from + days {
-                n += rounds(b, &mut Look { now, dt: 1.0, roll: &mut roll, players, dead: &|_| true, guarded: &|_| guards }).iter().filter(|t| t.contains("sets out")).count();
+                n += rounds(b, &mut Look { now, dt: 1.0, roll: &mut roll, players, dead: &|_| true, guarded: &|_| guards, note: &mut |_| () }).iter().filter(|t| t.contains("sets out")).count();
                 now += 1.0 / DAY;
             }
             n
@@ -435,7 +437,7 @@ mod tests {
         let mut b = Hero::default();
         let s = start(&mut b, &mut roll);
         let had = all(&b);
-        let look = |b: &mut Hero, secs: f64, dead: u32, roll: &mut dyn FnMut() -> f64| rounds(b, &mut Look { now: 1.0 + secs / DAY, dt: 1.0, roll, players: &players, dead: &|k| k < s.key(dead), guarded: &|_| true });
+        let look = |b: &mut Hero, secs: f64, dead: u32, roll: &mut dyn FnMut() -> f64| rounds(b, &mut Look { now: 1.0 + secs / DAY, dt: 1.0, roll, players: &players, dead: &|k| k < s.key(dead), guarded: &|_| true, note: &mut |_| () });
         look(&mut b, 200.0, 7, &mut roll);
         assert_eq!(Siege::read(&b, 1.0 + 200.0 / DAY).map(|s| (s.stage, s.dead())), Some((Stage::On, 7)));
         assert!(prey_of(s.key(3), &b).is_some() && prey_of(s.key(s.n), &b).is_none() && prey_of(s.key(s.n - 1), &b).unwrap().boss);
@@ -455,7 +457,7 @@ mod tests {
         let mut b = Hero::default();
         start(&mut b, &mut roll);
         for t in 0..(LONGEST as usize + 5) {
-            rounds(&mut b, &mut Look { now: 1.0 + t as f64 / DAY, dt: 1.0, roll: &mut roll, players: &[], dead: &|_| false, guarded: &|_| true });
+            rounds(&mut b, &mut Look { now: 1.0 + t as f64 / DAY, dt: 1.0, roll: &mut roll, players: &[], dead: &|_| false, guarded: &|_| true, note: &mut |_| () });
         }
         assert!(Siege::read(&b, 1.0 + LONGEST / DAY).is_none_or(|s| !s.on()));
     }

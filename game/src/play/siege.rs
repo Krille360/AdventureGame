@@ -167,7 +167,7 @@ impl Play {
         let near = [sieges::Near { at: [p.x, p.z], level: self.s.level() }];
         let dead: Vec<u32> = self.foes.iter().filter(|f| f.raid.is_some() && f.c.dead).map(|f| f.key).collect();
         let rng = &mut self.rng;
-        sieges::rounds(&mut self.s, &mut sieges::Look { now, dt: 1.0, roll: &mut || rng.f() as f64, players: &near, dead: &|k| dead.contains(&k), guarded: &|_| true });
+        sieges::rounds(&mut self.s, &mut sieges::Look { now, dt: 1.0, roll: &mut || rng.f() as f64, players: &near, dead: &|k| dead.contains(&k), guarded: &|_| true, note: &mut |_| () });
     }
     /// Lets those come whose turn it is.
     fn raiders_come(&mut self, s: &Siege) {

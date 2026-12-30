@@ -29,12 +29,12 @@ pub const BLOWS: u32 = 3;
 const TILE: f32 = 96.0;
 
 /// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
-const KEPT: [&str; 51] = [
-    "wardrobe.", "closet.", "off.", "bench.", "horde.",
+const KEPT: [&str; 53] = [
+    "wardrobe.", "closet.", "off.", "bench.", "horde.", "warband.",
     "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
     "conquered.", "sole.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
     // whole names
-    "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.s", "deed.ss", "arena", "cups", "relic.dew", "rod", "inn.camp", "inn.room", "inn.until",
+    "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.s", "deed.ss", "deed.tribes", "arena", "cups", "relic.dew", "rod", "inn.camp", "inn.room", "inn.until",
 ];
 const ALSO: [&str; 9] = ["adventurer", "merchant", "skins", "vigor", "boots", "spell.skywalk", "quiver.spent", "duels.w", "born"];
 /// Whether a number is one of those the server keeps itself.
@@ -379,6 +379,9 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             }
             if !q.camp.is_empty() {
                 h.add(&format!("camps.{}", q.camp), 1.0);
+            }
+            if crate::tribes::one_of(key) {
+                crate::tribes::beat(h, crate::tribes::all(w, day).find(|t| t.index(key).is_some()).as_ref());
             }
             if crate::sieges::one_of(key) {
                 crate::sieges::beat(h, crate::sieges::Siege::read(w, 0.0).as_ref(), key);
@@ -1028,6 +1031,12 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             h.add("gold", q.gold as f64);
             h.add("exp", quest_xp(q.rank, q.k) as f64);
         }
+        // whoever drove a tribe out has what they left behind
+        "rout" => {
+            let Some(t) = crate::tribes::all(w, day).find(|t| Some(t.no as usize) == num(1)) else { return late("that was long ago") };
+            need(crate::tribes::owed(h, &t), "they had no part in it, or somebody still lives there")?;
+            crate::tribes::thank(h, &t);
+        }
         // a town that has been held thanks everybody who stood there, once
         "defend" => {
             let Some(s) = crate::sieges::Siege::read(w, 0.0).filter(|s| s.no as usize == num(1).unwrap_or(0)) else { return late("that was another time") };
@@ -1597,6 +1606,27 @@ mod frontier_tests {
         w.set("siege.w", 2.0);
         assert!(act(&mut h, &mut w, &mut m, "defend 1").is_err());
         assert!(kept("horde.n") && !crate::deeds::kept("hordes"));
+    }
+    #[test]
+    fn whoever_drove_a_tribe_out_has_what_they_left() {
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        let t = crate::tribes::found(&mut w, 2, 1200.0, 900.0, 0.0, 3.0).unwrap();
+        w.set("day", 4.0);
+        assert!(act(&mut h, &mut w, &mut m, "rout 1").is_err());
+        for i in 1..=3 {
+            let key = t.key(i);
+            m.witness(Fallen { key, prey: crate::tribes::prey_of(key, &w).unwrap(), at: 0.0, due: true, carved: false });
+            act(&mut h, &mut w, &mut m, &format!("kill {key}")).unwrap();
+        }
+        assert_eq!((h.u("warband.by"), h.u("warband.n")), (1, 3));
+        assert!(act(&mut h, &mut w, &mut m, "rout 1").is_err(), "some of them still live there");
+        w.set("tribe.2.f", 4.0);
+        let gold = h.get("gold");
+        assert!(act(&mut Hero::fresh("Bo", "mage", "elf"), &mut w, &mut m, "rout 1").is_err() && act(&mut h, &mut w, &mut m, "rout 2").is_err());
+        act(&mut h, &mut w, &mut m, "rout 1").unwrap();
+        assert!(h.get("gold") > gold + 300.0 && h.u("deed.tribes") == 1 && kept("deed.tribes") && kept("warband.n"));
+        assert!(act(&mut h, &mut w, &mut m, "rout 1").is_err(), "and only once");
     }
 
     #[test]

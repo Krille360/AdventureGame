@@ -1644,7 +1644,7 @@ impl Hub {
         let players: Vec<_> = self.peers().filter_map(|(_, p)| p.at.as_ref().filter(|a| a.place == 0).map(|a| lore::sieges::Near { at: [a.pos[0], a.pos[2]], level: p.card.level as u32 })).collect();
         let fallen: HashSet<u32> = self.groups.get(&lore::sieges::GROUP).map(|g| g.dead.keys().copied().collect()).unwrap_or_default();
         let guarded: Vec<bool> = if players.len() < lore::sieges::CROWD { vec![false; lore::routes::VILLAGES] } else { (0..lore::routes::VILLAGES).map(|t| eldoria::play::siege::guarded(&self.realm, t)).collect() };
-        for t in lore::sieges::rounds(&mut self.realm, &mut lore::sieges::Look { now: r.now, dt: r.dt, roll: r.roll, players: &players, dead: &|k| fallen.contains(&k), guarded: &|t| guarded[t] }) {
+        for t in lore::sieges::rounds(&mut self.realm, &mut lore::sieges::Look { now: r.now, dt: r.dt, roll: r.roll, players: &players, dead: &|k| fallen.contains(&k), guarded: &|t| guarded[t], note: &mut |t| note("siege", &t) }) {
             log(&t);
         }
     }

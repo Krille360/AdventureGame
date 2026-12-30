@@ -22,6 +22,7 @@ pub mod sites;
 pub mod tables;
 pub mod talk;
 pub mod trade;
+pub mod tribes;
 pub mod wagons;
 pub mod wells;
 

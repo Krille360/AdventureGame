@@ -160,6 +160,26 @@ fn a_wolf_by_the_road_makes_the_horse_run() {
     println!("{ran} ran, {lost} lost");
     assert!(ran >= 3);
 }
+/// Whoever is killed on the bench does not go on sitting in the air when the wagon has rolled away from under them.
+#[test]
+fn a_driver_who_falls_lies_on_the_ground() {
+    let mut p = play();
+    let n = 13;
+    p.sent_off(n, nearest(n).unwrap(), 40.0, &[("flour", 20.0)]).unwrap();
+    let i = haul::driver(n);
+    for _ in 0..90 {
+        p.foes.clear();
+        let q = p.haul_of(i).unwrap().at();
+        beside(&mut p, v3(q[0], 0., q[1]), 25.0);
+        p.update(1.0 / 30.0);
+    }
+    let high = |p: &Play| { let f = p.folk.iter().find(|f| f.i == i).unwrap(); (f.c.pos.y - p.w.solids.height(f.c.pos.x, f.c.pos.z), f.c.dead) };
+    assert!(high(&p).0 > 0.5 && !high(&p).1, "nobody sits up there: {:?}", high(&p));
+    let who = p.folk.iter().find(|f| f.i == i).unwrap().who();
+    p.take(who, 1e5, fighter::Hit::default());
+    for _ in 0..60 { p.foes.clear(); p.update(1.0 / 30.0); }
+    assert!(high(&p).0.abs() < 0.12 && high(&p).1, "{:?}", high(&p));
+}
 /// Looks for a way for a wagon through each village, past the well, the lamps and the houses, and writes `lore/src/bends.rs`.
 /// Only needed when a village, a road or what stands there has changed: `cargo test --release -p eldoria --test wagons -- --ignored`.
 #[test]
