@@ -953,6 +953,10 @@ impl Play {
     fn places(&mut self, dt: f32) {
         let p = self.men[0].pos;
         for (i, l) in self.lids.iter_mut().enumerate() {
+            // whatever is far off is asked about when one comes near
+            if *l >= 1.0 || (CHESTS[i][0] - p.x).abs() > 90.0 {
+                continue;
+            }
             if self.s.on(&format!("chest.{i}")) || self.s.on(&format!("lid.{i}")) {
                 *l = (*l + dt * 3.0).min(1.0);
             }

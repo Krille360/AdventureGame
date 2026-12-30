@@ -405,7 +405,8 @@ impl Play {
         self.folk_t -= dt;
         let p = self.men[0].pos;
         if self.folk_t < 0.0 {
-            self.folk_t = 0.1;
+            // everybody there is has to be asked where they are, and nobody walks far in a quarter of a second
+            self.folk_t = if self.time < 1.0 { 0.1 } else { 0.25 };
             if self.out_there.len() != PEOPLE.len() {
                 self.out_there = vec![false; PEOPLE.len()];
             }
@@ -425,7 +426,7 @@ impl Play {
                 ((x - p.x).hypot(z - p.z), i)
             }).filter(|q| q.0 < 92.0 && masons::here(&self.s, q.1)).collect();
             l.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for (_, i) in l.into_iter().take(if self.time < 1.0 { 200 } else { 2 }) {
+            for (_, i) in l.into_iter().take(if self.time < 1.0 { 200 } else { 5 }) {
                 self.out_there[i] = true;
                 self.appear(i);
             }

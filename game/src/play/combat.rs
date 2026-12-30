@@ -664,11 +664,13 @@ impl Play {
     }
     /// The slow damage of fire and acid, and stars around a dazed head.
     pub fn smoulder(&mut self, w: Who, dt: f32) {
-        let ghost = self.elsewhere(w);
-        let power = self.power_of(0);
         let r = self.rng.f();
         let Some(c) = self.creature(w) else { return };
         let (p, h, wide, s, boss, max) = (c.pos, c.height, c.r, c.st, c.boss, c.max);
+        if s.burn <= 0.0 && s.acid <= 0.0 && s.stun <= 0.0 {
+            return;
+        }
+        let (ghost, power) = (self.elsewhere(w), self.power_of(0));
         for (on, colours, k) in [(s.burn > 0.0, &[0xfff0b0, 0xf2a03d, 0xd2553a], 0.05), (s.acid > 0.0, &[0xcfe48a, 0x9fc84f, 0x9fc84f], 0.05)] {
             if !on {
                 continue;

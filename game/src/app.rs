@@ -966,6 +966,14 @@ pub fn demo(script: &str) {
                 let yaw = (q - at).yaw();
                 (p.men[0].yaw, p.view.yaw, p.view.pitch) = (yaw, yaw, -0.05);
             }
+            // into the face of a hero, by name, from so far away
+            "face" => {
+                let p = a.play.as_ref().unwrap();
+                if let Some(f) = p.men.iter().find(|f| f.name == w[1]) {
+                    let to = f.pos + v3(0., 1.56 * f.look.tall.mul_add(0.16, 0.92), 0.);
+                    a.peek = Some(Camera { eye: to + Vec3::heading(f.yaw + 0.35) * w.get(2).map_or(1.0, |v| v.parse().unwrap()), to, fov: 0.5 });
+                }
+            }
             // said to whoever one looks at
             "ask" => {
                 let p = a.play.as_mut().unwrap();

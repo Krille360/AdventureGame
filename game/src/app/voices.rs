@@ -243,3 +243,65 @@ impl Voices {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::play::online::{Arrival, Online};
+    use wire::link::{Link, Welcome};
+    use wire::Hear;
+
+    /// Somebody else speaks: their lips move, the sound comes from where they are, and whoever does not want to hear them does not.
+    #[test]
+    fn whoever_speaks_is_seen_and_heard_to_speak() {
+        ink::gl::blind();
+        let f = crate::ui::fonts();
+        let w = World::new(&f[2], &f[0], &mut |_| {});
+        let mut p = Box::new(Play::new(Save::fresh("Mira", "hunter", "human"), w, Rc::new(Assets::new())));
+        p.place(0, 0.0, 24.0);
+        let (say, ear) = std::sync::mpsc::channel();
+        let said = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let s = said.clone();
+        p.connect(Online::new(Link::beside(move |m| s.lock().unwrap().push(m), ear), &Welcome::default(), &Arrival { you: 1, ..Arrival::default() }));
+        let hear = |m| say.send(Ok(m)).unwrap();
+        hear(Hear::Voices { on: true, ears: true });
+        hear(Hear::Join { id: 2, card: wire::Card { name: "Bjarne".into(), class: "knight".into(), level: 3, ..p.card_of_mine() } });
+        let me = p.pose_of_mine();
+        hear(Hear::Moves { at: vec![(2, wire::Move { pos: [me.pos[0] + 5.0, me.pos[1], me.pos[2]], ..me })] });
+        for _ in 0..5 {
+            p.update(1.0 / 30.0);
+        }
+        let man = |p: &Play| p.net.as_ref().unwrap().who(2).unwrap().1.and_then(|m| p.men.iter().position(|f| f.id == m)).expect("he stands there");
+        let (audio, set, mut v) = (Audio::start(), Settings { voice: 0, ..Default::default() }, Voices::default());
+        let mut packer = Packer::default();
+        let speak = |packer: &mut Packer| {
+            let l: Vec<f32> = (0..PIECE).map(|i| (i as f32 * 0.29).sin() * 0.3 + (i as f32 * 0.045).sin() * 0.3).collect();
+            Hear::Voice { id: 2, near: true, sound: packer.pack(&l) }
+        };
+        let mut open = 0.0f32;
+        for _ in 0..20 {
+            hear(speak(&mut packer));
+            p.update(0.04);
+            v.update(&mut p, false, true, &set, &audio, 0.04);
+            let i = man(&p);
+            let m = &mut p.men[i].person_mut().unwrap().anim.mouth;
+            m.update(0.04);
+            open = open.max(m.lips().map_or(0.0, |l| l.open));
+        }
+        assert!(open > 0.3, "{open}");
+        assert!(v.others[&2].left > 0.0);
+        // five metres to the side: heard more in one ear than in the other, and less than from close by
+        let [l, r] = Voices::side(&p, 2, true, 1.0);
+        assert!((l - r).abs() > 0.2 && l.max(r) < 1.1, "{l} {r}");
+        assert_eq!(Voices::side(&p, 2, false, 1.0), [0.75; 2], "somebody far off in the party is in nobody's ear more than in the other");
+        // and nothing was sent, for one's own microphone is off
+        assert!(!said.lock().unwrap().iter().any(|m| matches!(m, wire::Say::Voice { .. })) && v.mic.is_none());
+        p.net.as_mut().unwrap().muted.insert(2);
+        for _ in 0..3 {
+            hear(speak(&mut packer));
+            p.update(0.04);
+            v.update(&mut p, false, true, &set, &audio, 0.04);
+        }
+        assert!(v.others.is_empty());
+    }
+}

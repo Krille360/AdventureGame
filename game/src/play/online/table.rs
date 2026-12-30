@@ -41,6 +41,15 @@ impl Online {
 }
 
 impl Play {
+    /// What others are told of one's own hero, for a test to make somebody else out of.
+    #[cfg(test)]
+    pub fn card_of_mine(&self) -> wire::Card {
+        super::men::card(&self.s)
+    }
+    #[cfg(test)]
+    pub fn pose_of_mine(&self) -> wire::Move {
+        self.move_of(0, 0)
+    }
     // ---------- parties and duels ----------
     pub(super) fn party_is(&mut self, members: Vec<u32>) {
         let Some(n) = &mut self.net else { return };
