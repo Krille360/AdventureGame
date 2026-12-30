@@ -79,9 +79,10 @@ fn a_carter_drives_to_town_and_home_again() {
     for _ in 0..60 { p.foes.clear(); p.update(1.0 / 30.0); }
     let before = p.s.get("stock.empire.bakery.flour") + p.s.get("stock.empire.kitchen.flour") + p.s.get("stock.empire.stewpot.flour");
     p.sent_off(n, to, 0.0, &[("flour", 20.0)]).unwrap();
-    let (mut sat, mut stood, mut worked, mut last) = (0.0, 0.0f32, 0.0, Vec3::ZERO);
+    let (mut sat, mut stood, mut worked, mut far, mut last) = (0.0, 0.0f32, 0.0, 0.0f32, Vec3::ZERO);
+    let mut heap: Vec<(usize, usize)> = vec![];
     let mut stages = vec![];
-    for t in 0..(30 * 620) {
+    for t in 0..(30 * 700) {
         p.foes.clear();
         // the hero is not alone in the world, and the others keep to their own business
         p.update(1.0 / 30.0);
@@ -98,10 +99,15 @@ fn a_carter_drives_to_town_and_home_again() {
             assert!(bench < 0.3, "whoever drives is {bench} m from the bench at {h:?}");
             sat += 1.0 / 30.0;
         }
-        if h.stage == Stage::Unloading && (10.0..40.0).contains(&h.t) {
-            stood = stood.max((f.c.pos.y - p.height(f.c.pos.x, f.c.pos.z)).abs());
-            let tail = (f.c.pos - at).flat();
-            if (1.6..3.2).contains(&tail) { worked += 1.0 / 30.0 }
+        if h.stage == Stage::Unloading {
+            stood = stood.max((f.c.pos.y - p.height(f.c.pos.x, f.c.pos.z)).abs() * (10.0..80.0).contains(&h.t) as u32 as f32);
+            let l = p.lugs(r);
+            if let Some(l) = &l {
+                // nothing is lost between the wagon and the heap, and nothing jumps there
+                let (now, held) = ((l.aboard, l.heaped), l.holds.is_some());
+                if heap.last() != Some(&now) { heap.push(now) }
+                if held { worked += 1.0 / 30.0; far = far.max((f.c.pos - at).flat()); }
+            }
         }
         // nobody stands in the wagon
         for q in p.folk.iter().filter(|q| q.i != i && q.c.active && !q.c.dead && !q.hidden()) {
@@ -110,9 +116,10 @@ fn a_carter_drives_to_town_and_home_again() {
         }
         beside(&mut p, last, 14.0);
     }
-    println!("{stages:?}, sat {sat:.0} s, took goods off for {worked:.0} s");
+    println!("{stages:?}, sat {sat:.0} s, carried things for {worked:.0} s, {far:.1} m away at the most: {heap:?}");
     assert_eq!(stages, [Stage::Hitching, Stage::Going, Stage::Unloading, Stage::Returning]);
-    assert!(sat > 250.0 && stood < 0.4 && worked > 15.0);
+    assert!(sat > 250.0 && stood < 0.4 && worked > 12.0 && far > 3.0);
+    assert!(heap.contains(&(0, heap[0].0)), "not everything was carried off");
     let after = p.s.get("stock.empire.bakery.flour") + p.s.get("stock.empire.kitchen.flour") + p.s.get("stock.empire.stewpot.flour");
     println!("{before} flour in town, and {after} after that");
 }

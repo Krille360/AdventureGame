@@ -8,6 +8,7 @@ use super::people::PEOPLE;
 use super::steps::{Go, Steps};
 use super::*;
 use crate::actors::clips::*;
+use crate::actors::gestures::TEND;
 use crate::actors::models::{Act, Puppet};
 use lore::goods::{barn, harvest, VILLAGES_HANDS};
 use lore::routes::{name, PLACES, VILLAGES};
@@ -155,6 +156,14 @@ fn warn(b: &mut impl Books, n: usize, i: usize, roll: &mut dyn FnMut() -> f64, t
 const BENCH: Vec3 = v3(0.0, 1.17, 0.92);
 const STEP: f32 = 1.75;
 const TAIL: f32 = -2.35;
+/// How long it takes to lift something off or onto the wagon, and to put it down or pick it up, and when in that it changes hands.
+const LIFT: f32 = 1.5;
+const SET: f32 = 1.6;
+const HALF: f32 = 0.55;
+/// How far apart the wagon and the heap beside it are, and how fast one goes between them with full arms.
+const LUG: f32 = 1.5;
+/// So long before it leaves everything has to be on the wagon.
+const READY: f32 = 9.0;
 /// The wagon behind and the horse in front of the point that follows the road.
 const BEHIND: f32 = 1.5;
 const AHEAD: f32 = 2.1;
@@ -180,6 +189,20 @@ pub struct Rig {
     looked: f32,
     /// Where it is in the way of others as long as it stands.
     pub stands: Vec<[f32; 2]>,
+    /// Where the goods are put down that have been sold here, and what was on the wagon when it came.
+    heap: Option<Vec3>,
+    brought: Vec<Freight>,
+}
+/// What whoever drives is busy with at the other end of the road.
+pub struct Lugs {
+    to: Vec3,
+    face: Vec3,
+    clip: Option<&'static Clip>,
+    /// What they hold in their arms.
+    pub holds: Option<Freight>,
+    /// How much of the freight is on the wagon, and how much of what was sold lies in the heap.
+    pub aboard: usize,
+    pub heaped: usize,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Freight {
@@ -231,6 +254,12 @@ impl Play {
     pub(super) fn hauls_update(&mut self, dt: f32) {
         let (me, now) = (self.men[0].pos, self.today());
         let below = self.below(me);
+        let mut left = std::mem::take(&mut self.left);
+        left.retain_mut(|h| {
+            h.3 += dt;
+            h.3 < 20.0 || (h.0 - me).flat() < 90.0 && self.needs_pose(h.0, 1.5)
+        });
+        self.left = left;
         let mut l = std::mem::take(&mut self.rigs);
         for r in &mut l {
             if below || (r.at - me).flat() >= 170.0 {
@@ -249,7 +278,7 @@ impl Play {
                 let far = (p[0] - me.x).hypot(p[1] - me.z);
                 match l.iter_mut().find(|r| r.n == n) {
                     Some(r) => (r.h, r.trip) = (h, trip),
-                    None if far < 150.0 => l.push(Rig { n, h, trip, s: h.s, v: 0.0, roll: 0.0, at: v3(p[0], 0., p[1]), yaw: 0.0, pitch: 0.0, horse: Vec3::ZERO, horse_yaw: 0.0, beast: None, freight: vec![], looked: 0.0, stands: vec![] }),
+                    None if far < 150.0 => l.push(Rig { n, h, trip, s: h.s, v: 0.0, roll: 0.0, at: v3(p[0], 0., p[1]), yaw: 0.0, pitch: 0.0, horse: Vec3::ZERO, horse_yaw: 0.0, beast: None, freight: vec![], looked: 0.0, stands: vec![], heap: None, brought: vec![] }),
                     None => {}
                 }
             }
@@ -315,6 +344,17 @@ impl Play {
                     self.w.solids.block(crate::world::map::Block { x: p.x, z: p.z, a, b: a, h: 1.5, round: true });
                     r.stands.push([p.x, p.z]);
                 }
+                r.heap = None;
+                if r.h.stage == Stage::Unloading {
+                    r.brought = r.freight.clone();
+                    // away from the road, behind the wagon or beside it, wherever there is room
+                    let free = [(-3.6f32, -2.9f32), (-3.9, -1.2), (-2.6, -4.6), (0.0, -5.6), (-4.2, 0.6), (3.4, -3.6)].into_iter().map(|(x, z)| r.side(x, 0.0, z)).find(|q| !self.w.solids.blocked(q.x, q.z, 1.7));
+                    r.heap = free.map(|q| v3(q.x, self.height(q.x, q.z), q.z));
+                    if let Some(q) = r.heap {
+                        self.w.solids.block(crate::world::map::Block { x: q.x, z: q.z, a: 0.62, b: 0.62, h: 1.0, round: true });
+                        r.stands.push([q.x, q.z]);
+                    }
+                }
                 self.w.ways.forget();
             } else if !still {
                 self.wagon_goes(r);
@@ -334,6 +374,13 @@ impl Play {
     }
     /// It is no longer in the way where it stood.
     fn wagon_goes(&mut self, r: &mut Rig) {
+        // what has been sold lies there until somebody has fetched it, which happens when nobody looks
+        if let Some(q) = r.heap.take() {
+            let l: Vec<Freight> = r.brought.iter().rev().take(r.brought.len().saturating_sub(r.freight.len())).copied().collect();
+            if !l.is_empty() && !ink::gl::is_blind() {
+                self.left.push((q, r.yaw, l, 0.0));
+            }
+        }
         if !r.stands.is_empty() {
             r.stands.drain(..).for_each(|q| self.w.solids.unblock_small(q[0], q[1]));
             self.w.ways.forget();
@@ -391,29 +438,76 @@ impl Play {
         let n = wagon_of(self.folk[i].i)?;
         let h = self.haul_of(self.folk[i].i)?;
         let r = self.rig(n)?;
-        let (to, face, work) = match h.stage {
-            Stage::Hitching => (r.side(-STEP, 0.0, 0.9), r.side(0.0, 0.0, 0.9), false),
-            Stage::Unloading if h.t < STAY - 7.0 => (r.side(0.0, 0.0, TAIL), r.at, true),
-            Stage::Unloading => (r.side(-STEP, 0.0, 0.9), r.side(0.0, 0.0, 0.9), false),
+        let up = (r.side(-STEP, 0.0, 0.9), r.side(0.0, 0.0, 0.9), None);
+        let (to, face, clip) = match h.stage {
+            Stage::Hitching => up,
+            Stage::Unloading => self.lugs(r).map_or(up, |l| (l.to, l.face, l.clip)),
             _ => return None,
         };
         let p = self.folk[i].c.pos;
         self.folk[i].away = true;
-        if (to - p).flat() > if self.folk[i].still() { 0.5 } else { 0.9 } {
-            let f = &mut self.folk[i];
-            if f.playing(&GATHER) {
-                f.stop();
+        let ours = |f: &Folk| [&TAKE, &SETDOWN, &TEND].into_iter().any(|c| f.playing(c));
+        let far = (to - p).flat();
+        if far > if self.folk[i].still() { 0.30 } else { 0.7 } {
+            if ours(&self.folk[i]) {
+                self.folk[i].stop();
             }
             let y = self.walks(i, to, dt);
-            return Some(Go { snug: true, ..Go::walk(2.2f32.min(0.5 + (to - p).flat() * 2.0), y) });
+            return Some(Go { snug: true, ..Go::walk(2.2f32.min(0.4 + far * 2.0), y) });
         }
         let f = &mut self.folk[i];
-        if work && f.still() {
-            f.play(&GATHER, 0.9);
-        } else if !work && f.playing(&GATHER) {
-            f.stop();
+        match clip {
+            Some(c) if !f.playing(c) => f.play(c, 1.0),
+            None if ours(f) => f.stop(),
+            _ => {}
         }
         Some(Go::stand((face - p).yaw()))
+    }
+    /// What there is to do at a wagon that stands at the other end of the road: everything that has been sold is carried off,
+    /// piece by piece, and then what goes home is carried on. It follows from the clock, so that everybody sees the same.
+    pub fn lugs(&self, r: &Rig) -> Option<Lugs> {
+        if r.h.stage != Stage::Unloading || r.h.t > STAY - READY + 1.0 {
+            return None;
+        }
+        let tail = r.side(0.0, 0.0, TAIL);
+        // a pat for the horse while there is nothing to carry
+        let rest = |aboard: usize, heaped: usize| Lugs { to: r.side(-0.95, 0.0, 3.4), face: r.horse, clip: Some(&TEND), holds: None, aboard, heaped };
+        let sold = self.s.on(&key(r.n, "u"));
+        let Some(heap) = r.heap else { return Some(rest(r.freight.len(), 0)) };
+        let by = heap + (tail - heap).norm() * 1.15;
+        let walk = (tail - by).flat() / LUG;
+        let round = LIFT + SET + walk * 2.0;
+        let half = STAY * 0.5;
+        // so many times there and back, with so much each time
+        let plan = |n: usize, secs: f32| ((secs / round) as usize).clamp(1, n.max(1));
+        let part = |n: usize, k: usize, all: usize| (n * k.min(all)).div_ceil(all);
+        if r.h.t < half + 1.0 {
+            let (n, t) = (r.freight.len(), (r.h.t - 2.5).max(0.0));
+            if sold {
+                return Some(rest(n, r.brought.len()));
+            }
+            let all = plan(n, half - 3.0);
+            let (k, u) = ((t / round) as usize, t % round);
+            if k >= all || n == 0 {
+                return Some(rest(0, n));
+            }
+            let (took, put) = (u >= LIFT * HALF, u >= LIFT + walk + SET * HALF);
+            let (aboard, heaped) = (n - part(n, k + took as usize, all), part(n, k + put as usize, all));
+            let holds = (took && !put).then(|| r.freight[aboard.min(n - 1)]);
+            let (to, face, clip) = if u < LIFT { (tail, r.at, Some(&TAKE)) } else if u < LIFT + walk { (by, heap, None) } else if u < LIFT + walk + SET { (by, heap, Some(&SETDOWN)) } else { (tail, r.at, None) };
+            return Some(Lugs { to, face, clip, holds, aboard, heaped });
+        }
+        let (n, had, t) = (r.freight.len(), r.brought.len(), r.h.t - half - 1.0);
+        let all = plan(n, half - READY - 1.0);
+        let (k, u) = ((t / round) as usize, t % round);
+        if !sold || k >= all || n == 0 {
+            return Some(rest(if sold { n } else { 0 }, had.saturating_sub(if sold { n } else { 0 })));
+        }
+        let (took, put) = (u >= walk + SET * HALF, u >= walk * 2.0 + SET + LIFT * HALF);
+        let aboard = part(n, k + put as usize, all);
+        let holds = (took && !put).then(|| r.freight[aboard.min(n - 1)]);
+        let (to, face, clip) = if u < walk { (by, heap, None) } else if u < walk + SET { (by, heap, Some(&SETDOWN)) } else if u < walk * 2.0 + SET { (tail, r.at, None) } else { (tail, r.at, Some(&TAKE)) };
+        Some(Lugs { to, face, clip, holds, aboard, heaped: had.saturating_sub(part(n, k + took as usize, all)) })
     }
     /// Something with teeth has come for a wagon, or for whoever drives it.
     pub(super) fn wagon_chased(&mut self, i: usize, by: Who) {
@@ -503,8 +597,19 @@ impl Play {
         }
         (few.len() > 2).then(|| format!("They are short of {}, and no wagon is on its way.", words(&few.iter().map(|id| called(id)).collect::<Vec<_>>())))
     }
+    fn draw_heap<'a, 'b>(&'a self, s: &mut Scene<'a>, at: Vec3, yaw: f32, l: impl Iterator<Item = &'b Freight>) {
+        for (i, f) in l.enumerate() {
+            // five on the ground, and the rest on top of them
+            let (x, y, z) = [(0.0f32, 0.0f32, 0.0f32), (0.42, 0.0, -0.34), (-0.42, 0.0, -0.30), (0.40, 0.0, 0.36), (-0.40, 0.0, 0.38), (0.16, 0.42, -0.10), (-0.22, 0.42, 0.14), (0.1, 0.42, 0.4)][i.min(7)];
+            let m = Mat4::trs(at, Quat::axis(Vec3::Y, yaw), Vec3::ONE) * Mat4::trs(v3(x, y, z), Quat::axis(Vec3::Y, (i * 29 % 11) as f32 * 0.09 - 0.4), Vec3::ONE * 0.9);
+            self.a.model(s, &self.a.wagon.freight[*f as usize], m, m.pos(), 0.7);
+        }
+    }
     /// The wagons, drawn.
     pub(super) fn draw_wagons<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
+        for h in &self.left {
+            self.draw_heap(s, h.0, h.1, h.2.iter());
+        }
         for r in &self.rigs {
             if (r.at - eye).flat() > 165.0 || !s.sees(r.at + Vec3::Y, 4.5) {
                 continue;
@@ -519,10 +624,21 @@ impl Play {
                     self.a.model(s, &k.wheel, m * Mat4::trs(q, turn, Vec3::ONE * (big / 0.5)), m.point(q), 0.8);
                 }
             }
-            for (i, f) in r.freight.iter().enumerate() {
+            let lugs = self.lugs(r);
+            for (i, f) in r.freight.iter().enumerate().take(lugs.as_ref().map_or(8, |l| l.aboard)) {
                 let q = v3([-0.36, 0.36][i % 2], 0.92, 0.32 - (i / 2) as f32 * 0.46);
                 let turn = Quat::axis(Vec3::Y, ((i * 37 + r.n * 11) % 13) as f32 * 0.05 - 0.3);
                 self.a.model(s, &k.freight[*f as usize], m * Mat4::trs(q, turn, Vec3::ONE), m.point(q), 0.7);
+            }
+            if let Some((l, h)) = lugs.as_ref().zip(r.heap) {
+                self.draw_heap(s, h, r.yaw, r.brought.iter().rev().take(l.heaped));
+                let by = self.folk.iter().find(|f| wagon_of(f.i) == Some(r.n) && f.c.active && !f.hidden() && !f.c.dead);
+                if let (Some(what), Some(super::fighter::Form::Person(p))) = (l.holds, by.map(|f| &f.form)) {
+                    if p.anim.burden > 0.4 {
+                        let m = p.armful() * Mat4::trs(v3(0., -0.17, 0.02), Quat::ID, Vec3::ONE * 0.86);
+                        self.a.model(s, &k.freight[what as usize], m, m.pos(), 0.7);
+                    }
+                }
             }
             // the shafts from the wagon to the sides of the horse, and the reins to whoever holds them
             let along = Vec3::heading(r.horse_yaw);

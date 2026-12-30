@@ -13,7 +13,7 @@ use crate::trade::stock;
 const DAY: f64 = 1500.0;
 pub const PACE: f32 = 2.5;
 pub const GALLOP: f32 = 7.5;
-pub const STAY: f32 = 55.0;
+pub const STAY: f32 = 96.0;
 /// So long it takes to harness the horse and climb up, and so long the horses run when something is after them.
 pub const HITCH: f32 = 12.0;
 pub const FRIGHT: f32 = 14.0;

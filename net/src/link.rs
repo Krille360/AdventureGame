@@ -41,7 +41,7 @@ pub struct Pass {
     pub door: String,
 }
 /// What a server says about itself when it lets somebody in.
-#[derive(Clone, Debug)]
+#[derive(Default, Clone, Debug)]
 pub struct Welcome {
     /// One's name at GLic, as the server has heard it from there.
     pub tag: String,

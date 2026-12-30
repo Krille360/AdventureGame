@@ -380,13 +380,15 @@ impl Play {
         let t = self.trip_of(self.folk[i].i);
         let drives = self.haul_of(self.folk[i].i).is_some_and(|h| h.stage != wagons::Stage::Lost);
         let chore = self.chore_of(self.folk[i].i);
+        let wagon = super::haul::wagon_of(self.folk[i].i);
+        let holds = drives && wagon.and_then(|n| self.rig(n)).and_then(|r| self.lugs(r)).is_some_and(|l| l.holds.is_some());
         let f = &mut self.folk[i];
         if (t.is_some() || drives) && !f.toils {
             f.drop_all();
         }
         f.toils = t.is_some() || drives;
         f.carries = t.filter(|(_, t)| !t.chased).map_or("", |(w, _)| w.trade.tool());
-        f.loaded = "";
+        f.loaded = if holds { "freight" } else { "" };
         if let Some(c) = chore.filter(|_| f.state == super::folk::Calm::Calm) {
             (f.carries, f.loaded) = (c.tool, c.load);
         }

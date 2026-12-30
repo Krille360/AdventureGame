@@ -232,6 +232,8 @@ pub struct Anim {
     pub lean: f32,
     /// How far the left hand holds something up, such as an umbrella.
     pub carry: f32,
+    /// How far both hands hold something in front of the belt, such as a crate.
+    pub burden: f32,
     /// How far the arms are held out to clear a wide skirt.
     pub spread: f32,
     /// Set for one frame when a foot lands.
@@ -239,7 +241,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], turned: [0.0; 2], gaze: [0.0; 2], grip: stance != Stance::None, left_grip: false, plays: None, hands: None, put: 0.0, plain: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, stow: 0.0, rest: Rest::Hip, cane: 0.0, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], turned: [0.0; 2], gaze: [0.0; 2], grip: stance != Stance::None, left_grip: false, plays: None, hands: None, put: 0.0, plain: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, stow: 0.0, rest: Rest::Hip, cane: 0.0, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, burden: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         if std::ptr::eq(c,&super::clips::LOOSE) {
@@ -566,6 +568,15 @@ impl Anim {
         }
         for b in [ARM_L, FORE_L, HAND_L] {
             show[b] *= 1.0 - self.carry;
+        }
+        if self.burden > 0.01 {
+            for b in [ARM_L, FORE_L, HAND_L, ARM_R, FORE_R, HAND_R] {
+                show[b] *= 1.0 - self.burden;
+            }
+            // whoever carries something heavy leans back against it
+            if self.clip.is_none() {
+                t[CHEST][0] = lerp(t[CHEST][0], -0.07, self.burden);
+            }
         }
         if self.left_grip && !self.bow && self.clip.is_none() {
             show[ARM_L] = 0.25;

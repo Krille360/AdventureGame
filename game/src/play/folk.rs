@@ -164,6 +164,8 @@ pub struct Folk {
     pub(super) told: bool,
     pub(super) owl: bool,
     pub(super) indoors: bool,
+    /// Whoever moves them has stopped speaking of them: they have gone somewhere else, and nobody stands here.
+    pub(super) lost: bool,
     pub(super) porch: Option<Vec3>,
     pub(super) shelter: super::town::Shelter,
     /// How they walk, and what they do all day.
@@ -224,7 +226,7 @@ impl Folk {
     }
     /// Behind a door, where nobody sees them.
     pub fn hidden(&self) -> bool {
-        self.indoors
+        self.indoors || self.lost
     }
     pub fn person(&mut self) -> Option<&mut Person> {
         if let Form::Person(p) = &mut self.form { Some(p) } else { None }
@@ -304,7 +306,7 @@ impl Play {
         let q: Vec<&L> = LOOKS.iter().filter(|q| q.race == l.race && q.outfit == l.outfit).collect();
         (q[r.below(q.len())], r)
     }
-    fn appear(&mut self, i: usize) {
+    pub(super) fn appear(&mut self, i: usize) {
         let d = &PEOPLE[i];
         let k = Play::ident(d);
         // someone may be dead: the place stands empty for some days, and then another takes over
@@ -377,7 +379,7 @@ impl Play {
         let links = NETS[net].at[at].3;
         self.folk.push(Folk {
             c, vel: Vec3::ZERO, i, d, mind: m, look, form: Form::None, role: if guard { Role::Guard } else { Role::Plain }, realm: d.realm, hollow: d.hollow, state: Calm::Calm, t: r.range(0.0, 5.0), foe: Who::None, threat: Who::None, net, at, next: links[r.below(links.len())], side: r.range(-2.2, 2.2), pause: 0.0, talk_t: r.range(5.0, 40.0), eye_t: r.f(), fright: 0.0,
-            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, loaded: "", perch: None, toils: false, carries: "", spot: None, seat: 0.0, ghost, sent: Default::default(),
+            line: None, reply: None, met: false, told: false, owl: r.f() < 0.35, indoors: false, lost: false, porch: None, shelter: Default::default(), steps: Steps::default(), life, sense: 1.0, saw: 0, wait: 0.0, scan: r.f() * 0.3, shouted: false, atk: None, sore: -9.0, nav: Nav::slim(), gone: false, umbrella: None, heed: false, away: false, loaded: "", perch: None, toils: false, carries: "", spot: None, seat: 0.0, ghost, sent: Default::default(),
         });
         let _ = net;
         // in the middle of a downpour or a night they are at home already
@@ -393,6 +395,11 @@ impl Play {
     }
     pub fn folk_update(&mut self, dt: f32) {
         self.homes_update(dt);
+        // a fright passes, wherever those are moved who have had it
+        if let Some(s) = &mut self.scene {
+            s.1 -= dt;
+        }
+        self.scene.take_if(|s| s.1 <= 0.0);
         self.folk_t -= dt;
         let p = self.men[0].pos;
         if self.folk_t < 0.0 {
@@ -664,7 +671,8 @@ impl Play {
         }
         let (pos, yaw, tint, guard) = (f.c.pos, f.c.yaw, f.c.tint(), f.role == Role::Guard);
         let angry = f.foe != Who::None;
-        let brolly = f.umbrella.is_some() || !f.loaded.is_empty();
+        let armful = f.loaded == "freight";
+        let brolly = f.umbrella.is_some() && !armful || !f.loaded.is_empty() && !armful;
         let prop = f.prop();
         let id = f.c.id;
         let mut blade = None;
@@ -695,6 +703,7 @@ impl Play {
             };
             p.walls = walls;
             p.anim.carry = damp(p.anim.carry, brolly as u32 as f32, 6.0, dt);
+            p.anim.burden = damp(p.anim.burden, armful as u32 as f32, 9.0, dt);
             p.update(dt, time, Gait { speed, ready: angry, ..Default::default() }, wind, near);
             if guard && p.anim.trailing() && near {
                 blade = Some((p.at(WEAPON, v3(0., 1.2, 0.)), p.at(WEAPON, v3(0., 1.8, 0.))));
@@ -1014,12 +1023,6 @@ impl Play {
         }
     }
     pub fn law(&mut self, dt: f32) {
-        if let Some(s) = &mut self.scene {
-            s.1 -= dt;
-            if s.1 <= 0.0 {
-                self.scene = None;
-            }
-        }
         self.trespass(dt);
         self.patrol(dt);
         let here = self.law_where;

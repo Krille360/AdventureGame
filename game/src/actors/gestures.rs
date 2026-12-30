@@ -177,7 +177,7 @@ fn nobody_raises_a_stiff_arm() {
     use super::clips::*;
     use ink::*;
     let people = [&WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &INSPECT, &COWER, &CHEER, &CLAPPING, &LAUGH, &TOAST, &SITCHAIR, &SIT, &STUN, &HURT, &DROP,
-        &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP, &KNEELING];
+        &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP, &KNEELING, &TAKE, &SETDOWN];
     for (n, c) in people.into_iter().enumerate() {
         for (female, speed) in [(true, 0.0), (false, 0.0), (true, 2.0)] {
             let mut a = Anim::new(female, Stance::None, 0.3);

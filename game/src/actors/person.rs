@@ -532,6 +532,7 @@ pub struct Person {
     aside: [Turns; 2],
     /// Which way the shaft of an umbrella points.
     mast: Vec3,
+    armful: Mat4,
     /// How far the bow is up, from 0 to 1.
     held: f32,
     /// How much one has a staff the way one walks or waits with it, and how much of that is to be ready to fight.
@@ -718,7 +719,7 @@ impl Person {
             let there = lerp(at.hip.x + 0.09, w, (hands / low).clamp(0.0, 1.0));
             anim.spread = ((there + 0.064 - at.shoulder.x) / (at.upper + at.fore)).clamp(0.0, 0.6).asin();
         }
-        Person { anim, afar: false, whole: false, metres: 0.0, rest: 1.0, head: Mat4::ID, turn: 0.012 * (seed * 7.3).fract(), springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, held: 0.0, leans: [0.0; 2], cast }
+        Person { anim, afar: false, whole: false, metres: 0.0, rest: 1.0, head: Mat4::ID, turn: 0.012 * (seed * 7.3).fract(), springs: [Spring::default(); 4], pos: Vec3::ZERO, yaw: 0.0, m: [Mat4::ID; LOOSE], drapes, strands, loose, flash: [0.0; 4], scale, walls: [None; 4], aside: [[Quat::ID; 6]; 2], mast: Vec3::Y, armful: Mat4::ID, held: 0.0, leans: [0.0; 2], cast }
     }
     pub fn caped(&self) -> bool {
         self.drapes.iter().any(|d| d.kind == Kind::Cape)
@@ -885,6 +886,22 @@ impl Person {
             let chest = world * pose[HIPS] * pose[CHEST];
             reach(&mut pose, ARM_L, chest, [rig.at.upper, rig.at.fore], target, world.rot(v3(0.42, -1.0, -0.22)), wrist, ease(0., 1., self.anim.carry));
             m = rig.solve(&pose, shift, root);
+        }
+        if self.anim.burden > 0.01 && self.anim.carry < 0.01 && !self.anim.bow {
+            let world = Quat::axis(Vec3::Y, self.yaw) * whole;
+            let k = (rig.at.upper + rig.at.fore) / 0.53;
+            let chest = world * pose[HIPS] * pose[CHEST];
+            // the crate goes along with the chest, more upright than that, and in front of whatever belly there is
+            let lean = Quat::ID.slerp(chest, 0.6);
+            let mid = m[CHEST].pos() + lean.rot(v3(0., -0.13, 0.33 + 0.10 * (self.cast.body.big - 1.0).max(0.0))) * k;
+            for (arm, x) in [(ARM_L, 1.0f32), (ARM_R, -1.0)] {
+                let wrist = palm(x > 0.0, lean.rot(v3(-x * 0.75, 0.66, 0.)), lean.rot(v3(-x * 0.10, 0.02, 1.0)));
+                let at = mid + lean.rot(v3(x * 0.27, -0.02, 0.)) * k;
+                let target = at - wrist.rot(self.socket(x > 0.0)) - m[arm].pos();
+                reach(&mut pose, arm, chest, [rig.at.upper, rig.at.fore], target, world.rot(v3(x * 0.55, -1.0, -0.35)), wrist, ease(0., 1., self.anim.burden));
+            }
+            m = rig.solve(&pose, shift, root);
+            self.armful = Mat4::trs(mid, lean, Vec3::ONE);
         }
         // the bow arm comes up and goes down again, however suddenly the bow is put away
         self.held = if near { damp(self.held, self.anim.bow as u8 as f32, 13.0, dt) } else { self.anim.bow as u8 as f32 };
@@ -1277,6 +1294,10 @@ impl Person {
         v3((0.020 * scale + r) * if left { -1. } else { 1. }, -0.076 * scale, 0.)
     }
     /// Where the left hand holds a shaft, and which way that points: it goes through the fist whatever the arm does.
+    /// Where something is that both arms hold: its middle, and how it is turned.
+    pub fn armful(&self) -> Mat4 {
+        Mat4::trs(Vec3::ZERO, Quat::ID, Vec3::ONE * self.scale) * self.armful
+    }
     pub fn grasp(&self) -> (Vec3, Vec3) {
         let h = self.hold(HAND_L);
         (h.point(self.socket(true)), h.dir(v3(0., 0., 1.)).norm())

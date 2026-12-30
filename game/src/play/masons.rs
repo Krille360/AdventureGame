@@ -709,7 +709,7 @@ impl Play {
             let Some(w) = self.works(c.n).filter(|w| { let q = scene_of(c.n, w.w); (q[0] - eye.x).hypot(q[1] - eye.z) < 140.0 }) else { continue };
             self.draw_yard(s, c.n, &w);
         }
-        for f in self.folk.iter().filter(|f| !f.loaded.is_empty() && f.c.active && !f.c.dead && !f.hidden() && (f.c.pos - eye).flat() < 70.0) {
+        for f in self.folk.iter().filter(|f| matches!(f.loaded, "log" | "stone") && f.c.active && !f.c.dead && !f.hidden() && (f.c.pos - eye).flat() < 70.0) {
             let super::fighter::Form::Person(p) = &f.form else { continue };
             if p.anim.carry < 0.3 {
                 continue;

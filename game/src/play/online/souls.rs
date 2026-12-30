@@ -10,6 +10,8 @@ const STATES: [Calm; 3] = [Calm::Calm, Calm::Flee, Calm::Cower];
 const HOME: u8 = 3;
 /// How long somebody lies where they fell before the place is free for another.
 const LAID_OUT: f32 = 160.0;
+/// Whoever is there is spoken of every other second. So long without a word, while others are spoken of, and they have gone.
+const SILENT: f32 = 5.0;
 
 /// What others were told last about somebody.
 #[derive(Default)]
@@ -117,7 +119,7 @@ impl Play {
             return;
         }
         let foe = self.inward(s.foe);
-        let Some(i) = self.resident(s.key) else { return };
+        let Some(i) = self.resident(s.key).or_else(|| self.comes_from_afar(s.key, vec(s.pos))) else { return };
         let f = &mut self.folk[i];
         if f.c.dead {
             return;
@@ -126,12 +128,23 @@ impl Play {
         let was = f.state;
         f.ghost = Some(Box::new(Ghost { pos, vel: Vec3::heading(s.yaw) * s.speed.clamp(0.0, 12.0), yaw: s.yaw, air: 0.0, age: 0.0 }));
         f.within(s.state == HOME);
+        f.lost = false;
         f.state = STATES.get(s.state as usize).copied().unwrap_or(Calm::Calm);
         if was != f.state && f.state == Calm::Calm {
             f.stop();
         }
         f.foe = foe;
         (f.c.hp, f.c.max) = (s.hp.max(1.0), s.max.max(1.0));
+    }
+    /// Somebody who lives far from here has walked all the way, and is seen for the first time.
+    fn comes_from_afar(&mut self, key: u32, at: Vec3) -> Option<usize> {
+        let i = key.checked_sub(SOUL)? as usize;
+        if !(at - self.men[0].pos).flat().lt(&88.0) || self.out_there.get(i) != Some(&false) || super::town::twins()[i] {
+            return None;
+        }
+        self.out_there[i] = true;
+        self.appear(i);
+        self.resident(key)
     }
     pub(super) fn guard_strikes(&mut self, a: wire::Assault) {
         let on = self.inward(a.on);
@@ -148,9 +161,12 @@ impl Play {
     pub fn shade(&mut self, i: usize, dt: f32) {
         let hero = self.men[0].pos;
         let near = (self.folk[i].c.pos - hero).flat();
+        // as long as nothing at all is heard, everybody stays on the screen
+        let news = self.net.as_ref().is_some_and(|n| n.age - n.news_t < 2.5);
         let f = &mut self.folk[i];
         let Some(g) = &mut f.ghost else { return };
         g.age += dt;
+        f.lost |= news && g.age > SILENT;
         let to = g.pos + g.vel * g.age.min(0.35);
         let k = 1.0 - (-9.0 * dt).exp();
         let (yaw, speed) = (g.yaw, if g.age > 1.0 { 0.0 } else { g.vel.flat() });
@@ -181,5 +197,71 @@ impl Play {
         self.smoulder(w, dt);
         self.guard_swings(i, dt);
         self.stand_up(i, dt);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::rc::Rc;
+
+    fn play(x: f32, z: f32) -> Play {
+        ink::gl::blind();
+        let f = crate::ui::fonts();
+        let mut s = Save::fresh("Ada", "knight", "human");
+        s.set("clock", 0.4);
+        let mut p = Play::new(s, World::new(&f[2], &f[0], &mut |_| {}), Rc::new(assets::Assets::new()));
+        p.men[0].pos = v3(x, p.height(x, z), z);
+        p
+    }
+    #[test]
+    fn a_fright_passes() {
+        let mut p = play(224.0, 345.0);
+        (0..60).for_each(|_| p.folk_update(1.0 / 30.0));
+        // somebody else's hero has struck one of them
+        let i = p.folk.iter().position(|f| f.role == Role::Plain && !f.d.keeper && !f.d.named && !f.d.sit && !f.hidden() && !f.toils).unwrap();
+        p.scene = Some((p.folk[i].c.pos, 6.0));
+        p.foes.clear();
+        p.folk_update(1.0 / 30.0);
+        assert!(p.folk[i].state == Calm::Cower);
+        for _ in 0..(30 * 12) {
+            p.foes.clear();
+            p.folk_update(1.0 / 30.0);
+        }
+        assert!(p.folk.iter().all(|f| f.state != Calm::Cower && !f.playing(&crate::actors::clips::COWER)), "somebody is still on their knees");
+    }
+    #[test]
+    fn nobody_stands_where_nobody_is() {
+        let mut p = play(224.0, 345.0);
+        let (say, ear) = std::sync::mpsc::channel();
+        p.connect(Online::new(Link::beside(|_| {}, ear), &Welcome::default(), &Arrival { you: 1, ..Arrival::default() }));
+        let mut turn = |p: &mut Play, secs: f32, tells: &[(u32, Vec3)]| {
+            for t in 0..(secs * 30.0) as usize {
+                if t % 15 == 0 {
+                    let souls = tells.iter().map(|(key, q)| wire::Soul { key: *key, pos: a3(*q), yaw: 0.0, speed: 0.0, state: 0, foe: (0, 0), hp: 50.0, max: 50.0 }).collect();
+                    say.send(Ok(Hear::Souls { souls })).unwrap();
+                }
+                p.listen();
+                p.net.as_mut().unwrap().age += 1.0 / 30.0;
+                p.folk_update(1.0 / 30.0);
+            }
+        };
+        turn(&mut p, 2.0, &[]);
+        let l: Vec<(u32, Vec3)> = p.folk.iter().map(|f| (f.key(), f.c.pos)).collect();
+        assert!(l.len() > 5);
+        turn(&mut p, 9.0, &l);
+        assert!(l.iter().all(|k| !p.folk[p.resident(k.0).unwrap()].lost), "whoever is spoken of is there");
+        // the first one goes away, where nobody can see them any more
+        turn(&mut p, 9.0, &l[1..]);
+        let f = &p.folk[p.resident(l[0].0).unwrap()];
+        assert!(f.hidden() && !f.c.active, "{} stands there and is not there", f.d.name);
+        turn(&mut p, 1.0, &l);
+        assert!(!p.folk[p.resident(l[0].0).unwrap()].hidden());
+        // and somebody who lives in another town altogether comes walking
+        let far = PEOPLE.iter().position(|d| (d.x - 224.0).hypot(d.z - 345.0) > 400.0 && d.walk.is_empty()).unwrap() as u32 + SOUL;
+        assert!(p.resident(far).is_none());
+        turn(&mut p, 1.0, &[(far, v3(228.0, 0., 345.0))]);
+        let f = &p.folk[p.resident(far).expect("nobody comes")];
+        assert!((f.c.pos - v3(228.0, 0., 345.0)).flat() < 1.0 && f.c.active);
     }
 }

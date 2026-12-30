@@ -39,7 +39,7 @@ const SIGHT: f32 = 300.0;
 const CLOSE: f32 = 120.0;
 
 /// Movements by number. New ones go last, so that both sides mean the same.
-static CLIPS: [&Clip; 78] = [&SLASH1, &SLASH2, &SLASH3, &LUNGE, &SPIN, &PARRY, &SKYFALL, &HEAVY1, &HEAVY2, &BASH, &CHARGE, &ROAR, &DRAW, &LOOSE, &BOLT1, &BOLT2, &RAISE, &SLAM, &CHANNEL, &THROW, &DROP, &CLAP, &EAT, &DRINK, &CHOPWOOD, &SAWING, &MINE, &PICK, &GATHER, &CAST, &ANGLE, &REEL, &BUTCHER, &ROLL, &HURT, &STUN, &DIE, &CHOP, &SWEEP, &STAB, &HURL, &LEAPSLAM, &RISING, &SHOOTBOW, &FLIP, &LAND, &RIDE, &WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &TWIRL, &INSPECT, &COWER, &SMITH, &STIR, &WRITE, &WIPE, &CHEER, &CLAPPING, &LAUGH, &SITCHAIR, &TOAST, &LUTE, &DIE2, &SIT, &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP, &RISE];
+static CLIPS: [&Clip; 80] = [&SLASH1, &SLASH2, &SLASH3, &LUNGE, &SPIN, &PARRY, &SKYFALL, &HEAVY1, &HEAVY2, &BASH, &CHARGE, &ROAR, &DRAW, &LOOSE, &BOLT1, &BOLT2, &RAISE, &SLAM, &CHANNEL, &THROW, &DROP, &CLAP, &EAT, &DRINK, &CHOPWOOD, &SAWING, &MINE, &PICK, &GATHER, &CAST, &ANGLE, &REEL, &BUTCHER, &ROLL, &HURT, &STUN, &DIE, &CHOP, &SWEEP, &STAB, &HURL, &LEAPSLAM, &RISING, &SHOOTBOW, &FLIP, &LAND, &RIDE, &WAVE, &NOD, &TALK1, &TALK2, &SALUTE, &LOOK, &STRETCH, &TWIRL, &INSPECT, &COWER, &SMITH, &STIR, &WRITE, &WIPE, &CHEER, &CLAPPING, &LAUGH, &SITCHAIR, &TOAST, &LUTE, &DIE2, &SIT, &WARM, &THINK, &SHRUG, &POINT, &BOW, &CLAPPED, &TEND, &SUP, &RISE, &TAKE, &SETDOWN];
 const STOP: u8 = 255;
 fn clip_no(c: &'static Clip) -> Option<u8> {
     CLIPS.iter().position(|k| std::ptr::eq(*k, c)).map(|i| i as u8)
@@ -96,6 +96,8 @@ pub struct Online {
     beast_t: f32,
     soul_t: f32,
     life_t: f32,
+    /// When something was last heard of anybody who lives in the world.
+    news_t: f32,
     den_t: f32,
     ping_t: f32,
     save_t: f32,
@@ -158,7 +160,7 @@ impl Online {
         format!("on {} as {}, {} ms away, {} others, near {} groups and moving {}, party {:?}, duel {:?}{}", self.server, self.name, self.ms, self.peers.len(), self.near.len(), self.own.len(), self.party, self.duel, self.link.over.as_ref().map_or(String::new(), |w| format!(", and the line is broken: {w}")))
     }
     pub fn new(link: Link, w: &Welcome, a: &Arrival) -> Online {
-        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, wild: w.wild, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None, kept: false, double: None };
+        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, wild: w.wild, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, news_t: f32::MIN, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None, kept: false, double: None };
         n.note("", format!("You are on {}. Enter to write, Tab to see who is here.", w.server));
         if !w.motd.is_empty() {
             n.note(&w.server, w.motd.clone());
@@ -492,6 +494,9 @@ impl Play {
         self.scatter();
     }
     fn heard(&mut self, m: Hear) {
+        if let (Hear::Lives { .. } | Hear::Beasts { .. } | Hear::Souls { .. }, Some(n)) = (&m, &mut self.net) {
+            n.news_t = n.age;
+        }
         match m {
             Hear::Join { id, card } => self.arrives(id, card),
             Hear::Leave { id } => {
