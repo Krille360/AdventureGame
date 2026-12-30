@@ -9,6 +9,7 @@ pub mod face;
 pub mod fauna;
 pub mod figure;
 mod finery;
+pub mod arsenal;
 pub mod gear;
 pub mod gestures;
 pub mod hair;

@@ -47,7 +47,7 @@ pub struct Watch {
     /// Set while somebody is on the way to where they have been sent.
     pass: Option<Instant>,
 }
-/// Where somebody can turn up all at once: in a town, at a waystone they have woken, on the top floor of the Guild.
+/// Where somebody can turn up all at once: in a town, or at a waystone they have woken.
 fn haven(h: &Hero, to: [f32; 2]) -> bool {
     let near = |x: f32, z: f32, r: f32| (to[0] - x).hypot(to[1] - z) < r;
     lore::places::in_city(to[0], to[1], 40.0)
@@ -80,7 +80,7 @@ impl Watch {
         let horse = !self.hero.list("horses.").is_empty();
         let quick = 1.0 + (growth::stat(&self.hero, "agi") * 0.004).min(0.25);
         // light feet and enchanted boots, which are no use to a horse, and then a quickening potion
-        let run = 7.7 * quick * if self.hero.on("boots") { 1.12 } else { 1.0 };
+        let run = 7.7 * quick * lore::arms::manner('a', growth::gear(&self.hero, growth::cls(&self.hero).id, 'a')).quick.max(1.0) * if self.hero.on("boots") { 1.12 } else { 1.0 };
         run.max(if horse { 18.0 } else { 0.0 }) * 1.15 * 1.25
     }
     /// Somebody says where they are. Gives where they have to go back to if they cannot be there.

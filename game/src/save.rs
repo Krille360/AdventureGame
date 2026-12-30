@@ -322,8 +322,16 @@ impl Save {
     pub fn cooldown(&self) -> f32 {
         1.0 - (self.stat("agi") * 0.005).min(0.3)
     }
-    pub fn haste(&self) -> f32 {
+    /// How quick one's hands are, and how quick with the weapon one has.
+    pub fn hands(&self) -> f32 {
         0.74 + (self.stat("agi") * 0.007).min(0.60)
+    }
+    pub fn haste(&self) -> f32 {
+        self.hands() * self.manner('w').quick
+    }
+    /// How what one holds or wears is made. Nothing at all is plain.
+    pub fn manner(&self, slot: char) -> &'static lore::arms::Manner {
+        lore::arms::manner(slot, if growth::dons(self, slot) { self.gear(self.cls(), slot) } else { 0 })
     }
     pub fn mend(&self) -> f32 {
         1.0 + self.stat("vit") * 0.02
@@ -335,7 +343,7 @@ impl Save {
         1.0 + self.stat("int") * 0.015
     }
     pub fn crit(&self) -> f32 {
-        (self.stat("sen") * 0.006).min(0.4)
+        (self.stat("sen") * 0.006).min(0.4) + self.manner('w').crit
     }
     pub fn crit_power(&self) -> f32 {
         self.stat("sen") * 0.008

@@ -1075,10 +1075,35 @@ fn bright(c: Rgb, see: f32) -> Col {
     [c.0, c.1, c.2].map(|v| v as f32 / 255.0 * 0.78 + 0.22).into_iter().chain([see]).collect::<Vec<_>>().try_into().unwrap()
 }
 pub fn goods(ui: &mut Ui, r: Rect, id: &str, see: f32) {
+    wares(ui, r, id, see);
+    // whatever is not made in the plain manner has a sign in the corner that says how
+    let Some((slot, _, n)) = gear_of(id) else { return };
+    use crate::actors::arsenal::{motif, Motif};
+    let sign = match motif(slot, n) {
+        Motif::Plain => return,
+        Motif::Edge => "M5 27L27 5M20 5H27V12",
+        Motif::Weight => "M8 8H24V24H8ZM13 13H19V19H13Z",
+        Motif::Wing => "M4 7Q22 6 28 25Q12 24 4 7ZM4 7L20 18",
+        Motif::Fur => "M4 22Q8 10 12 21Q16 8 20 21Q24 10 28 22",
+        Motif::Flame => "M16 3Q27 15 22 25Q16 31 10 25Q5 16 16 3ZM16 17Q20 22 17 26",
+        Motif::Ice => "M16 3V29M5 9L27 23M27 9L5 23",
+        Motif::Bolt => "M18 3L8 18H15L13 29L24 13H17Z",
+        Motif::Venom => "M16 4Q27 19 22 25Q16 30 10 25Q5 19 16 4Z",
+        Motif::Thorn => "M16 29V8M16 12L8 5M16 17L25 10M16 23L7 16",
+        Motif::Horn => "M5 4Q4 20 16 23Q28 20 27 4Q24 14 16 15Q8 14 5 4Z",
+        Motif::Halo => "M8 7Q16 1 24 7Q16 13 8 7ZM16 28Q3 26 4 14Q12 16 16 28Q20 16 28 14Q29 26 16 28Z",
+    };
+    let k = r.w.min(r.h) * 0.36;
+    let q = rect(r.x + r.w - k - 1.0, r.y + r.h - k - 1.0, k, k);
+    let c = hex(gems(slot, n).1);
+    ui.plate(q, 0.2, [0.07, 0.05, 0.10, 0.86 * see]);
+    ui.icon(q.inset(k * 0.14), sign, 2.6, bright(c, see));
+}
+fn wares(ui: &mut Ui, r: Rect, id: &str, see: f32) {
     if id.starts_with("closet.")||id.starts_with("wardrobe.")||id.starts_with("a."){
         let key=format!("bag.{id}");
         if !ui.has_picture(&key){
-            let (class,dye)=if let Some((_,c,t))=gear_of(id){(c.id,GEMS[t].0)}
+            let (class,dye)=if let Some((s,c,t))=gear_of(id){(c.id,gems(s,t).0)}
                 else if let Some(c)=crate::lobby::wardrobe::Cloth::read(id){("",c.colour)}
                 else{("",GARMENTS.iter().find(|q|id.strip_prefix("wardrobe.")==Some(q.0)).map_or(0xd8c7a6,|q|q.3))};
             let pixels=crate::actors::fitting::swatch(id,fighter::uniform(class),hex(dye));
@@ -1098,7 +1123,7 @@ pub fn goods(ui: &mut Ui, r: Rect, id: &str, see: f32) {
         return ui.art(r, 38.0, icons::art(id, false), see);
     }
     if let Some((slot, c, t)) = gear_of(id) {
-        let metal = GEMS[t].0;
+        let metal = gems(slot, t).0;
         let kind = match (slot, c.id) {
             ('w', "hunter") => "bow",
             ('w', "mage") => "staff",
@@ -1114,6 +1139,12 @@ pub fn goods(ui: &mut Ui, r: Rect, id: &str, see: f32) {
 }
 fn moved(m: Moved) -> Done {
     Done::Do(Box::new(move |p| p.shift(m)))
+}
+/// Metal and stone of something, whatever manner it is made in.
+pub fn gems(slot: char, n: usize) -> (u32, u32) {
+    let m = lore::arms::manner(slot, n);
+    let g = GEMS[lore::arms::tier(n)];
+    if m.name.is_empty() { g } else { (m.look[0], if m.look[2] > 0 { m.look[2] } else { g.1 }) }
 }
 /// Metal and stone for each tier of gear.
 pub const GEMS: [(u32, u32); 14] = [(0xb9bfc2, 0x8a8f96), (0xdfe6ea, 0x6fb7d8), (0xcfdbe6, 0x7fae58), (0xa9d3e6, 0x5b8fe0), (0x8f7fb0, 0xd478e8), (0xf3d48f, 0xe0683c), (0xd2555a, 0xffd76a), (0xbff0ee, 0x4fe0d0), (0xdfe3ff, 0x7a8cff), (0x7f98d8, 0xfff27a), (0x5b6b62, 0x6fffb0), (0xffb347, 0xff5a3c), (0xfff3d8, 0xff8ad8), (0xffffff, 0x8ff0ff)];

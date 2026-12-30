@@ -13,8 +13,10 @@ pub fn is_potion(id: &str) -> bool {
 pub fn is_metal(id: &str) -> bool {
     gear_of(id).is_some() || item(id).is_some_and(|i| i.kind == "ore" || matches!(i.id, "gem" | "scale"))
 }
-/// Ore, coal, and hides or logs. Grows with the tier.
-pub fn forge_need(t: usize, slot: char) -> Vec<(&'static str, u32)> {
+/// Ore, coal, and hides or logs. Grows with the tier, and with the manner it is made in.
+pub fn forge_need(n: usize, slot: char) -> Vec<(&'static str, u32)> {
+    let t = crate::arms::tier(n);
+    let more = crate::arms::manner(slot, n).needs;
     let u = t as u32;
     let mut n = vec![(ORE[t], 3 + (t as f32 * 1.1) as u32 + if slot == 'a' { 2 } else { 0 }), ("coal", 2 + u / 2)];
     n.push(if slot == 'a' { ("hide", 2 + u / 3) } else { ("log", 1 + u / 4) });
@@ -24,10 +26,14 @@ pub fn forge_need(t: usize, slot: char) -> Vec<(&'static str, u32)> {
     if t > 7 {
         n.push(("gem", u - 6));
     }
+    for (id, k) in more {
+        match n.iter_mut().find(|q| q.0 == *id) { Some(q) => q.1 += k, None => n.push((id, *k)) }
+    }
     n
 }
-pub fn forge_level(t: usize) -> u32 {
-    ((t as f32 - 1.0) * 1.7).round().clamp(0.0, 20.0) as u32
+/// How skilled a smith has to be. Whatever is not made in the plain manner takes a little more.
+pub fn forge_level(n: usize) -> u32 {
+    ((crate::arms::tier(n) as f32 - 1.0) * 1.7 + if n >= crate::arms::TIERS { 2.0 } else { 0.0 }).round().clamp(0.0, 20.0) as u32
 }
 /// Seconds in one hour of trade.
 pub const HOUR: f64 = 45.0;

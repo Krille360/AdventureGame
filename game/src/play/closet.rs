@@ -16,7 +16,7 @@ impl Pick {
 }
 pub(super) fn stats(id: &str, v: u32) -> String {
     let (rank, [d, f, i]) = if let Some(('a', _, t)) = gear_of(id) {
-        (eq::tier(t), eq::plate(t))
+        (eq::tier(t), lore::arms::plate(t))
     } else {
         (
             lore::tables::LADDER[v.saturating_sub(1).min(6) as usize],

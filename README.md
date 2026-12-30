@@ -79,6 +79,8 @@ Out in the country anybody may build, of wood and stone that one has fetched one
 
 Every city and town has a training yard with a master who teaches there.
 
+The smiths of every town have the same plain weapons and armour in fourteen tiers, and besides those a few pieces a day that are made in a manner of their own: keen, brutal, swift, flaming, frostbound, stormforged, venomous, thirsting, and for armour reinforced, featherlight, stout, emberwoven, winterborn and thorned. Blacksmiths can forge them, and strong monsters leave some behind. The demonic and the angelic ones lie at the bottom of the two hardest dungeons, and nowhere else.
+
 Walking fast and running cost breath, and running most of all. In the wild, outside the towns, players can strike each other down for good. A duel only knocks the loser out.
 
 If the game runs slowly, press `Esc` and choose **Settings**. The preset **Fastest** or **Low** under **Graphics** changes the most at once, and a lower **Render scale** under **Display** draws the world in fewer points while the words stay sharp. Without shadows, with less grass and with a shorter view distance it gains more. Nothing is lowered by itself unless **Dynamic resolution** is on.

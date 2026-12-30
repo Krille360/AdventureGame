@@ -478,21 +478,27 @@ impl Play {
         let skill=lore::tables::LADDER[lore::equipment::skill(city,weapon)];
         let few = if lore::equipment::supply(&self.s, city) < 75 { " · little iron has come in, and there is less on the rack than usual" } else { "" };
         let line=format!("{line}   ·   Maker {skill} · new stock daily{few}");
-        let l = names.iter().enumerate().filter(|(i,_)|lore::equipment::stocks(&self.s,city,day,slot,*i)).map(|(i, n)| {
-            let (own, old) = (i == mine && lore::growth::dons(&self.s,slot), i <= mine);
-            let low = LEVEL[i] > lv;
-            let short = SCALES[i] > 0 && self.s.have("scale") < SCALES[i];
-            let power = if Save::scholar(c.id) { FOCUS[i] } else { STEEL[i] };
-            let stat = if weapon { format!("{} % damage", (power * 100.0).round()) } else { format!("{} · +{} HP",super::closet::stats(&format!("a.{}.{i}",c.id),0),HP[i]) };
-            let right = if own { "Equipped".into() } else if old { "Outgrown".into() } else if low { format!("Level {}", LEVEL[i]) } else { format!("{} gold{}", money(COST[i] as f64), if SCALES[i] > 0 { format!(", {} Dragon Scales", SCALES[i]) } else { String::new() }) };
-            let name = *n;
+        let plain: Vec<usize> = (0..names.len()).filter(|i| lore::equipment::stocks(&self.s, city, day, slot, *i)).collect();
+        let fine = lore::equipment::fine(&self.s, city, day, slot, c.id);
+        let rack = |l: Vec<usize>| -> Vec<Row> { l.into_iter().map(|i| {
+            let made = lore::arms::manner(slot, i);
+            let n = lore::arms::name(slot, c, i);
+            let (own, old) = (i == mine && lore::growth::dons(&self.s,slot), i == mine || i < lore::arms::TIERS && i <= lore::arms::tier(mine));
+            let (needs, scales, cost) = (lore::arms::level(slot, i), lore::arms::scales(i), lore::arms::cost(slot, i));
+            let low = needs > lv;
+            let short = scales > 0 && self.s.have("scale") < scales;
+            let power = lore::arms::might(c.id, i);
+            let stat = if weapon { format!("{} % damage", (power * 100.0).round()) } else { format!("{} · +{} HP",super::closet::stats(&format!("a.{}.{i}",c.id),0),lore::arms::life(i)) };
+            let stat = if made.what.is_empty() { stat } else { format!("{stat}. {}", made.what) };
+            let right = if own { "Equipped".into() } else if old { "Outgrown".into() } else if low { format!("Level {needs}") } else { format!("{} gold{}", money(cost as f64), if scales > 0 { format!(", {scales} Dragon Scales") } else { String::new() }) };
+            let name = n.clone();
             row(format!("{} · {}",lore::equipment::tier(i),n), stat, right, move |p| {
                 if p.s.u("day")!=day || p.town()!=city{return p.tell("The stock has changed.")}
-                if !p.buys(&format!("gear.{}.{slot}", c.id), COST[i]) {
+                if !p.buys(&format!("gear.{}.{slot}", c.id), cost) {
                     return;
                 }
-                if SCALES[i] > 0 {
-                    p.give("scale", -(SCALES[i] as i32));
+                if scales > 0 {
+                    p.give("scale", -(scales as i32));
                 }
                 if lore::growth::dons(&p.s, slot) { p.give(&format!("{slot}.{}.{mine}",c.id),1); }
                 p.s.set(&format!("off.{slot}"), 0.0);
@@ -504,8 +510,9 @@ impl Play {
                 p.snd("equip", None, 1.0);
                 p.tell(format!("{name} equipped."));
                 p.store();
-            }).now(own).off(own || old || low || short).gem(GEMS[i].0, GEMS[i].1)
-        }).collect();
+            }).now(own).off(own || old || low || short).gem(super::sheet::gems(slot, i).0, super::sheet::gems(slot, i).1)
+        }).collect() };
+        let (l, special) = (rack(plain), rack(fine));
         let t = title.clone();
         let mut opts = vec![button("Ore and materials", move |p| p.go(Page::Trade("smithy", t, "“Ore, coal, hides, timber, and steel you made yourself. I pay by weight and by mood.”".into(), false)))];
         if weapon {
@@ -526,7 +533,14 @@ impl Play {
         if c.id == "smith" && self.near_forge() {
             opts.push(button("Use the forge", move |p| p.go(Page::Forge(CLASSES.iter().position(|q| q.id == c.id).unwrap_or(0), weapon))));
         }
-        Sheet::new(title, vec![Block::P(line), self.wallet(), Block::List(l)], opts).wide()
+        let mut body = vec![Block::P(line), self.wallet()];
+        if !special.is_empty() {
+            body.push(Block::Head("Made with a will of its own · today only".into()));
+            body.push(Block::List(special));
+            body.push(Block::Head("On the rack".into()));
+        }
+        body.push(Block::List(l));
+        Sheet::new(title, body, opts).wide()
     }
     fn forge_page(&mut self, cls: usize, weapon: bool) -> Sheet {
         let k = self.skill_for(false);
@@ -541,7 +555,12 @@ impl Play {
             Block::Tabs(CLASSES.iter().enumerate().map(|(i, c)| button(c.name, move |p| p.turn_to(Page::Forge(i, weapon))).on(i == cls)).collect()),
             Block::Tabs(vec![button("Weapons", move |p| p.turn_to(Page::Forge(cls, true))).on(weapon), button("Clothing", move |p| p.turn_to(Page::Forge(cls, false))).on(!weapon)]),
         ];
-        let cards = (0..COST.len()).map(|t| {
+        // in what manner: the plain one first, and nothing that nobody can make again
+        let m = Some(self.manner).filter(|m| lore::arms::manners(slot).get(*m).is_some_and(|m| !m.only)).unwrap_or(0);
+        body.push(Block::Tabs(lore::arms::manners(slot).iter().enumerate().filter(|q| !q.1.only).map(|(i, q)| button(if i == 0 { "Plain" } else { q.name }, move |p| { p.manner = i; p.turn_to(Page::Forge(cls, weapon)) }).on(i == m)).collect()));
+        let how = &lore::arms::manners(slot)[m];
+        if m > 0 { body.push(Block::Soft(how.what.into())); }
+        let cards = (0..lore::arms::TIERS).map(|t| lore::arms::number(t, m)).filter(|n| lore::arms::known(slot, *n)).map(|t| {
             let id = format!("{slot}.{}.{t}", c.id);
             let need = forge_need(t, slot);
             let lv = forge_level(t);

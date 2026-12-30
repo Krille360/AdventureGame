@@ -3,11 +3,12 @@ use ink::{mesh::*, *};
 
 /// How big the head of a hammer is, next to that of the first one.
 pub fn size(tier: usize) -> f32 {
-    1. + tier.min(13) as f32 * 0.036
+    1. + lore::arms::tier(tier) as f32 * 0.036
 }
-pub fn hammer(tier: usize) -> Builder {
-    let tier = tier.min(13);
-    let (steel, trim) = crate::actors::outfit::METALS[tier];
+pub fn hammer(n: usize) -> Builder {
+    let tier = lore::arms::tier(n);
+    let made = lore::arms::manner('w', n);
+    let (steel, trim) = if n == tier { crate::actors::outfit::METALS[tier] } else { (made.look[0], made.look[1]) };
     let (steel, gold, blue) = (hex(steel), hex(trim), hex(0x243558));
     let mut b = Builder::new();
     b.lathe(
@@ -105,12 +106,19 @@ pub fn hammer(tier: usize) -> Builder {
         b.ball(
             loc(0.235),
             v3(0.042, 0.067, 0.067),
-            if tier < 4 { hex(0x27dbff) } else { gold },
-            mat::METAL,
+            if made.look[2] > 0 { hex(made.look[2]) } else if tier < 4 { hex(0x27dbff) } else { gold },
+            if made.look[2] > 0 { mat::GLOW } else { mat::METAL },
             10,
         );
     }
     b.pop();
+    if n != tier {
+        // what makes it what it is stands on top of the head, clear of both faces
+        let o = crate::actors::arsenal::ornament(n);
+        b.push(Mat4::trs(head + Vec3::Y * (0.20 * size), Quat::axis(Vec3::Y, PI * 0.5), Vec3::ONE * 0.24));
+        b.append(&o.verts, &o.idx);
+        b.pop();
+    }
     b
 }
 

@@ -295,6 +295,11 @@ pub fn hold(l: &Look) -> (Hold, bool) {
 type Hang<'a> = &'a mut dyn FnMut(&dyn Fn() -> Drape);
 /// Metal and its edge, better with every tier.
 pub(crate) const METALS: [(u32, u32); 14] = [(0xa79c94, 0xc99a45), (0xb4bfcc, 0xdba544), (0xcfdbe6, 0xdba544), (0xa9d3e6, 0xe0b04a), (0x8f7fb0, 0xd478e8), (0xf3d48f, 0xe0683c), (0xd2555a, 0xffd76a), (0xbff0ee, 0x4fe0d0), (0xdfe3ff, 0x7a8cff), (0x7f98d8, 0xfff27a), (0x5b6b62, 0x6fffb0), (0xffb347, 0xff5a3c), (0xfff3d8, 0xff8ad8), (0xffffff, 0x8ff0ff)];
+/// The metal and the trim of an armour, whatever manner it is made in.
+pub(crate) fn metals(n: u8) -> (u32, u32) {
+    let m = lore::arms::manner('a', n as usize);
+    if m.name.is_empty() { METALS[lore::arms::tier(n as usize)] } else { (m.look[0], m.look[1]) }
+}
 fn tail_gap(l: &Look) -> Option<f32> {
     match l.extra.kin {
         1 => Some(0.028), 2 => Some(0.038), 3 => Some(0.048), 4|5 => Some(0.044), 6 => Some(0.022),
@@ -348,7 +353,7 @@ pub(super) fn make(b: &Body, look: &Look, hang: Hang) -> Vec<Garment> {
         }
     }
     if wear.chosen {
-        let (metal, edge) = METALS[(wear.tier as usize).min(13)];
+        let (metal, edge) = metals(wear.tier);
         if wear.tier > 1 && !matches!(o, Outfit::Knight) {
             pauldrons(b, hex(metal), hex(edge), &mut w);
         }
@@ -561,7 +566,7 @@ fn whole(b: &Body, o: Outfit, main: Rgb, second: Rgb, wear: &Wear, hang: Hang) -
     let second_cape = wear.cape.filter(|_| own).unwrap_or(second);
     let show = if own { wear.show } else { 1 };
     let deeper = [-0.06, 0.0, 0.030, 0.045][show.min(3) as usize];
-    let (metal, edge) = if own { let m = METALS[(wear.tier as usize).min(13)]; (hex(m.0), hex(m.1)) } else { (STEEL, GOLD) };
+    let (metal, edge) = if own { let m = metals(wear.tier); (hex(m.0), hex(m.1)) } else { (STEEL, GOLD) };
     let f = b.b.female;
     let at = b.at;
     let mut w: Vec<Garment> = Vec::new();
@@ -1120,7 +1125,7 @@ fn own_top(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Vec<G
         }
         5 | 7 => {
             let plate = wear.top == 7;
-            let c = if plate { hex(METALS[(wear.tier as usize).clamp(1, 13)].0) } else { main };
+            let c = if plate { hex(metals(wear.tier.max(1)).0) } else { main };
             let lo = if show < 2 { waist - 0.02 } else { low };
             if show < 2 {
                 // a bodice down to the waist for those who want it
@@ -1524,7 +1529,7 @@ fn own_bottom(b: &Body, main: Rgb, wear: &Wear, show: u8, hang: Hang, w: &mut Ve
         }
         10 => {
             hang(&|| skirt(b, y, mini(0.0), 0.046, 0.0180, LEATHER.lit(0.8), Some(hex(METALS[1].0)), 18, 100));
-            hang(&|| skirt(b, y + 0.004, y * 0.5 + 0.055, 0.054, 0.0160, hex(METALS[(wear.tier as usize).clamp(1, 13)].0), Some(GOLD), 18, 104));
+            hang(&|| skirt(b, y + 0.004, y * 0.5 + 0.055, 0.054, 0.0160, hex(metals(wear.tier.max(1)).0), Some(GOLD), 18, 104));
         }
         12 => {
             // the lower part of a bodysuit, cut high, with a long skirt behind

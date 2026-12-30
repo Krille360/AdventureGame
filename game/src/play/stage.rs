@@ -1,7 +1,7 @@
 //! Pictures of people and things for the pages: faces, whole figures and furniture. Each is taken once and kept.
 
 use super::fighter::stance_of;
-use super::scene::{arms, Arms};
+use super::scene::{arms, pads, Arms};
 use super::*;
 use crate::actors::clips::*;
 use ink::render::{Camera, Renderer};
@@ -151,6 +151,7 @@ fn portrait(r: &mut Renderer, a: &assets::Assets, cast: Rc<Cast>, w: &Wish) -> g
     p.draw(&mut s, 1.0, v3(0., 1.5, 3.));
     if armed {
         arms(a, &mut s, &p, w.cls, w.tier, Arms { out: if w.kind == Shot2::Figure { matches!(w.cls, "mage" | "alchemist") } else { w.cls != "hunter" }, ready: w.kind != Shot2::Figure || w.cls != "knight", held: true });
+        pads(a, &mut s, &p, w.look.wear.tier as usize);
     }
     let head = skull * k;
     let sample = |height: f32, fov| {

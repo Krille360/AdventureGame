@@ -14,6 +14,7 @@ pub mod depths;
 pub mod dragon;
 pub mod errands;
 pub mod estate;
+mod gleam;
 pub mod guilds;
 pub mod haul;
 pub mod masons;
@@ -299,6 +300,8 @@ pub struct Play {
     bag_selection: String,
     /// Which part of the crafting page lies open: kits, cooking or potions.
     making: u8,
+    /// In what manner a smith means to work.
+    manner: usize,
     fit: closet::Fitting,
     /// Everybody is made ready to be looked at, also those out of sight.
     pub studied: bool,
@@ -467,6 +470,7 @@ impl Play {
         let mut p = Play {
             bag_selection: String::new(),
             making: 0,
+            manner: 0,
             fit: Default::default(),
             studied: false, graphics: Default::default(), comfort: Default::default(), aspect: 16./9., views: [None; 2],
             men: vec![hero], foes: Vec::new(), folk: Vec::new(), talks: Vec::new(), crowd: Vec::new(), fx: Fx::new(), rng: Rng::new(seed), time: 0.0, night: 0.0, sky, wind: v3(0.8, 0., 0.5),
@@ -863,6 +867,7 @@ impl Play {
         self.clock(dt);
         self.leaves_update(dt);
         self.estate_update();
+        self.gleam(dt);
         self.places(dt);
         self.moods(dt);
         self.fx.eye = self.view.cam.eye;

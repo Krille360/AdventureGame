@@ -177,9 +177,6 @@ Målet är stabilare bildtider, bättre respons och effektivare användning av t
 
 Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponenter. Inventera föråldrad och oanvänd kod, gamla implementationer, duplicerad logik, övergivna experiment, oanvända resurser och shaders, inaktuella konfigurationer, beroenden och kvarlämnade byggartefakter. Kontrollera referenser och dynamisk användning innan något tas bort; bevara funktionalitet, sparade data och nödvändig kompatibilitet. Rensa stegvis i avgränsade commits med byggkontroller och regressionstester. Dokumentera kvarvarande teknisk skuld och mät relevanta prestandaeffekter.
 
-## 54. Fler vapen och rustningar
-Vapnen ska bli fler och vackrare, i olika nivåer, variationer och styrka. De svåraste bossarna i de svåraste grottorna lämnar unika vapen efter sig, som Demonic Sword och Angelic Sword, och det ska finnas sådana som Flaming Sword. Rustningarna ska följa samma mönster.
-
 ## 55. Resvagn mellan städerna
 En vagn med tak ska gå mellan städerna, och mot betalning får man åka med. Monster kan dyka upp under färden, med samma odds som för andra vagnar.
 
@@ -224,6 +221,7 @@ Munnen ska röra sig som den gör när man talar, för både NPC:er och spelare.
 | 51. Värdshus med fyra rum | 0.19.0 | Alla tio städer har ett värdshus i två våningar med fyra rum och två sängar i varje, det största lika stort som ett helt värdshus var förut. Man hyr i receptionen, får nyckeln till sitt rum och blir visad dit. Dörren öppnar för den som har nyckeln, och inifrån, så man kan gå in och ut och ta med sig vem man vill så länge man hyr. |
 | 52. Gillehus för Adventurers Guild och Merchants Guild | 0.19.0 | Båda gillena har ett eget hus i två våningar i varje stad, lika stort som värdshuset. Man går med vid disken. Gillemästaren sitter på övervåningen, och den som har klarat ett uppdrag av rang S blir ledd dit och får sitt S där. Merchants Guild visar vad som saknas i vilken stad. Trappan i det gamla gillehuset i Lightholm, som flyttade en genom en svart bild, är borta. |
 | 53. Familjenamn och namn på nya orter | 0.19.0 | Ett hus måste ha ett familjenamn. Bor två familjer nära varandra blir det en stad, och den får ett namn av deras namn och hur marken ser ut där: Berg och Lind blir Lindberg. Tre städer som ligger nära varandra blir ett land med ett namn av deras. Orterna syns på kartan och när man går in i dem. |
+| 54. Fler vapen och rustningar | 0.19.0 | Utöver de fjorton nivåerna finns åtta sorters vapen (Keen, Brutal, Swift, Flaming, Frostbound, Stormforged, Venomous och Thirsting) och sex sorters rustning, för alla sex klasser, med egna former, egen styrka och egna effekter. Smederna har några nya varje dag, smeder kan smida dem och starka monster kan lämna dem efter sig. Demonic och Angelic, ett vapen och en rustning av varje, finns bara hos den som sitter längst ner i The Sunken Labyrinth och Rimeglass Keep. |
 | 21 (del). Spelare bygger själva | 0.19.0 | Med `L` väljer man vad man vill bygga och var: hus, palissad, grind, brunn eller lyktstolpe. Man fäller träd och bryter sten, bär dit det och bygger slag för slag, på samma sätt som byborna. Vem som helst får hjälpa till. Det står där för alla, och den som har byggt det kan riva det. |
 
 ---

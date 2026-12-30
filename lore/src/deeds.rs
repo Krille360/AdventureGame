@@ -2,6 +2,7 @@
 //! again from what the server knows: what the hero had before, what is left in the shops, who has died and where
 //! everybody stands. Nothing that is worth anything changes in any other way.
 
+use crate::arms;
 use crate::books::{Books, Hero};
 use crate::estates;
 use crate::sites::{self, Kind, Site, JOBS};
@@ -28,10 +29,10 @@ pub const BLOWS: u32 = 3;
 const TILE: f32 = 96.0;
 
 /// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
-const KEPT: [&str; 49] = [
+const KEPT: [&str; 50] = [
     "wardrobe.", "closet.", "off.", "bench.",
     "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
-    "conquered.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
+    "conquered.", "sole.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
     // whole names
     "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.s", "deed.ss", "arena", "cups", "relic.dew", "rod", "inn.camp", "inn.room", "inn.until",
 ];
@@ -277,13 +278,21 @@ fn once(h: &Hero, k: &str, to: f64) -> Result<(f64, f64), No> {
         "gear" => {
             let (g, slot) = b.split_once('.').ok_or_else(no)?;
             let t = to as usize;
-            if g != c || !matches!(slot, "w" | "a") || t >= COST.len() || t as f64 <= h.get(k) || LEVEL[t] > level(h) || h.u("bag.scale") < SCALES[t] {
+            let s = if slot == "w" { 'w' } else { 'a' };
+            // nothing is bought that is plainer than what one has, but something made in another manner is
+            let worse = t as f64 == h.get(k) || t < arms::TIERS && t <= arms::tier(gear(h, c, s));
+            if g != c || !matches!(slot, "w" | "a") || !arms::known(s, t) || arms::manner(s, t).only || worse || arms::level(s, t) > level(h) || h.u("bag.scale") < arms::scales(t) {
                 return Err(no());
             }
-            (COST[t] as f64, to)
+            (arms::cost(s, t) as f64, to)
         }
         _ => return Err(no()),
     })
+}
+/// Under what name a hero remembers that they have found something there is only one of: `sole.knight.w.0`.
+pub fn sole_key(id: &str) -> String {
+    let (slot, c, n) = gear_of(id).unwrap_or(('w', &CLASSES[0], 0));
+    format!("sole.{}.{slot}.{}", c.id, (n / arms::TIERS + 2).saturating_sub(arms::manners(slot).len()))
 }
 /// A bounty as it stands on the board, or on the copy somebody has in their pocket.
 fn note(b: &impl Books, k: &str) -> Option<[u32; 3]> {
@@ -381,6 +390,10 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                 h.set(&far, h.get(&far).max((f + 1).min(def.floors.len() - 1) as f64));
                 if f + 1 == def.floors.len() {
                     h.set(&format!("conquered.{}", def.id), 1.0);
+                    if let Some(id) = crate::equipment::trophy(h, def.id, h.u(&format!("deed.boss:{}.{f}", def.id)), cls(h).id) {
+                        h.set(&sole_key(&id), 1.0);
+                        give(h, &id, 1.0);
+                    }
                 }
                 h.add("gold", gold as f64);
             }
@@ -634,7 +647,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         }
         "forge" => {
             let (c, g, slot) = (arg(1), int(2)?, arg(3));
-            need(g < COST.len() && matches!(slot, "w" | "a") && CLASSES.iter().any(|k| k.id == c), "no such thing can be forged")?;
+            need(matches!(slot, "w" | "a") && arms::known(slot.chars().next().unwrap(), g) && !arms::manner(slot.chars().next().unwrap(), g).only && CLASSES.iter().any(|k| k.id == c), "no such thing can be forged")?;
             need(cls(h).id == "smith" && craft(h, "forging") >= forge_level(g), "that takes more skill")?;
             let placed=crate::equipment::bench(h,w,&h.name,wall_time()).is_some_and(|(x,z)|m.near(x,z,5.));
             let rented=LOTS.iter().enumerate().any(|(i,l)|{
@@ -645,6 +658,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             need(placed||rented,"a forge is needed")?;
             spend(h, &forge_need(g, slot.chars().next().unwrap()))?;
             give(h, &format!("{slot}.{c}.{g}"), 1.0);
+            let g = arms::tier(g);
             hone(h, "smith", 2.0 + g as f32 * 1.1);
             hone(h,"forging",crate::equipment::practice(g,slot.chars().next().unwrap()));
             h.add("exp", (20 + g * g * 26) as f64);
@@ -652,7 +666,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         "wear" => {
             let id = arg(1);
             let Some((slot, c, g)) = gear_of(id) else { return lie("nobody can wear that") };
-            need(g < COST.len() && c.id == cls(h).id && matches!(slot, 'w' | 'a') && (gear(h, c.id, slot) != g || !dons(h, slot)) && id == format!("{slot}.{}.{g}", c.id) && level(h) >= LEVEL[g], "that does not fit")?;
+            need(c.id == cls(h).id && matches!(slot, 'w' | 'a') && (gear(h, c.id, slot) != g || !dons(h, slot)) && id == format!("{slot}.{}.{g}", c.id) && level(h) >= arms::level(slot, g), "that does not fit")?;
             if h.u(&format!("bag.{id}")) == 0 {
                 return late("it is not in the bag");
             }
@@ -721,7 +735,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             } else {
                 need(m.town() == Some(city) || city == "empire" && m.near(-430., 110., 28.), "that shop is somewhere else")?;
             }
-            need(gear_of(id).is_some_and(|g| g.2 < COST.len()) || item(id).is_some(), "there is no such thing")?;
+            need(gear_of(id).is_some() || item(id).is_some(), "there is no such thing")?;
             let k = open_books(w, kind, city);
             if p[0] == "buy" {
                 need(sells(kind, id), "that is not sold there")?;
@@ -749,7 +763,8 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         "own" => {
             let k = arg(1);
             let to = h.get(k) + t.n(k);
-            if to <= h.get(k) {
+            // a weapon is worn, not collected: what is of another manner may have any number
+            if to == h.get(k) || to < h.get(k) && !k.starts_with("gear.") {
                 return late("that is one's own already");
             }
             if k.starts_with("closet.") || k.starts_with("wardrobe.") {
@@ -760,7 +775,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                 return Ok(());
             }
             let (c, v) = once(h, k, to)?;
-            if k.starts_with("gear.") && (to.fract()!=0. || !m.town().or_else(||m.near(-430.,110.,28.).then_some("empire")).is_some_and(|city|crate::equipment::stocks(w,city,day as u32,k.chars().last().unwrap(),to as usize))){return late("not in stock today")}
+            if k.starts_with("gear.") && (to.fract()!=0. || !m.town().or_else(||m.near(-430.,110.,28.).then_some("empire")).is_some_and(|city|{let s=k.chars().last().unwrap();crate::equipment::stocks(w,city,day as u32,s,to as usize)||crate::equipment::fine(w,city,day as u32,s,cls(h).id).contains(&(to as usize))})){return late("not in stock today")}
             pay_for(h, c)?;
             if k.starts_with("gear.") {
                 let slot = k.chars().last().unwrap();
@@ -771,7 +786,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                     give(h, &format!("{slot}.{class}.{previous}"), 1.0);
                 }
                 h.set(&format!("off.{s}"), 0.0);
-                give(h, "scale", -(SCALES[to as usize] as f64));
+                give(h, "scale", -(arms::scales(to as usize) as f64));
             }
             h.set(k, v);
         }
@@ -1256,6 +1271,20 @@ mod frontier_tests {
         assert!(act(&mut h,&mut w,&mut m,"wear a.knight.0").is_ok());
         assert!(act(&mut h,&mut w,&mut m,"wear a.knight.1").is_ok());
         assert_eq!((h.u(key),h.u("bag.a.knight.1"),h.u("bag.a.knight.0")),(1,0,1));
+        // what is made in a manner of its own is bought on the day it lies there, and never what there is only one of
+        h.set("gold", 1e9);
+        h.set("bag.scale", 99.0);
+        let buy = |h: &mut Hero, w: &mut Hero, m: &mut Mind, n: usize| judge(h, w, m, &Told { why: "own gear.knight.a", list: &[(key.into(), n as f64 - 1.0)], words: &[] });
+        let city = m.town().unwrap_or("empire");
+        let day = (0..99).find(|d| !crate::equipment::fine(&w, city, *d, 'a', "knight").is_empty()).unwrap();
+        w.set("day", day as f64);
+        let l = crate::equipment::fine(&w, city, day, 'a', "knight");
+        let other = crate::arms::made('a', 5).find(|n| !l.contains(n)).unwrap();
+        for n in [other, crate::arms::sole('a', 0), 9999] { assert!(buy(&mut h, &mut w, &mut m, n).is_err(), "{n}"); }
+        buy(&mut h, &mut w, &mut m, l[0]).unwrap();
+        assert_eq!((h.u(key), h.u("bag.a.knight.1"), h.get("gold")), (l[0] as u32, 1, 1e9 - crate::arms::cost('a', l[0]) as f64));
+        assert!(act(&mut h, &mut w, &mut m, &format!("wear a.knight.{}", crate::arms::sole('a', 0))).is_err(), "one has to have found it");
+        assert!(act(&mut h, &mut w, &mut m, &format!("forge knight {} a", crate::arms::sole('a', 0))).is_err());
     }
 
     #[test]

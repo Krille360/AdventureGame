@@ -144,7 +144,7 @@ impl Play {
         Some(id)
     }
     pub fn forge(&mut self, cls: &str, t: usize, slot: char) -> Option<String> {
-        if !self.near_forge() || !self.men[0].is("smith") || t>=COST.len(){return None}
+        if !self.near_forge() || !self.men[0].is("smith") || !lore::arms::known(slot, t) || lore::arms::manner(slot, t).only {return None}
         let need = forge_need(t, slot);
         if !self.stocked(&need) || self.skill_for(false) < forge_level(t) as i32 {
             return None;
@@ -153,6 +153,7 @@ impl Play {
         self.spend(&need);
         let id = format!("{slot}.{cls}.{t}");
         self.give(&id, 1);
+        let t = lore::arms::tier(t);
         self.hone("smith", 2.0 + t as f32 * 1.1);
         if let Some(level)=self.s.hone("forging",lore::equipment::practice(t,slot),20){
             self.tell(format!("Forging reached level {level}."));
@@ -185,7 +186,7 @@ impl Play {
     pub fn wear(&mut self, id: &str) -> bool {
         let Some((slot, c, t)) = gear_of(id) else { return false };
         let off = !lore::growth::dons(&self.s, slot);
-        if c.id != self.men[0].cls.id || self.s.gear(c.id, slot) == t && !off || self.s.level() < LEVEL[t] || self.s.have(id) == 0 {
+        if c.id != self.men[0].cls.id || self.s.gear(c.id, slot) == t && !off || self.s.level() < lore::arms::level(slot, t) || self.s.have(id) == 0 {
             return false;
         }
         self.s.why(format!("wear {id}"));

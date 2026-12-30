@@ -1110,6 +1110,17 @@ pub fn demo(script: &str) {
                 let c = crate::world::built::cottages::frame(n(1) as usize).0;
                 println!("{} in {} at {:.0} {:.0}: {:?}, built by {:?}", masons::called(n(1) as usize), lore::routes::name(lore::sites::place(n(1) as usize)), c[0], c[2], lore::sites::state(&p.s, n(1) as usize), masons::crew(n(1) as usize));
             }
+            "arms" => {
+                // the hero has a weapon and an armour of these numbers (`lore::arms`)
+                let p = a.play.as_mut().unwrap();
+                for (i, slot) in [(1, 'w'), (2, 'a')] {
+                    let k = format!("gear.{}.{slot}", p.men[0].cls.id);
+                    p.s.set(&k, n(i) as f64);
+                    p.s.set(&format!("off.{slot}"), 0.0);
+                }
+                p.change_dress("armour");
+                p.refit();
+            }
             "own" => {
                 // something a player has built: what, where, which way it looks, how many strokes of it, whose family and whose hands
                 let p = a.play.as_mut().unwrap();

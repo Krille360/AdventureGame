@@ -20,6 +20,7 @@ pub fn sun_hour(d: f32) -> f32 {
 }
 /// Which model somebody of a calling fights with.
 pub fn weapon_of(cls: &str, tier: usize) -> String {
+    let tier = lore::arms::tier(tier);
     match cls {
         "smith" => format!("hammer{tier}"),
         "hunter" => format!("bow{tier}"),
@@ -93,9 +94,27 @@ pub struct Arms {
     pub ready: bool,
     pub held: bool,
 }
+/// What sits on the shoulders of an armour that is not made in the plain manner.
+pub fn pads<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, n: usize) {
+    if n < lore::arms::TIERS { return; }
+    let mesh = a.mesh(&format!("fine.pad.{n}"), 0);
+    for (bone, side) in [(crate::actors::rig::ARM_L, 1.0f32), (crate::actors::rig::ARM_R, -1.0)] {
+        let m = p.hold(bone) * Mat4::trs(v3(side * 0.030, 0.040, 0.), Quat::axis(v3(0., 0., 1.), -side * 0.75), v3(0.118, 0.118, 0.118));
+        s.fixed.push(still(mesh, m, p.pos, 2.5));
+    }
+}
 /// The weapon of a class, in the hand or where it rests, and what belongs to it.
 pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str, tier: usize, w: Arms) {
-    let mesh = if cls=="hunter" { &a.bows[tier.min(13)] } else { a.mesh(&weapon_of(cls,tier),0) };
+    let fine = tier >= lore::arms::TIERS;
+    let mesh = match cls {
+        "hunter" if fine => a.mesh(&format!("fine.bow.{tier}"), 0),
+        "hunter" => &a.bows[tier.min(13)],
+        "smith" => a.mesh(&format!("hammer{tier}"), 0),
+        "swordsman" | "knight" if fine => a.mesh(&format!("fine.sword.{tier}"), 0),
+        _ => a.mesh(&weapon_of(cls, tier), 0),
+    };
+    // a staff and a flask are made of the same as everybody's, and what is different sits on top
+    let crest = (fine && matches!(cls, "mage" | "alchemist")).then(|| a.mesh(&format!("fine.crest.{tier}"), 0));
     let back = |x: f32, y: f32, z: f32, turn: Quat| p.hold(CHEST) * Mat4::trs(v3(x, y, z), turn, Vec3::ONE);
     let axis = |a: Vec3, t: f32| Quat::axis(a, t);
     let (side, z) = (v3(1., 0., 0.), v3(0., 0., 1.));
@@ -202,11 +221,16 @@ pub fn arms<'a>(a: &'a assets::Assets, s: &mut Scene<'a>, p: &Person, cls: &str,
         }
         "alchemist" => {
             if w.out && w.ready {
-                put(mesh, p.hold(HAND_R) * Mat4::trs(p.socket(false), axis(side,PI*0.5),Vec3::ONE));
+                let m = p.hold(HAND_R) * Mat4::trs(p.socket(false), axis(side,PI*0.5),Vec3::ONE);
+                put(mesh, m);
+                if let Some(c) = crest { put(c, m * Mat4::trs(v3(0., a.models.get("flask").span().1.y - 0.055, 0.), Quat::ID, Vec3::ONE * 0.052)); }
             }
         }
-        _ if w.out || w.held => put(mesh, p.hold(WEAPON)),
-        _ => put(mesh, back(0.10, 0.10, -0.20, axis(z, 0.4))),
+        _ => {
+            let m = if w.out || w.held { p.hold(WEAPON) } else { back(0.10, 0.10, -0.20, axis(z, 0.4)) };
+            put(mesh, m);
+            if let Some(c) = crest { put(c, m * Mat4::trs(v3(0., a.models.get(&weapon_of(cls, tier)).blade_length() - 0.10, 0.), Quat::ID, Vec3::ONE * 0.175)); }
+        }
     }
 }
 
@@ -378,6 +402,10 @@ impl Play {
         }
         for s in self.shots.iter().filter(|s| !s.trail.is_empty()) {
             put(s.pos, 5.0, 500.0, OPEN);
+        }
+        // and weapons that shine by themselves, where it is dark enough to see that
+        for (q, r) in self.gleams().filter(|q| near(q.0)) {
+            put(q, r * dark.max(if inside || deep.is_some() { 0.7 } else { 0.0 }), 20.0, OPEN);
         }
         // Negative radius identifies the cool light of a fountain.
         for pool in self.w.built.basins.iter().filter(|b| near(b.pos) && b.r > 2.0) {
@@ -586,6 +614,7 @@ impl Play {
         if glass {
             return;
         }
+        if !f.bare[1] && !own { pads(&self.a, s, p, f.tiers[1]); }
         if let Some(u) = f.umbrella.filter(|_| p.anim.carry > 0.3) {
             self.parasol(s, p, u, p.anim.carry);
         }

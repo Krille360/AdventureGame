@@ -39,6 +39,7 @@ pub fn run() {
     wire::log::put("login", &wire::glic::handover());
     match args.first().map(String::as_str) {
         Some("--lab") => lab::run(&args),
+        Some("--rack") => lab::rack(&args),
         Some("--view") => lab::view(&args),
         Some("--zoo") => lab::zoo(&args),
         Some("--map") => lab::map(&args),

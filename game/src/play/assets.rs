@@ -815,11 +815,13 @@ impl Assets {
     }
     /// The mesh of a model in one of its colours. It stays for as long as the program runs.
     pub fn sword_length(&self, tier: usize) -> f32 {
+        if tier >= lore::arms::TIERS { return crate::actors::arsenal::reach(tier).0; }
         *self.sword_lengths[tier.min(13)].get_or_init(||
             self.models.get(&format!("sword{tier}")).blade_length())
     }
     /// Half as wide as the blade is, for the scabbard it has to fit into.
     pub fn sword_width(&self, tier: usize) -> f32 {
+        if tier >= lore::arms::TIERS { return crate::actors::arsenal::reach(tier).1; }
         *self.sword_widths[tier.min(13)].get_or_init(|| self.models.get(&format!("sword{tier}")).blade_width())
     }
     pub fn mesh(&self, name: &str, colour: usize) -> &'static gl::Mesh {
@@ -828,6 +830,12 @@ impl Assets {
         }
         let mesh = match name.strip_prefix("hammer").and_then(|n| n.parse::<usize>().ok()) {
             Some(tier) => Rc::new(super::forge::hammer(tier).upload()),
+            None if name.starts_with("fine.") => {
+                let (what, n) = name[5..].split_once('.').unwrap_or(("", "0"));
+                let n = n.parse().unwrap_or(0);
+                use crate::actors::arsenal::*;
+                Rc::new(match what { "sword" => sword(n), "bow" => bow(n), "pad" => shoulder(n), _ => ornament(n) }.upload())
+            }
             None if name.starts_with("hand.") => Rc::new(super::props::make(&name[5..]).upload()),
             None => self.models.get(name).still(colour),
         };

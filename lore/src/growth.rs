@@ -1,5 +1,6 @@
 //! How a hero grows: levels, traits, crafts, and how hard the strongest blow can be.
 
+use crate::arms;
 use crate::books::Books;
 use crate::data::*;
 use crate::kinds::*;
@@ -68,7 +69,7 @@ pub fn free_points(b: &impl Books) -> i32 {
     (level(b) as i32 - 1) * 3 - STATS.iter().map(|k| b.get(&format!("stats.{k}")) as i32).sum::<i32>()
 }
 pub fn gear(b: &impl Books, cls: &str, slot: char) -> usize {
-    (b.u(&format!("gear.{cls}.{slot}")) as usize).min(COST.len() - 1)
+    Some(b.u(&format!("gear.{cls}.{slot}")) as usize).filter(|n| arms::known(slot, *n)).unwrap_or(0)
 }
 /// Whether the weapon ('w') or the armour ('a') is on, and not in the bag.
 pub fn dons(b: &impl Books, slot: char) -> bool {
@@ -87,12 +88,12 @@ pub fn power(b: &impl Books, cls: &str) -> f32 {
     let (x, y) = if scholar(cls) { ("int", "str") } else { ("str", "int") };
     let force = 1.0 + stat(b, x) * 0.012 + stat(b, y) * 0.004;
     let t = gear(b, cls, 'w');
-    (0.60 + (level(b) - 1) as f32 * 0.082) * if scholar(cls) { FOCUS[t] } else { STEEL[t] } * (1.0 + craft(b, cls) as f32 * 0.012) * force
+    (0.60 + (level(b) - 1) as f32 * 0.082) * arms::might(cls, t) * (1.0 + craft(b, cls) as f32 * 0.012) * force
 }
 /// How much life somebody has at most.
 pub fn life(b: &impl Books) -> f32 {
     let c = cls(b);
-    let extra = b.get("vigor") as f32 + stat(b, "vit") * 9.0 + if dons(b, 'a') { HP[gear(b, c.id, 'a')] } else { 0.0 };
+    let extra = b.get("vigor") as f32 + stat(b, "vit") * 9.0 + if dons(b, 'a') { arms::life(gear(b, c.id, 'a')) } else { 0.0 };
     ((100.0 + (level(b) - 1) as f32 * 12.0 + extra) * c.hp).round()
 }
 /// How much energy somebody has at most. Light feet last longer.
@@ -115,7 +116,7 @@ pub fn force(b: &impl Books) -> (f32, f32) {
     let m = LIBRARY.iter().filter(|t| t.cls == c && b.on(&format!("learned.{}", t.id))).map(|t| t.id).chain([basic(c)])
         .map(|id| (1.0 + mastery(b, id) as f32 * 0.07) * gift_at(b.word(&format!("gift.{id}")))).fold(1.0, f32::max);
     // potions, a wolf's bite, a dragon's heart, a burning edge and a marked prey
-    let best = power(b, c) * m * 1.3 * 1.15 * 1.25 * 1.15 * 1.35;
+    let best = power(b, c) * m * 1.3 * 1.15 * 1.25 * 1.15 * 1.35 * arms::zeal(gear(b, c, 'w'));
     let crit = 1.8 + stat(b, "sen") * 0.008;
     (best * 150.0 * crit * 1.07, best * 62.0 * (1.0 + (crit - 1.0) * 0.7))
 }

@@ -1,5 +1,6 @@
 //! Shared daily production, quality, mitigation and monster rewards.
 use crate::{
+    arms,
     data::DR,
     growth::{cls, dons, gear},
     kinds::{cloth_price, kind, GARMENTS},
@@ -12,7 +13,7 @@ pub fn practice(t: usize, slot: char) -> f32 {
     (8. + t as f32 * 3.) * if slot == 'w' { 1. } else { 0.65 }
 }
 pub fn tier(t: usize) -> &'static str {
-    LADDER[(t / 2).min(6)]
+    LADDER[(arms::tier(t) / 2).min(6)]
 }
 pub fn skill(city: &str, weapon: bool) -> usize {
     let (smith, tailor) = match city {
@@ -56,6 +57,23 @@ pub fn stocks(b: &impl Books, city: &str, day: u32, slot: char, t: usize) -> boo
         || (t / 2 <= cap
             && roll(city, &format!("{slot}{t}"), day) % 100 * 100 < [100, 90, 78, 58, 33, 12, 4][t / 2] * supply(b, city))
 }
+/// What the smiths of a town have made in a manner of its own, for one class: up to three pieces a day, different ones every
+/// day, and nothing that they are not skilled enough for. Each town has two manners it likes best.
+pub fn fine(b: &impl Books, city: &str, day: u32, slot: char, class: &str) -> Vec<usize> {
+    let cap = skill(city, slot == 'w') * 2 + 1;
+    let mut l = Vec::new();
+    for i in 0..3 {
+        let n = roll(city, &format!("{slot}{class}~{i}"), day);
+        if n % 100 * 100 >= [80, 55, 30][i] * supply(b, city) { continue; }
+        let t = ((n / 100) as usize % cap + (n / 7000) as usize % 3).min(cap);
+        let made: Vec<usize> = arms::made(slot, t.max(1)).collect();
+        let liked = roll(city, if n / 100_000 % 2 == 0 { "liked" } else { "also" }, slot as u32);
+        let q = made[(if n / 300_000 % 3 == 0 { n / 900_000 } else { liked }) as usize % made.len()];
+        if !l.contains(&q) { l.push(q); }
+    }
+    l.sort_by_key(|n| arms::tier(*n));
+    l
+}
 /// Colour is chosen after manufacture. A dye never rerolls the quality.
 pub fn offer(city: &str, day: u32, key: &str) -> Option<(u32, u32)> {
     let (pattern, price) = if let Some(id) = key.strip_prefix("wardrobe.") {
@@ -95,13 +113,10 @@ pub fn piece(value: u32, key: &str) -> [f32; 3] {
         base * if warm { 1.6 } else { 0.8 },
     ]
 }
-pub fn plate(t: usize) -> [f32; 3] {
-    [DR[t], 0.025 + 0.02 * t as f32, 0.02 + 0.015 * t as f32]
-}
 pub fn protection(b: &impl Books) -> [f32; 3] {
     let plated = dons(b, 'a');
     let mut total = if plated {
-        plate(gear(b, cls(b).id, 'a'))
+        arms::plate(gear(b, cls(b).id, 'a'))
     } else {
         [0.; 3]
     };
@@ -145,9 +160,15 @@ pub fn prize(monster: &str, count: u32, class: &str) -> Option<(String, u32)> {
     }
     let rank = max - (n / 100 % max).min(2);
     let t = rank * 2 + n / 1000 % 2;
+    // more often than not it was made by somebody who had an idea
+    let piece = |slot: char| {
+        let l: Vec<usize> = arms::made(slot, t as usize).collect();
+        let k = roll(monster, slot.encode_utf8(&mut [0; 4]), count) as usize;
+        if k % 100 < 60 && !l.is_empty() { l[k / 100 % l.len()] } else { t as usize }
+    };
     Some(match n / 2000 % 4 {
-        0 => (format!("w.{class}.{t}"), 1),
-        1 => (format!("a.{class}.{t}"), 1),
+        0 => (format!("w.{class}.{}", piece('w')), 1),
+        1 => (format!("a.{class}.{}", piece('a')), 1),
         _ => (
             format!(
                 "closet.jacket.{}.{:06x}",
@@ -157,6 +178,15 @@ pub fn prize(monster: &str, count: u32, class: &str) -> Option<(String, u32)> {
             rank + 1,
         ),
     })
+}
+/// Where the two weapons and the two armours are that there is only one of, for each hero: with whoever sits at the bottom of
+/// the two hardest dungeons. Every sixth time or so that one is brought down it is there, and never later than the tenth.
+pub const LAIRS_OF: [(&str, usize); 2] = [("abyss", arms::DEMONIC), ("rime", arms::ANGELIC)];
+pub fn trophy(b: &impl Books, dungeon: &str, times: u32, class: &str) -> Option<String> {
+    let which = LAIRS_OF.iter().find(|l| l.0 == dungeon)?.1;
+    // the weapon first, and then the armour. Whoever has both finds nothing more
+    let slot = ['w', 'a'].into_iter().find(|s| !b.on(&format!("sole.{class}.{s}.{which}")))?;
+    (times % 10 == 0 || roll(dungeon, class, times) % 6 == 0).then(|| format!("{slot}.{class}.{}", arms::sole(slot, which)))
 }
 pub const TOOLS: [(&str, &str); 4] = [
     ("anvil", "Iron anvil"),
@@ -206,6 +236,41 @@ mod tests {
         }
         assert!((1..50).contains(&rare));
         assert!(crate::kinds::gear_of("closet.top.42.123456").is_none());
+    }
+    #[test]
+    fn every_town_makes_something_of_its_own() {
+        let b = crate::books::Hero::default();
+        let mut seen = std::collections::BTreeSet::new();
+        for city in ["empire", "dwarf", "elf", "beast", "human", "wintermere", "lunareth", "goosegate", "barley-cross", "whitby-hollow"] {
+            for slot in ['w', 'a'] {
+                let l: Vec<Vec<usize>> = (0..200).map(|d| fine(&b, city, d, slot, "knight")).collect();
+                let n: usize = l.iter().map(|l| l.len()).sum();
+                assert!((200..600).contains(&n), "{city}: {n} in two hundred days");
+                for t in l.iter().flatten() {
+                    assert!(arms::known(slot, *t) && !arms::manner(slot, *t).only && arms::tier(*t) <= skill(city, slot == 'w') * 2 + 1);
+                    seen.insert((slot, t / arms::TIERS));
+                }
+                assert_eq!(l[7], fine(&b, city, 7, slot, "knight"));
+            }
+        }
+        // somewhere they make each of them
+        assert_eq!(seen.len(), arms::BLADES.len() + arms::PLATES.len() - 6);
+    }
+    #[test]
+    fn what_there_is_one_of_is_found_once() {
+        let mut h = Hero::fresh("A", "knight", "human");
+        assert!((1..200).all(|n| trophy(&h, "hollow", n, "knight").is_none()));
+        for (d, which) in LAIRS_OF {
+            for slot in ['w', 'a'] {
+                let l: Vec<u32> = (1..=60).filter(|n| trophy(&h, d, *n, "knight").is_some()).collect();
+                assert!(l.len() >= 6 && l.len() < 30 && l[0] <= 10 && l.windows(2).all(|q| q[1] - q[0] <= 10), "{d}: {l:?}");
+                let id = trophy(&h, d, l[0], "knight").unwrap();
+                assert_eq!(crate::kinds::gear_of(&id).unwrap().2, arms::sole(slot, which));
+                h.set(&crate::deeds::sole_key(&id), 1.0);
+            }
+            assert!((1..200).all(|n| trophy(&h, d, n, "knight").is_none()), "there is one of each");
+            assert!((1..60).any(|n| trophy(&h, d, n, "mage").is_some()), "another class has its own");
+        }
     }
     #[test]
     fn worn_once() {

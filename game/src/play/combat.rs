@@ -368,6 +368,9 @@ impl Play {
                 };
             }
         }
+        // what the weapon itself is made of comes last
+        let made = if id == 0 && !o.dot { self.s.manner('w') } else { lore::arms::manner('w', 0) };
+        if o.elem == Elem::None { o.elem = made.elem; }
         let t = self.mark(w)?;
         if o.arrow && matches!(w, Who::Foe(i) if self.foe(i).is_some_and(|f| f.c.marked > 0.0)) {
             base *= 1.35;
@@ -382,6 +385,9 @@ impl Play {
         let dealt = self.take(w, n, o)?;
         let can_heal = self.can_heal(id);
         let f = self.mm(id);
+        if made.drain > 0.0 && can_heal {
+            f.life = (f.life + (dealt * made.drain).min(f.max * 0.025)).min(f.max);
+        }
         f.crit_next = false;
         match f.cls.id {
             "swordsman" => {

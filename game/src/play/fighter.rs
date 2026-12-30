@@ -387,7 +387,7 @@ impl Fighter {
                 self.res = self.res.min(self.pool);
                 self.stamina = lore::growth::stamina(s);
                 self.energy = self.energy.min(self.stamina);
-                s.f("vigor") + s.stat("vit") * 9.0 + if self.bare[1] { 0.0 } else { HP[self.tiers[1]] }
+                s.f("vigor") + s.stat("vit") * 9.0 + if self.bare[1] { 0.0 } else { lore::arms::life(self.tiers[1]) }
             }
             None => self.level as f32 * 4.0,
         };
@@ -552,7 +552,7 @@ impl Play {
         }
     }
     pub fn act(&mut self, id: u32, skill: &'static str, clip: &'static Clip, o: Do) {
-        let haste = if id == 0 { self.s.haste() } else { 1.0 };
+        let haste = if id > 0 { 1.0 } else if skill.starts_with("do.") { self.s.hands() } else { self.s.haste() };
         let f = self.mm(id);
         if skill!="hunter.lmb" { f.draw=None; }
         let speed = o.speed * if f.buff("haste") { 1.35 } else { 1.0 } * haste;
@@ -786,7 +786,7 @@ impl Play {
         }
         let f = self.mm(id);
         if id > 0 {
-            n *= (1.0 - f.cls.armor) * (1.0 - if f.ai { (f.level as f32 * 0.01).min(0.25) } else { DR[f.tiers[1]] });
+            n *= (1.0 - f.cls.armor) * (1.0 - if f.ai { (f.level as f32 * 0.01).min(0.25) } else { lore::arms::plate(f.tiers[1])[0] });
         } else {
             n *= hard;
         }
@@ -809,6 +809,12 @@ impl Play {
         let n = n.round().max(1.0);
         let f = self.mm(id);
         f.life -= n;
+        // thorns, for whoever stands near enough to have struck with their own hands
+        let back = if id == 0 { self.s.manner('a').thorns } else { 0.0 };
+        if back > 0.0 && matches!(o.src, Who::Foe(_)) && self.pos_of(o.src).is_some_and(|q| (q - p).flat() < 5.0) {
+            self.take(o.src, (n * back).max(1.0), Hit { src: Who::Man(0), dot: true, ..Default::default() });
+        }
+        let f = self.mm(id);
         f.immune = 0.32;
         match f.cls.id {
             "knight" => f.gain(10.0 + n / f.max * 60.0),
@@ -951,9 +957,10 @@ impl Play {
         let me = id == 0;
         let can_heal = self.can_heal(id);
         let hungry = me && (self.s.get("food") < 20.0 || self.s.get("water") < 20.0);
-        let (mend, regen, run) = if me { (self.s.mend(), self.s.regen(), self.s.run_speed() * if self.s.on("boots") { 1.12 } else { 1.0 }) } else { (1.0, 1.0, 1.0) };
+        let (mend, regen, run) = if me { (self.s.mend(), self.s.regen(), self.s.run_speed() * self.s.manner('a').quick * if self.s.on("boots") { 1.12 } else { 1.0 }) } else { (1.0, 1.0, 1.0) };
         let recovery = if me { self.s.f("relic.dew").min(3.0) * 0.5 } else { 0.0 };
         let first = me && self.first;
+        let made = if me { self.s.manner('a').mend } else { 0.0 };
         let f = self.mm(id);
         for t in [&mut f.immune, &mut f.stun, &mut f.slow, &mut f.parry, &mut f.combo_t, &mut f.hidden] {
             *t -= dt;
@@ -971,6 +978,9 @@ impl Play {
             l.1 -= dt;
         }
         f.line.take_if(|l| l.1 <= 0.0);
+        if me && can_heal && f.alive && made > 0.0 {
+            f.life = (f.life + f.max * made * dt).min(f.max);
+        }
         if !f.alive {
             f.down_t -= dt;
             if f.down_t <= 0.0 {
@@ -1274,7 +1284,13 @@ impl Play {
     }
     /// How good the weapon is that somebody is seen with.
     pub(super) fn tier_of(&self, f: &Fighter) -> usize {
-        if f.id == 0 { self.s.gear(f.cls.id, 'w') } else if f.peer.is_some() { f.tiers[0] } else { (f.level as usize / 5).min(13) }
+        if f.id == 0 { self.s.gear(f.cls.id, 'w') } else if f.peer.is_some() { f.tiers[0] } else {
+            // whoever has fought for long enough has something that not everybody has
+            let t = (f.level as usize / 5).min(13);
+            let k = f.name.bytes().fold(7u32, |h, c| h.wrapping_mul(31).wrapping_add(c as u32)) as usize;
+            let l: Vec<usize> = lore::arms::made('w', t).collect();
+            if t < 3 || k % 5 < 2 || l.is_empty() { t } else { l[k / 5 % l.len()] }
+        }
     }
     /// Moves the figure to where its owner is, and lets the clothes follow.
     pub(super) fn stand(&mut self, id: u32, dt: f32, up: bool) {

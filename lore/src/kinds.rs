@@ -220,13 +220,13 @@ pub fn cloth_price(id: &str) -> Option<u32> {
     (l.next().is_none() && colour.len() == 6 && colour.bytes().all(|c| matches!(c, b'0'..=b'9' | b'a'..=b'f'))).then_some(base + k * 7 % 5 * 6)
 }
 
-/// Smithed goods are written `w.knight.3` or `a.mage.5`: what, for whom and which tier.
+/// Smithed goods are written `w.knight.3` or `a.mage.5`: what, for whom, and which tier and manner (`arms`).
 pub fn gear_of(id: &str) -> Option<(char, &'static ClassDef, usize)> {
     let mut p = id.split('.');
     let slot = p.next()?.chars().next()?;
     let cls = p.next()?;
     let t = p.next()?.parse().ok()?;
-    if !matches!(slot,'w'|'a') || t>=COST.len() || class(cls).id!=cls || id!=format!("{slot}.{cls}.{t}"){return None}
+    if !matches!(slot,'w'|'a') || !crate::arms::known(slot,t) || class(cls).id!=cls || id!=format!("{slot}.{cls}.{t}"){return None}
     Some((slot, class(cls), t))
 }
 pub fn item_name(id: &str) -> String {
@@ -236,7 +236,7 @@ pub fn item_name(id: &str) -> String {
     if id == "waterskin" { return "Waterskin".into(); }
     if let Some(g) = id.strip_prefix("wardrobe.") { return GARMENTS.iter().find(|q| q.0 == g).map_or("Your own clothes", |q| q.1).into(); }
     if let Some((slot, c, t)) = gear_of(id) {
-        return if slot == 'w' { c.weapons[t] } else { c.armours[t] }.into();
+        return crate::arms::name(slot, c, t);
     }
     item(id).map_or(id.into(), |i| format!("{}{}", GRADES[grade_of(id)].0, i.name))
 }
@@ -246,7 +246,8 @@ pub fn item_desc(id: &str) -> String {
     if id == "waterskin" { return "Drink from it on the way. Refill at a lake or well.".into(); }
     if id.starts_with("wardrobe.") { return "Full outfit.".into(); }
     if let Some((slot, c, t)) = gear_of(id) {
-        return format!("Rank {} {} for a {}.", crate::equipment::tier(t), if slot == 'w' { "weapon" } else { "armour" }, c.name);
+        let what = crate::arms::manner(slot, t).what;
+        return format!("Rank {} {} for a {}.{}{what}", crate::equipment::tier(t), if slot == 'w' { "weapon" } else { "armour" }, c.name, if what.is_empty() { "" } else { " " });
     }
     let Some(i) = item(id) else { return String::new() };
     match grade_of(id) {
@@ -257,8 +258,8 @@ pub fn item_desc(id: &str) -> String {
 }
 /// The base worth of something, before anyone haggles.
 pub fn worth(id: &str) -> u32 {
-    if let Some((_, _, t)) = gear_of(id) {
-        return (COST[t] as f32 * 0.42).round() as u32;
+    if let Some((slot, _, t)) = gear_of(id) {
+        return (crate::arms::cost(slot, t) as f32 * 0.42).round() as u32;
     }
     item(id).map_or(0, |i| if id.contains('~') { ((i.sell as f32 * GRADES[grade_of(id)].2).round() as u32).max(2) } else { i.sell })
 }

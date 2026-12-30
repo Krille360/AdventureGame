@@ -92,15 +92,17 @@ pub fn run(args: &[String]) {
             }
         }
     }
-    // whole classes, with what they carry: gear=knight,hunter arms=rest|hand|ready
+    // whole classes, with what they carry: gear=knight,hunter arms=rest|hand|ready, all of one tier or tiers=14,97 for each
     let gear: Vec<String> = get("gear").map_or(Vec::new(), |v| v.split(',').map(str::to_string).collect());
     let assets = (!gear.is_empty()).then(crate::play::assets::Assets::new);
     let how = get("arms").unwrap_or("rest".into());
+    let made: Vec<usize> = get("tiers").map_or(vec![num("tier", 0.0) as usize], |v| v.split(',').map(|n| n.parse().unwrap()).collect());
+    let made = |i: usize| made[i % made.len()];
     if !gear.is_empty() {
-        looks = gear.iter().flat_map(|c| sexes.chars().map(move |s| (c, s == 'f'))).map(|(c, f)| {
+        looks = gear.iter().enumerate().flat_map(|(i, c)| sexes.chars().map(move |s| (i, c, s == 'f'))).map(|(i, c, f)| {
             let mut l = crate::lobby::model_of(crate::play::kinds::class(c).id);
             (l.build.female, l.build.race) = (f, races[num("race", l.build.race as u8 as f32) as usize]);
-            crate::play::fighter::attire(&l, c, num("tier", 0.0) as usize)
+            crate::play::fighter::attire(&l, c, made(i))
         }).collect();
     }
     let t = std::time::Instant::now();
@@ -171,7 +173,7 @@ pub fn run(args: &[String]) {
                 crate::play::props::grip(&mut p, k);
             }
             if let (Some(a), Some(c)) = (&assets, gear.get(i / sexes.len())) {
-                let (c, tier) = (crate::play::kinds::class(c), num("tier", 0.0) as usize);
+                let (c, tier) = (crate::play::kinds::class(c), made(i / sexes.len()));
                 p.anim.rest = crate::play::fighter::rest_of(c.id, tier);
                 p.anim.stow = if matches!(c.id, "mage" | "alchemist") { 0.0 } else { num("stow", (how == "rest") as u8 as f32) };
                 let out = !p.anim.stowed() && c.id != "alchemist";
@@ -182,7 +184,7 @@ pub fn run(args: &[String]) {
                 p.anim.sheath = matches!(c.id, "swordsman" | "knight");
                 p.anim.load = match c.id { "hunter" => 1, "knight" if !out => 2, "smith" if !out => 3, _ => 0 };
                 if c.id == "mage" {
-                    p.anim.cane = -a.models.get(&format!("staff{tier}")).span().0.y;
+                    p.anim.cane = -a.models.get(&crate::play::scene::weapon_of("mage", tier)).span().0.y;
                 }
             }
             people.push(p);
@@ -215,9 +217,11 @@ pub fn run(args: &[String]) {
     }
     if let Some(a) = &assets {
         for (i, p) in people.iter().enumerate() {
-            let c = crate::play::kinds::class(&gear[i / yaws.len() / sexes.len()]).id;
+            let n = i / yaws.len() / sexes.len();
+            let c = crate::play::kinds::class(&gear[n]).id;
             let out = !p.anim.stowed();
-            crate::play::scene::arms(a, &mut s, p, c, num("tier", 0.0) as usize, crate::play::scene::Arms { out: out && c != "hunter", ready: if c == "knight" { out } else { how == "ready" }, held: out });
+            crate::play::scene::arms(a, &mut s, p, c, made(n), crate::play::scene::Arms { out: out && c != "hunter", ready: if c == "knight" { out } else { how == "ready" }, held: out });
+            crate::play::scene::pads(a, &mut s, p, made(n));
         }
     }
     let b = &casts[0].body;
@@ -240,6 +244,39 @@ pub fn run(args: &[String]) {
         _ => (v3(0., 1.15, 6.), v3(0., num("centre", 0.92), 0.), num("fov", 0.36)),
     };
     r.frame(&Camera { eye, to, fov }, &e, &s);
+    shot(&args[1], sw, sh);
+    w.swap();
+}
+/// --rack file [tier] [night]: swords, bows, hammers and shoulder pieces in every manner there is, side by side.
+pub fn rack(args: &[String]) {
+    use crate::actors::arsenal;
+    use lore::arms;
+    let tier: usize = args.get(2).map_or(13, |t| t.parse().unwrap());
+    let night = args.get(3).is_some();
+    let mut w = crate::app::window(1600, 900);
+    let (sw, sh) = w.size();
+    let mut r = Renderer::new(sw, sh);
+    let mut l: Vec<(ink::gl::Mesh, Mat4, Vec3)> = Vec::new();
+    let at = |x: f32, y: f32, k: f32| (Mat4::trs(v3(x, y, 0.), Quat::axis(Vec3::Y, 0.35), Vec3::ONE * k), v3(x, y, 0.));
+    for m in 1..arms::BLADES.len() {
+        let n = arms::number(tier.max(arms::BLADES[m].from), m);
+        let x = (m as f32 - 5.5) * 0.62;
+        for (b, dx, y, k) in [(arsenal::sword(n), -0.13, 1.65, 1.0), (arsenal::bow(n), 0.17, 2.15, 0.72), (crate::play::forge::hammer(n), -0.10, 0.62, 0.52), (arsenal::ornament(n), 0.17, 1.12, 0.17)] {
+            let (q, c) = at(x + dx, y, k);
+            l.push((b.upload(), q, c));
+        }
+    }
+    for m in 1..arms::PLATES.len() {
+        let (q, c) = at((m as f32 - 4.5) * 0.62, 0.02, 0.2);
+        l.push((arsenal::shoulder(arms::number(tier.max(arms::PLATES[m].from), m)).upload(), q, c));
+    }
+    let mut e = crate::world::sky::env(if night { 23.0 } else { 11.0 }, 20.0);
+    e.night = night as u8 as f32;
+    let fixed = l.iter().map(|(m, q, c)| Fixed { mesh: m, model: *q, centre: *c, radius: 2., shadow: false, two_sided: false, flash: [0.; 4] }).collect();
+    let s = Scene { fixed, ..Default::default() };
+    for _ in 0..2 {
+        r.frame(&Camera { eye: v3(0., 1.45, 4.6), to: v3(0., 1.45, 0.), fov: 0.76 }, &e, &s);
+    }
     shot(&args[1], sw, sh);
     w.swap();
 }

@@ -174,7 +174,7 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
             let p = |i: usize, y: f32| tilt(v3(a(i).sin() * r * 1.02, y, a(i).cos() * r * 1.02));
             h.next().quad([p(i, 0.018), p(i + 1, 0.018), p(i + 1, 0.046), p(i, 0.046)], edge, mat::CLOTH);
         }
-        h.next().ball(tilt(v3(0., 0.032, r * 1.03)), v3(0.014, 0.019, 0.008), hex(crate::play::sheet::GEMS[(l.wear.tier as usize).clamp(1, 13)].0), mat::GLOW, 10);
+        h.next().ball(tilt(v3(0., 0.032, r * 1.03)), v3(0.014, 0.019, 0.008), hex(crate::play::sheet::gems('a', l.wear.tier.max(1) as usize).0), mat::GLOW, 10);
     }
     if own && l.outfit == Outfit::Smith && !e.helm {
         any = true;

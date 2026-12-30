@@ -191,7 +191,7 @@ impl Play {
         f.cls = class(&c.class);
         f.level = (c.level as u32).clamp(1, 60);
         f.bare = [c.weapon, c.armour].map(|t| t == u8::MAX);
-        f.tiers = [c.weapon, c.armour].map(|t| if t == u8::MAX { 0 } else { (t as usize).min(COST.len() - 1) });
+        f.tiers = [('w', c.weapon), ('a', c.armour)].map(|(s, t)| if t != u8::MAX && lore::arms::known(s, t as usize) { t as usize } else { 0 });
         f.might = c.might.clamp(0.01, 100.0);
     }
     fn moved(&mut self, m: u32, a: wire::Move) {

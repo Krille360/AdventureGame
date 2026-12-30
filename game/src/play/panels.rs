@@ -308,7 +308,7 @@ impl Play {
         let more = |k: f32| format!("+{:.1} %", k * 100.0);
         let far = |v: f32| format!("{v:.1} m/s");
         let [trade, worn, vital, drill] = lore::growth::defence(s);
-        let [walk, jog, run] = fighter::speeds(c, s.run_speed() * if s.on("boots") { 1.12 } else { 1.0 });
+        let [walk, jog, run] = fighter::speeds(c, s.run_speed() * s.manner('a').quick * if s.on("boots") { 1.12 } else { 1.0 });
         let mut body = vec![
             l("Defence", part(1.0 - lore::growth::withstand(s))),
             l(".Clothing", part(worn)),
@@ -322,12 +322,15 @@ impl Play {
             body.push(l("Behind the shield", part(0.94)));
         }
         body.push(l("HP", format!("{:.0}", p.max)));
+        if s.manner('a').thorns > 0.0 { body.push(l("Thorns", part(s.manner('a').thorns))); }
+        if s.manner('a').mend > 0.0 { body.push(l("HP back always", format!("{:.1} a second", p.max * s.manner('a').mend))); }
         body.push(l("HP back at rest", format!("{:.1} a second", p.max * 0.048 * s.mend())));
         vec![
             ("Attack", vec![
                 l("Attack power", if p.bare[0] { "Nothing in hand".into() } else { format!("{:.0}", s.power(c.id) * 100.0) }),
                 l("Attack speed", format!("{:.0} %", s.haste() / 0.74 * 100.0)),
                 l("Critical chance", part(0.08 + s.crit())),
+                l("Life from every blow", part(s.manner('w').drain)),
                 l("Critical damage", format!("{:.0} %", 180.0 + s.crit_power() * 100.0)),
                 l("Cooldowns", format!("−{}", part(1.0 - s.cooldown()))),
                 l(c.res, format!("{:.0}", p.pool)),
@@ -391,7 +394,7 @@ impl Play {
             traits,
             derived: self.figures(),
             crafts: vec![(c.craft.into(), k1.0, k1.1), ("Defence".into(), k2.0, k2.1)],
-            worn: vec![if p.bare[0] { ("Weapon", "None".into(), "In your bag (B)".into()) } else { ("Weapon", c.weapons[w].into(), format!("Rank {}", lore::equipment::tier(w))) }, if p.bare[1] { ("Clothing", "Layers".into(), "See bag (B)".into()) } else { ("Clothing", c.armours[a].into(), format!("Rank {}", lore::equipment::tier(a))) }, ("Best skill", format!("{}, {}", best.0, best.1), "Practice".into())],
+            worn: vec![if p.bare[0] { ("Weapon", "None".into(), "In your bag (B)".into()) } else { ("Weapon", lore::arms::name('w', c, w), format!("Rank {}", lore::equipment::tier(w))) }, if p.bare[1] { ("Clothing", "Layers".into(), "See bag (B)".into()) } else { ("Clothing", lore::arms::name('a', c, a), format!("Rank {}", lore::equipment::tier(a))) }, ("Best skill", format!("{}, {}", best.0, best.1), "Practice".into())],
         };
         let order: [&'static str; 5] = if Save::scholar(c.id) { ["int", "vit", "int", "agi", "sen"] } else if matches!(c.id, "knight" | "smith") { ["vit", "str", "vit", "str", "agi"] } else { ["str", "agi", "vit", "str", "sen"] };
         let opts = if free > 0 { vec![button("Assign for me", move |p| {
@@ -556,11 +559,11 @@ impl Play {
             self.snd("equip", None, 1.0);
             return self.store();
         }
-        let Some((_, c, t)) = gear_of(id) else { return self.tell(format!("{name} is nothing one wears.")) };
+        let Some((slot, c, t)) = gear_of(id) else { return self.tell(format!("{name} is nothing one wears.")) };
         if c.id != self.men[0].cls.id {
             self.tell(format!("{name} is made for a {}.", c.name));
-        } else if LEVEL[t] > self.s.level() {
-            self.tell(format!("{name} asks for level {}.", LEVEL[t]));
+        } else if lore::arms::level(slot, t) > self.s.level() {
+            self.tell(format!("{name} asks for level {}.", lore::arms::level(slot, t)));
         } else if self.wear(id) {
             self.tell(format!("{name} equipped."));
         }
@@ -576,17 +579,17 @@ impl Play {
         let (armed, clad) = (!p.bare[0], !p.bare[1]);
         let mut l = vec![
             // the two hands, and what the two buttons of the mouse do with them
-            Worn { key: self.bindings.label("LMB"), ..if armed { one("Weapon", format!("{} · {}. {}: {}", c.weapons[w], lore::equipment::tier(w), c.basic.name, c.basic.desc), Face::Goods(format!("w.{}.{w}", c.id))) } else { one("Weapon", String::new(), Face::Nothing) } },
+            Worn { key: self.bindings.label("LMB"), ..if armed { one("Weapon", format!("{} · {}. {}{}: {}", lore::arms::name('w', c, w), lore::equipment::tier(w), if s.manner('w').what.is_empty() { String::new() } else { format!("{} ", s.manner('w').what) }, c.basic.name, c.basic.desc), Face::Goods(format!("w.{}.{w}", c.id))) } else { one("Weapon", String::new(), Face::Nothing) } },
             // what belongs to the weapon goes where that goes
             Worn { pick: "", key: self.bindings.label("RMB"), ..match (c.id, fighter::secondary_skill(c.id)) {
-                ("knight", Some((_, k))) if armed => one("Off hand", format!("{}. {}", k.name, k.desc), Face::Art("guard", GEMS[w].0)),
+                ("knight", Some((_, k))) if armed => one("Off hand", format!("{}. {}", k.name, k.desc), Face::Art("guard", super::sheet::gems('w', w).0)),
                 ("hunter", Some((_, k))) if armed => one("Off hand", format!("{}. {} {} of 50 arrows in the quiver.", k.name, k.desc, s.arrows()), Face::Art("knife", 0xcfd8dd)),
-                (_, Some((_, k))) if armed => one("Off hand", format!("{}. {}", k.name, k.desc), Face::Line(super::icons::line(k.icon), hex(GEMS[w].0))),
+                (_, Some((_, k))) if armed => one("Off hand", format!("{}. {}", k.name, k.desc), Face::Line(super::icons::line(k.icon), hex(super::sheet::gems('w', w).0))),
                 _ => one("Off hand", String::new(), Face::Nothing),
             } },
             match GARMENTS.iter().find(|g| g.0 == dress) {
                 Some(g) => one("Outfit", format!("{} · {}",g.1,super::closet::stats(&format!("wardrobe.{dress}"),s.u(&format!("wardrobe.{dress}")))), Face::Goods(format!("wardrobe.{dress}"))),
-                None if clad => one("Outfit", format!("{} · {}", c.armours[a],super::closet::stats(&format!("a.{}.{a}",c.id),0)), Face::Goods(format!("a.{}.{a}", c.id))),
+                None if clad => one("Outfit", format!("{} · {}", lore::arms::name('a', c, a),super::closet::stats(&format!("a.{}.{a}",c.id),0)), Face::Goods(format!("a.{}.{a}", c.id))),
                 None => match on.iter().find(|c| c.place() == "Outfit") {
                     Some(c) => one("Outfit", format!("{} · {}",c.name(s.look.build.female),super::closet::stats(&c.key(),s.u(&c.key()))), Face::Goods(c.key())),
                     None => one("Outfit", String::new(), Face::Nothing),
@@ -649,7 +652,7 @@ impl Play {
             let name = Cloth::read(id).map_or_else(|| if id.is_empty() { String::new() } else { called(id) }, |c| format!("{} · {}", c.name(female), c.place()));
             let name=if id.starts_with("closet.")||id.starts_with("wardrobe.")||id.starts_with("a."){
                 format!("{name} · {}",super::closet::stats(id,s.u(id)))
-            }else if let Some(('w',_,t))=gear_of(id){format!("{name} · {} · Level {}",lore::equipment::tier(t),LEVEL[t])}else{name};
+            }else if let Some(('w',c,t))=gear_of(id){format!("{name} · {} · {:.0} % damage · Level {}{}",lore::equipment::tier(t),lore::arms::might(c.id, t)*100.0,lore::arms::level('w', t),if lore::arms::manner('w', t).what.is_empty() { String::new() } else { format!(". {}", lore::arms::manner('w', t).what) })}else{name};
             Slot { name, n: if id == "waterskin" { s.u("skin") } else { n }, on: !id.is_empty() && picked == id, id: id.into(), key }
         };
         let mut body = vec![Block::Soft(format!("{} gold · Drag things between your body, the keys 1 to 9 and the bag. Click a piece to equip it or take it off. Hover for stats.", money(s.get("gold"))))];
