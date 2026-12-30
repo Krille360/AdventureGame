@@ -737,7 +737,7 @@ impl Play {
         let head = Block::Soft(format!("Take down a note to accept it. You carry {} of 5. You are rank {}, so you may take quests up to rank {up}. Hand them in to {}.", self.accepted().len(), self.rank(), if self.outcast() { "Rook" } else { "Elsie at the desk" }));
         let notes: Vec<Note> = l.into_iter().map(|q| {
             let id = q.id;
-            Note { text: format!("{}, {}", q.action, q.n), rank: q.rank, gold: format!("{} gold", money(q.gold as f64)), hunt: !q.key.starts_with("ore:"), shut: !self.allowed(q.rank), title: q.title, act: act(move |p| {
+            Note { text: if q.n == 1 { q.action.clone() } else { format!("{}, {}", q.action, q.n) }, rank: q.rank, gold: format!("{} gold", money(q.gold as f64)), hunt: !q.key.starts_with("ore:"), shut: !self.allowed(q.rank), title: q.title, act: act(move |p| {
                 p.snd("page", None, 0.8);
                 p.go(Page::Quest(id));
             }) }
@@ -751,7 +751,7 @@ impl Play {
         let done = on && self.ready(&q);
         let have = if on { format!("{} of ", self.count(&q)) } else { String::new() };
         let desk = if self.outcast() { "Rook" } else { "Elsie at the Guild" };
-        let body = vec![Block::Rank(q.rank, format!("{}, {have}{}", q.action, q.n)), Block::P(format!("{} {}", b(format!("{}:", q.npc)), q.text)), Block::Soft(format!("Reward: {} gold and {} XP{}", money(q.gold as f64), money(q.xp() as f64), if done { format!(". Finished! Hand it in to {desk}.") } else { String::new() }))];
+        let body = vec![Block::Rank(q.rank, if q.n == 1 { q.action.clone() } else { format!("{}, {have}{}", q.action, q.n) }), Block::P(format!("{} {}", b(format!("{}:", q.npc)), q.text)), Block::Soft(format!("Reward: {} gold and {} XP{}", money(q.gold as f64), money(q.xp() as f64), if done { format!(". Finished! Hand it in to {desk}.") } else { String::new() }))];
         let opts = if on {
             vec![button("Focus on this one", move |p| {
                 p.s.set("track", id as f64 + 1.0);
