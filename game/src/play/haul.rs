@@ -124,7 +124,7 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
                 warn(b, n, waits(wagons::home(n)).unwrap_or(i), r.roll, &mut told);
                 wagons::forget(b, n);
             }
-            Stage::Going | Stage::Returning if !h.flees && (r.roll)() < r.dt * RISK => {
+            Stage::Going | Stage::Returning if !h.flees && (r.roll)() < r.dt * RISK * { let p = h.at(); lore::tribes::danger(b, p[0], p[1], r.now) } => {
                 let p = h.at();
                 if (r.seen)(p) {
                     continue;

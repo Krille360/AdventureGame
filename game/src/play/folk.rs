@@ -397,6 +397,7 @@ impl Play {
     }
     pub fn folk_update(&mut self, dt: f32) {
         self.homes_update(dt);
+        self.tribes_update(dt);
         // a fright passes, wherever those are moved who have had it
         if let Some(s) = &mut self.scene {
             s.1 -= dt;

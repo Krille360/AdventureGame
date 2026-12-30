@@ -828,7 +828,7 @@ impl Flora {
                 }
             }
             // no grass on stone, on roads, on sand or under water
-            if h < WATER as f64 + 0.9 || h > 30.0 || (if city { street(x, z) < 0.5 } else { road(dx, dz) < 3.6 }) || solids.blocked(x, z, 0.12) || solids.paved(x, z, 0.16) {
+            if h < WATER as f64 + 0.9 || h > 30.0 || (if city { street(x, z) < 0.5 } else { road(dx, dz) < 3.6 }) || solids.blocked(x, z, 0.12) || solids.paved(x, z, 0.16) || lore::tribes::worn(x, z) {
                 continue;
             }
             if city && (z < -150.0 && x.abs() < 40.0 || hall_at(x, z).is_some()) {
@@ -1004,7 +1004,7 @@ impl Flora {
     }
     /// Takes away what stands in one square where a palisade is, or a plot of a player's.
     fn clear(&mut self, key: (i32, i32), solids: &mut Solids) {
-        let l: Vec<Grown> = self.tiles[&key].iter().enumerate().filter(|(_, q)| !q.gone && (self.rings.iter().any(|b| b.has(q.origin.x, q.origin.z, girth(q.kind, q.at.scale))) || lore::estates::gap(q.origin.x, q.origin.z) < girth(q.kind, q.at.scale) + 0.3)).map(|(n, q)| Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day }).collect();
+        let l: Vec<Grown> = self.tiles[&key].iter().enumerate().filter(|(_, q)| !q.gone && (self.rings.iter().any(|b| b.has(q.origin.x, q.origin.z, girth(q.kind, q.at.scale))) || lore::estates::gap(q.origin.x, q.origin.z) < girth(q.kind, q.at.scale) + 0.3 || lore::tribes::gap(q.origin.x, q.origin.z) < girth(q.kind, q.at.scale) - 2.0)).map(|(n, q)| Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day }).collect();
         for g in l {
             self.fell(&g, true, solids);
         }

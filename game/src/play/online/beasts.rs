@@ -273,7 +273,7 @@ impl Play {
         self.rng = own;
         let f = &mut self.foes[i];
         (f.key, f.group) = (key, group);
-        if key & BROOD == 0 && key >= lore::sieges::FIRST {
+        if key & BROOD == 0 && lore::sieges::one_of(key) {
             f.raid = Some(siege::Raid::new(self.siege.as_ref().and_then(|s| s.index(key)).unwrap_or(0)));
         } else if key & BROOD != 0 {
             f.born = 1;
@@ -341,6 +341,14 @@ impl Play {
     pub fn raider(&mut self, key: u32, kind: &str, at: Vec3, tier: i32) -> usize {
         self.bring(key, lore::sieges::GROUP, kind, at, tier)
     }
+    /// Somebody who lives in a settlement.
+    pub fn settler(&mut self, key: u32, group: u32, kind: &str, at: Vec3, tier: i32) -> usize {
+        self.bring(key, group, kind, at, tier)
+    }
+    /// Whether whoever had this number has fallen before, and somebody else is to take the place.
+    pub fn known_dead(&self, key: u32) -> bool {
+        self.net.as_ref().is_some_and(|n| n.until.contains_key(&key))
+    }
     /// Whether whoever has this number is dead for now, as far as one has heard.
     pub fn has_fallen(&self, key: u32) -> bool {
         self.net.as_ref().is_some_and(|n| n.until.get(&key).is_some_and(|t| *t > self.time))
@@ -357,7 +365,7 @@ impl Play {
         let fits = match b.kind {
             DRAGON.. => (WYRM..WYRM + 8).contains(&b.key),
             ANIMAL.. => (HERD..HERD + HERDS.len() as u32).contains(&b.key),
-            _ => b.key & BROOD != 0 || lore::sieges::one_of(b.key) || (BELOW..HERD).contains(&b.key) || b.key as usize <= LAIRS.len(),
+            _ => b.key & BROOD != 0 || lore::sieges::one_of(b.key) || lore::tribes::one_of(b.key) || (BELOW..HERD).contains(&b.key) || b.key as usize <= LAIRS.len(),
         };
         if !fits {
             return;

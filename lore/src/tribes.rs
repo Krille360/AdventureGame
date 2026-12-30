@@ -107,13 +107,19 @@ pub fn all(b: &impl Books, now: f64) -> impl Iterator<Item = Tribe> + '_ {
     (0..SLOTS).filter_map(move |s| read(b, s, now))
 }
 /// The same numbers, with nothing that comes of them but where they are, for those who draw the ground and plant the trees.
-static HERE: RwLock<[Option<(f32, f32)>; SLOTS]> = RwLock::new([None; SLOTS]);
-pub fn put(slot: usize, at: Option<(f32, f32)>) {
+static HERE: RwLock<[Option<(f32, f32, f32)>; SLOTS]> = RwLock::new([None; SLOTS]);
+/// Where it is, and how far around the fire the ground is worn bare.
+pub fn put(slot: usize, at: Option<(f32, f32, f32)>) {
     HERE.write().unwrap()[slot] = at;
 }
 /// How far it is to the nearest of them, from its edge.
 pub fn gap(x: f32, z: f32) -> f32 {
     HERE.read().unwrap().iter().flatten().map(|p| (p.0 - x).hypot(p.1 - z) - REACH).fold(f32::MAX, f32::min)
+}
+
+/// Whether no grass grows there, where they walk back and forth.
+pub fn worn(x: f32, z: f32) -> bool {
+    HERE.read().unwrap().iter().flatten().any(|p| (p.0 - x).hypot(p.1 - z) < p.2 * 0.72)
 }
 
 /// Numbers that look thrown, always the same for the same settlement.

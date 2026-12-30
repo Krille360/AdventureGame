@@ -434,6 +434,7 @@ impl Play {
     fn homes(&mut self, dt: f32) {
         let p = self.men[0].pos;
         let floor = self.deep.as_ref().map(|d| number(d.d, d.f) as u32);
+        let tribes = self.tribes_near(p, |g| self.net.as_ref().is_some_and(|n| n.near.contains(&g)));
         let raiders = self.raiders_near(p, self.net.as_ref().is_some_and(|n| n.near.contains(&lore::sieges::GROUP)));
         let Some(n) = &mut self.net else { return };
         n.den_t -= dt;
@@ -461,6 +462,7 @@ impl Play {
                     want.insert(g, [h.1, h.2]);
                 }
             }
+            want.extend(tribes);
             if let Some(at) = raiders {
                 want.insert(lore::sieges::GROUP, at);
             }
@@ -491,6 +493,7 @@ impl Play {
         if mine { n.own.insert(group) } else { n.own.remove(&group) };
         match group {
             lore::sieges::GROUP => self.beasts_are(group, mine, &dead),
+            g if lore::tribes::group(g).is_some() => self.beasts_are(group, mine, &dead),
             RIVAL.. => self.adventurer_is(group, mine),
             SOUL.. => self.resident_is(group, mine),
             _ => self.beasts_are(group, mine, &dead),

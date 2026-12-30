@@ -811,7 +811,7 @@ impl Hub {
             None => self.strays(id).and_then(|s| s.remove(&key)),
         }.unwrap_or_default();
         let double = id & DOUBLE != 0;
-        let who = lore::sieges::prey_of(key, &self.realm).or_else(|| prey(key, seen.kind, seen.tier));
+        let who = lore::sieges::prey_of(key, &self.realm).or_else(|| lore::tribes::prey_of(key, &self.realm)).or_else(|| prey(key, seen.kind, seen.tier));
         let secs = who.as_ref().map_or(secs, |q| secs.max(q.back * 0.97));
         let bury = |h: &mut Hub| {
             if let Some(g) = h.groups.get_mut(&group).filter(|g| g.dead.len() < MOST) {
@@ -1639,6 +1639,11 @@ impl Hub {
         }
         for t in masons::rounds(&mut self.realm, &mut r) {
             note("house", &t);
+        }
+        // orcs who settle where nobody goes
+        let gone: HashSet<u32> = (0..lore::tribes::SLOTS as u32).filter_map(|i| self.groups.get(&(lore::tribes::GROUP + i))).flat_map(|g| g.dead.iter().filter(|d| *d.1 > now).map(|d| *d.0)).collect();
+        for t in lore::tribes::rounds(&mut self.realm, &mut lore::tribes::Look { now: r.now, roll: r.roll, players: &at, dead: &|k| gone.contains(&k), ground: &eldoria::play::tribe::ground }) {
+            log(&t);
         }
         // those who come for a whole town
         let players: Vec<_> = self.peers().filter_map(|(_, p)| p.at.as_ref().filter(|a| a.place == 0).map(|a| lore::sieges::Near { at: [a.pos[0], a.pos[2]], level: p.card.level as u32 })).collect();

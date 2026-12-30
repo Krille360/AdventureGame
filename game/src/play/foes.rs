@@ -127,6 +127,10 @@ impl Foe {
     pub fn who(&self) -> Who {
         Who::Foe(self.c.id)
     }
+    /// It has something to do while nothing happens, and looks that way.
+    pub fn post_at(&mut self, post: &'static str, facing: f32) {
+        (self.post, self.facing, self.c.yaw) = (post, facing, facing);
+    }
     pub fn kind(&self) -> Option<&'static Kind> {
         if let Sort::Monster(k) = self.sort { Some(k) } else { None }
     }
@@ -579,6 +583,8 @@ impl Play {
             let mine = self.net.is_none() || matches!(o.src, Who::Man(_)) && !self.is_peer(o.src);
             self.on_kill(id, Hit { src: if mine { o.src } else { Who::Man(0) }, ..o });
             lore::sieges::beat(&mut self.s, self.siege.as_ref(), key);
+            let t = self.tribes().find(|t| t.index(key).is_some()).copied();
+            lore::tribes::beat(&mut self.s, t.as_ref());
         }
         self.s.why("");
     }
@@ -687,7 +693,7 @@ impl Play {
         let eyes = self.eyes(self.foes[i].c.pos);
         let f = &mut self.foes[i];
         let k = f.kind().unwrap();
-        if eyes > if f.raid.is_some() { 400.0 } else if !f.camp.is_empty() { 100.0 } else if f.deep { 60.0 } else { 74.0 } {
+        if eyes > if f.raid.is_some() { 400.0 } else if !f.camp.is_empty() || lore::tribes::group(f.group).is_some() { 100.0 } else if f.deep { 60.0 } else { 74.0 } {
             // others of its kind may have called for it after it was left alone
             f.c.active = false;
             if f.state != State::Idle {
@@ -1049,9 +1055,8 @@ impl Play {
         let r = [self.rng.f(), self.rng.f(), self.rng.f(), self.rng.f()];
         let f = &mut self.foes[i];
         if f.post == "fire" {
-            let c = camp(f.camp).map_or(home, |c| v3(c.x as f32, 0., c.z as f32));
+            let y = camp(f.camp).map_or(f.facing, |c| (v3(c.x as f32, 0., c.z as f32) - p).yaw());
             if (p - home).flat() < 1.0 {
-                let y = (c - p).yaw();
                 f.c.yaw = y;
                 if !f.playing(&SIT) {
                     f.play(&SIT, 1.0);

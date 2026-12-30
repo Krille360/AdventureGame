@@ -178,7 +178,7 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
         };
         let lair = &LAIRS[t.lair];
         match t.stage {
-            Stage::Working if (r.alive)(t.lair) && !(r.seen)(t.at) && (r.roll)() < r.dt * RISK / (SHIFT.0 + SHIFT.1 * 0.5) as f64 => {
+            Stage::Working if (r.alive)(t.lair) && !(r.seen)(t.at) && (r.roll)() < r.dt * RISK * lore::tribes::danger(b, t.at[0], t.at[1], r.now) / (SHIFT.0 + SHIFT.1 * 0.5) as f64 => {
                 let dies = (r.roll)() < DEADLY;
                 b.set(&key(w.i, "a"), r.now);
                 b.set(&key(w.i, "f"), if dies { 2.0 } else { 1.0 });
@@ -342,6 +342,7 @@ impl Play {
         masons::rounds(&mut s, &mut r);
         self.s = s;
         self.errand_t = 0.0;
+        self.tribe_rounds();
     }
     /// Somebody is out since so many seconds, for testing. Gives how it goes for them.
     pub fn sent_out(&mut self, i: usize, secs: f32) -> Option<Trip> {

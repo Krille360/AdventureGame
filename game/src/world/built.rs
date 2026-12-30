@@ -21,6 +21,8 @@ pub mod posts;
 pub mod steading;
 #[path = "plots.rs"]
 pub mod plots;
+#[path = "orcish.rs"]
+pub mod orcish;
 #[path = "cottages.rs"]
 pub mod cottages;
 #[path = "hamlet.rs"]
