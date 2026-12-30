@@ -538,7 +538,7 @@ impl App {
                 f.head("Voices");
                 f.slide(715, "Other players", "How loud you hear those who speak near you, and those in your party.", &mut s.speech, pct);
                 let hold = format!("Hold {}", s.bindings.label("Ctrl"));
-                f.pick("Your microphone", "Those near you and your party hear you, and the people of the world answer. Nothing is kept. The key can be changed under Controls.", &["Off", &hold, "Always open"], &mut s.voice);
+                f.pick("Your microphone", "Always open: look at somebody and speak, without any key. Those near you and your party hear you too. Nothing is kept.", &["Off", &hold, "Always open"], &mut s.voice);
                 if s.voice == 2 {
                     f.slide(716, "Sensitivity", "How quietly you can speak and still be heard. Lower it if others hear your keyboard.", &mut s.sensing, pct);
                 }

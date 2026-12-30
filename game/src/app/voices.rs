@@ -34,6 +34,23 @@ struct Other {
     near: bool,
     lips: VecDeque<(f32, Lips)>,
 }
+/// Tells somebody who speaks from a room in which there is always something to hear.
+#[derive(Default)]
+struct Gate {
+    /// How loud it is when nobody says anything, and for how many pieces it has been louder than that.
+    floor: f32,
+    loud: u8,
+}
+impl Gate {
+    /// `power` is how loud 40 ms were, and `sensing` how quietly one can speak, 0 to 1.
+    fn hears(&mut self, power: f32, sensing: f32) -> bool {
+        self.floor = if self.floor == 0.0 { power } else if power < self.floor { lerp(self.floor, power, 0.3) } else { (self.floor * 1.006).min(power) }.max(1e-4);
+        let much = (0.003 + 0.024 * (1.0 - sensing).powi(2)).max(self.floor * 3.0);
+        self.loud = if power > much { self.loud.saturating_add(1) } else { 0 };
+        // a key that is struck is over before anybody has said anything
+        self.loud >= 2
+    }
+}
 #[derive(Default)]
 pub(super) struct Voices {
     mic: Option<Mic>,
@@ -46,10 +63,12 @@ pub(super) struct Voices {
     before: VecDeque<Vec<f32>>,
     /// Whether one is speaking, for how much longer although it is quiet, and how loud it is.
     on: bool,
+    /// Whether that is while a key is held.
+    held: bool,
     quiet: f32,
     level: f32,
-    /// How loud it is when nobody says anything, and by how much all is made louder.
-    floor: f32,
+    gate: Gate,
+    /// By how much all is made louder.
     gain: f32,
     /// The last of what was let through by the filter that takes away what is too deep for a voice.
     deep: [f32; 2],
@@ -72,17 +91,18 @@ impl Voices {
     pub(super) fn update(&mut self, p: &mut Play, held: bool, may: bool, set: &Settings, audio: &Audio, dt: f32) {
         let Some(can) = p.net.as_ref().map(|n| n.can) else { return };
         self.others(p, set, audio, dt);
-        self.answered(p, dt);
+        self.answered(p, set.voice == 2, dt);
         self.none -= dt;
         self.open -= dt;
+        self.held = set.voice == 1;
         let wants = may && (can.0 || can.1) && match set.voice { 0 => false, 1 => held, _ => true };
         if wants {
             self.open = if set.voice == 1 { LINGER } else { 1.0 };
         }
         if self.mic.is_none() && self.open > 0.0 && self.none <= 0.0 {
             self.mic = Some(Mic::open(RATE as u32));
-            if !std::mem::replace(&mut self.told, true) && set.voice == 1 {
-                p.tell("Your microphone is open while you hold the key. Those near you and your party hear you.");
+            if !std::mem::replace(&mut self.told, true) {
+                p.tell(if set.voice == 1 { "Your microphone is open while you hold the key. Under Settings, Audio you can leave it open and just speak." } else { "Your microphone is open. Look at somebody and speak, and they answer. Those near you and your party hear you too." });
             }
         }
         if self.mic.as_ref().is_some_and(Mic::missing) {
@@ -108,10 +128,10 @@ impl Voices {
         while self.heard.len() >= PIECE {
             let mut piece: Vec<f32> = self.heard.drain(..PIECE).collect();
             let power = (piece.iter().map(|v| v * v).sum::<f32>() / PIECE as f32).sqrt();
-            self.floor = if power < self.floor { lerp(self.floor, power, 0.3) } else { (self.floor * 1.004).min(power).max(1e-4) };
+            let loud = self.gate.hears(power, set.sensing);
             // those who speak softly are made louder, slowly, and nobody is made to shout
             let top = piece.iter().fold(0.0f32, |a, b| a.max(b.abs()));
-            if top > (self.floor * 8.0).max(0.02) {
+            if top > (self.gate.floor * 8.0).max(0.02) {
                 self.gain = lerp(self.gain.clamp(1.0, 10.0), (0.45 / top).clamp(1.0, 10.0), if top * self.gain > 0.8 { 0.6 } else { 0.05 });
             }
             let k = self.gain.clamp(1.0, 10.0);
@@ -120,18 +140,18 @@ impl Voices {
             let speaks = may && match set.voice {
                 0 => false,
                 1 => held,
-                _ => power > (0.030 * (1.0 - set.sensing) + 0.004).max(self.floor * 3.2),
+                _ => loud,
             };
             self.quiet = if speaks { 0.0 } else { self.quiet + SECS };
             let on = speaks || self.on && may && self.quiet < if set.voice == 1 { TAIL } else { HUSH };
             if on && !self.on {
-                self.to = p.looked_at();
+                self.to = p.spoken_to();
                 for l in std::mem::take(&mut self.before) {
                     self.send(p, &l, false);
                 }
             }
             if on || self.on {
-                self.to = self.to.or_else(|| p.looked_at());
+                self.to = self.to.or_else(|| p.spoken_to());
                 self.send(p, &piece, !on);
             }
             if self.on && !on {
@@ -159,15 +179,21 @@ impl Voices {
             n.link.say(wire::Say::Voice { ask, last, sound });
         }
     }
-    /// What the server has understood goes to whoever it was said to.
-    fn answered(&mut self, p: &mut Play, dt: f32) {
+    /// What the server has understood goes to whoever it was said to. With an open microphone much is said that was not
+    /// meant for whoever happens to stand there, and nobody answers what they could make nothing of.
+    fn answered(&mut self, p: &mut Play, open: bool, dt: f32) {
         let heard = p.net.as_mut().and_then(|n| n.heard.take());
         let Some((id, t)) = &mut self.asked else { return };
         *t += dt;
         let (id, late) = (*id, *t > PATIENCE);
         match heard {
-            Some(t) if !t.is_empty() => p.spoken(id, &t),
+            Some(t) if !t.is_empty() => {
+                if !open || p.concerns(id, &t) {
+                    p.spoken(id, &t);
+                }
+            }
             None if !late => return,
+            _ if open => {}
             _ => p.misheard(id),
         }
         self.asked = None;
@@ -225,6 +251,10 @@ impl Voices {
                 l.push((format!("{} is thinking{}", p.name_of(f), &"..."[..(time * 3.0) as usize % 4]), 0.0));
             }
         }
+        // whoever leaves it open can see that it is
+        if l.is_empty() && self.mic.is_some() && self.open > 0.0 && p.open == Page::None && !self.held {
+            l.push(("Microphone open".into(), (self.level * 4.5).clamp(0.0, 1.0)));
+        }
         for id in self.others.iter().filter(|o| o.1.left > 0.0).map(|o| o.0) {
             if let Some((name, _)) = p.net.as_ref().and_then(|n| n.who(*id)) {
                 l.push((name.into(), 0.35 + 0.65 * (time * 9.0 + *id as f32).sin().abs()));
@@ -251,6 +281,21 @@ mod tests {
     use wire::link::{Link, Welcome};
     use wire::Hear;
 
+    /// Without a key: a room that hums, a key that is struck and somebody who speaks are told apart.
+    #[test]
+    fn a_voice_is_told_from_the_room() {
+        for room in [0.0004, 0.004, 0.02] {
+            let mut g = Gate::default();
+            let mut r = Rng::new(5);
+            let mut noise = move || room * r.range(0.75, 1.25);
+            assert!((0..250).all(|_| !g.hears(noise(), 0.5)), "a room of {room} says nothing");
+            // one stroke, now and then
+            assert!((0..100).all(|i| !g.hears(if i % 6 == 0 { room * 9.0 + 0.05 } else { noise() }, 0.5)));
+            let voice = room * 4.0 + 0.012;
+            let l: Vec<bool> = (0..75).map(|i| g.hears(if i % 9 < 6 { voice } else { noise() }, 0.5)).collect();
+            assert!(l[1] && l.windows(8).all(|w| w.iter().any(|h| *h)), "whoever speaks for three seconds is heard all the time in {room}");
+        }
+    }
     /// Somebody else speaks: their lips move, the sound comes from where they are, and whoever does not want to hear them does not.
     #[test]
     fn whoever_speaks_is_seen_and_heard_to_speak() {

@@ -78,7 +78,7 @@ Every town has an inn with four rooms. One rents a room at the desk, gets the ke
 
 Coaches with a cloth in red and white go between the towns all day. They stop by the posts with a horseshoe outside of the gates, and any inn knows when the next one leaves. `E` beside one buys a seat, and `E` takes one down again. Whatever lives by the road comes for a coach as it comes for any other wagon.
 
-Hold `Ctrl` and say something. Players near you hear it from where you stand, and your party wherever they are. Look at somebody who lives there, say "Hi!" or "Where do I find Khazrun?", and they answer, on a page and with the way on your map. The server listens for them, and nothing of it goes to anybody on the internet or is kept. It can be written instead, on the same page. Whether the microphone is ever opened, and how loud the others are, is under **Audio** in the settings.
+Hold `Ctrl` and say something. Players near you hear it from where you stand, and your party wherever they are. Look at somebody who lives there, say "Hi!" or "Where do I find Khazrun?", and they answer, on a page and with the way on your map. The server listens for them, and nothing of it goes to anybody on the internet or is kept. It can be written instead, on the same page. Whoever would rather not hold a key chooses **Always open** under **Audio** in the settings: then one looks at somebody and speaks, and goes on talking while the page is open. It can be turned off there as well, and the others made louder or fainter.
 
 Out in the country anybody may build, of wood and stone that one has fetched oneself: `L` shows what there is. Others can lend a hand. A house has the name of a family, and where two families are neighbours a town begins and is named after them.
 

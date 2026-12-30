@@ -56,6 +56,23 @@ impl Play {
             _ => None,
         })
     }
+    /// Whom one is speaking to: whoever one is talking with on a page, and otherwise whoever one looks at.
+    pub fn spoken_to(&self) -> Option<u32> {
+        self.host_folk().filter(|f| self.kept_open(f.c.id)).map(|f| f.c.id).or_else(|| self.looked_at())
+    }
+    /// Whether that is something one says to somebody one has only looked at, or was meant for others who stand around.
+    pub fn concerns(&self, id: u32, text: &str) -> bool {
+        let places = self.known_places();
+        let names: Vec<&str> = places.iter().map(|p| p.0.as_str()).collect();
+        let m = understand(text, &names);
+        let me = self.men[0].pos;
+        let company = self.men.iter().skip(1).any(|f| f.peer.is_some() && (f.pos - me).flat() < 15.0);
+        match m {
+            Meant::Unheard => false,
+            Meant::Yes | Meant::No | Meant::WayUnheard | Meant::Kind | Meant::Rude | Meant::Help => self.kept_open(id) || !company && !matches!(m, Meant::Yes | Meant::No),
+            _ => true,
+        }
+    }
     /// Whether anybody is near who could hear it at all.
     pub fn anybody_hears(&self) -> bool {
         let me = self.men[0].pos;
@@ -280,6 +297,11 @@ mod tests {
         p.close();
         p.spoken(id, "Where is my left sock?");
         assert!(matches!(p.open, Page::Ways(_)));
+        // with an open microphone, what makes no sense or was meant for others opens nothing
+        p.close();
+        assert!(p.concerns(id, "Hello!") && p.concerns(id, "Where is Khazrun?") && !p.concerns(id, "yeah") && !p.concerns(id, "left a bit, no, the other left"));
+        p.spoken(id, "Hi!");
+        assert!(p.concerns(id, "yeah") && p.spoken_to() == Some(id));
         // somebody who has gone does not answer
         p.close();
         p.place(0, q.x + 60.0, q.z);

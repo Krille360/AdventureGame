@@ -285,7 +285,7 @@ What a hero has is the server's to say. The game shows at once what came of some
 
 ## Voices
 
-Whoever holds `Ctrl` in the game speaks. Those within about 30 metres hear it from where the speaker stands, fainter the farther off they are, and their party hears it wherever they are. The server passes it on and keeps none of it: a voice is in no log, no database and no file. It takes about 3 kB a second for each one who speaks, to each one who hears.
+Whoever holds `Ctrl` in the game speaks, or whoever has chosen to leave the microphone open and says something. Those within about 30 metres hear it from where the speaker stands, fainter the farther off they are, and their party hears it wherever they are. The server passes it on and keeps none of it: a voice is in no log, no database and no file. It takes about 3 kB a second for each one who speaks, to each one who hears.
 
 Whoever looks at one of the people in the world while they speak is answered. The server listens for that, with a small model that writes down speech ([`server/ears/`](https://github.com/Krille360/AdventureGame/tree/klient/server/ears)). It is baked into the program, asks nobody on the internet, and needs no graphics card. It has a thread of its own, so that nobody else in the world waits for it, and takes about half a second for a question. If the computer is slower than that it listens less carefully, and if too many speak at the same time some have to say it again. What was said is only told to the one who said it, and the log says no more than what kind of question it was, and only in that player's own log.
 
