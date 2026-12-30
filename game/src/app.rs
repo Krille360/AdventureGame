@@ -941,7 +941,7 @@ pub fn demo(script: &str) {
                 let p = a.play.as_mut().unwrap();
                 p.open = match w[1] {
                     "stats" => Page::Stats, "skills" => Page::Skills, "spells" => Page::Spells, "bag" => Page::Bag, "journal" => Page::Journal, "party" => Page::Party, "map" => Page::Map, "menu" => Page::Menu,
-                    "board" => Page::Board, "reception" => Page::Reception, "maps" => Page::Maps, "story" => Page::Story, "knight" => Page::Knight, "master" => Page::Master, "tomes" => Page::Tomes, "trainer" => Page::Trainer,
+                    "board" => Page::Board, "reception" => Page::Reception, "maps" => Page::Maps, "master" => Page::Master, "tomes" => Page::Tomes, "trainer" => Page::Trainer,
                     "weapons" => Page::Smithy(true), "armour" => Page::Smithy(false), "inn" => Page::Inn, "kitchen" => Page::Kitchen, "arena" => Page::Arena, "stable" => Page::Stable, "camp" => Page::Camp,
                     "draper" => Page::Draper, "angler" => Page::Angler, "brew" => Page::Brew, "forge" => Page::Forge(0, true), "lot" => Page::Lot(0), "decor" => Page::Decor(0), "steward" => Page::Steward,
                     "guild" => Page::Trade("guild", "The Guild counter".into(), "“Anything.”".into(), true), "food" => Page::Trade("kitchen", "The kitchen".into(), "“Fresh.”".into(), false),
@@ -1316,7 +1316,7 @@ pub fn demo(script: &str) {
             "say" => {
                 let p = a.play.as_ref().unwrap();
                 let h = &p.men[0];
-                println!("{}: at {:.1} {:.1} {:.1} life {:.0}/{:.0} level {} gold {} quest {} foes {} near {:.0} folk {} men {} open {:?} triangles {}", w[1], h.pos.x, h.pos.y, h.pos.z, h.life, h.max, p.s.level(), p.s.get("gold"), p.s.u("quest"), p.foes.len(), p.foes.iter().filter(|f| !f.c.dead).map(|f| (f.c.pos - h.pos).flat()).fold(999.0, f32::min), p.folk.iter().filter(|f| f.c.active).count(), p.men.len(), p.open, a.r.count.get());
+                println!("{}: at {:.1} {:.1} {:.1} life {:.0}/{:.0} level {} gold {} foes {} near {:.0} folk {} men {} open {:?} triangles {}", w[1], h.pos.x, h.pos.y, h.pos.z, h.life, h.max, p.s.level(), p.s.get("gold"), p.foes.len(), p.foes.iter().filter(|f| !f.c.dead).map(|f| (f.c.pos - h.pos).flat()).fold(999.0, f32::min), p.folk.iter().filter(|f| f.c.active).count(), p.men.len(), p.open, a.r.count.get());
                 continue;
             }
             "peek" => {

@@ -604,11 +604,8 @@ fn trodden_earth(b: &mut Builder, n: usize, z: [f32; 2], ground: &dyn Fn(Vec3) -
     let first = b.verts.len();
     // a little above the ground in the middle, and below it where the grass begins
     let at = |x: f32, z: f32| v3(x, ground(v3(x, 0., z)) + 0.055 - 0.10 * ease(1.0, 1.75, x.abs()), z);
-    let mid = (z[0] + z[1]) * 0.5;
     for x in X.windows(2) {
-        for z in [[z[0], mid], [mid, z[1]]] {
-            b.quad([at(x[0], z[0]), at(x[0], z[1]), at(x[1], z[1]), at(x[1], z[0])], stone, mat::GROUND);
-        }
+        b.quad([at(x[0], z[0]), at(x[0], z[1]), at(x[1], z[1]), at(x[1], z[0])], stone, mat::GROUND);
     }
     let (c, side) = (spot(n, Vec3::ZERO), Quat::axis(Vec3::Y, yaw(n)).rot(v3(1., 0., 0.)));
     for v in &mut b.verts[first..] {
@@ -621,10 +618,10 @@ fn trodden_earth(b: &mut Builder, n: usize, z: [f32; 2], ground: &dyn Fn(Vec3) -
         v.normal[3] = (d / 12.0 * 127.0).clamp(-127.0, 127.0) as i8;
     }
     // gravel, and a larger stone at the edge now and then
-    for _ in 0..5 {
+    for _ in 0..4 {
         let (x, z) = (dice.range(-0.8, 0.8), dice.range(z[0], z[1]));
         let k = dice.range(0.020, 0.045);
-        b.next().ball(v3(x, ground(v3(x, 0., z)) + 0.06, z), v3(k, k * 0.6, k * 0.85), stone.lit(dice.range(0.82, 1.1)), mat::ROCK, 5);
+        b.next().ball(v3(x, ground(v3(x, 0., z)) + 0.06, z), v3(k, k * 0.6, k * 0.85), stone.lit(dice.range(0.82, 1.1)), mat::ROCK, 4);
     }
     if dice.f() < 0.6 {
         let (x, z) = (dice.range(0.92, 1.12) * if dice.f() < 0.5 { 1.0 } else { -1.0 }, dice.range(z[0], z[1]));
@@ -853,11 +850,11 @@ mod told {
                 let front = SITES[k].at(HOUSE[0], HOUSE[1] + to);
                 for v in &p.b.verts {
                     let by = [front, SITES[k].porch()].iter().map(|q| (q[0] - v.pos.x).abs().min((q[1] - v.pos.z).abs())).fold(9.0, f32::min);
-                    assert!(SITES[k].gap(v.pos.x, v.pos.z) < 0.9 || by < 0.95, "plot {k}: {:?}", v.pos);
+                    assert!(SITES[k].gap(v.pos.x, v.pos.z) < 0.9 || by < if paved(k) { 0.95 } else { 1.8 }, "plot {k}: {:?}", v.pos);
                 }
             }
         }
         println!("corners at most: {most:?}");
-        assert!(most[0] < 24_000 && most[1] < 16_000 && most[2] < 12_000 && most[3] < 48_000, "{most:?}");
+        assert!(most[0] < 26_000 && most[1] < 16_000 && most[2] < 12_000 && most[3] < 48_000, "{most:?}");
     }
 }

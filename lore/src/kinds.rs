@@ -141,19 +141,6 @@ pub struct Item {
     pub lv: u32,
 }
 #[derive(Clone, Copy)]
-pub struct Job {
-    pub id: u32,
-    pub title: &'static str,
-    pub npc: &'static str,
-    pub text: &'static str,
-    pub action: &'static str,
-    pub key: &'static str,
-    pub n: u32,
-    pub gold: u32,
-    pub rank: &'static str,
-    pub lv: u32,
-    pub k: f32,
-}
 pub struct Recipe {
     pub id: &'static str,
     pub need: &'static [(&'static str, u32)],

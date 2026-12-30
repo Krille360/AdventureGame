@@ -441,7 +441,6 @@ impl Play {
                 }
             }
         }
-        let sketch = self.s.on("job.4");
         for f in self.foes.iter().filter(|f| f.c.active && (f.c.pos - p).flat() < 26.0) {
             let q = f.c.pos;
             if f.c.lootable() {
@@ -453,12 +452,6 @@ impl Play {
                 foes::Sort::Dragon(d) if d.at_peace() && !f.c.dead => {
                     let far = ((q - p).flat() - 14.0).max(0.0);
                     offer(p + Vec3::heading(0.0) * far, 8.0, &format!("Speak with {}", f.c.name.split(',').next().unwrap_or("")), Deed::Dragon(d.i), false);
-                }
-                foes::Sort::Animal(_) if sketch && !f.c.dead => {
-                    let id = f.c.name.to_lowercase();
-                    if matches!(id.as_str(), "hare" | "fox" | "deer") && !self.s.on(&format!("sketch.{id}")) {
-                        offer(q, 8.0, &format!("Sketch the {id}"), Deed::Study(f.c.id), false);
-                    }
                 }
                 _ => {}
             }
@@ -532,16 +525,6 @@ impl Play {
             }
             Deed::Bench("brew") => self.open = Page::Brew,
             Deed::Bench(_) => self.open = Page::Kitchen,
-            Deed::Study(id) => {
-                let Some(f) = self.foe(id) else { return };
-                let name = f.c.name.clone();
-                self.s.why(format!("sketch {}", name.to_lowercase()));
-                self.s.set(&format!("sketch.{}", name.to_lowercase()), 1.0);
-                self.earn(25u32);
-                self.s.why("");
-                self.snd("quest", None, 1.0);
-                self.tell(format!("Sketched: {name}"));
-            }
             Deed::Stair => {
                 if self.s.u("upstairs") >= 2 { self.climb(true, false) } else { self.open = Page::Upstairs }
             }

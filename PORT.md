@@ -25,6 +25,7 @@ The [JavaScript version](https://github.com/Krille360/AdventureGame/tree/36cdded
 - Sylvanor, Lunareth and Khazrun have a house of the Adventure Guild and an inn each, and no house in any town stands in another any more.
 - Lakes and the sea are clear and blue, with weeds and shoals of fish in them. They are the same for everybody, since they go by the hour.
 - What one has learned is laid on keys in a tome, or under Abilities, and any of it goes on any key. The journal has become a page of quests.
+- The story of Mira, Sir Leon and Vesper, and the contracts that were the same for everybody, are gone. What hangs on the board follows from how things are in the world.
 
 ## Known flaws
 

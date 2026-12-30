@@ -167,7 +167,7 @@ impl Play {
         let slain = |j: usize| self.s.f(&format!("slain.{j}"));
         let dead = (0..8).filter(|j| *j != i && *j != 3 && slain(*j) > 0.0).count() as f32;
         let like = |n: &str| k.likes.iter().find(|l| l.0 == n).map_or(0.0, |l| l.1);
-        let v = k.base + roll + like(if people.is_empty() { "human" } else { people }) + like(self.men[0].cls.id) - dead * 22.0 - if slain(i) > 0.0 && i != 3 { 60.0 } else { 0.0 } + if i == 3 && self.s.f("quest") >= 4.0 { 75.0 } else { 0.0 } + self.s.f(&format!("wyrm.{i}.r"));
+        let v = k.base + roll + like(if people.is_empty() { "human" } else { people }) + like(self.men[0].cls.id) - dead * 22.0 - if slain(i) > 0.0 && i != 3 { 60.0 } else { 0.0 } + self.s.f(&format!("wyrm.{i}.r"));
         v.clamp(-100.0, 100.0)
     }
     /// 0 hostile, 1 wary, 2 a friend.
@@ -1573,9 +1573,6 @@ impl Play {
         if k == 3 {
             self.foes[i].c.yields.clear();
             self.d(i).leaving = Some(0.0);
-            if earned {
-                self.s.set("win", 1.0);
-            }
             self.popup(p, "VESPER YIELDS", "gold");
         }
     }

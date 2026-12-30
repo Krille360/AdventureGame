@@ -45,7 +45,7 @@ impl Board {
             let ink = Fill::Flat(hex(0x241d2e), 1.0);
             c.fill(&turn(boxed(-w / 2. + 6., -h / 2. + 8., w, h)), Fill::Flat(hex(0), 0.27));
             c.fill(&turn(boxed(-w / 2. - 1.5, -h / 2. - 1.5, w + 3., h + 3.)), ink.clone());
-            c.fill(&turn(boxed(-w / 2. + 1.5, -h / 2. + 1.5, w - 3., h - 3.)), Fill::Flat(hex(if q.bounty { 0xe9dcb8 } else { 0xf2e8d2 }), 1.0));
+            c.fill(&turn(boxed(-w / 2. + 1.5, -h / 2. + 1.5, w - 3., h - 3.)), Fill::Flat(hex(if q.key.starts_with("ore:") { 0xf2e8d2 } else { 0xe9dcb8 }), 1.0));
             let mut y = -h / 2. + 62.;
             let write = |c: &mut Canvas, f: &font::Font, t: &str, x: f32, y: f32, size: f32, mid: bool, col: Fill| {
                 let x = if mid { x - f.width(t, size) / 2.0 } else { x };

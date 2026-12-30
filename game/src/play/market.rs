@@ -812,7 +812,7 @@ impl Play {
         let big = matches!(id, "empire" | "elf" | "beast" | "human");
         let fee = if id == "empire" { 600 } else if big { 250 } else { 120 };
         let lv = self.s.level();
-        let (need, ok) = if id == "empire" { ("rank C at the Guild", self.s.u("rank") >= 3 || self.s.u("quest") >= 3) } else if big { ("level 6", lv >= 6) } else { ("level 4", lv >= 4) };
+        let (need, ok) = if id == "empire" { ("rank C at the Guild", self.s.u("rank") >= 3) } else if big { ("level 6", lv >= 6) } else { ("level 4", lv >= 4) };
         let owed = self.owed(realm);
         if owed > 0.0 {
             return Sheet::new(who, vec![Block::P(format!("“You owe {} {} gold. People with debts do not get to admire the ceilings. Pay a guard, then come back.”", short(realm), money(owed)))], vec![]);
@@ -887,7 +887,7 @@ impl Play {
         let p=self.men[0].pos;
         let town=lore::places::BRANCHES.iter().find(|b|(p.x-b.2).hypot(p.z-b.3)<4.5).map_or("Cinderhollow",|b|b.1);
         let local=town!="Cinderhollow";
-        let mut body = vec![Block::P(if local { "Register here, collect contract rewards or read letters from the capital." } else if out { "“Another one the city threw back. Good. The Guild posts work it is too polite to do, and Mira sends it out here with a crow. She counts results. Not horns.”" } else { "“A visitor from the clean side! Sit. Do not touch the tail. The Guild sends me the notes nobody wants.”" }.into()), Block::Soft(self.standing_line())];
+        let mut body = vec![Block::P(if local { "Register here, collect contract rewards and look at the notes." } else if out { "“Another one the city threw back. Good. The Guild posts work it is too polite to do, and Mira sends it out here with a crow. She counts results. Not horns.”" } else { "“A visitor from the clean side! Sit. Do not touch the tail. The Guild sends me the notes nobody wants.”" }.into()), Block::Soft(self.standing_line())];
         if out {
             let l = ["empire", "elf", "beast", "human"].iter().map(|r| format!("{} {}", short(r), self.repute(r).round())).collect::<Vec<_>>().join(", ");
             body.push(Block::Soft(format!("Folk in the cities run from your kind, and the guards attack on sight. Slay what threatens them and finish quests: at a reputation of {PARDON} a country lets you walk in the open. {l}.")));
@@ -918,10 +918,6 @@ impl Play {
         }
         if !self.s.on("merchant") {
             opts.push(button("Join Merchant Guild · better prices", |p| p.join_guild("merchant")));
-        }
-        opts.push(button("A letter from Mira", |p| p.go(Page::Story)));
-        if self.s.u("quest") >= 2 {
-            opts.push(button("A letter from Sir Leon", |p| p.go(Page::Knight)));
         }
         if !local && !self.s.on("tools.glamour") {
             opts.push(button("Buy the Quiet Charm · 400 gold", |p| {

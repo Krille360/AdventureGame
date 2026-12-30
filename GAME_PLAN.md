@@ -171,6 +171,30 @@ Målet är stabilare bildtider, bättre respons och effektivare användning av t
 
 Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponenter. Inventera föråldrad och oanvänd kod, gamla implementationer, duplicerad logik, övergivna experiment, oanvända resurser och shaders, inaktuella konfigurationer, beroenden och kvarlämnade byggartefakter. Kontrollera referenser och dynamisk användning innan något tas bort; bevara funktionalitet, sparade data och nödvändig kompatibilitet. Rensa stegvis i avgränsade commits med byggkontroller och regressionstester. Dokumentera kvarvarande teknisk skuld och mät relevanta prestandaeffekter.
 
+## 51. Värdshus med fyra rum
+Värdshusen ska vara större, med fyra sovrum och två sängar i varje. Ett av rummen ska vara lika stort som hela det tidigare värdshuset. Man hyr rummet i receptionen, får nyckeln och blir följd till rummet. Så länge man hyr det kan man gå ut och in och ta med sig vem man vill. Det ska inte gå att öppna dialogen genom att gå rakt fram till sängen.
+
+## 52. Gillehus för Adventurers Guild och Merchants Guild
+Merchants Guild ska ha ett eget hus i varje stad, och man går med där. Båda gillenas hus ska vara lika stora som värdshusen, med gillemästaren för staden i ett rum på övervåningen. Den som har klarat ett uppdrag av rang S kan bli ledd dit av gillets folk och få rang S av gillemästaren.
+
+## 53. Familjenamn och namn på nya orter
+När spelare bygger i vildmarken sätter de ett familjenamn på huset. Där två spelare med var sitt familjenamn har byggt nära varandra uppstår en ort, och dess namn tas fram ur familjenamnen och platsen: dalen, kullen, ån eller kusten. Ett land får sitt namn efter städerna i det. Alla namn ska låta naturliga.
+
+## 54. Fler vapen och rustningar
+Vapnen ska bli fler och vackrare, i olika nivåer, variationer och styrka. De svåraste bossarna i de svåraste grottorna lämnar unika vapen efter sig, som Demonic Sword och Angelic Sword, och det ska finnas sådana som Flaming Sword. Rustningarna ska följa samma mönster.
+
+## 55. Resvagn mellan städerna
+En vagn med tak ska gå mellan städerna, och mot betalning får man åka med. Monster kan dyka upp under färden, med samma odds som för andra vagnar.
+
+## 56. Prata med NPC:er med rösten
+Den som tittar rakt på en NPC och talar ska få svar i en dialogruta. Till en början räcker enkla fraser, som en hälsning eller frågan var en stad eller gillet finns. Taligenkänningen ska vara liten och snabb, och ta för lång tid gör den inte: då används ett enklare sätt.
+
+## 57. Röstchatt mellan spelare
+Spelare ska kunna tala med varandra i spelet.
+
+## 58. Munrörelser
+Munnen ska röra sig som den gör när man talar, för både NPC:er och spelare.
+
 ---
 
 ## Klart
@@ -180,6 +204,7 @@ Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponent
 | 12. Party-system | 0.11.9 | All XP delas lika i partyt, och namn, nivå och hälsa syns på skärmen. Ingen teleportering. |
 | 13. Karta och spelarpositioner | 0.11.9 | Inga kartor visar andra spelare, och servern berättar inte var de är. |
 | 7. Monster och dynamiska quests | 0.16.0 | Monster dyker upp slumpmässigt ute i markerna, av de slag som hör hemma där, och drar vidare åt sitt håll. Ingen ser dem komma, och aldrig nära husen. Bybor går ut för att hämta ved, örter och sten, även när ingen spelar. Monster kan överfalla dem. Den som undkommer springer hem och berättar för Adventurers Guild, som hänger upp ett uppdrag om just den händelsen: vem, var, vad och vilka. Den som dör ersätts efter fyra dagar. Nära en spelare händer allt på riktigt, och annars avgör servern det. |
+| 7 (tillägg). Bara dynamiska uppdrag | 0.19.0 | Huvudberättelsen och de fasta uppdragen är borta. Allt på tavlan handlar om något som är så i världen just nu: vem som blev överfallen, vad en stad har slut på och vem som sitter i ett läger eller längst ner i en grotta. Det man hämtar till en stad hamnar i butiken eller på bygget som saknade det. |
 | 14. Expansion av spelvärlden | 0.14.0 | Världen fyller hela den fyrkantiga kartan och har sedan fått dubbelt så stor yta: 8 011 m i sidled mot 3 770 från början. Allt utanför den gamla bebyggelsen är vildmark, och terrängen fortsätter utan synlig gräns. |
 | 26. Dvärgarnas karaktärsdesign | 0.11.9 | Egna ansikten, öron och kraftiga kroppar. |
 | 27. Gemensamt karaktärssystem för hår, skägg och muskulatur | 0.11.9 | Tio skägg, frisyrer per kön och betydligt större muskler för alla folk. |

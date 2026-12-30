@@ -426,10 +426,11 @@ impl Hub {
                 return Some(format!("could not be shown their heroes: {e}"));
             }
         };
-        let Some(hero) = hero else {
+        let Some(mut hero) = hero else {
             self.sorry(id, "That hero is not here any more.");
             return None;
         };
+        lore::deeds::tidy(&mut hero);
         let name = hero.name.clone();
         let watch = Watch::new(hero);
         if self.count() >= self.conf.players {
@@ -1299,12 +1300,11 @@ impl Hub {
                 // only a note that somebody has, or that hangs on the board
                 let h = &self.peer(id)?.watch.hero;
                 let has = |b: &dyn Fn(&str) -> f64, k: &str| [("h", quest.hunt), ("n", quest.n), ("g", quest.gold)].iter().all(|(w, v)| b(&format!("{k}.{}.{w}", quest.id)) == *v as f64);
-                let job = lore::data::JOBS.iter().any(|j| j.id == quest.id);
-                if !(job || has(&|k| h.get(k), "taken") || has(&|k| self.realm.get(k), "bounty")) {
+                if !(has(&|k| h.get(k), "taken") || has(&|k| self.realm.get(k), "bounty")) {
                     return None;
                 }
                 for i in self.parties[n].clone().into_iter().filter(|i| *i != id) {
-                    if let Some(w) = self.watch(i).filter(|w| !job && w.mind.notes.len() < 40) {
+                    if let Some(w) = self.watch(i).filter(|w| w.mind.notes.len() < 40) {
                         w.mind.notes.push([quest.id, quest.hunt, quest.n, quest.gold]);
                     }
                     self.tell(i, &Hear::Offer { from: id, quest: quest.clone() });
@@ -2087,7 +2087,7 @@ mod tests {
         h.hear(1, Say::Near { list: vec![(group, [l.x, l.z])] });
         heard(&e);
         let q = prey(key, 0, 0).unwrap();
-        let pay = [("gold", q.gold as f64), ("exp", q.xp as f64), ("total.slime", 1.0), ("kills", 1.0)];
+        let pay = [("gold", q.gold as f64), ("exp", q.xp as f64), ("total.slime", 1.0)];
         did(&mut h, 1, &format!("kill {key}"), &pay);
         assert_eq!(purse(&mut h, 1, "exp"), 0.0, "it lives");
         h.hear(1, Say::Slain { key, group, by: 1, secs: 95. });
@@ -2095,14 +2095,14 @@ mod tests {
             did(&mut h, 1, &format!("kill {key}"), &pay);
             did(&mut h, 2, &format!("kill {key}"), &pay);
         }
-        assert_eq!((purse(&mut h, 1, "exp"), purse(&mut h, 1, "gold"), purse(&mut h, 1, "kills")), (q.xp as f64, 5.0 + q.gold as f64, 1.0));
+        assert_eq!((purse(&mut h, 1, "exp"), purse(&mut h, 1, "gold"), purse(&mut h, 1, "total.slime")), (q.xp as f64, 5.0 + q.gold as f64, 1.0));
         assert_eq!(purse(&mut h, 2, "exp"), 0.0, "Bo only watched");
         did(&mut h, 1, &format!("carve {key}"), &[("bag.jelly", 50.0)]);
         assert_eq!(purse(&mut h, 1, "bag.jelly"), 2.0);
         // it cannot die again before it has come back
         h.hear(1, Say::Slain { key, group, by: 1, secs: 0. });
         did(&mut h, 1, &format!("kill {key}"), &pay);
-        assert_eq!(purse(&mut h, 1, "kills"), 1.0);
+        assert_eq!(purse(&mut h, 1, "total.slime"), 1.0);
         // two who go together share what it is worth, and neither gets it twice. Whoever is far away gets their part at once
         h.hear(1, Say::Invite { to: 2, duel: false });
         h.hear(2, Say::Answer { to: 1, duel: false, yes: true });

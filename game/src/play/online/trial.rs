@@ -148,7 +148,7 @@ impl Play {
             "state" => format!("alive {} life {:.0} knocked {:?} fallen {:.1} duel {:?} open {:?} doing {:?}", self.men[0].alive, self.men[0].life, self.knocked, self.fallen, self.net.as_ref().and_then(|n| n.duel), self.open != Page::None, self.men[0].action.as_ref().map(|a| a.skill)),
             "accept" => {
                 let l = self.board();
-                let q = l.into_iter().find(|q| q.bounty == (w[1] == "bounty") && self.allowed(q.rank)).unwrap();
+                let q = l.into_iter().find(|q| self.allowed(q.rank)).unwrap();
                 let ok = self.accept(&q);
                 self.share_quest(&q);
                 format!("accepted {} {ok}", q.title)
@@ -158,7 +158,7 @@ impl Play {
                 self.claim(&q);
                 format!("claimed {}", q.title)
             }
-            "board" => format!("{:?}", self.board().iter().filter(|q| q.bounty).map(|q| (q.id, &q.title)).collect::<Vec<_>>().len()),
+            "board" => format!("{:?}", self.board().len()),
             "offers" => format!("{:?}", self.net.as_ref().unwrap().offers),
             "rent" => format!("rented {}", self.rent(n(1) as usize)),
             "furnish" => {

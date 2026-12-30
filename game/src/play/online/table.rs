@@ -130,8 +130,8 @@ impl Play {
     }
     /// Shows a quest to everybody in the party.
     pub fn share_quest(&mut self, c: &Quest) {
-        let k = if c.bounty { self.note_key(c.id) } else { String::new() };
-        let of = |w: &str| if k.is_empty() { 0 } else { self.s.u(&format!("{k}.{w}")) };
+        let k = self.note_key(c.id);
+        let of = |w: &str| self.s.u(&format!("{k}.{w}"));
         let quest = wire::Quest { id: c.id, hunt: of("h"), n: of("n"), gold: of("g") };
         self.outbox.push(Say::Offer { quest });
         self.tell("Shown to your party.");
@@ -169,7 +169,7 @@ impl Play {
             o.push(Part::List(asks));
         }
         let shown: Vec<_> = n.offers.iter().filter_map(|(from, q)| {
-            let c = self.shown_quest(q).filter(|c| !self.s.on(&format!("job.{}", c.id)) && !self.s.on(&format!("contract.{}", c.id)))?;
+            let c = self.shown_quest(q).filter(|c| !self.s.on(&format!("job.{}", c.id)))?;
             let (ok, q) = (self.s.on("adventurer") && self.allowed(c.rank) && self.accepted().len() < 5, q.clone());
             Some(row(c.title.clone(), format!("{} · rank {} · {} gold · shown by {}", c.action, c.rank, c.gold, n.called(*from)), if ok { "Accept" } else { "Not for you yet" }, move |p| {
                 if q.id >= 100 && !p.s.on(&format!("bounty.{}.h", q.id)) {

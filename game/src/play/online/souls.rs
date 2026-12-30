@@ -144,7 +144,9 @@ impl Play {
         }
         self.out_there[i] = true;
         self.appear(i);
-        self.resident(key)
+        let k = self.resident(key)?;
+        self.folk[k].c.pos = at;
+        Some(k)
     }
     pub(super) fn guard_strikes(&mut self, a: wire::Assault) {
         let on = self.inward(a.on);
@@ -235,7 +237,7 @@ mod tests {
         let mut p = play(224.0, 345.0);
         let (say, ear) = std::sync::mpsc::channel();
         p.connect(Online::new(Link::beside(|_| {}, ear), &Welcome::default(), &Arrival { you: 1, ..Arrival::default() }));
-        let mut turn = |p: &mut Play, secs: f32, tells: &[(u32, Vec3)]| {
+        let turn = |p: &mut Play, secs: f32, tells: &[(u32, Vec3)]| {
             for t in 0..(secs * 30.0) as usize {
                 if t % 15 == 0 {
                     let souls = tells.iter().map(|(key, q)| wire::Soul { key: *key, pos: a3(*q), yaw: 0.0, speed: 0.0, state: 0, foe: (0, 0), hp: 50.0, max: 50.0 }).collect();
@@ -258,7 +260,7 @@ mod tests {
         turn(&mut p, 1.0, &l);
         assert!(!p.folk[p.resident(l[0].0).unwrap()].hidden());
         // and somebody who lives in another town altogether comes walking
-        let far = PEOPLE.iter().position(|d| (d.x - 224.0).hypot(d.z - 345.0) > 400.0 && d.walk.is_empty()).unwrap() as u32 + SOUL;
+        let far = PEOPLE.iter().zip(super::town::twins()).position(|(d, t)| !t && (d.x - 224.0).hypot(d.z - 345.0) > 400.0 && d.walk.is_empty()).unwrap() as u32 + SOUL;
         assert!(p.resident(far).is_none());
         turn(&mut p, 1.0, &[(far, v3(228.0, 0., 345.0))]);
         let f = &p.folk[p.resident(far).expect("nobody comes")];

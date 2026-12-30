@@ -1,11 +1,10 @@
-//! The story, the board at the Guild, ranks, and what one is paid.
+//! The board at the Guild, ranks, and what one is paid. Every note is about something that is so in the world just now.
 
 use lore::tables::{NEED, STANDING};
 pub use lore::tables::{step, LADDER};
 use super::data::*;
-use super::kinds::*;
 use super::*;
-use crate::world::data::{CAMPS, CHESTS, SHRINES};
+use crate::world::data::{CAMPS};
 
 #[derive(Clone)]
 pub struct Quest {
@@ -20,16 +19,12 @@ pub struct Quest {
     pub rank: &'static str,
     pub lv: u32,
     pub k: f32,
-    pub bounty: bool,
 }
 impl Quest {
     /// Experience follows how hard it is, not how well it pays.
     pub fn xp(&self) -> f32 {
         lore::prey::quest_xp(self.rank, self.k)
     }
-}
-fn of(j: &Job) -> Quest {
-    Quest { id: j.id, title: j.title.into(), npc: j.npc.into(), text: j.text.into(), action: j.action.into(), key: j.key, n: j.n, gold: j.gold, rank: j.rank, lv: j.lv, k: j.k, bounty: false }
 }
 pub struct Trial(pub &'static str, pub bool, pub String);
 
@@ -103,6 +98,9 @@ impl Play {
     fn bounty(&self, id: u32) -> Option<Quest> {
         let k = self.note_key(id);
         let q = self.written(id, self.s.u(&format!("{k}.h")), self.s.u(&format!("{k}.n")), self.s.u(&format!("{k}.g")))?;
+        if let Some(p) = (self.s.u(&format!("{k}.p")) as usize).checked_sub(1).filter(|p| *p < lore::routes::PLACES) {
+            return Some(needed(q, p));
+        }
         // somebody is behind it who has seen it with their own eyes
         Some(match self.told_by(&k, id) {
             Some(t) => Quest { title: t.title, npc: t.who, text: t.text, ..q },
@@ -112,7 +110,14 @@ impl Play {
     /// A bounty as it stands on a note: which hunt, how many, and what it pays.
     pub fn written(&self, id: u32, hunt: u32, n: u32, gold: u32) -> Option<Quest> {
         let h = HUNTS.get((hunt as usize).checked_sub(1)?)?;
-        Some(Quest { id, title: format!("Bounty: {}", h.1), npc: h.5.into(), text: h.6.into(), action: format!("Hunt {}", h.1), key: h.0, n, gold, rank: h.3, lv: h.4, k: 0.3, bounty: true })
+        let (title, action) = if h.0.starts_with("ore:") {
+            (format!("Needed: {}", h.1), format!("Bring {} to the Guild", h.1))
+        } else if h.2 == 1 {
+            (format!("Wanted: {}", h.1), format!("Defeat {}", h.1))
+        } else {
+            (format!("Bounty: {}", h.1), format!("Hunt {}", h.1))
+        };
+        Some(Quest { id, title, npc: h.5.into(), text: h.6.into(), action, key: h.0, n, gold, rank: h.3, lv: h.4, k: 0.3 })
     }
     /// Copies a note, so that it is still there when the one on the board is gone.
     pub fn copy_note(&mut self, id: u32, hunt: u32, n: u32, gold: u32) {
@@ -132,7 +137,7 @@ impl Play {
         }
     }
     pub fn find_quest(&self, id: u32) -> Option<Quest> {
-        JOBS.iter().find(|j| j.id == id).map(of).or_else(|| self.bounty(id))
+        self.bounty(id)
     }
     pub fn accepted(&self) -> Vec<Quest> {
         self.s.all("job.").filter_map(|(k, _)| k.parse().ok()).filter_map(|i| self.find_quest(i)).collect()
@@ -140,8 +145,7 @@ impl Play {
     /// The notes that hang there now.
     pub fn board(&mut self) -> Vec<Quest> {
         self.refill();
-        let lv = self.s.level();
-        let mut l: Vec<Quest> = JOBS.iter().map(of).filter(|j| j.lv <= lv + 5 && !self.s.on(&format!("contract.{}", j.id))).chain(self.bounties()).filter(|j| !self.s.on(&format!("job.{}", j.id))).collect();
+        let mut l: Vec<Quest> = self.bounties().into_iter().filter(|j| !self.s.on(&format!("job.{}", j.id))).collect();
         l.sort_by_key(|j| step(j.rank));
         l
     }
@@ -161,7 +165,7 @@ impl Play {
         }
         let v = self.tally(c.key) + 1.0;
         self.s.why(format!("accept {}", c.id));
-        if c.bounty && self.net.is_some() {
+        if self.net.is_some() {
             let k = self.note_key(c.id);
             let of = |w: &str| self.s.u(&format!("{k}.{w}"));
             let (h, n, g) = (of("h"), of("n"), of("g"));
@@ -193,14 +197,14 @@ impl Play {
         if !self.s.on("adventurer") { return 0.; }
         self.s.why(format!("claim {}", c.id));
         self.s.set(&format!("job.{}", c.id), 0.0);
-        if c.bounty {
-            self.s.forget(&format!("bounty.{}.", c.id));
-            self.s.forget(&format!("taken.{}.", c.id));
-        } else {
-            self.s.set(&format!("contract.{}", c.id), 1.0);
-        }
+        let place = self.s.u(&format!("{}.p", self.note_key(c.id))) as usize;
+        self.s.forget(&format!("bounty.{}.", c.id));
+        self.s.forget(&format!("taken.{}.", c.id));
         if let Some(o) = c.key.strip_prefix("ore:") {
             self.give(o, -(c.n as i32));
+            if place > 0 && self.net.is_none() {
+                lore::prey::deliver(&mut self.s, place - 1, o, c.n as f64);
+            }
         }
         self.s.add("done", 1.0);
         self.s.add("standing", STANDING[step(c.rank)] as f64);
@@ -234,10 +238,6 @@ impl Play {
         let p = self.men[0].pos;
         LAIRS.iter().filter(|l| l.kind == kind && l.camp.is_empty()).map(|l| v3(l.x, 0., l.z)).min_by(|a, b| (*a - p).flat().total_cmp(&(*b - p).flat()))
     }
-    fn nearest_herd(&self, wanted: impl Fn(&str) -> bool) -> Option<Vec3> {
-        let p = self.men[0].pos;
-        HERDS.iter().filter(|h| wanted(h.0)).map(|h| v3(h.1, 0., h.2)).min_by(|a, b| (*a - p).flat().total_cmp(&(*b - p).flat()))
-    }
     pub fn branch(&self) -> Option<(&'static str, Vec3)> {
         lore::places::home_branch(self.s.word("people")).map(|(name,x,z)| (name,v3(x,soil(x,z),z)))
     }
@@ -259,58 +259,24 @@ impl Play {
     }
     /// Where one has to go for a note, or for the story.
     pub fn target_of(&self, note: Option<&Quest>) -> Option<Vec3> {
-        let me = self.men[0].pos;
-        let close = |l: &mut dyn Iterator<Item = Vec3>| l.min_by(|a, b| (*a - me).flat().total_cmp(&(*b - me).flat()));
         let spot = |k: &str| self.w.built.spot(k).pos;
         let desk = self.branch().map_or_else(||spot("guild.desk"), |b|b.1);
-        let chest = || close(&mut CHESTS.iter().enumerate().filter(|(i, _)| !self.s.on(&format!("chest.{i}"))).map(|(_, c)| v3(c[0], 0., c[1])));
         if let Some(c) = note {
             if self.ready(c) {
                 return Some(desk);
             }
             return match c.key {
-                "gates" => close(&mut SHRINES.iter().enumerate().filter(|(i, _)| !self.s.on(&format!("found.{i}"))).map(|(_, s)| v3(s.1 + 3.0, 0., s.2))),
-                "chests" => chest(),
-                "arena" => Some(spot("arenaKeeper")),
-                "animals" => {
-                    // one that can be seen from here, and otherwise where some of them live
-                    let left = self.to_sketch();
-                    let here = self.foes.iter().filter(|f| f.c.active && !f.c.dead && matches!(f.sort, foes::Sort::Animal(_)) && left.iter().any(|n| n.eq_ignore_ascii_case(&f.c.name))).map(|f| f.c.pos);
-                    close(&mut here.into_iter()).or_else(|| self.nearest_herd(|n| left.iter().any(|q| q.eq_ignore_ascii_case(n))))
-                }
-                "eaten" => self.nearest_herd(|_| true),
-                "rulers" => close(&mut ["elf", "beast", "human"].iter().filter(|r| !self.s.on(&format!("met.{r}"))).map(|r| spot(&format!("courts.{r}.{}", if self.s.on(&format!("pass.{r}")) { "ruler" } else { "steward" })))),
+                "ore:log" | "ore:stone" | "ore:herb" | "ore:shroom" | "ore:flour" => None,
                 "d0" | "d1" | "d2" => self.wyrm_at(c.key[1..].parse().unwrap_or(0)),
                 k if k.contains(':') => self.deep_goal(k),
-                _ if c.bounty && self.source(&self.note_key(c.id)).is_some() => self.source(&self.note_key(c.id)).map(|l| v3(LAIRS[l].x, 0., LAIRS[l].z)),
+                _ if self.source(&self.note_key(c.id)).is_some() => self.source(&self.note_key(c.id)).map(|l| v3(LAIRS[l].x, 0., LAIRS[l].z)),
                 k => CAMPS.iter().find(|c| c.id == k).map(|c| v3(c.x as f32, 0., c.z as f32)).or_else(|| self.nearest_lair(k)),
             };
         }
-        let s = &self.s;
-        match s.u("quest") {
-            1 if s.u("kills") < 3 => self.nearest_lair("slime"),
-            2 if !s.on("run") => self.nearest_lair("golem"),
-            3 if !s.on("win") => self.wyrm_at(3),
-            4 => chest(),
-            q => Some(if q < 2 || self.branch().is_some() { self.mira() } else { spot("throne.leon") }),
-        }
+        None
     }
     pub fn wyrm_at(&self, i: usize) -> Option<Vec3> {
         self.foes.iter().find(|f| matches!(&f.sort, super::foes::Sort::Dragon(d) if d.i == i)).map(|f| f.c.pos)
-    }
-    /// The task in the corner: name and what is left to do.
-    /// The animals that are missing in Tova's picture book.
-    pub fn to_sketch(&self) -> Vec<&'static str> {
-        ["hare", "fox", "deer"].into_iter().filter(|n| !self.s.on(&format!("sketch.{n}"))).collect()
-    }
-    /// What there is to do for a note.
-    pub fn action(&self, c: &Quest) -> String {
-        match (c.key, self.to_sketch().as_slice()) {
-            ("animals", [a]) => format!("Get close to a {a} and sketch it with E"),
-            ("animals", [a, b]) => format!("Get close to a {a} or a {b} and sketch it with E"),
-            ("animals", [a, b, c]) => format!("Get close to a {a}, a {b} and a {c} and sketch them with E"),
-            _ => c.action.to_string(),
-        }
     }
     /// The other notes one has taken, with how far one has come with each.
     pub fn pocket(&self) -> Vec<(String, String, bool)> {
@@ -321,45 +287,29 @@ impl Play {
             (q.title.to_string(), n, done)
         }).collect()
     }
-    pub fn tracker(&self) -> (String, String) {
-        if let Some(c) = self.active() {
-            let line = if !self.ready(&c) { format!("{}  {} / {}", self.action(&c), self.count(&c), c.n) } else if let Some((town,_))=self.branch() { format!("Collect your reward at the Guild in {town}") } else { "Collect your reward from Elsie at the Guild".into() };
-            return (c.title, line);
-        }
-        self.chapter()
-    }
-    /// The chapter one is in, and what is to be done in it.
-    pub fn chapter(&self) -> (String, String) {
-        let hollow = self.outcast();
-        let s = &self.s;
-        let q = s.u("quest").min(4) as usize;
-        let title = ["A Zero at the Guild", "Three Stolen Crowns", "The Knight’s Secret", "Wrath of the Dragon", "Hero of Eldoria"][q];
-        let opened = s.all("chest.").count();
-        let line = match q {
-            0 if hollow => "Talk to Rook in Cinderhollow".into(),
-            0 if self.branch().is_some() => format!("Read Mira’s letter at the Guild in {}",self.branch().unwrap().0),
-            0 => "Find Mira inside the Adventure Guild".into(),
-            1 if s.u("kills") < 3 => format!("Defeat crowned slimes  {} / 3", s.u("kills")),
-            1 if hollow => "Tell Rook it is done".into(),
-            1 if self.branch().is_some() => "Report to the local Adventure Guild".into(),
-            1 => "Report back to Mira".into(),
-            2 if s.on("run") && self.branch().is_some() => "Send the rune to Leon from your Guild".into(),
-            3 if s.on("win") && self.branch().is_some() => "Report to Leon through your Guild".into(),
-            2 if s.on("run") => "Bring the rune to Sir Leon at the castle".into(),
-            2 => "Defeat a Rune Warden".into(),
-            3 if s.on("win") => "Return to Sir Leon".into(),
-            3 => "Face Vesper on Ash Mountain · SSS".into(),
-            _ if opened >= CHESTS.len() => "Every chest found".into(),
-            _ => format!("Find chests  {opened} / {}", CHESTS.len()),
+    /// The task in the corner: its name and what is left to do. Nothing, if one has taken on nothing.
+    pub fn tracker(&self) -> Option<(String, String)> {
+        let c = self.active()?;
+        let line = if !self.ready(&c) {
+            format!("{}  {} / {}", c.action, self.count(&c), c.n)
+        } else if let Some((town, _)) = self.branch() {
+            format!("Collect your reward at the Guild in {town}")
+        } else {
+            "Collect your reward from Elsie at the Guild".into()
         };
-        (title.into(), line)
+        Some((c.title, line))
     }
-    pub fn advance(&mut self, q: u32, gold: u32) {
-        self.s.why(format!("story {q}"));
-        self.s.set("quest", q as f64);
-        self.s.add("gold", gold as f64);
-        self.store();
-        self.snd("quest", None, 1.0);
-        self.tell(format!("+{gold} gold"));
-    }
+}
+/// A note about something that is missing somewhere: who asks for it, and what they say.
+fn needed(q: Quest, place: usize) -> Quest {
+    let at = lore::routes::name(place);
+    let pick = |l: &[&str]| l[q.id as usize % l.len()].to_string();
+    let (npc, text) = match q.key {
+        "ore:log" => (format!("The builders of {at}"), pick(&["“We have a roof to lay, and nothing to lay it on. The saw is hungry.”", "“Four of us stand around a hole and look at it. With logs it would be a house.”", "“We could wait for the wagon. We have waited for the wagon.”"])),
+        "ore:stone" => (format!("The builders of {at}"), pick(&["“What stands on wood alone stands for one winter. We need stone for the foot.”", "“The mason sits on the last stone we have. He says it is his.”"])),
+        "ore:flour" => (format!("The baker in {at}"), pick(&["“No flour, no bread. No bread, no peace. I give it until Thursday.”", "“I have made a loaf out of what was left. Nobody has asked for a second slice.”"])),
+        "ore:herb" | "ore:shroom" => (format!("The apothecary in {at}"), pick(&["“Three people cough in my shop, and I have nothing to give them but a chair.”", "“The shelf is empty. I have painted a bottle on the wall so that people do not worry.”"])),
+        _ => (format!("The smith in {at}"), pick(&["“The forge is cold. It has not been cold since my father lit it.”", "“I have six orders for swords, and enough for a spoon.”", "“No wagon has come through for days, and the guards want their blades back.”"])),
+    };
+    Quest { title: format!("{at} is out of {}", q.key.strip_prefix("ore:").map_or("", |id| if id == "log" { "wood" } else if id == "shroom" { "mushrooms" } else if id == "herb" { "herbs" } else { id })), npc, text, ..q }
 }

@@ -226,7 +226,8 @@ impl Hud {
         }
     }
     fn quest(&mut self, ui: &mut Ui, p: &Play, goal: Option<Vec3>, _dt: f32) {
-        let (a, mut b) = p.tracker();
+        let mut y = ME + 14.0;
+        if let Some((a, mut b)) = p.tracker() {
         if let Some(g) = goal {
             b += &format!(" · {} m", (g - p.men[0].pos).flat().round());
         }
@@ -238,8 +239,9 @@ impl Hud {
         for (i, l) in lines.iter().enumerate() {
             ui.label(40.0, ME + 59.5 + i as f32 * 19.6, BODY, 13.5, Align::Left, tint(PAPER, 1.0), l);
         }
+            y += h + 6.0;
+        }
         // the other notes one has taken
-        let mut y = ME + 14.0 + h + 6.0;
         for (title, n, done) in p.pocket() {
             ui.sideways(rect(26.0, y, 286.0, 22.0), tint(INKED, 0.72), tint(INKED, 0.0));
             ui.fill(rect(22.0, y, 4.0, 22.0), tint(if done { GREEN } else { 0x8a7f96 }, 1.0));

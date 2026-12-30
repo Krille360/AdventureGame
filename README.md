@@ -8,7 +8,7 @@ The game rewritten from the ground up as an ordinary desktop program for **Windo
 
 ![Lightholm](docs/rust-town.jpg)
 
-It is the whole game: the same continent, towns, people, monsters, dungeons, dragons, classes, skills, shops, menus and story as the [JavaScript original](https://github.com/Krille360/AdventureGame/tree/36cdded0767fbc81a2a4737d4a9e7f1fb20908bf). [PORT.md](PORT.md) says what differs. The original is not kept here any more, but [its documentation](https://github.com/Krille360/AdventureGame/blob/1c5f077d579f2894654f6ac28ead7a855b9dfd7d/docs/javascript-version.md) can still be read.
+It is the whole game: the same continent, towns, people, monsters, dungeons, dragons, classes, skills, shops and menus as the [JavaScript original](https://github.com/Krille360/AdventureGame/tree/36cdded0767fbc81a2a4737d4a9e7f1fb20908bf). [PORT.md](PORT.md) says what differs. The original is not kept here any more, but [its documentation](https://github.com/Krille360/AdventureGame/blob/1c5f077d579f2894654f6ac28ead7a855b9dfd7d/docs/javascript-version.md) can still be read.
 
 ## Run it
 

@@ -195,8 +195,6 @@ pub enum Page {
     Escort,
     Master,
     Help,
-    Story,
-    Knight,
     // ---------- people ----------
     Named(u32),
     Audience(u32, bool),
@@ -212,7 +210,6 @@ pub enum Page {
     Rival(usize, String),
     Wyrm(usize, String),
     Riddle(usize, usize),
-    Oath,
     // ---------- shops ----------
     /// Kind of buyer, title, what is said, and whether one sells.
     Trade(&'static str, String, String, bool),
@@ -714,12 +711,6 @@ impl Play {
                         self.loot(format!("{} · {}",c.name(self.s.look.build.female),lore::tables::LADDER[v as usize-1]),1,&id);
                     }
                 }else{self.give(&id,1);}
-            }
-            if k == "slime" {
-                self.s.add("kills", 1.0);
-            }
-            if k == "golem" {
-                self.s.add("run", 1.0);
             }
         }
         if let Some(i) = wyrm {

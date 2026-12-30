@@ -121,9 +121,6 @@ pub fn prey(key: u32, kind_: u8, tier: u8) -> Option<Prey> {
 }
 
 // ---------- quests ----------
-/// What is counted from the first day, and not from when one took the note.
-const LASTING: [&str; 5] = ["gates", "chests", "animals", "arena", "rulers"];
-
 pub fn tally(s: &impl Books, key: &str) -> f64 {
     if let Some(o) = key.strip_prefix("ore:") {
         return s.get(&format!("bag.{o}"));
@@ -133,11 +130,6 @@ pub fn tally(s: &impl Books, key: &str) -> f64 {
     }
     let total = |k: &str| s.get(&format!("total.{k}"));
     match key {
-        "gates" => s.list("found.").len() as f64,
-        "chests" => s.list("chest.").len() as f64,
-        "animals" => s.list("sketch.").len() as f64,
-        "eaten" | "arena" => s.get(key),
-        "rulers" => ["elf", "beast", "human"].iter().filter(|r| s.on(&format!("met.{r}"))).count() as f64,
         "d0" | "d1" | "d2" => s.get(&format!("slain.{}", &key[1..])),
         _ if CAMPS.iter().any(|c| c.id == key) => s.get(&format!("camps.{key}")),
         _ => total(key) + match key {
@@ -150,46 +142,100 @@ pub fn tally(s: &impl Books, key: &str) -> f64 {
 }
 /// How far one has come with a quest.
 pub fn count(s: &impl Books, id: u32, key: &str, n: u32) -> u32 {
-    let base = if LASTING.contains(&key) || key.starts_with("ore:") { 0.0 } else { s.get(&format!("job.{id}")) - 1.0 };
+    let base = if key.starts_with("ore:") { 0.0 } else { s.get(&format!("job.{id}")) - 1.0 };
     ((tally(s, key) - base.max(0.0)).max(0.0) as u32).min(n)
 }
 /// What stands on a note besides the hunt when somebody has seen it with their own eyes: who, by which lair, and which of
-/// those who have had that place in the world.
-pub const BEHIND: [&str; 3] = ["w", "l", "s"];
+/// those who have had that place in the world. And where something is needed that one has to bring.
+pub const BEHIND: [&str; 4] = ["w", "l", "s", "p"];
 /// Experience follows how hard it is, not how well it pays.
 pub fn quest_xp(rank: &str, k: f32) -> f32 {
     (XP[step(rank)] * (0.8 + k * 0.5)).round()
 }
-/// Hangs up new notes on the board until somebody of this level and rank finds something to do. `most` is how many
-/// notes there is room for, and `long` whether old ones are taken down.
+/// Who is short of something that a note asks for: one of the towns whose shops need it, or a place that cannot go on building
+/// without it.
+fn short(b: &impl Books, id: &str, roll: &mut dyn FnMut() -> f32) -> Option<usize> {
+    use crate::goods::{city, room, shops, uses, wares};
+    let l: Vec<usize> = if matches!(id, "log" | "stone") {
+        (0..crate::routes::PLACES).filter(|p| crate::sites::busy(b, *p).and_then(|n| crate::sites::works(b, n)).is_some_and(|w| w.lacks() == Some(id))).collect()
+    } else {
+        (0..crate::routes::VILLAGES).filter(|p| {
+            let kinds = || shops(city(*p)).iter().filter(|k| uses(k, id));
+            let full: f64 = kinds().map(|k| wares(k).iter().find(|w| w.0 == id).map_or(0.0, |w| w.1 as f64)).sum();
+            full > 0.0 && kinds().map(|k| room(b, city(*p), k, id)).sum::<f64>() > full * 0.6
+        }).collect()
+    };
+    l.get(((roll() * l.len() as f32) as usize).min(l.len().max(1) - 1)).copied()
+}
+/// What somebody has brought for a note goes where it was needed.
+pub fn deliver(w: &mut impl Books, place: usize, id: &str, n: f64) {
+    use crate::goods::{barn, city, room, shops, uses};
+    let mut n = n;
+    if place < crate::routes::VILLAGES && !matches!(id, "log" | "stone") {
+        for k in shops(city(place)).iter().filter(|k| uses(k, id)) {
+            let part = room(w, city(place), k, id).min(n);
+            w.add(&format!("stock.{}.{k}.{id}", city(place)), part);
+            n -= part;
+        }
+    } else if place < crate::routes::PLACES {
+        w.add(&format!("{}{id}", barn(place)), n);
+    }
+}
+/// How many notes there should be that suit somebody.
+const CHOICE: usize = 7;
+/// Hangs up new notes on the board until somebody of this level and rank finds something to do. What they are about depends on
+/// how things are in the world: nobody asks for iron where there is plenty of it. `shared` is whether others read the board as
+/// well, and old notes are taken down.
 pub fn fill_board(b: &mut impl Books, level: u32, rank: usize, shared: bool, roll: &mut dyn FnMut() -> f32) {
     if b.u("serial") < 100 {
         b.set("serial", 100.0);
     }
+    let suits = |i: usize| HUNTS[i].4 <= level + 2 && step(HUNTS[i].3) + 2 >= rank && (step(HUNTS[i].3) <= rank + 2 || rank >= 5);
+    let mut empty = Vec::new();
     loop {
         let last = b.u("serial");
         let have: Vec<usize> = (last.saturating_sub(60).max(100)..last.max(100)).filter_map(|i| (b.u(&format!("bounty.{i}.h")) as usize).checked_sub(1)).filter(|h| *h < HUNTS.len()).collect();
         // everybody finds something to do on the board, but it is not endless
-        let fits = |h: &&usize| !shared || HUNTS[**h].4 <= level + 2 && step(HUNTS[**h].3) + 2 >= rank;
-        if have.iter().filter(fits).count() >= 5 || have.len() >= 40 {
+        if have.iter().filter(|h| !shared || suits(**h)).count() >= CHOICE || have.len() >= 40 {
             return;
         }
-        let l: Vec<usize> = (0..HUNTS.len()).filter(|i| HUNTS[*i].4 <= level + 2 && step(HUNTS[*i].3) + 2 >= rank && !have.contains(i)).collect();
+        let mut l: Vec<usize> = (0..HUNTS.len()).filter(|i| suits(*i) && !have.contains(i) && !empty.contains(i)).collect();
+        // whoever may take the very worst ones finds one of them
+        let worst = |i: &usize| step(HUNTS[*i].3) >= 6;
+        if rank >= 5 && !have.iter().any(worst) && l.iter().any(worst) {
+            l.retain(worst);
+        }
         if l.is_empty() {
             return;
         }
         let i = l[((roll() * l.len() as f32) as usize).min(l.len() - 1)];
         let h = &HUNTS[i];
+        let asked = h.0.strip_prefix("ore:");
+        let place = asked.and_then(|id| short(b, id, roll));
+        if asked.is_some() && place.is_none() {
+            // there is plenty of that everywhere
+            empty.push(i);
+            continue;
+        }
         let x = 0.1 + roll() * 0.35 + (level as f32 * 0.02).min(0.5);
-        let rich = roll() < 0.25;
+        let rich = h.2 > 1 && roll() < 0.25;
         let id = b.add("serial", 1.0) as u32 - 1;
         // notes nobody has wanted for a long time are taken down
         if let Some(old) = id.checked_sub(60).filter(|_| shared) {
             b.forget(&format!("bounty.{old}."));
         }
+        let n = if rich { (h.2 as f32 * 1.6).round() } else { h.2 as f32 };
+        let gold = match asked {
+            // whoever needs something pays well for it, but not so well that one could buy it round the corner instead
+            Some(id) => (n * worth(id).max(1) as f32 * 1.6 + 20.0 * h.4 as f32).round() as u32,
+            None => pay(h.3, x + if rich { 0.3 } else { 0.0 }),
+        };
         b.set(&format!("bounty.{id}.h"), i as f64 + 1.0);
-        b.set(&format!("bounty.{id}.n"), if rich { (h.2 as f32 * 1.6).round() } else { h.2 as f32 } as f64);
-        b.set(&format!("bounty.{id}.g"), pay(h.3, x + if rich { 0.3 } else { 0.0 }) as f64);
+        b.set(&format!("bounty.{id}.n"), n as f64);
+        b.set(&format!("bounty.{id}.g"), gold as f64);
+        if let Some(p) = place {
+            b.set(&format!("bounty.{id}.p"), p as f64 + 1.0);
+        }
     }
 }
 
@@ -225,7 +271,64 @@ mod tests {
         assert_eq!(h.u("serial"), n);
         for i in 100..n {
             let r = HUNTS[h.u(&format!("bounty.{i}.h")) as usize - 1].3;
-            assert!((PAY[step(r)].0..=PAY[step(r)].1).contains(&h.u(&format!("bounty.{i}.g"))));
+            assert!(h.on(&format!("bounty.{i}.p")) || (PAY[step(r)].0..=PAY[step(r)].1).contains(&h.u(&format!("bounty.{i}.g"))));
+        }
+    }
+    #[test]
+    fn what_hangs_on_the_board_is_so_in_the_world() {
+        use crate::goods::{city, shops, uses, wares};
+        let mut x = 0.0f32;
+        let mut roll = || { x = (x + 0.37) % 1.0; x };
+        // where the shops are full nobody asks for anything
+        let mut full = Hero::default();
+        for p in 0..crate::routes::VILLAGES {
+            for k in shops(city(p)) {
+                for (id, n) in wares(k) {
+                    full.set(&format!("stock.{}.{k}.{id}", city(p)), *n as f64 * 3.0);
+                }
+            }
+        }
+        let mut empty = Hero::default();
+        for b in [&mut full, &mut empty] {
+            for _ in 0..12 {
+                fill_board(b, 12, 1, false, &mut roll);
+                // somebody has taken them all, and new ones are hung up
+                let last = b.u("serial");
+                for i in 100..last {
+                    let h = b.u(&format!("bounty.{i}.h"));
+                    b.add("seen", (h > 0 && HUNTS[h as usize - 1].0.starts_with("ore:")) as u32 as f64);
+                    let p = b.u(&format!("bounty.{i}.p"));
+                    if h > 0 && HUNTS[h as usize - 1].0.starts_with("ore:") {
+                        let id = &HUNTS[h as usize - 1].0[4..];
+                        assert!(p > 0 && shops(city(p as usize - 1)).iter().any(|k| uses(k, id)), "nobody there needs {id}");
+                        let gold = b.get(&format!("bounty.{i}.g"));
+                        assert!(gold < 1500.0, "{gold} for {id}");
+                    }
+                    b.forget(&format!("bounty.{i}."));
+                }
+            }
+        }
+        assert_eq!(full.u("seen"), 0);
+        assert!(empty.u("seen") > 3);
+        // and whoever may take the worst of all finds one, while nobody else is asked
+        for rank in 0..7usize {
+            let mut b = Hero::default();
+            fill_board(&mut b, 45, rank, true, &mut roll);
+            let worst = (100..b.u("serial")).filter(|i| step(HUNTS[b.u(&format!("bounty.{i}.h")) as usize - 1].3) >= 6).count();
+            assert_eq!(worst > 0, rank >= 5, "{worst} for rank {rank}");
+        }
+        deliver(&mut empty, 0, "iron", 6.0);
+        let there: f64 = shops("empire").iter().map(|k| empty.get(&format!("stock.empire.{k}.iron"))).sum();
+        assert_eq!(there, 6.0);
+        deliver(&mut empty, 12, "log", 9.0);
+        assert_eq!(empty.get(&format!("{}log", crate::goods::barn(12))), 9.0);
+    }
+    #[test]
+    fn every_hunt_can_be_counted() {
+        for h in &HUNTS {
+            let k = h.0;
+            let floor = |s: &str| s.split_once('.').is_some_and(|(d, f)| DUNGEONS.iter().any(|q| q.id == d && f.parse::<usize>().is_ok_and(|f| f < q.floors.len())));
+            assert!(TYPES.iter().any(|t| t.id == k) || CAMPS.iter().any(|c| c.id == k) || k.strip_prefix("boss:").is_some_and(floor) || k.strip_prefix("ore:").is_some_and(|o| worth(o) > 0) || matches!(k, "d0" | "d1" | "d2"), "{k}");
         }
     }
 }

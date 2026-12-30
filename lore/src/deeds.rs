@@ -24,12 +24,12 @@ pub const SHARE: f32 = 25.0;
 const TILE: f32 = 96.0;
 
 /// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
-const KEPT: [&str; 51] = [
+const KEPT: [&str; 45] = [
     "wardrobe.", "closet.", "off.", "bench.",
-    "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "contract.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
-    "conquered.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "sketch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
+    "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
+    "conquered.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
     // whole names
-    "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.ss", "kills", "run", "win", "quest", "arena", "cups", "relic.dew", "rod",
+    "gold", "exp", "archery.range", "rank", "standing", "done", "deed.high", "deed.ss", "arena", "cups", "relic.dew", "rod",
 ];
 const ALSO: [&str; 9] = ["adventurer", "merchant", "skins", "vigor", "boots", "spell.skywalk", "quiver.spent", "duels.w", "born"];
 /// Whether a number is one of those the server keeps itself.
@@ -46,6 +46,20 @@ pub fn kept_word(k: &str) -> bool {
 /// These are burdens: more of them can always be taken on, but less is worth something.
 fn burden(k: &str) -> bool {
     k.starts_with("debts.") || k == "quiver.spent"
+}
+/// Puts away what a hero has from the time when there was a story to follow and contracts that were the same for everybody.
+pub fn tidy(h: &mut Hero) {
+    h.forget("contract.");
+    h.forget("sketch.");
+    for k in ["quest", "kills", "run", "win"] {
+        h.set(k, 0.0);
+    }
+    for (id, _) in h.list("job.").into_iter().filter_map(|(k, v)| Some((k.parse::<u32>().ok()?, v))).filter(|j| j.0 < 100) {
+        h.set(&format!("job.{id}"), 0.0);
+        if h.u("track") == id + 1 {
+            h.set("track", 0.0);
+        }
+    }
 }
 /// What belongs to somebody's shop and goes with a deed.
 pub fn fitting(k: &str) -> bool {
@@ -271,15 +285,11 @@ struct Task {
     gold: u32,
     rank: &'static str,
     k: f32,
-    bounty: bool,
 }
 fn task(h: &Hero, id: u32) -> Option<Task> {
-    if let Some(j) = JOBS.iter().find(|j| j.id == id) {
-        return Some(Task { key: j.key, n: j.n, gold: j.gold, rank: j.rank, k: j.k, bounty: false });
-    }
     let [t, n, gold] = note(h, &format!("taken.{id}"))?;
     let q = &HUNTS[t as usize - 1];
-    Some(Task { key: q.0, n, gold, rank: q.3, k: 0.3, bounty: true })
+    Some(Task { key: q.0, n, gold, rank: q.3, k: 0.3 })
 }
 fn allowed(h: &Hero, rank: &str) -> bool {
     let r = h.u("rank") as usize;
@@ -330,12 +340,6 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                     if let Some((id,v))=crate::equipment::prize(k,n as u32,cls(h).id){
                         if id.starts_with("closet."){h.set(&id,h.get(&id).max(v as f64));}else{give(h,&id,1.);}
                     }
-                    if k == "slime" {
-                        h.add("kills", 1.0);
-                    }
-                    if k == "golem" {
-                        h.add("run", 1.0);
-                    }
                 }
                 Sort::Animal => {
                     h.add("total.animal", 1.0);
@@ -346,7 +350,6 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                     if i == 3 {
                         give(h, "dragon", 2.0);
                         give(h, "scale", 3.0);
-                        h.set("win", 1.0);
                     }
                     if i == 4 {
                         w.set("oathbroken", 0.0);
@@ -868,20 +871,16 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             let id = int(1)? as u32;
             let k = format!("job.{id}");
             need(h.list("job.").len() < 5, "five are enough")?;
-            if let Some(j) = JOBS.iter().find(|j| j.id == id) {
-                need(allowed(h, j.rank) && !h.on(&format!("contract.{id}")), "that note is not for everybody")?;
-            } else {
-                let shown = || m.notes.iter().find(|n| n[0] == id).map(|n| [n[1], n[2], n[3]]);
-                let Some(n) = note(w, &format!("bounty.{id}")).or_else(shown) else { return late("the note is gone") };
-                need(allowed(h, HUNTS[n[0] as usize - 1].3), "that note is not for everybody")?;
-                for (q, v) in ["h", "n", "g"].iter().zip(n) {
-                    h.set(&format!("taken.{id}.{q}"), v as f64);
-                }
-                for q in crate::prey::BEHIND {
-                    let v = w.get(&format!("bounty.{id}.{q}"));
-                    if v != 0.0 {
-                        h.set(&format!("taken.{id}.{q}"), v);
-                    }
+            let shown = || m.notes.iter().find(|n| n[0] == id).map(|n| [n[1], n[2], n[3]]);
+            let Some(n) = note(w, &format!("bounty.{id}")).or_else(shown) else { return late("the note is gone") };
+            need(allowed(h, HUNTS[n[0] as usize - 1].3), "that note is not for everybody")?;
+            for (q, v) in ["h", "n", "g"].iter().zip(n) {
+                h.set(&format!("taken.{id}.{q}"), v as f64);
+            }
+            for q in crate::prey::BEHIND {
+                let v = w.get(&format!("bounty.{id}.{q}"));
+                if v != 0.0 {
+                    h.set(&format!("taken.{id}.{q}"), v);
                 }
             }
             let key = task(h, id).unwrap().key;
@@ -894,14 +893,14 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
                 return late("that is not done yet");
             }
             h.set(&format!("job.{id}"), 0.0);
-            if q.bounty {
-                h.forget(&format!("taken.{id}."));
-                w.forget(&format!("bounty.{id}."));
-            } else {
-                h.set(&format!("contract.{id}"), 1.0);
-            }
+            let place = h.u(&format!("taken.{id}.p")) as usize;
+            h.forget(&format!("taken.{id}."));
+            w.forget(&format!("bounty.{id}."));
             if let Some(o) = q.key.strip_prefix("ore:") {
                 give(h, o, -(q.n as f64));
+                if place > 0 {
+                    crate::prey::deliver(w, place - 1, o, q.n as f64);
+                }
             }
             h.add("done", 1.0);
             h.add("standing", STANDING[step(q.rank)] as f64);
@@ -925,26 +924,6 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             need(h.u("rank") == 5 && level(h) >= 45 && h.u("done") >= 50 && h.u("deed.high") >= 8 && h.u("deed.ss") >= 2 && bottoms >= 3 && dragons >= 3 && h.u("arena") >= 6, "that rank has to be earned")?;
             h.set("rank", 6.0);
         }
-        "story" => {
-            let q = int(1)?;
-            let (from, ok, gold) = match q {
-                1 => (0, true, 0),
-                2 => (1, h.u("kills") >= 3, 50),
-                3 => (2, h.on("run"), 70),
-                4 => (3, h.on("win"), 2500),
-                _ => return lie("there is no such chapter"),
-            };
-            need(h.u("quest") == from && ok, "that chapter has not come yet")?;
-            h.set("quest", q as f64);
-            if q == 1 {
-                h.set("kills", 0.0);
-            }
-            h.add("gold", gold as f64);
-        }
-        "oath" => {
-            need(h.u("quest") == 3 && m.near(PEAKS[3].x as f32, PEAKS[3].z as f32, 160.0), "Vesper has not heard that")?;
-            h.set("win", 1.0);
-        }
         "meet" => {
             let r = arg(1);
             need(r == "empire" || SHOPS_OF.contains(&r), "there is no such ruler")?;
@@ -956,15 +935,6 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             h.set(&k, 1.0);
             h.add("gold", 250.0);
             h.add("exp", 300.0);
-        }
-        "sketch" => {
-            let k = arg(1);
-            need(BREEDS.iter().any(|b| b.name.eq_ignore_ascii_case(k)) && k == k.to_lowercase(), "there is no such animal")?;
-            if h.on(&format!("sketch.{k}")) {
-                return late("it is in the book already");
-            }
-            h.set(&format!("sketch.{k}"), 1.0);
-            h.add("exp", 25.0);
         }
         "riddle" | "scale" | "spar" => {
             let i = int(1)?;
@@ -1386,5 +1356,36 @@ mod frontier_tests {
         }
         m.pos = [c.x as f32 + 90.0, c.z as f32];
         assert!(told(&mut h, &mut w, &mut m, &sell).is_err(), "too far off");
+    }
+
+    #[test]
+    fn what_a_town_needs_is_brought_and_paid_for() {
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        h.set("adventurer", 1.0);
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        m.pos = [-22.2, 41.5];
+        let i = HUNTS.iter().position(|q| q.0 == "ore:coal").unwrap() as f64 + 1.0;
+        for (k, v) in [("h", i), ("n", 8.0), ("g", 90.0), ("p", 1.0)] {
+            w.set(&format!("bounty.105.{k}"), v);
+        }
+        act(&mut h, &mut w, &mut m, "accept 105").unwrap();
+        h.set("bag.coal", 7.0);
+        assert!(act(&mut h, &mut w, &mut m, "claim 105").is_err(), "one is missing");
+        h.set("bag.coal", 9.0);
+        let gold = h.get("gold");
+        act(&mut h, &mut w, &mut m, "claim 105").unwrap();
+        assert_eq!((h.get("gold") - gold, h.u("bag.coal")), (90.0, 1));
+        assert_eq!(crate::goods::shops("empire").iter().map(|k| w.get(&format!("stock.empire.{k}.coal"))).sum::<f64>(), 8.0);
+        assert!(act(&mut h, &mut w, &mut m, "claim 105").is_err(), "and only once");
+    }
+    #[test]
+    fn what_was_left_of_the_story_is_put_away() {
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        for (k, v) in [("quest", 3.0), ("contract.4", 1.0), ("job.8", 2.0), ("job.140", 1.0), ("track", 9.0), ("sketch.fox", 1.0)] {
+            h.set(k, v);
+        }
+        tidy(&mut h);
+        assert_eq!((h.u("quest"), h.u("job.8"), h.u("job.140"), h.u("track")), (0, 0, 1, 0));
+        assert!(h.list("contract.").is_empty() && h.list("sketch.").is_empty());
     }
 }

@@ -235,13 +235,13 @@ WantedBy=multi-user.target
 - **Townsfolk and guards:** where they walk, what they say, who is hurt and who is dead. Whoever breaks the law is hunted by the guards on everybody's screen.
 - **Shops:** the goods on the shelves, what is sold out, and when somebody has died and the shop is closed.
 - **Your own shop:** a room that somebody has rented is theirs. Others can walk in, see how it is furnished and buy what lies there, even while the owner is away. The landlord comes at every dawn and takes the rent, first from the till and then from the purse. After three days without it the locks are changed, and the goods go back in the tenant's bag. Townsfolk only come, and rent is only due, on days when the tenant is in the world. A tenant who stays away for two weeks loses the lease and gets everything in the shop back.
-- **The quest board:** the same notes for everybody. A contract somebody takes is gone from the board, and a party sees what its members are doing.
+- **The quest board:** the same notes for everybody, and each of them about something that is so in the world: who was attacked and by what, what a town is out of, who sits in a camp or at the bottom of a dungeon. What somebody brings for a note goes to where it was needed. A contract somebody takes is gone from the board, and a party sees what its members are doing.
 - **Chests, coffers, ore, trees, stones and herbs:** taken once, by whoever comes first. Those who stand within 25 metres of a chest that is opened have a share of what is in it. Most supplies return after a few game days. Glowcaps return nearby after 20 real minutes. The server keeps their deadlines and new positions in the world save.
 - **The non-player adventurers of the Guild:** where they are, their levels, their standing in the arena and whether they live.
 - **The arena:** one bout at a time in the ring, and others can watch.
 - **The hour, the weather and the chat.**
 
-Each hero keeps their own guild memberships, story, contracts, standing and law record, the chests they keep their belongings in, and the training dummies in the yard.
+Each hero keeps their own guild memberships, notes, standing and law record, the chests they keep their belongings in, and the training dummies in the yard.
 
 A **party** has room for six. All experience anybody in it earns is shared out equally among them, wherever they are and whatever it was for: a kill worth 100 gives two who go together 50 each. Gold, goods and quests are each one's own. The list at the side shows everybody's level and life.
 

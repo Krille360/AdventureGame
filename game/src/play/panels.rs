@@ -19,7 +19,8 @@ const KEYS: [(&str, &str); 18] = [("lmb", "LMB"), ("rmb", "RMB"), ("z", "Z"), ("
 fn key_name(k: &str) -> &'static str {
     KEYS.iter().find(|q| q.0 == k).map_or("", |q| q.1)
 }
-const SMALL: [(&str, &str); 8] = [
+const SMALL: [(&str, &str); 9] = [
+    ("Sir Leon", "Nobody is to know what happened to the helmet."),
     ("Nell", "The orcs here are very punctual. It is almost flattering."),
     ("Tova", "If you crouch and hum, the deer come closer. The boars do too. Do not hum at boars."),
     ("Gorm", "Venison wants salt. Goblin wants forgiveness."),
@@ -144,8 +145,7 @@ impl Play {
     pub fn page_for(&mut self, i: usize) -> Page {
         let (d, id) = (self.folk[i].d, self.folk[i].c.id);
         match d.name {
-            "Mira" if d.named => return Page::Story,
-            "Sir Leon" => return Page::Knight,
+            "Mira" if d.named => return Page::Help,
             "Isolde Ravenhart" => return Page::Master,
             "Queen Maribel" => return Page::Queen,
             "Yuna" | "Iris" | "Bryn" if d.named => return Page::Party,
@@ -170,7 +170,7 @@ impl Play {
         if d.keeper && !d.shop.is_empty() {
             return self.shop_page(d.shop);
         }
-        if SMALL.iter().any(|s| s.0 == d.name) || JOBS.iter().any(|j| j.npc == d.name) {
+        if SMALL.iter().any(|s| s.0 == d.name) {
             return Page::Named(id);
         }
         self.start_chat(i)
@@ -246,8 +246,6 @@ impl Play {
                 "“Practice counts. Use a skill and it improves. The dummies are free, but they only teach you the basics.”".into(),
                 "“And please do not hit people inside the walls. The guards have no sense of humour. If you must, there is an arena.”".into(),
             ].into_iter().map(Block::P).collect(), vec![]),
-            Page::Story => self.story(),
-            Page::Knight => self.knight(),
             Page::Named(id) => self.named(id)?,
             Page::Audience(id, first) => self.audience(id, first)?,
             Page::Queen => Sheet::new("Queen Maribel", vec![Block::P(format!("“My husband rules. I keep the list of what he rules, what it costs, and who has not paid. You are {}.”", if self.s.get("gold") > 1000.0 { "doing well" } else { "on the short list, dear" })), Block::P("“Vesper used to be his mother’s dragon, did you know? Be kind to her if you can. Be quick if you cannot.”".into())], vec![]),
@@ -269,16 +267,6 @@ impl Play {
                 let opts = (0..3).map(|j| button(r.1[j], move |p| p.answer(i, q, j))).collect();
                 Sheet::new(dragon::WYRMS[i].name, vec![Block::Says(r.0.into())], opts)
             }
-            Page::Oath => Sheet::new(dragon::WYRMS[3].name, vec![Block::Says(quote("Say that again. Slowly. … You mean it. Then hear me: bring the little one to the castle gate, and no roof in this land burns by my breath."))], vec![button("I swear it", |p| {
-                p.s.why("oath");
-                p.s.set("win", 1.0);
-                p.s.why("");
-                p.please(3, 30.0);
-                p.close();
-                p.snd("quest", None, 1.0);
-                p.shout("Vesper", "“Go, then. Before I remember what I came here to do.”");
-                p.tell("Vesper believes you. Return to Sir Leon.");
-            })]).pic("vesper"),
             Page::Crystal(l) => self.crystal(l),
             Page::Legend(by) => self.legend(&by),
             other => return self.market_sheet(other),
@@ -292,7 +280,6 @@ impl Play {
         let deep = DUNGEONS.iter().all(|d| s.on(&format!("conquered.{}", d.id)));
         let l = [
             ("zero", "The Zero", true),
-            ("crowns", "Crown Thief-Catcher", s.u("quest") >= 2),
             ("hunter", "Pest Controller", total("goblin") >= 25.0),
             ("wolf", "Wolf’s Regret", total("wolf") >= 25.0),
             ("orc", "Orcbreaker", total("orc") >= 50.0),
@@ -302,7 +289,7 @@ impl Play {
             ("ring", "Champion of the Ring", s.get("arena") >= 6.0),
             ("wanted", "Public Nuisance", s.all("debts.").any(|d| d.1 >= 250.0)),
             ("dragon", "Dragonslayer", s.all("slain.").count() > 0),
-            ("hero", "Hero of Eldoria", s.u("quest") >= 4),
+            ("hero", "The Guild’s Right Hand", s.u("done") >= 40),
             ("deep", "Master of the Deep", deep),
             ("srank", "The Fifth S", s.u("rank") >= 6),
         ];
@@ -742,7 +729,7 @@ impl Play {
     }
     fn board_page(&mut self) -> Sheet {
         if !self.s.on("adventurer") {
-            return Sheet::new("Adventure Guild", vec![Block::P("Members take contracts and earn ranks. Join at any local Guild desk. You can explore, trade and follow the story independently.".into())], vec![]);
+            return Sheet::new("Adventure Guild", vec![Block::P("Members take contracts and earn ranks. Join at any local Guild desk. You can explore, trade and build without it.".into())], vec![]);
         }
         let l = self.board();
         let r = self.s.u("rank") as usize;
@@ -750,7 +737,7 @@ impl Play {
         let head = Block::Soft(format!("Take down a note to accept it. You carry {} of 5. You are rank {}, so you may take quests up to rank {up}. Hand them in to {}.", self.accepted().len(), self.rank(), if self.outcast() { "Rook" } else { "Elsie at the desk" }));
         let notes: Vec<Note> = l.into_iter().map(|q| {
             let id = q.id;
-            Note { text: format!("{}, {}", q.action, q.n), rank: q.rank, gold: format!("{} gold", money(q.gold as f64)), hunt: q.bounty, shut: !self.allowed(q.rank), title: q.title, act: act(move |p| {
+            Note { text: format!("{}, {}", q.action, q.n), rank: q.rank, gold: format!("{} gold", money(q.gold as f64)), hunt: !q.key.starts_with("ore:"), shut: !self.allowed(q.rank), title: q.title, act: act(move |p| {
                 p.snd("page", None, 0.8);
                 p.go(Page::Quest(id));
             }) }
@@ -817,8 +804,6 @@ impl Play {
             p.snd("click", None, 0.6);
             p.store();
         }).on(on);
-        let (title, line) = self.chapter();
-        let main = Art { icon: "flag", title: format!("Main story · {title}"), text: line, soft: format!("From {}{}", if self.outcast() { "Rook, and his letters" } else { "Mira and Sir Leon" }, way(self.target_of(None))), acts: vec![focus(track == 0, 0)], small: true, boxed: true, have: track == 0, ..Default::default() };
         let l = self.accepted();
         let n = l.len();
         let taken: Vec<Art> = l.into_iter().map(|q| {
@@ -828,15 +813,15 @@ impl Play {
             let c = needs::RANKS.iter().find(|r| r.0 == q.rank).map_or(0x8fb8f0, |r| r.2);
             let state = if done { good("Finished. Hand it in at any desk of the Adventure Guild") } else if have > 0 { format!("Under way: {have} of {}", q.n) } else { format!("Not begun: 0 of {}", q.n) };
             Art {
-                icon: if q.bounty { "sword" } else { "quest" }, title: q.title.clone(), grade: Some((q.rank, c)), pips: Some((part as u32, part.fract())),
-                text: format!("{}. {state}{}", self.action(&q), way(self.target_of(Some(&q)))),
+                icon: if q.key.starts_with("ore:") { "quest" } else { "sword" }, title: q.title.clone(), grade: Some((q.rank, c)), pips: Some((part as u32, part.fract())),
+                text: format!("{}. {state}{}", q.action, way(self.target_of(Some(&q)))),
                 soft: format!("For {} · {} gold and {} XP", q.npc, money(q.gold as f64), money(q.xp() as f64)),
                 acts: vec![focus(track == id + 1, id + 1), button("Read", move |p| p.go(Page::Quest(id))), button("Give up", move |p| p.abandon(id))],
                 small: true, boxed: true, have: track == id + 1, ..Default::default()
             }
         }).collect();
         let member = self.s.on("adventurer");
-        let mut body = vec![Block::Soft("The one in focus is written in the corner of the screen, and the marker and the map show the way to it.".into()), Block::Arts(vec![main], false), Block::Head(if member { format!("Notes you have taken · {n} of 5") } else { "Notes from the Guild".into() })];
+        let mut body = vec![Block::Soft("The one in focus is written in the corner of the screen, and the marker and the map show the way to it.".into()), Block::Head(if member { format!("Notes you have taken · {n} of 5") } else { "Notes from the Guild".into() })];
         body.push(if n > 0 { Block::Arts(taken, false) } else if member { Block::P("None yet. They hang on the board in any house of the Adventure Guild.".into()) } else { Block::P("The Adventure Guild has a board full of them. Join at any of its desks to take one down.".into()) });
         if member {
             body.push(Block::Soft(self.standing_line()));
@@ -925,112 +910,13 @@ impl Play {
         let l = t.into_iter().map(|t| (t.1, if t.2.is_empty() { t.0.to_string() } else { format!("{} {}", t.0, faint(t.2)) })).collect();
         Sheet::new(n, vec![Block::P(quote(hi)), Block::P("“People ask me about the S. I tell them to ask somebody else. But you have earned a look at the list.”".into()), Block::Trials(l)], vec![button("I will be back", |p| p.close()), down()])
     }
-    fn story(&mut self) -> Sheet {
-        if self.hunted() {
-            return self.refused("Mira");
-        }
-        let hollow = self.branch().is_some();
-        let who = if hollow { "A letter from Mira" } else { "Mira" };
-        let title = if hollow { who.to_string() } else { "Mira, Deputy Guildmaster".into() };
-        let (q, kills) = (self.s.u("quest"), self.s.u("kills"));
-        let page = |t: String, l: &[&str], o: Vec<Button>| Sheet::new(t, l.iter().map(|t| Block::P(t.to_string())).collect(), o).pic("mira");
-        if q == 0 {
-            let first = format!("“{}, the gauge reads 0. You get rank F and a spoon.”", self.s.name);
-            return page(title, &[&first, "The crystal cracks. On the back it says 999 999 999.", "“Hide that. Three slimes have stolen a crown each from the King’s self-portrait. Can you sort it out?”"], vec![button("Take the quest", |p| {
-                p.s.why("story 1");
-                p.s.set("quest", 1.0);
-                p.s.set("kills", 0.0);
-                p.s.why("");
-                p.s.set("track", 0.0);
-                p.close();
-                p.tell("Crowned slimes roam outside the city gates.");
-            }), button("Later", |p| p.close())]);
-        }
-        if q == 1 && kills >= 3 {
-            return page(format!("{who}: Three crowns"), &["“The King only has one head, so we are selling the other two. Here is a letter for Leon at the castle, he sees nobody without one. He is looking for a warden rune. The Rune Wardens in Crystal Grove, east of the walls, wear them on their chests.”", "“If you see his dragon egg, say nothing to the mother.”"], vec![button("Collect 50 gold", |p| {
-                p.close();
-                p.advance(2, 50);
-            })]);
-        }
-        let t = match q {
-            1 => "“Three slimes. And wash your hands afterwards.”",
-            4 => "“A letter came from a dragon. She wants to enrol her child in the beginners’ course.”",
-            3 => "“An SSS dragon? Bring food. Bring friends. Bring a will.”",
-            _ => "“Leon guards the gate by the castle. His armour is brighter than his future.”",
-        };
-        page(title, &[t], if hollow { vec![] } else { vec![button("Buy stew · 6 gold", |p| {
-            p.s.why("stew");
-            if p.pay(6) { p.give("stew", 1); p.store(); p.close(); }
-        })] })
-    }
-    fn knight(&mut self) -> Sheet {
-        let page = |l: &[&str], o: Vec<Button>| Sheet::new("Sir Leon", l.iter().map(|t| Block::P(t.to_string())).collect(), o).pic("leon");
-        if self.hunted() {
-            return page(&["“You? A wanted criminal? I am not even angry. I am loud. GUARDS!”"], vec![]);
-        }
-        let q = self.s.u("quest");
-        if q < 2 {
-            return page(&["“No letter from Mira? I only speak to people with letters. Or people who sell hair balm.”"], vec![]);
-        }
-        if q == 2 && self.s.on("run") {
-            return page(&["“My hero’s shield will not open without a rune.”", "You press the rune in. Out of the shield tumbles a dragon whelp with a note. On loan as mascot. Due back yesterday.", "“Vesper is furious. Calm her down on Ash Mountain. You may have my best helmet money if you never speak of this.”"], vec![button("Take the hush money · 70 gold", |p| {
-                p.close();
-                p.advance(3, 70);
-            })]);
-        }
-        if q == 3 && self.s.on("win") {
-            let mut s = page(&["Vesper lands in front of the castle. The whelp squeaks “Mama!” and chews on Leon’s helmet.", "To save his reputation the King names you Hero of Eldoria. Your first royal duty is babysitting on Thursday.", "More dragons sleep on mountains all over the continent, at least one in every country. They do not have children to calm them down."], vec![button("Accept 2,500 gold", |p| {
-                p.close();
-                p.advance(4, 2500);
-            })]).pic("vesper");
-            s.title = "Vesper: the reunion".into();
-            return s;
-        }
-        page(&[match q {
-            2 => "“I need a rune from a Rune Warden. Try Crystal Grove, east of the city.”",
-            3 => "“She sleeps on Ash Mountain, out past the west gate. Rank SSS. She watches how you dodge and she remembers. Train first. Eat well. And never, ever stand behind her.”",
-            _ => "“Nobody is to know what happened to the helmet.”",
-        }], vec![])
-    }
-
     // ---------- people with a name ----------
-    fn task_of(&self, name: &str) -> Option<Quest> {
-        JOBS.iter().find(|j| j.npc == name && !self.s.on(&format!("contract.{}", j.id))).and_then(|j| self.find_quest(j.id))
-    }
-    fn errand_buttons(&self, q: &Quest) -> Vec<Button> {
-        let id = q.id;
-        if self.s.on(&format!("job.{id}")) {
-            if self.ready(q) {
-                return vec![button(format!("Collect {} gold", money(q.gold as f64)), move |p| {
-                    p.close();
-                    p.hand_in(id);
-                })];
-            }
-            return vec![button("Look at the quest", move |p| p.go(Page::Quest(id)))];
-        }
-        if self.s.level() + 4 >= q.lv && self.allowed(q.rank) {
-            return vec![button(format!("Take the quest: {}", q.title), move |p| {
-                if p.take_note(id) {
-                    p.close();
-                }
-            })];
-        }
-        vec![]
-    }
     fn named(&mut self, id: u32) -> Option<Sheet> {
         let f = &self.folk[self.folk_at(id)?];
         let name = f.d.name;
         let hi = SMALL.iter().find(|s| s.0 == name).map_or("Hello, traveller.", |s| s.1);
-        let mut body = vec![Block::P(quote(hi))];
+        let body = vec![Block::P(quote(hi))];
         let mut opts = vec![];
-        if let Some(q) = self.task_of(name) {
-            let on = self.s.on(&format!("job.{}", q.id));
-            body.push(Block::Soft(if on { format!("You carry a note from {name}: {}, {} of {}.", q.title, self.count(&q), q.n) } else { format!("{name} has a note up on the Guild’s quest board: {}.", q.title) }));
-            if on {
-                let id = q.id;
-                opts.push(button("Look at the quest", move |p| p.go(Page::Quest(id))));
-            }
-        }
         opts.push(button("Chat for a while", move |p| {
             if let Some(i) = p.folk_at(id) {
                 let page = p.start_chat(i);
@@ -1056,13 +942,6 @@ impl Play {
             body.push(Block::P("“You have seen the golden one, up behind the castle? She keeps us safe. An old promise. Climb up and greet her if you like. But if you so much as scratch her, I will deny I ever met you.”".into()));
         }
         let mut opts = vec![];
-        match self.task_of(d.name) {
-            Some(q) => {
-                body.push(Block::P(q.text.clone()));
-                opts.extend(self.errand_buttons(&q));
-            }
-            None => body.push(Block::P("“You have done enough for one legend. Rest.”".into())),
-        }
         if king && !pact && self.s.on("oathbroken") {
             opts.push(button(format!("Pay Aurelion’s tribute · {} gold", money(TRIBUTE as f64)), |p| {
                 p.s.why("mend");
@@ -1077,12 +956,8 @@ impl Play {
     }
     fn elder(&mut self, id: u32) -> Option<Sheet> {
         let d = self.folk[self.folk_at(id)?].d;
-        let mut body = vec![Block::P(quote(elder_line(d.elder, d.name.len())))];
+        let body = vec![Block::P(quote(elder_line(d.elder, d.name.len())))];
         let mut opts = vec![];
-        if let Some(q) = self.task_of(d.name) {
-            body.push(Block::P(q.text.clone()));
-            opts.extend(self.errand_buttons(&q));
-        }
         opts.push(button("Rest by the fire", |p| {
             p.heal(0, 1e9, true);
             p.close();
@@ -1383,17 +1258,6 @@ impl Play {
             button("Why do you live up here?", move |p| again(p, k.why)),
             button("What do you think of us?", move |p| again(p, k.humans)),
         ];
-        if i == 3 && self.s.u("quest") == 3 && !self.s.on("win") {
-            o.insert(0, button("I know where your child is", move |p| {
-                if p.standing(3) > -12.0 {
-                    p.please(3, 20.0);
-                    p.go(Page::Oath);
-                } else {
-                    p.please(3, 8.0);
-                    again(p, "Words. Your king had words too. Give me one reason to believe a human.");
-                }
-            }));
-        }
         if self.s.get(&mem("riddle")) != day {
             o.push(button("Ask for a riddle", move |p| {
                 let q = p.rng.below(RIDDLES.len());
@@ -1710,19 +1574,22 @@ mod pages {
         let mut p = play("hunter", "human");
         p.s.set("adventurer", 1.0);
         p.s.set("rank", 4.0);
-        for id in [8, 9] {
-            let q = p.find_quest(id).unwrap();
-            assert!(p.accept(&q));
+        p.s.set("exp", 1e6);
+        assert!(p.tracker().is_none() && p.goal().is_none(), "nothing is asked of anybody who has not taken on anything");
+        let l: Vec<Quest> = p.board().into_iter().filter(|q| p.allowed(q.rank) && !q.key.starts_with("ore:")).take(2).collect();
+        for q in &l {
+            assert!(p.accept(q));
         }
-        assert_eq!((p.accepted().len(), p.active().map(|q| q.id)), (2, Some(9)));
-        for (focus, want) in [(9.0, Some(8)), (0.0, None), (10.0, Some(9))] {
+        let (a, b) = (l[0].id, l[1].id);
+        assert_eq!((p.accepted().len(), p.active().map(|q| q.id)), (2, Some(b)));
+        for (focus, want) in [(a as f64 + 1.0, Some(a)), (0.0, None), (b as f64 + 1.0, Some(b))] {
             p.s.set("track", focus);
             assert_eq!(p.active().map(|q| q.id), want);
             // the marker goes where the one in focus says
             let q = p.active();
             assert_eq!(p.goal().map(|g| (g.x, g.z)), p.target_of(q.as_ref()).map(|g| (g.x, g.z)));
         }
-        let Block::Arts(l, false) = &p.quests_page().body[3] else { panic!("no notes on the page") };
+        let Block::Arts(l, false) = &p.quests_page().body[2] else { panic!("no notes on the page") };
         assert_eq!((l.len(), l.iter().filter(|a| a.have).count()), (2, 1));
     }
     #[test]
