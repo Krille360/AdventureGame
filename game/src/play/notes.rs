@@ -84,7 +84,7 @@ impl Board {
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
         let (at, yaw, far) = nearest(eye);
         if far < 24.0 {
-            s.figures.push(Figure { contact: [[0.;4];4], eyes: [0.;4], gaze: [0.;2], only: None, shadow_mesh: None, mesh: &self.mesh, bones: vec![Mat4::trs(at, Quat::axis(Vec3::Y, yaw), Vec3::ONE)], face: Some(&self.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: at, radius: 2.0 });
+            s.figures.push(Figure { contact: [[0.;4];4], eyes: [0.;4], gaze: [0.;2], speech: None, only: None, shadow_mesh: None, mesh: &self.mesh, bones: vec![Mat4::trs(at, Quat::axis(Vec3::Y, yaw), Vec3::ONE)], face: Some(&self.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: at, radius: 2.0 });
         }
     }
 }

@@ -99,8 +99,12 @@ impl Play {
     pub fn close(&mut self) {
         self.open = Page::None;
         self.trail.clear();
+        self.spoken.clear();
         if let Some(i) = self.host.take().and_then(|h| self.folk.iter().position(|f| f.c.id == h)) {
             self.folk[i].heed = false;
+            if let Some(p) = self.folk[i].person() {
+                p.anim.mouth.hush();
+            }
         }
         self.store();
     }
@@ -186,6 +190,29 @@ impl Play {
         Page::Chat(id, t)
     }
 
+    /// Whoever one is talking to moves their lips to what stands between the quotation marks on the page.
+    pub fn voiced(&mut self, s: &Sheet) {
+        let mut said = String::new();
+        for b in &s.body {
+            if let Block::P(t) | Block::Says(t) | Block::Chat { says: t, .. } = b {
+                let mut rest = t.as_str();
+                while let Some((_, after)) = rest.split_once('“') {
+                    let (words, more) = after.split_once('”').unwrap_or((after, ""));
+                    said.push_str(words);
+                    said.push(' ');
+                    rest = more;
+                }
+            }
+        }
+        if said == self.spoken {
+            return;
+        }
+        self.spoken = said;
+        let Some(i) = self.host.and_then(|h| self.folk_at(h)) else { return };
+        if let Some(p) = self.folk[i].person() {
+            p.anim.mouth.say(&self.spoken, 24.0);
+        }
+    }
     /// The page that lies open, written out.
     pub fn sheet(&mut self) -> Option<Sheet> {
         Some(match self.open.clone() {
@@ -920,12 +947,6 @@ impl Play {
     /// They answer: the trail shortens to where the talk began.
     fn answer_with(&mut self, p: Page) {
         self.trail.retain(|t| !matches!(t, Page::Chat(..) | Page::Ask(_) | Page::View(..) | Page::Gifts(_) | Page::Ways(_) | Page::Said(..)));
-        if let Page::Chat(id, t) | Page::Said(id, t) = &p {
-            let n = t.len() as f32 * 0.045;
-            if let Some(q) = self.folk_at(*id).and_then(|i| self.folk[i].person()) {
-                q.anim.talking = n.clamp(0.8, 4.0);
-            }
-        }
         self.open = p;
     }
     fn chat(&mut self, id: u32, line: String) -> Option<Sheet> {

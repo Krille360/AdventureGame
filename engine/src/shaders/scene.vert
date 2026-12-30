@@ -9,6 +9,8 @@ uniform mat4 uBones[96];
 uniform vec4 uContact[4];
 uniform float uSurfaces;
 uniform float uHair;
+uniform vec4 uJaw; // how high up the mouth is on whoever stands still, where the middle of the skull is, how large it is, and how far the jaw hangs
+uniform float uBeard;
 #else
 uniform mat4 uModel;
 layout(location=9) in vec2 aAt;
@@ -63,6 +65,13 @@ void main(){
     float relief=1.65*exp(-dot(cheek,cheek))-1.35*exp(-dot(socket,socket))
                  +2.15*exp(-dot(nose,nose));
     p.xyz+=mat3(m)[2]*relief*clamp(.24*uSurfaces,.35,1.6)*.001;
+  }
+  // The jaw comes along when somebody opens their mouth, and a beard with it: most at the chin, and nothing at the ears
+  // or down by the throat. The head is the fourth bone.
+  if(uJaw.w>0.&&aBone.x==3u&&(vMat==1.||vMat==3.&&uBeard>0.)){
+    vec3 q=vec3(abs(aPos.x),uJaw.x-aPos.y,aPos.z-uJaw.y)/uJaw.z;
+    float d=smoothstep(.001,.014,q.y)*(1.-smoothstep(.024,.062,q.x))*smoothstep(.022,.074,q.z);
+    p.xyz-=(mat3(m)[1]+mat3(m)[2]*.30)*uJaw.w*uJaw.z*d;
   }
   // Only palm, phalanges and thumb can contact the handle. Apply after
   // blending bones so transitional poses and shadow meshes use the same limit.

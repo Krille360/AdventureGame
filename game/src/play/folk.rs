@@ -258,7 +258,7 @@ impl Folk {
     pub fn say(&mut self, t: &'static str, life: f32) {
         self.line = Some((t, life));
         if let Some(p) = self.person() {
-            p.anim.talking = life.min(2.4);
+            p.anim.mouth.say(t, life);
         }
     }
 }

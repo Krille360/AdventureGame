@@ -544,6 +544,11 @@ impl Play {
             Hear::Chat { id, text } => {
                 let Some(n) = &mut self.net else { return };
                 let who = if id == 0 { n.server.clone() } else { n.called(id) };
+                // those one can see move their lips to it
+                let man = if id == n.me { Some(0) } else { n.peers.get(&id).and_then(|p| p.man) };
+                if let Some(p) = man.and_then(|m| self.men.iter_mut().find(|f| f.id == m)).and_then(|f| f.person_mut()) {
+                    p.anim.mouth.say(&text, 12.0);
+                }
                 n.note(&who, text);
                 self.snd("page", None, 0.4);
             }

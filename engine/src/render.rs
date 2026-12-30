@@ -346,11 +346,28 @@ pub struct Figure<'a> {
     pub eyes: [f32; 4],
     /// How far they have moved from looking straight ahead, in the same picture: to the left as they see it, and down.
     pub gaze: [f32; 2],
+    /// The mouth of whoever speaks. Nothing for everybody else.
+    pub speech: Option<Speech>,
     /// Only its shadow is seen, or only the figure itself.
     pub only: Option<Seen>,
     pub flash: [f32; 4],
     pub centre: Vec3,
     pub radius: f32,
+}
+/// How a mouth is held just now.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Speech {
+    /// How far the lips are apart and how wide the mouth is, compared to the open one in the picture.
+    pub open: f32,
+    pub wide: f32,
+    /// How far down it is in the face picture, and half of how wide and how high all that moves around it is.
+    pub mouth: [f32; 3],
+    /// Where the open mouth begins in the picture.
+    pub cell: [f32; 2],
+    /// How high up the mouth is on whoever stands still, where the middle of the skull is from back to front, how large
+    /// it is, and how far the jaw hangs, in metres.
+    pub jaw: [f32; 4],
+    pub beard: bool,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Seen {
@@ -735,8 +752,11 @@ impl Renderer {
         for f in s.figures.iter().filter(|f| f.only.is_none_or(|o| (o == Seen::Shadow) == shadow) && seen(&pl, f.centre, f.radius) && (!shadow || (f.centre - s.focus).flat() < self.graphics.shadow_reach() * 0.52)) {
             figure.mats("uBones", &f.bones);
             figure.vec4s("uContact", &f.contact);
+            figure.vec4("uJaw", f.speech.map_or([0.0; 4], |s| s.jaw)).float("uBeard", f.speech.is_some_and(|s| s.beard) as u8 as f32);
             if !shadow {
                 figure.vec4("uFlash", f.flash).vec4("uMood", f.mood).vec4("uEyes", f.eyes).vec2("uGaze", f.gaze[0], f.gaze[1]);
+                let s = f.speech.unwrap_or(Speech { open: 0.0, wide: 1.0, mouth: [0.0, 1.0, 1.0], cell: [0.0; 2], jaw: [0.0; 4], beard: false });
+                figure.vec4("uMouth", [s.mouth[0], s.mouth[1], s.mouth[2], 0.0]).vec3("uLips", v3(s.open, s.wide, f.speech.is_some() as u8 as f32)).vec2("uSpoken", s.cell[0], s.cell[1]);
                 if let Some(t) = f.face {
                     t.bind(1);
                 }

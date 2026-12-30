@@ -2,6 +2,7 @@
 
 use super::furniture::LOTS;
 use super::wilds::{Deed, Offer};
+use crate::actors::face;
 use crate::world::flora::BOULDER;
 use super::*;
 use crate::input::Input;
@@ -565,7 +566,11 @@ impl Play {
         if d.job.is_empty() && !d.sit && !d.keeper {
             f.c.yaw = (me - q).yaw();
         }
-        f.express(4, 2.0);
+        // one is met with a smile or a frown, or with neither
+        let r = self.regard(&self.folk[i]);
+        if r.abs() > 20.0 {
+            self.folk[i].express(if r > 0.0 { face::GLAD } else { face::ANGRY }, 1.2);
+        }
         self.host = Some(id);
         self.open = self.page_for(i);
     }

@@ -38,6 +38,9 @@ bool open(int k){
 }
 uniform float uFog, uWet, uGlass, uRain, uSea;
 uniform vec4 uMood, uEyes;
+uniform vec4 uMouth; // where it is in the face, and half as wide and high as all that moves around it
+uniform vec3 uLips; // how far they are apart, how wide the mouth is, and whether anything is said at all
+uniform vec2 uSpoken; // where the open mouth is in the picture
 uniform vec2 uGaze;
 uniform vec4 uCutA, uCutB, uShow;
 float lit(vec3 n){
@@ -165,7 +168,17 @@ void main(){
         vec2 q=vec2(abs(at.x-.5)-uEyes.x,at.y-.5-uEyes.y)/uEyes.zw;
         at-=uGaze*(1.-smoothstep(.50,1.04,length(q)));
       }
-      vec4 f=texture(uFace,at*uMood.xy+uMood.zw,clamp((4.-uSurfaces)*.35,-.35,.8)); paint=f.a; c=mix(c,f.rgb,f.a); }
+      float sharp=clamp((4.-uSurfaces)*.35,-.35,.8);
+      vec4 f=texture(uFace,at*uMood.xy+uMood.zw,sharp);
+      if(uLips.z>0.){
+        // whoever speaks: the open mouth lies over the shut one, pulled together or apart the way the lips are
+        vec2 d=vec2(vUv.x-.5,vUv.y-uMouth.x),q=d/uMouth.yz;
+        float k=1.-smoothstep(.70,1.,length(q));
+        d.x*=1.+k*(1./uLips.y-1.); if(d.y>0.) d.y*=1.+k*(1./max(uLips.x*1.35,.12)-1.);
+        vec4 open=texture(uFace,(d+vec2(.5,uMouth.x))*uMood.xy+uSpoken,sharp);
+        f=mix(f,open,(1.-smoothstep(.86,1.,length(q)))*smoothstep(.05,.16,uLips.x));
+      }
+      paint=f.a; c=mix(c,f.rgb,f.a); }
   } else if(vMat==13.) c=texture(uFace,vUv).rgb;
   else if(vMat==4.){ float t=n.y*.55+dot(n,v)*.45; c*=.62+.62*smoothstep(-.1,.75,t)+.25*(1.-smoothstep(.02,.10,abs(t-.55))); gloss=.35; }
   else if(vMat==7.||vMat==8.||vMat>15.5&&vMat<18.5){

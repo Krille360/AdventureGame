@@ -15,6 +15,7 @@ pub mod gestures;
 pub mod hair;
 pub mod models;
 pub mod monsters;
+pub mod mouth;
 pub mod outfit;
 pub mod person;
 pub mod rig;

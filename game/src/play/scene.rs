@@ -44,7 +44,7 @@ impl World {
         b.still.iter().for_each(|q| q.draw(s, eye, horizon, &mut upload));
         let mut sheet = |mesh, p: Vec3, q: Quat, far: f32| {
             if s.sees(p, 7.) && (p - eye).flat() < far {
-                s.figures.push(Figure { contact: [[0.;4];4], eyes: [0.;4], gaze: [0.;2], only: None, shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
+                s.figures.push(Figure { contact: [[0.;4];4], eyes: [0.;4], gaze: [0.;2], speech: None, only: None, shadow_mesh: None, mesh, bones: vec![Mat4::trs(p, q, Vec3::ONE)], face: Some(&b.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: p, radius: 7.0 });
             }
         };
         for (m, p, yaw) in &b.signs {

@@ -53,6 +53,17 @@ impl Paint {
         [x, y - size, w * size, h * size].map(|v| v / 170.0)
     }
 }
+impl Paint {
+    /// Where the mouth is, in millimetres down from the middle of the face.
+    fn mouth_at(&self) -> f32 {
+        (if matches!(self.race, Race::Orc | Race::Goblin) { 68.2 } else if self.female { 61.0 } else { 65.8 }) - self.mouth_y
+    }
+    /// The same as a part of the picture, with half of how wide and how high everything is that moves when somebody speaks.
+    pub fn mouth_in(&self) -> [f32; 3] {
+        let y = if self.muzzle { 60.0 - self.mouth_y * 0.60 } else { self.mouth_at() };
+        [0.5 + y / 170.0, 34.0 / 170.0, if self.muzzle { 21.0 } else { 19.5 } / 170.0]
+    }
+}
 /// How far the eyes can turn, in radians, and how far that moves them in the picture.
 pub const TURNS: [f32; 2] = [0.38, 0.26];
 pub fn gaze(look: [f32; 2], eyes: [f32; 4]) -> [f32; 2] {
@@ -197,7 +208,7 @@ fn one(p: &Paint, s: usize, mood: usize) -> Vec<u8> {
             c.fill(&ellipse(s * 6.0, 43.0 - p.nose_y, 2.6, 1.8), Fill::Flat(p.skin.mix(INK, 0.7), 0.8));
         }
     }
-    let my = if beast { 68.2 } else if f { 61.0 } else { 65.8 } - p.mouth_y;
+    let my = p.mouth_at();
     let size = p.mouth.clamp(0., 1.);
     let mw = (if f { 7.5 } else { 9.0 }) + size * (if beast { 18. } else { 14. });
     let stroke = 1.3 + size * 0.95;

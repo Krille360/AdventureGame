@@ -572,6 +572,7 @@ impl App {
             }
         }
         let (Some(s), Some(twin)) = (p.sheet(), p.sheet()) else { return };
+        p.voiced(&s);
         let more = !p.trail.is_empty();
         let done = self.desk.show(&mut self.ui, s, p, &mut self.atlas, more, dt, twin);
         match done {

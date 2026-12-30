@@ -221,6 +221,9 @@ pub struct Cast {
     pub face: Rc<gl::Texture>,
     /// Where the eyes are in that picture.
     eyes: [f32; 4],
+    /// Where the mouth is in the same picture, and on the skull: see `ink::render::Speech`.
+    mouth: [f32; 3],
+    jaw: [f32; 4],
     /// Made in a hurry, and only shown until there is a better one.
     pub hurried: bool,
     /// Horns, ears, tails and hats, each on its bone.
@@ -242,6 +245,10 @@ pub struct Draft {
     strands: Vec<Vec<Vec3>>,
     /// The loose clothes as they were cut. Everybody who looks like this gets their own of the same kind.
     drapes: Vec<Drape>,
+}
+/// Where the mouth is on somebody who stands still, and how far their jaw hangs when it is wide open.
+fn jaw(l: &Look, b: &Body) -> [f32; 4] {
+    [b.skull.y + (0.5 - l.paint().mouth_in()[0]) * 0.17 * b.big, b.skull.z, b.big, 0.0068]
 }
 /// Somebody who has been made, and what they were carved into: the next one takes over whatever has stayed the same.
 pub struct Kept {
@@ -446,7 +453,7 @@ impl Draft {
         let y = body.at.hip.y + 0.075;
         let belt = v3(body.ring(y, PI * 0.5, 0.012).x, 1.0, body.ring(y, 0.0, 0.014).z.max(-body.ring(y, PI, 0.014).z));
         let spine = [body.at.chest + 0.07, body.at.hip.y + 0.16].map(|y| body.ring(y, PI, 0.022).z);
-        Cast { belt, spine, tail_root: super::extras::tail_root(&body), worn: Rc::new(super::extras::worn(&body, l)), mesh: Rc::new(self.model.upload()), medium: self.medium.map(|m| Rc::new(m.upload())), small: Rc::new(self.small.upload()), low: Rc::new(self.low.upload()), face, eyes: self.look.paint().eyes_in(), hurried: self.hurry, body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
+        Cast { belt, spine, tail_root: super::extras::tail_root(&body), worn: Rc::new(super::extras::worn(&body, l)), mesh: Rc::new(self.model.upload()), medium: self.medium.map(|m| Rc::new(m.upload())), small: Rc::new(self.small.upload()), low: Rc::new(self.low.upload()), face, eyes: self.look.paint().eyes_in(), mouth: self.look.paint().mouth_in(), jaw: jaw(&self.look, &body), hurried: self.hurry, body, rig, strands: self.strands, drapes: self.drapes, look: self.look, asked: self.asked }
     }
 }
 impl Cast {
@@ -454,7 +461,8 @@ impl Cast {
     pub fn repainted(&self, asked: Look, face: Rc<gl::Texture>) -> Cast {
         let look = asked.whole();
         let body = Body::new(look.build);
-        Cast { look, asked, belt: self.belt, spine: self.spine, tail_root: self.tail_root, rig: Rig::new(body.at), body, mesh: self.mesh.clone(), medium: self.medium.clone(), small: self.small.clone(), low: self.low.clone(), face, eyes: asked.whole().paint().eyes_in(), hurried: self.hurried, worn: self.worn.clone(), strands: self.strands.clone(), drapes: self.drapes.iter().map(|d| d.twin()).collect() }
+        let jaw = jaw(&asked.whole(), &body);
+        Cast { look, asked, belt: self.belt, spine: self.spine, tail_root: self.tail_root, rig: Rig::new(body.at), body, mesh: self.mesh.clone(), medium: self.medium.clone(), small: self.small.clone(), low: self.low.clone(), face, eyes: asked.whole().paint().eyes_in(), mouth: asked.whole().paint().mouth_in(), jaw, hurried: self.hurried, worn: self.worn.clone(), strands: self.strands.clone(), drapes: self.drapes.iter().map(|d| d.twin()).collect() }
     }
 }
 fn garments(b: &Body, l: &Look) -> Vec<Garment> {
@@ -931,7 +939,7 @@ impl Person {
                 let centre=waist.lerp(there,up)+world.rot(v3(0.,0.,1.))*(0.05*(up*PI).sin());
                 let target=centre-wrist.rot(self.socket(false))-m[ARM_R].pos();
                 reach(&mut pose,ARM_R,chest,lengths,target,world.rot(v3(-0.62,-1.,0.10)),wrist,lift);
-                if eat && up>0.8 { self.anim.talking=0.16; }
+                if eat && up>0.8 { self.anim.mouth.part(super::mouth::Lips{open:0.75,wide:0.95},0.12); }
             } else {
                 let (raise,draw,kick)=if self.anim.bow {self.anim.archery()} else {(0.,0.,0.)};
                 let pitch=self.anim.pitch*raise;
@@ -1348,10 +1356,14 @@ impl Person {
         } else {
             &self.cast.mesh
         };
-        let look = self.anim.face(time);
+        let look = self.anim.face();
         // eyes that are shut do not look anywhere
         let gaze = if matches!(look, face::SHUT | face::GLAD) { [0.0; 2] } else { face::gaze(self.anim.gaze, self.cast.eyes) };
-        let figure = |bones, only| Figure { contact: [[0.;4];4], eyes: self.cast.eyes, gaze, only, shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(look), flash: self.flash, centre, radius: 3.0 };
+        let speech = self.anim.mouth.lips().filter(|_| distance < 26.0 || s.portrait).map(|l| {
+            let at = self.cast.mouth;
+            Speech { open: l.open, wide: l.wide, mouth: at, cell: [face::mood(face::TALK)[2], face::mood(face::TALK)[3]], jaw: { let j = self.cast.jaw; [j[0], j[1], j[2], j[3] * l.open] }, beard: self.cast.look.bearded() > 0 }
+        });
+        let figure = |bones, only| Figure { contact: [[0.;4];4], eyes: self.cast.eyes, gaze, speech, only, shadow_mesh: Some(&self.cast.low), mesh, bones, face: Some(&self.cast.face), mood: face::mood(look), flash: self.flash, centre, radius: 3.0 };
         if own {
             s.figures.push(figure(bones.clone(), Some(Seen::Shadow)));
             // all of the head and the neck is drawn together into one point between the shoulders

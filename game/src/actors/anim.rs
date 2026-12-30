@@ -191,7 +191,7 @@ pub struct Anim {
     pub mood_for: f32,
     /// The one it goes back to.
     pub humour: usize,
-    pub talking: f32,
+    pub mouth: super::mouth::Mouth,
     /// Where to look, in radians away from straight ahead: to the left, and down.
     pub look: [f32; 2],
     /// How far the head has turned for that, and what is left for the eyes. They are there first.
@@ -241,7 +241,7 @@ pub struct Anim {
 }
 impl Anim {
     pub fn new(female: bool, stance: Stance, seed: f32) -> Anim {
-        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, talking: 0.0, look: [0.0; 2], turned: [0.0; 2], gaze: [0.0; 2], grip: stance != Stance::None, left_grip: false, plays: None, hands: None, put: 0.0, plain: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, stow: 0.0, rest: Rest::Hip, cane: 0.0, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, burden: 0.0, spread: 0.0, step: false }
+        Anim { female, stance, cur: [[0.0; 3]; LOOSE], vel: [[0.0; 3]; LOOSE], vfree: [0.0; LOOSE], vdrop: 0.0, since: 9.0, busy: false, calm: false, again: false, felled: 0.0, phase: seed * 6.0, pace: 0.0, free: [1.0; LOOSE], aloft: 0.0, hop: 0.0, own: seed * 40.0, clip: None, t: 0.0, rate: 1.0, side: 1.0, sway: 0.0, drop: 0.0, blink: 1.0 + seed * 3.0, mood: 0, mood_for: 0.0, humour: 0, mouth: super::mouth::Mouth::new(seed), look: [0.0; 2], turned: [0.0; 2], gaze: [0.0; 2], grip: stance != Stance::None, left_grip: false, plays: None, hands: None, put: 0.0, plain: false, bow:false, quiver_empty:false, pitch:0., bite_offset:0.065, rim:0., shaft:[0.; 2], sheath:false, stow: 0.0, rest: Rest::Hip, cane: 0.0, load:0, knife:false, dining:false, release_pull:1., handle: 0.016, lean: 0.0, carry: 0.0, burden: 0.0, spread: 0.0, step: false }
     }
     pub fn play(&mut self, c: &'static Clip, rate: f32) {
         if std::ptr::eq(c,&super::clips::LOOSE) {
@@ -306,7 +306,7 @@ impl Anim {
         self.clip.is_some_and(|c| self.t > c.trail[0] && self.t < c.trail[1])
     }
     /// The expression to show.
-    pub fn face(&self, time: f32) -> usize {
+    pub fn face(&self) -> usize {
         use super::face::*;
         if self.clip.is_some_and(|c| c.fall > 0.0 && (c.fall < 2.0 || self.t < 1.5)) {
             return SHUT;
@@ -317,15 +317,12 @@ impl Anim {
         if self.blink < 0.0 {
             return SHUT;
         }
-        if self.talking > 0.0 && (time * 12.0 + self.own).sin() > 0.0 {
-            return TALK;
-        }
         self.humour
     }
     /// Moves everything on and gives turns for each bone, a shift of the hips and a turn of the whole.
     pub fn update(&mut self, dt: f32, time: f32, g: Gait) -> ([Quat; LOOSE], Vec3, Quat) {
         self.mood_for -= dt;
-        self.talking -= dt;
+        self.mouth.update(dt);
         self.blink -= dt;
         if self.blink < -0.11 {
             self.blink = 1.6 + ((time * 7.3 + self.own).sin() * 0.5 + 0.5) * 3.8;

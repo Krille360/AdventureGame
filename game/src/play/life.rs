@@ -720,7 +720,7 @@ impl Play {
                 f.express(if mood == 1 { face::ANGRY } else { face::GLAD }, 1.8);
             }
         } else if let Some(p) = f.person() {
-            p.anim.talking = 2.4;
+            p.anim.mouth.murmur(2.4);
         }
     }
     /// They have said what there was to say.

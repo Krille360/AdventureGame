@@ -138,6 +138,11 @@ pub fn run(args: &[String]) {
                 let l: Vec<f32> = l.split(',').map(|v| v.parse().unwrap()).collect();
                 p.anim.look = [l[j * 2 % l.len()], l[(j * 2 + 1) % l.len()]];
             }
+            // the same for the mouth: how far it is open and how wide it is
+            if let Some(l) = get("lips") {
+                let l: Vec<f32> = l.split(',').map(|v| v.parse().unwrap()).collect();
+                p.anim.mouth.part(crate::actors::mouth::Lips { open: l[j * 2 % l.len()], wide: l[(j * 2 + 1) % l.len()] }, 1e9);
+            }
             if let Some(m) = get("mood") {
                 p.anim.humour = m.parse().unwrap();
             }
