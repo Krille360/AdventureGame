@@ -61,6 +61,7 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | Left and right button | attack and second skill. Heavy Knights always have shield block on the right button |
 | `Z` `X` `H` `R` `G` `V` `T` `Q`, `F1`–`F7` | whatever one has laid there under `N`: a mage has a tome for it, and everybody else has abilities |
 | `E` / `O` | talk, read, carve, gather / chop, fish, second choice |
+| `L` | building: a house of one's own, a palisade, a gate, a well, a lantern post. `R` turns it, `E` marks it out |
 | `C` | crafting: everything that needs no workbench. Kits, what is cooked over a fire, and potions for alchemists. Pack up a tent within two hours |
 | `1`–`9` / `0` | use what lies there / umbrella. In the bag, drag things to these nine places, or `Shift` and click for the lowest free one. What lies there lies nowhere else |
 | `Y` / `U` | horse / first or third person |
@@ -70,7 +71,13 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | `F11` / `Esc` | the whole screen and back / menu |
 | `Enter` / `Tab` | chat / who is here |
 
-New heroes start independent. Speak with Elsie in Lightholm or Rook in Cinderhollow to join either guild or both. The Adventure Guild offers contracts and ranks. The Merchant Guild pays better prices. Both buy a wider range of goods than street vendors. Every city and town has a training yard with a master who teaches there.
+New heroes start independent. Each guild has a house of its own in every town, and one joins at the desk there, or with Rook in Cinderhollow. The Adventure Guild has notes about what is wrong in the world just now, and ranks. The Merchant Guild pays better prices and knows what is wanted where. Both buy a wider range of goods than street vendors. Upstairs sits the master of that town, and whoever has finished a quest of rank S gets the last letter there.
+
+Every town has an inn with four rooms. One rents a room at the desk, gets the key to it and is shown the way, and can go in and out and let in whom one likes until the time is up.
+
+Out in the country anybody may build, of wood and stone that one has fetched oneself: `L` shows what there is. Others can lend a hand. A house has the name of a family, and where two families are neighbours a town begins and is named after them.
+
+Every city and town has a training yard with a master who teaches there.
 
 Walking fast and running cost breath, and running most of all. In the wild, outside the towns, players can strike each other down for good. A duel only knocks the loser out.
 

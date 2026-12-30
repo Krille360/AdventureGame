@@ -120,8 +120,7 @@ pub static CAMPS: [Camp; 26] = [
     Camp { id: "poachers-rest", name: "Poachers’ Rest", kind: "bandit", boss: "Trapper Queen Vale", x: 1114., z: 339., r: 19., count: 18 },
     Camp { id: "wreckers-cove", name: "Wreckers’ Cove", kind: "bandit", boss: "Captain Saltblood", x: 1387., z: 246., r: 18., count: 14 },
 ];
-pub static HALLS: [Hall; 8] = [
-    Hall { id: "guild", name: "Adventure Guild", sub: "", x: -20.5, z: 43., w: 20., d: 26., h: 6.4, up: 4.4, turn: 1, roof: 0x35507f, wall: 0xe9dcc0 },
+pub static HALLS: [Hall; 7] = [
     Hall { id: "tomes", name: "The Inkwell Arcanum", sub: "Magic Tomes", x: 13.5, z: 43., w: 14., d: 13., h: 5.4, up: 0., turn: 3, roof: 0x5b4a86, wall: 0xddd3e0 },
     Hall { id: "potions", name: "The Bubbling Cauldron", sub: "Potions", x: 31., z: -0.8, w: 13., d: 12., h: 5., up: 0., turn: 0, roof: 0x4d7a5a, wall: 0xe4e0c4 },
     Hall { id: "weapons", name: "Ironheart Arms", sub: "Weapons", x: -31., z: -0.8, w: 14., d: 12., h: 5., up: 0., turn: 0, roof: 0x7a3f3a, wall: 0xdccbb4 },
@@ -617,7 +616,7 @@ pub static CHESTS: [[f32; 2]; 110] = [
     [-254., -150.],
     [72., 72.],
     [-124., -28.],
-    [-21., 49.],
+    [-28., 49.],
     [14., 206.],
     [126., 140.],
     [302., -358.],

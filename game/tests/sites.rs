@@ -493,7 +493,7 @@ fn the_large_houses_stand_clear() {
         for (a, b) in &r.walks {
             if (0..=20).any(|i| { let t = i as f32 / 20.0; s.beyond(HOUSE, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) < 0.35 }) { bad(format!("somebody walks through it from {a:?} to {b:?}")); }
         }
-        for d in PEOPLE[..masons::STAFF].iter().filter(|d| s.beyond(HOUSE, d.x, d.z) < 0.4 && d.shop.is_empty() && d.job.is_empty()) { bad(format!("{} stands at {} {}", d.name, d.x, d.z)); }
+        for d in PEOPLE[..masons::STAFF].iter().filter(|d| s.beyond(HOUSE, d.x, d.z) < 0.4 && d.shop.is_empty() && d.job.is_empty() && !d.named) { bad(format!("{} stands at {} {}", d.name, d.x, d.z)); }
         for q in SITES[of(p)].iter() {
             let (a, b) = (ground(&s, HOUSE), ground(q, PLOT));
             if ((a.0[0] - b.0[0]).abs() - a.1[0] - b.1[0]).max((a.0[1] - b.0[1]).abs() - a.1[1] - b.1[1]) < 0.3 { bad(format!("on the plot at {} {}", q.x, q.z)); }

@@ -195,16 +195,13 @@ pub const CLERK: [f32; 2] = [0.0, -2.9];
 /// The same for the master of a guild, upstairs in the large room, and the way they look: towards the door.
 pub const AUDIENCE: [f32; 2] = [-3.3, 1.7];
 pub const MASTER: [f32; 2] = [-3.3, 4.3];
-/// The room of the guildmaster of Lightholm.
-pub const OFFICE: [f32; 2] = [2660., 0.];
 use Realm::{Beast, Dwarf, Elf, Empire, Human};
 use Use::{Guild, Inn, Merchants};
 const fn house(town: &'static str, realm: Realm, what: Use, name: &'static str, x: f32, z: f32, turn: u8) -> House {
     House { name, town, realm, what, x, z, turn }
 }
-/// Their order never changes, and new ones come last: that is how somebody's room is known. Lightholm has the old house of the
-/// Guild.
-pub static HOUSES: [House; 29] = [
+/// Their order never changes, and new ones come last: that is how somebody's room is known.
+pub static HOUSES: [House; 30] = [
     house("Sylvanor", Elf, Guild, "Adventure Guild", 1060., -506., 3),
     house("Sylvanor", Elf, Inn, "The Silver Bough", 1040., -507., 1),
     house("Lunareth", Elf, Guild, "Adventure Guild", 1060., -1222., 2),
@@ -234,6 +231,7 @@ pub static HOUSES: [House; 29] = [
     house("Whitby Hollow", Empire, Merchants, "Merchant Guild", 348., 747., 1),
     house("Lunareth", Elf, Merchants, "Merchant Guild", 1007., -1251., 1),
     house("Khazrun", Dwarf, Merchants, "Merchant Guild", -1560., 1638., 3),
+    house("Lightholm", Empire, Guild, "Adventure Guild", -14.8, 43., 1),
 ];
 /// How many people work in them or sit there, besides those who were there from the beginning.
 pub const STAFF: usize = 53;
@@ -293,9 +291,9 @@ pub fn by_a_bed(x: f32, z: f32) -> Option<(&'static House, usize)> {
     }).map(|b| (h, b.0)))
 }
 
-/// Where the Guild is met outside of the capital: at the desk in a house of its own, or at a table. The server goes by
+/// Where the Guild is met: at the desk in a house of its own, or at a table. The server goes by
 /// them too. The first of a people is where they are sent.
-pub const BRANCHES: [(&str, &str, f32, f32); 10] = {
+pub const BRANCHES: [(&str, &str, f32, f32); 11] = {
     const fn desk(people: &'static str, i: usize) -> (&'static str, &'static str, f32, f32) {
         let h = &HOUSES[i];
         // so far in from the middle, towards the door
@@ -303,7 +301,7 @@ pub const BRANCHES: [(&str, &str, f32, f32); 10] = {
         (people, h.town, x, z)
     }
     [desk("elf", 0), desk("elf", 2), desk("beast", 9), desk("dwarf", 4), ("orc", "Cinderhollow", -419., 105.),
-        desk("", 12), desk("", 15), desk("", 18), desk("", 21), desk("", 24)]
+        desk("", 12), desk("", 15), desk("", 18), desk("", 21), desk("", 24), desk("", 29)]
 };
 
 pub fn home_branch(people: &str) -> Option<(&'static str, f32, f32)> {
@@ -335,7 +333,7 @@ mod told {
         for town in crate::lands::SEATS.iter().map(|s| s.name).chain(["Lightholm"]) {
             for what in [Guild, Inn, Merchants] {
                 let n = HOUSES.iter().filter(|h| h.town == town && h.what == what).count();
-                assert_eq!(n, (town != "Lightholm" || what != Guild) as usize, "{what:?} in {town}");
+                assert_eq!(n, 1, "{what:?} in {town}");
             }
         }
     }

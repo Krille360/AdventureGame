@@ -1,4 +1,4 @@
-//! The notes on the quest board in the Guild, painted anew whenever they change.
+//! The notes on the quest board in the houses of the Guild, painted anew whenever they change.
 
 use super::quests::Quest;
 use super::*;
@@ -12,8 +12,14 @@ pub struct Board {
 }
 const W: usize = 1400;
 const H: usize = 820;
-/// Where it hangs: middle, half its width and half its height.
-const AT: (Vec3, f32, f32) = (v3(-19.2, 3.52, 52.50), 2.65, 1.55);
+/// Half its width and half its height.
+const SIZE: (f32, f32) = (1.25, 0.74);
+/// The nearest one, and how far off that is.
+fn nearest(p: Vec3) -> (Vec3, f32, f32) {
+    let h = lore::places::HOUSES.iter().filter(|h| h.what == lore::places::Use::Guild).min_by(|a, b| (a.x - p.x).hypot(a.z - p.z).total_cmp(&(b.x - p.x).hypot(b.z - p.z))).unwrap();
+    let (q, yaw) = crate::world::built::houses::pinboard(h);
+    (q, yaw, (q - p).flat())
+}
 
 impl Board {
     fn new(l: &[Quest]) -> Board {
@@ -71,21 +77,21 @@ impl Board {
             c.fill(&turn(ellipse(0., -h / 2. + 14., 12.5, 12.5).to_vec()), ink);
             c.fill(&turn(ellipse(0., -h / 2. + 14., 10., 10.).to_vec()), Fill::Flat(hex(0xa93a3f), 1.0));
         }
-        let (m, a, b) = AT;
-        // it faces north, into the hall
-        let v: Vec<SkinVert> = [(1., -1.), (-1., -1.), (-1., 1.), (1., 1.)].into_iter().map(|(x, y)| SkinVert { v: vert(m + v3(x * a, y * b, 0.), v3(0., 0., -1.), Rgb(255, 255, 255), mat::PICTURE, 5), bones: [0; 4], weights: [255, 0, 0, 0], uv: [0.5 - x * 0.5, 0.5 - y * 0.5] }).collect();
+        let (a, b) = SIZE;
+        let v: Vec<SkinVert> = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].into_iter().map(|(x, y)| SkinVert { v: vert(v3(x * a, y * b, 0.), v3(0., 0., 1.), Rgb(255, 255, 255), mat::PICTURE, 5), bones: [0; 4], weights: [255, 0, 0, 0], uv: [0.5 + x * 0.5, 0.5 - y * 0.5] }).collect();
         Board { paint: gl::Texture::new(W as u32, H as u32, gl::Kind::Rgba8, Some(&c.px), true, true), mesh: gl::Mesh::new(&v, &[0, 1, 2, 0, 2, 3], &SKINNED), seen: l.iter().map(|q| q.id).collect() }
     }
     pub fn draw<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
-        if (AT.0 - eye).flat() < 40.0 {
-            s.figures.push(Figure { contact: [[0.;4];4], eyes: [0.;4], gaze: [0.;2], only: None, shadow_mesh: None, mesh: &self.mesh, bones: vec![Mat4::ID], face: Some(&self.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: AT.0, radius: 4.0 });
+        let (at, yaw, far) = nearest(eye);
+        if far < 24.0 {
+            s.figures.push(Figure { contact: [[0.;4];4], eyes: [0.;4], gaze: [0.;2], only: None, shadow_mesh: None, mesh: &self.mesh, bones: vec![Mat4::trs(at, Quat::axis(Vec3::Y, yaw), Vec3::ONE)], face: Some(&self.paint), mood: [1.0, 1.0, 0.0, 0.0], flash: [0.0; 4], centre: at, radius: 2.0 });
         }
     }
 }
 impl Play {
     /// Looks after the board while one is near it.
     pub fn pin_notes(&mut self) {
-        if (AT.0 - self.men[0].pos).flat() > 34.0 {
+        if nearest(self.men[0].pos).2 > 30.0 {
             return;
         }
         let l = self.board();

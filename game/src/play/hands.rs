@@ -268,7 +268,6 @@ impl Play {
                 l.push(Offer { d, text: text.into(), what, other });
             }
         };
-        let spot = |k: &str| self.w.built.spot(k).pos;
         if let Some(d) = &self.deep {
             if d.barred {
                 offer(d.down, 3.0, "Sealed. The guardian still stands", Deed::Sealed, false);
@@ -367,7 +366,6 @@ impl Play {
                 if let Some((q, text, what)) = self.estate_offer() { offer(q, 3.0, &text, what, false); }
             }
             // the Guild
-            offer(spot("guild.board"), 3.2, "Read the quest board", Deed::Board, false);
             for h in lore::places::HOUSES.iter().filter(|h| h.what == lore::places::Use::Merchants) {
                 let q = h.at(lore::places::DESK[0], lore::places::DESK[1]);
                 offer(v3(q[0], self.w.solids.height(q[0], q[1]), q[1]), 2.65, &format!("Merchant Guild · {}", h.town), Deed::Merchants, false);
@@ -377,7 +375,9 @@ impl Play {
             }
             if let Some(h) = lore::places::house_at(p.x, p.z).filter(|h| h.what == lore::places::Use::Guild) {
                 let q = h.at(-7.9, 3.9);
-                offer(v3(q[0], p.y, q[1]), 2.2, "Read the quest board", Deed::Board, false);
+                if p.y < self.w.solids.height(q[0], q[1]) + 1.0 { offer(v3(q[0], p.y, q[1]), 2.2, "Read the quest board", Deed::Board, false); }
+                // the bunks upstairs are for whoever belongs to the Guild
+                if h.in_room(1, p.x, p.z, 0.0) && p.y > self.w.solids.height(q[0], q[1]) + 1.0 && self.s.on("adventurer") { offer(p, 1.0, "Rest on a bunk", Deed::SleepBed(1), false); }
             }
             if self.at_rented_bed() {
                 offer(p, 1.0, "Your bed · rest", Deed::SleepBed(2), false);
@@ -385,13 +385,6 @@ impl Play {
                 offer(v3(-435.,0.,123.),2.9,"Guest tent · rent a bed",Deed::Lodge,false);
             }
             offer(v3(-425.,0.,123.),2.9,"Mess tent · food and drink",Deed::Mess,false);
-            if p.x > DEPTH {
-                offer(spot("office.door"), 2.2, "Go downstairs", Deed::StairDown, false);
-            } else {
-                let open = self.summoned() || self.s.u("rank") >= 6;
-                offer(spot("guild.stairs"), 1.8, if open { "Go up to the guildmaster" } else { "The stairs" }, Deed::Stair, false);
-                offer(spot("guild.bunk"), 1.7, "Rest on a bunk", Deed::SleepBed(1), false);
-            }
             // people
             let fine = self.owed(self.land) > 0.0;
             let hunted = self.wanted.contains_key(&Who::Man(0));
@@ -538,10 +531,6 @@ impl Play {
             }
             Deed::Bench("brew") => self.open = Page::Brew,
             Deed::Bench(_) => self.open = Page::Kitchen,
-            Deed::Stair => {
-                if self.s.u("rank") >= 6 { self.climb(true, false) } else { self.open = Page::Upstairs }
-            }
-            Deed::StairDown => self.climb(false, false),
             Deed::Bail => self.open = Page::Guard,
             Deed::Pat => {
                 let p = self.men[0].pos;

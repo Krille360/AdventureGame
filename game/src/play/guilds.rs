@@ -67,7 +67,6 @@ impl Play {
     /// The master of the Adventure Guild in a town. Whoever has finished a quest of rank S gets the last letter here.
     pub(super) fn guildmaster(&mut self) -> Sheet {
         let name = self.host_name("Isolde Ravenhart");
-        let below = self.men[0].pos.x > lore::places::OFFICE[0] - 60.0 && self.men[0].pos.x < lore::places::OFFICE[0] + 60.0;
         let mut opts = Vec::new();
         let body = if self.s.u("rank") >= 6 {
             opts.push(button("Just the view", |p| p.close()));
@@ -87,12 +86,6 @@ impl Play {
             vec![Block::P(if a { "“Rank A. Good. There are notes on the board that only you and a few others may take down. Bring me one of rank S, finished, and we talk again.”" } else { "“You keep coming up here. I like that. The stairs do not. Come back when there is an A on that card.”" }.into()),
                 Block::Trials(vec![(a, "Hold rank A".into()), (false, format!("Finish a quest of rank S {}", faint("or higher")))]), Block::Soft(self.standing_line())]
         };
-        if below {
-            opts.push(button("Go down", |p| {
-                p.close();
-                p.climb(false, false);
-            }));
-        }
         Sheet::new(name, body, opts)
     }
     /// The desk of the Guild in a town, and Rook's table: a board, wages, and letters from those in the city who do not mind horns.
@@ -150,7 +143,7 @@ impl Play {
         let hi = if self.summoned() { "“That was an S. The guildmaster wants to see you. Now.”".into() } else if !l.is_empty() { "“You are back! And finished! Let me find the good stamp.”".into() } else if self.s.on("done") { format!("“Welcome back, {}. Quests are on the board, on your left. The soup is hot. I would not call it good.”", b(&self.s.name)) } else { "“Quests are on the board, on your left. The pins are sharp. The soup is hot. I would not call it good.”".into() };
         let mut opts = Vec::new();
         if self.summoned() {
-            opts.push(button("Follow her upstairs", |p| p.go(Page::Escort)));
+            opts.push(button("Follow her upstairs", Play::to_the_master));
         }
         if let Some(p) = self.progress().filter(|p| p.3) {
             opts.push(button(format!("Claim rank {}", p.0), |p| p.promote()));
@@ -158,8 +151,7 @@ impl Play {
         opts.extend([
             button("Sell to the Guild", |p| p.go(Page::Trade("guild", "The Guild counter".into(), "“Anything an adventurer can carry, we can buy. As long as there is money in the box.”".into(), true))),
             button("Party", |p| p.go(Page::Party)),
-            button("The backroom", |p| p.go(Page::Backroom)),
-            button("Upstairs", |p| p.go(Page::Upstairs)),
+            button("See the guildmaster upstairs", Play::to_the_master),
             button("Road maps", |p| p.go(Page::Maps)),
             button("How does this work?", |p| p.go(Page::Help)),
         ]);

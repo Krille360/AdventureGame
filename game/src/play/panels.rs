@@ -224,22 +224,6 @@ impl Play {
                 }).collect();
                 Sheet::new("Road maps", vec![Block::P("“Bertil copies them from the big one on the wall. He is slow, but nobody has fallen into the sea yet.”".into()), self.wallet(), Block::Soft("Your own map is blank where you have never been. It fills in as you walk, further from high ground, and around every waystone you wake.".into()), Block::List(l)], vec![button("Back", |p| p.back())]).wide()
             }
-            Page::Backroom => Sheet::new("The backroom", vec![Block::P("“Through the door behind the desk. Lockers, maps, a stove, and Bertil, who has been sorting the same crate since spring. Members may rest there. Do not touch the skull.”".into())], vec![button("Go in", |p| {
-                p.close();
-                let b = p.w.built.spot("guild.back").pos;
-                p.place(0, b.x, b.z);
-                p.arrive();
-            }), button("Back", |p| p.back())]),
-            Page::Upstairs if self.s.u("rank") >= 6 => Sheet::new("The stairs", vec![Block::P("“She is in. Knock first. She throws things at people who do not knock.”".into())], vec![button("Go up", |p| {
-                p.close();
-                p.climb(true, false);
-            }), button("Not now", |p| p.close())]),
-            Page::Upstairs if self.summoned() => Sheet::new("The stairs", vec![Block::P("“The guildmaster asked for you by name. That has happened four times in eleven years.”".into())], vec![button("Follow her", |p| p.go(Page::Escort))]),
-            Page::Upstairs => Sheet::new("The stairs", vec![Block::P("“That is the guildmaster’s floor. Nobody goes up without leave, and leave is not something you ask for. It is something that happens to you.”".into()), Block::Soft("Finish a quest of rank S and the staff may have something to say.".into())], vec![button("Back", |p| p.back())]),
-            Page::Escort => Sheet::new("Elsie puts down her pen", vec![Block::P("“That was an S. You are standing here, on your own legs, and that was an S.” She stamps the form without looking at it.".into()), Block::P("“The guildmaster wants to see you. Now. Upstairs. Come, I will take you. Do not touch the banister, it is new.”".into())], vec![button("Follow her up the stairs", |p| {
-                p.close();
-                p.climb(true, true);
-            }), button("In a moment", |p| p.close())]),
             Page::Master => self.guildmaster(),
             Page::Help => Sheet::new("How the Guild works", [
                 "“The short version? Take a note from the board. Do the thing. Come back alive.”".to_string(),
@@ -843,9 +827,9 @@ impl Play {
         let Some(q) = self.find_quest(id) else { return };
         let xp = self.claim(&q);
         self.tell(format!("+{} gold, +{} XP", money(q.gold as f64), money(xp as f64)));
-        // Elsie does not let whoever has done such a thing sit down
-        if self.summoned() && matches!(self.open, Page::Reception) {
-            self.go(Page::Escort);
+        // whoever sits at the desk does not let somebody who has done such a thing sit down
+        if self.summoned() && matches!(self.open, Page::Reception | Page::Broker) {
+            self.to_the_master();
         }
     }
     // ---------- people with a name ----------
@@ -1341,7 +1325,7 @@ impl Play {
     // ---------- party, map, menu ----------
     fn party_page(&mut self) -> Sheet {
         let p = self.men[0].pos;
-        let near = (self.w.built.spot("guild.mira").pos-p).flat()<18. || lore::places::BRANCHES.iter().any(|&(_,_,x,z)|(p-v3(x,0.,z)).flat()<5.);
+        let near = lore::places::BRANCHES.iter().any(|&(_,_,x,z)|(p-v3(x,0.,z)).flat()<5.);
         let team = self.team();
         let full = team.len() >= 2;
         let l = ROSTER.iter().enumerate().map(|(i, r)| {

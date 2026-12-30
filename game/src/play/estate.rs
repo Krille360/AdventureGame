@@ -296,7 +296,12 @@ impl Play {
     }
     /// What has come of what stands by now, when nobody but the hero decides that.
     pub fn estate_told(&mut self) {
-        estates::settle(&mut self.s, &lie).into_iter().for_each(|t| self.notice("A new town", &[t]));
+        let told = estates::settle(&mut self.s, &lie);
+        if told.is_empty() { return; }
+        // whoever reads that is told its name already
+        let p = self.men[0].pos;
+        self.estate.town = estates::towns(&self.s).find(|t| (t.x - p.x).hypot(t.z - p.z) < estates::REACH - 25.0).map(|t| t.id);
+        told.into_iter().for_each(|t| self.notice("A new town", &[t]));
     }
     fn finished(&mut self, id: usize) {
         let who = title(estates::own(JOBS + id).0, self.s.word(&estates::key(id, "name")));

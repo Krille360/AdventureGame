@@ -37,6 +37,11 @@ pub fn floor(h: &House) -> f32 {
 pub(super) fn shelter(x: f32, z: f32) -> Option<(f32, f32)> {
     lore::places::house_at(x, z).map(|h| (floor(h), LOW))
 }
+/// Where the notes hang on the board of the Guild, and which way they look.
+pub fn pinboard(h: &House) -> (Vec3, f32) {
+    let q = h.at(-HOUSE[0] + THICK + 0.19, 3.9);
+    (v3(q[0], floor(h) + 1.72, q[1]), h.yaw() + PI * 0.5)
+}
 /// The same for somebody who may be upstairs.
 pub fn shelter_of(p: Vec3) -> Option<(f32, f32)> {
     let h = lore::places::house_at(p.x, p.z)?;
@@ -342,6 +347,16 @@ const SIDES: [(f32, [f32; 2], [f32; 2]); 4] = [
     (PI, [HOUSE[1], BACK], [HOUSE[0], WIDE]),
     (-PI * 0.5, [HOUSE[0], WIDE], [HOUSE[1] - THICK, (FRONT + BACK) * 0.5 - THIN]),
 ];
+/// The stones from the flags before the door out to the street, if there is grass between them: where each lies in the measure
+/// of the house, and how high above its floor.
+fn way_out(h: &House) -> Vec<Vec3> {
+    let seat = lore::lands::SEATS.iter().find(|s| s.name == h.town);
+    (0..12).map(|i| {
+        let v = HOUSE[1] + 2.12 + i as f32 * 0.58;
+        let q = h.at(0.0, v);
+        (v3(0., soil(q[0], q[1]) - floor(h), v), seat.map_or_else(|| street(q[0], q[1]), |s| seat_street(s, q[0] as f64, q[1] as f64) as f32))
+    }).take_while(|q| q.1 > -0.1).map(|q| q.0).collect()
+}
 fn shell(s: &Style, h: &House) -> Builder {
     let [w, d] = HOUSE;
     let mut b = Builder::new();
@@ -349,6 +364,13 @@ fn shell(s: &Style, h: &House) -> Builder {
     b.next().cube(v3(0., -0.84, 0.), v3(w * 2.0 + 0.36, 1.60, d * 2.0 + 0.36), s.base.lit(0.86), mat::STONE);
     for i in 0..3 {
         b.next().cube(v3(0., -0.44 - i as f32 * 0.075, d + 0.52 + i as f32 * 0.52), v3(3.4 - i as f32 * 0.24, 0.80, 0.54), s.base.lit(0.96 + 0.05 * (i % 2) as f32), mat::STONE);
+    }
+    for (i, p) in way_out(h).into_iter().enumerate() {
+        // two or three to a row, never with the joints in one line
+        let l: &[(f32, f32)] = if i % 2 == 0 { &[(-0.72, 1.30), (0.66, 1.42)] } else { &[(-1.02, 0.72), (-0.02, 1.20), (1.02, 0.80)] };
+        for (j, (x, wide)) in l.iter().enumerate() {
+            b.next().cube(v3(*x, p.y - 0.12, p.z), v3(*wide, 0.30, 0.53), s.base.lit(0.92 + 0.05 * ((i * 3 + j * 2) % 4) as f32), mat::STONE);
+        }
     }
     for (k, (yaw, out, half)) in SIDES.into_iter().enumerate() {
         let q = Quat::axis(Vec3::Y, yaw);
@@ -956,6 +978,11 @@ pub(super) fn build(solids: &mut Solids, to: Things) -> Vec<Still> {
             let p = put(v3(0., -0.04 - i as f32 * 0.075, d + 0.52 + i as f32 * 0.52));
             let (a, b) = if h.turn % 2 == 0 { (1.7, 0.27) } else { (0.27, 1.7) };
             solids.deck(Deck { x0: p.x - a, x1: p.x + a, z0: p.z - b, z1: p.z + b, h0: p.y, h1: p.y, across: false });
+            solids.pave(Slab { x: p.x, z: p.z, a, b, side: v3(1., 0., 0.), round: false });
+        }
+        for q in way_out(h) {
+            let p = put(q);
+            let (a, b) = if h.turn % 2 == 0 { (1.42, 0.3) } else { (0.3, 1.42) };
             solids.pave(Slab { x: p.x, z: p.z, a, b, side: v3(1., 0., 0.), round: false });
         }
         // a lamp shines in its own room only

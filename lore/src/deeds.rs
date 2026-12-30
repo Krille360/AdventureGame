@@ -9,7 +9,7 @@ use crate::data::*;
 use crate::growth::*;
 use crate::kinds::*;
 use crate::lands::{CHESTS, PEAKS, SEATS, SHRINES};
-use crate::places::{in_city, room_key, Use, ARENA, AUDIENCE, DESK, HOUSES, OFFICE, RENT, SHOPS_OF, TENT, YARDS};
+use crate::places::{in_city, room_key, Use, ARENA, AUDIENCE, DESK, HOUSES, RENT, SHOPS_OF, TENT, YARDS};
 use crate::prey::{count, number, quest_xp, tally, Prey, Sort, BELOWS};
 use crate::rooms::*;
 use crate::tables::*;
@@ -109,7 +109,7 @@ impl Mind {
         self.place == 0 && (self.pos[0] - x).hypot(self.pos[1] - z) < r
     }
     fn guild_desk(&self) -> bool {
-        self.near(-22.2,41.5,10.) || crate::places::BRANCHES.iter().any(|&(_,_,x,z)|self.near(x,z,4.5))
+        crate::places::BRANCHES.iter().any(|&(_,_,x,z)|self.near(x,z,4.5))
     }
     /// Somewhere in one of the large houses of that kind, near a place in it.
     fn in_house(&self, what: Use, [u, v]: [f32; 2], r: f32) -> bool {
@@ -1006,7 +1006,7 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         // whoever has finished a quest of rank S gets the card for it from the master of the Guild, face to face
         "crown" => {
             need(h.u("rank") == 5 && (h.on("deed.s") || h.on("deed.ss")), "that rank has to be earned")?;
-            need(m.in_house(Use::Guild, AUDIENCE, 6.0) || m.near(OFFICE[0], OFFICE[1], 12.0), "the guildmaster is somewhere else")?;
+            need(m.in_house(Use::Guild, AUDIENCE, 6.0), "the guildmaster is somewhere else")?;
             h.set("rank", 6.0);
         }
         "meet" => {
@@ -1343,7 +1343,7 @@ mod frontier_tests {
             assert!(kept(guild) && !h.on(guild));
             assert!(act(&mut h, &mut w, &mut m, &format!("join {guild}")).is_err());
         }
-        m.pos = [-22.2, 41.5];
+        m.pos = HOUSES[29].at(DESK[0], DESK[1]);
         assert!(act(&mut h, &mut w, &mut m, "sell guild empire hide").is_err());
         // the merchants have houses of their own, and so do their members' prices
         assert!(act(&mut h, &mut w, &mut m, "join merchant").is_err());
@@ -1354,7 +1354,7 @@ mod frontier_tests {
         assert!(act(&mut h, &mut w, &mut m, "accept 1").is_err());
         act(&mut h, &mut w, &mut m, "sell guild empire hide").unwrap();
         assert_eq!(h.u("bag.hide"), 1);
-        m.pos = [-22.2, 41.5];
+        m.pos = HOUSES[29].at(DESK[0], DESK[1]);
         assert!(act(&mut h, &mut w, &mut m, "sell guild empire hide").is_err());
         act(&mut h, &mut w, &mut m, "join adventurer").unwrap();
         act(&mut h, &mut w, &mut m, "sell guild empire hide").unwrap();
@@ -1502,7 +1502,7 @@ mod frontier_tests {
         let mut h = Hero::fresh("Ada", "knight", "human");
         h.set("adventurer", 1.0);
         let (mut w, mut m) = (Hero::default(), Mind::default());
-        m.pos = [-22.2, 41.5];
+        m.pos = HOUSES[29].at(DESK[0], DESK[1]);
         let i = HUNTS.iter().position(|q| q.0 == "ore:coal").unwrap() as f64 + 1.0;
         for (k, v) in [("h", i), ("n", 8.0), ("g", 90.0), ("p", 1.0)] {
             w.set(&format!("bounty.105.{k}"), v);

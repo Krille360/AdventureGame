@@ -27,6 +27,12 @@ impl Quest {
     }
 }
 
+/// Where those who have no branch of their own hand things in.
+fn lightholm_desk() -> Vec3 {
+    let h = lore::places::HOUSES.iter().find(|h| h.town == "Lightholm" && h.what == lore::places::Use::Guild).unwrap();
+    let q = h.at(lore::places::DESK[0], lore::places::DESK[1]);
+    v3(q[0], soil(q[0], q[1]), q[1])
+}
 impl Play {
     pub fn rank(&self) -> &'static str {
         LADDER[(self.s.u("rank") as usize).min(6)]
@@ -227,7 +233,7 @@ impl Play {
         lore::places::home_branch(self.s.word("people")).map(|(name,x,z)| (name,v3(x,soil(x,z),z)))
     }
     pub fn mira(&self) -> Vec3 {
-        self.branch().map_or_else(||self.w.built.spot("guild.mira").pos, |b|b.1)
+        self.branch().map_or_else(||lightholm_desk(), |b|b.1)
     }
     /// Where the marker points. Below ground, with something to do above it, it points at the stairs.
     pub fn goal(&self) -> Option<Vec3> {
@@ -244,8 +250,7 @@ impl Play {
     }
     /// Where one has to go for a note, or for the story.
     pub fn target_of(&self, note: Option<&Quest>) -> Option<Vec3> {
-        let spot = |k: &str| self.w.built.spot(k).pos;
-        let desk = self.branch().map_or_else(||spot("guild.desk"), |b|b.1);
+        let desk = self.branch().map_or_else(lightholm_desk, |b|b.1);
         if let Some(c) = note {
             if self.ready(c) {
                 return Some(desk);

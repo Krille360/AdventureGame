@@ -165,12 +165,15 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
         let Some(t) = trip(w, b, r.now) else {
             let busy = !masons::here(b, w.i) || masons::employed(b, w.i);
             let buried = b.on(&format!("{grave}.n")) && day < b.get(&grave);
-            if buried || busy || !MORNING.contains(&hour) || (r.roll)() > r.dt / IDLE {
+            // whoever has had to run for it stays at home until the next morning
+            let shaken = day < b.get(&key(w.i, "r"));
+            if buried || busy || shaken || !MORNING.contains(&hour) || (r.roll)() > r.dt / IDLE {
                 continue;
             }
             let lair = w.lairs[((r.roll)() * w.lairs.len() as f64) as usize % w.lairs.len()];
             b.set(&key(w.i, "l"), lair as f64 + 1.0);
             b.set(&key(w.i, "t"), r.now);
+            b.set(&key(w.i, "r"), 0.0);
             continue;
         };
         let lair = &LAIRS[t.lair];
@@ -192,6 +195,9 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
                 }
                 for k in ["t", "l", "f", "a"] {
                     b.set(&key(w.i, k), 0.0);
+                }
+                if t.stage == Stage::Done && t.chased {
+                    b.set(&key(w.i, "r"), day + 1.0);
                 }
                 if t.stage == Stage::Done && t.chased && report(b, w.i, t.lair, r.roll) {
                     told.push(format!("{} of {place} has told the Guild about the {} at {:.0} {:.0}", d.name, lair.kind, lair.x, lair.z));

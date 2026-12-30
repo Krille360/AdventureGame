@@ -850,11 +850,13 @@ impl Built {
         let removed: Vec<_> = heap.place.iter().zip(&heap.size)
             .map(|(&p, &size)| frontier::replaced(p.x,p.z) || sylvanor::old_part(p,size)).collect();
         discard(&mut heap,&removed);
-        // the old inn of the capital has made way for a larger one
+        // the old inn of the capital and the old hall of the Guild have made way for larger houses
         {
             let h = lore::places::HOUSES.iter().find(|h| h.town == "Lightholm" && h.inn()).unwrap();
             // and so have the step before its door and the lamps that stood on either side of that
-            let gone = |x: f32, z: f32| (x - h.x).abs() < 9.0 && (z - 20.8).abs() < 6.9 || (x - h.x).abs() < 3.0 && (12.4..14.0).contains(&z);
+            let gone = |x: f32, z: f32| (x - h.x).abs() < 9.0 && (z - 20.8).abs() < 6.9 || (x - h.x).abs() < 3.0 && (12.4..14.0).contains(&z)
+                // the hall, with the step before its door, and the room of the guildmaster that lay far away from everything
+                || (x + 20.5).abs() < 13.8 && (z - 43.0).abs() < 10.8 || (-6.8..-5.4).contains(&x) && (z - 43.0).abs() < 3.0 || (x - 2660.0).abs() < 40.0 && z.abs() < 40.0;
             let l: Vec<bool> = heap.place.iter().map(|p| gone(p.x, p.z)).collect();
             discard(&mut heap, &l);
             solids.clear_out(gone);
@@ -862,8 +864,8 @@ impl Built {
             fires.retain(|q| !gone(q.pos.x, q.pos.z));
             chimneys.retain(|q| !gone(q.x, q.z));
             signs.retain(|q| !gone(q.2[0], q.2[2]));
-            hangs.retain(|q| (q.1[0] - h.x).abs() > 10.0 || (q.1[2] - 19.0).abs() > 8.0);
-            spots.retain(|k, _| !k.starts_with("inn."));
+            hangs.retain(|q| ((q.1[0] - h.x).abs() > 10.0 || (q.1[2] - 19.0).abs() > 8.0) && ((q.1[0] + 20.5).abs() > 15.5 || (q.1[2] - 43.0).abs() > 11.0));
+            spots.retain(|k, _| !["inn.", "guild.", "office."].iter().any(|p| k.starts_with(p)));
         }
         let mut plots = plots::sort_out(&mut heap, &mut solids, plots::Rest { spires: &mut spires, flags: &mut flags, lamps: &mut lamps, chimneys: &mut chimneys, porches: &mut porches });
         let roof = frontier::model(include_bytes!("../../assets/leaf_vault.mesh"), None);
@@ -920,7 +922,7 @@ impl Built {
         laid.extend(yards::build(&mut solids, &mut signs, &mut lamps));
         laid.extend(stalls::build(&mut solids, &mut signs, &mut lamps));
         tell(0.14);
-        for (k, x, y, z) in [("guild.board", -19.2, 0.0, 51.38), ("throne.leon", 5.4, 0.0, -143.0)] {
+        for (k, x, y, z) in [("throne.leon", 5.4, 0.0, -143.0)] {
             spots.insert(k.to_string(), Spot { pos: v3(x, y, z), yaw: 0.0, r: 0.0 });
         }
         if gl::is_blind() {

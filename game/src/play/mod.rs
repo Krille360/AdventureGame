@@ -194,8 +194,6 @@ pub enum Page {
     Reception,
     Maps,
     Backroom,
-    Upstairs,
-    Escort,
     Master,
     Help,
     // ---------- people ----------
@@ -581,7 +579,6 @@ impl Play {
         // below ground the entrance is remembered, not the place: the floor is laid anew next time
         let p = match &self.deep {
             Some(d) => self.gate(d.d).1,
-            None if self.men[0].pos.x > DEPTH => self.w.built.spot("guild.stairs").pos + v3(1.0, 0., 0.),
             None => self.men[0].pos,
         };
         let up = self.w.solids.loft(p).is_some() as u32 as f32;
@@ -823,26 +820,6 @@ impl Play {
         }
         self.store();
     }
-    /// The stairs between the Guild and the guildmaster's office.
-    pub fn climb(&mut self, up: bool, led: bool) {
-        self.black = 1.1;
-        let (d, s) = (self.w.built.spot("office.door").pos, self.w.built.spot("guild.stairs").pos);
-        if up {
-            self.place(0, d.x, d.z - 0.8);
-        } else {
-            self.place(0, s.x + 1.0, s.z);
-        }
-        self.arrive();
-        let yaw = if up { PI } else { PI / 2.0 };
-        self.men[0].yaw = yaw;
-        self.view.yaw = yaw;
-        self.snd("door", None, 1.0);
-        if led {
-            self.later.push((0.9, "Elsie".into(), "“This is the one,” she says, and closes the door very quietly.".into()));
-        }
-        self.store();
-    }
-
     // ---------- one moment of the world ----------
     // Pose preparation uses the previous camera plus a small movement margin.
     // The final scene uses the current camera separately for each viewport.

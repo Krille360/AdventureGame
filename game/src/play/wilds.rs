@@ -117,8 +117,6 @@ pub enum Deed {
     Furnish(usize),
     Shelves(usize),
     Bench(&'static str),
-    Stair,
-    StairDown,
     Bail,
     Pat,
 }

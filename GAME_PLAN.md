@@ -21,7 +21,7 @@ Varje NPC ska kunna ha:
 Ingen NPC ska existera enbart som utfyllnad. Alla ska ha en funktion i samhället och kunna bidra till världens utveckling.
 
 ## 3. Bostäder och byggnader
-**Läge:** Gillehusen, värdshusen, gillet, slottet och de butiker man hyr går att gå in i. Kvar: de vanliga husen i städerna och dvärgarnas hallar.
+**Läge:** Gillehusen och värdshusen, i två våningar, slottet och de butiker man hyr går att gå in i. Kvar: de vanliga husen i städerna och dvärgarnas hallar.
 
 Alla byggnader i spelet ska ha interiörer som går att beträda. Privata bostäder ska däremot kräva rätt nyckel eller behörighet.
 Byggnader ska ha faktiska funktioner och användas av både NPC:er och spelare.
@@ -68,6 +68,8 @@ Gatunät, butiker, bostäder och annan infrastruktur ska utvecklas i takt med at
 Städer ska inte vara begränsade till förutbestämda storlekar eller former.
 
 ## 10. Dynamiskt skapande av nya städer
+**Läge:** Där två familjer av spelare bygger bredvid varandra börjar en stad, med ett eget namn (0.19.0). Kvar: att NPC:er flyttar dit och att städer uppstår utan spelare.
+
 Spelare ska kunna skapa förutsättningar för helt nya städer genom att bygga bostäder ute i vildmarken.
 När flera spelare bygger hus inom samma område ska NPC:er kunna börja etablera sig där och successivt utveckla området med bostäder, butiker, vägar och annan infrastruktur.
 En mindre spelarbyggd bosättning ska på så sätt kunna utvecklas till en fullt fungerande stad.
@@ -107,7 +109,9 @@ Handel mellan olika länder eller kungadömen kräver ett handelsavtal. När ett
 När handeln mellan två länder upphör ska deras relationer försämras kraftigt. Tillsammans med ytterligare villkor kan detta leda till krig, men ett misslyckat handelsavtal ska inte automatiskt innebära krig. Varje land ska ha en armé bestående av NPC-soldater som är tränade, utrustade med vapen och kan strida mot andra länders arméer. Under kriget ska landsgränser och städers nationella tillhörighet kunna förändras gradvis till den vinnande sidans fördel. Exakta krigsutlösande villkor och regler för territoriell kontroll beslutas senare.
 
 ## 21. Spelarbyggande och materialförädling
-Ett fungerande spelarbyggsystem finns enligt den nuvarande planeringen ännu inte och behöver utvecklas från grunden. Spelaren ska kunna välja byggplats och uppföra byggnader med faktiska resurser, verktyg och byggkomponenter. Råvaror som trä och sten ska samlas in och vid behov förädlas. Trä kan exempelvis bearbetas till plankor med lämpliga verktyg, och plankorna användas till väggar och tak. Byggnader av cementbaserade material ska kräva relevanta ingredienser och tillverkningssteg. Fönster, glasrutor och andra byggdelar ska också ingå i produktionskedjorna. Exakta recept, verktygskrav och valet mellan blueprints och andra byggmetoder är öppna designfrågor.
+**Läge:** Spelare bygger hus, palissader, grindar, brunnar och lyktstolpar av ved och sten som de själva har hämtat (0.19.0). Kvar: att förädla materialet först, som att såga plank, och fler slags byggnader.
+
+Spelaren ska kunna välja byggplats och uppföra byggnader med faktiska resurser, verktyg och byggkomponenter. Råvaror som trä och sten ska samlas in och vid behov förädlas. Trä kan exempelvis bearbetas till plankor med lämpliga verktyg, och plankorna användas till väggar och tak. Byggnader av cementbaserade material ska kräva relevanta ingredienser och tillverkningssteg. Fönster, glasrutor och andra byggdelar ska också ingå i produktionskedjorna. Exakta recept, verktygskrav och valet mellan blueprints och andra byggmetoder är öppna designfrågor.
 
 ## 22. Anlitade snickare och byggtjänster
 Spelaren ska kunna anlita Carpenter-NPC:er mot betalning för att bygga ett hus på den valda byggplatsen. Snickarna ska kunna köpa in nödvändiga resurser från andra NPC:er och anlita andra yrkesgrupper för att förädla råvaror och tillverka byggkomponenter som väggar, tak och glasrutor. Materialen ska ingå i den verkliga ekonomin och byggarbetet ska utföras synligt på plats. Spelaren ska alltså kunna välja mellan att själv samla, bearbeta och bygga eller att betala NPC:er för byggtjänster. Exakta priser, kontraktsvillkor och ansvarsfördelning beslutas senare.
@@ -119,6 +123,8 @@ Spelarbyggda hus kan ge upphov till nya bosättningar, vilka växer genom NPC-ar
 En ny stad som växer fram i vildmarken helt utanför befintliga länders gränser ska börja som en självständig stad med egen NPC-ledare, lokal ekonomi och utan tillhörighet till något kungadöme. Om ytterligare självständiga städer etableras i närheten ska deras ledare kunna kommunicera direkt, upprätta och underhålla handelsförbindelser utan att något annat land behöver vara involverat. Handelsmän ska transportera faktiska varor mellan städerna enligt samma fysiska handelssystem som i resten av världen.
 
 ## 25. Organisk bildning och expansion av nya länder
+**Läge:** Tre städer av spelare som ligger nära varandra blir ett land med ett eget namn (0.19.0). Kvar: allt som ett land ska kunna göra.
+
 Med tiden ska självständiga städer kunna gå samman eller en stad kunna införliva en annan. Därigenom kan ett nytt, mindre land bildas med flera städer. Landet ska kunna fortsätta växa när fler självständiga städer införlivas och därefter omfattas av de befintliga systemen för nationell beskattning, inrikeshandel, internationella handelsavtal, diplomati och territoriella förändringar.
 Exakta villkor för sammanslagning och införlivande, val av nationell ledare och hur nya landsgränser fastställs återstår att utforma. Spelarbyggda bosättningar ska på så sätt kunna bli ursprunget till helt nya länder utan att dessa behöver vara förutbestämda.
 
@@ -171,15 +177,6 @@ Målet är stabilare bildtider, bättre respons och effektivare användning av t
 
 Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponenter. Inventera föråldrad och oanvänd kod, gamla implementationer, duplicerad logik, övergivna experiment, oanvända resurser och shaders, inaktuella konfigurationer, beroenden och kvarlämnade byggartefakter. Kontrollera referenser och dynamisk användning innan något tas bort; bevara funktionalitet, sparade data och nödvändig kompatibilitet. Rensa stegvis i avgränsade commits med byggkontroller och regressionstester. Dokumentera kvarvarande teknisk skuld och mät relevanta prestandaeffekter.
 
-## 51. Värdshus med fyra rum
-Värdshusen ska vara större, med fyra sovrum och två sängar i varje. Ett av rummen ska vara lika stort som hela det tidigare värdshuset. Man hyr rummet i receptionen, får nyckeln och blir följd till rummet. Så länge man hyr det kan man gå ut och in och ta med sig vem man vill. Det ska inte gå att öppna dialogen genom att gå rakt fram till sängen.
-
-## 52. Gillehus för Adventurers Guild och Merchants Guild
-Merchants Guild ska ha ett eget hus i varje stad, och man går med där. Båda gillenas hus ska vara lika stora som värdshusen, med gillemästaren för staden i ett rum på övervåningen. Den som har klarat ett uppdrag av rang S kan bli ledd dit av gillets folk och få rang S av gillemästaren.
-
-## 53. Familjenamn och namn på nya orter
-När spelare bygger i vildmarken sätter de ett familjenamn på huset. Där två spelare med var sitt familjenamn har byggt nära varandra uppstår en ort, och dess namn tas fram ur familjenamnen och platsen: dalen, kullen, ån eller kusten. Ett land får sitt namn efter städerna i det. Alla namn ska låta naturliga.
-
 ## 54. Fler vapen och rustningar
 Vapnen ska bli fler och vackrare, i olika nivåer, variationer och styrka. De svåraste bossarna i de svåraste grottorna lämnar unika vapen efter sig, som Demonic Sword och Angelic Sword, och det ska finnas sådana som Flaming Sword. Rustningarna ska följa samma mönster.
 
@@ -224,6 +221,10 @@ Munnen ska röra sig som den gör när man talar, för både NPC:er och spelare.
 | 48. Dynamiskt husbyggande i NPC-städer | 0.18.0 | Byar och städer bygger egna hus, även när ingen spelar. Går det bra för en plats vill någon flytta dit, och finns det ved och sten i ladan går de som bor där till en ledig tomt och bygger. Materialet kommer från skogen, från stenbrotten och på vagnarna, och tar det slut blir huset stående tills det kommer mer. 109 tomter är utvalda med dörren mot gatan, ur vägen för vagnar, folk och vatten, och prov ser till att de är fria. Ett färdigt hus står kvar för alltid, syns på kartan, och ett par flyttar in och börjar arbeta i byn. Varje nytt hus på samma plats dröjer längre än det förra. |
 | 49. Bugg: onormalt hög löphastighet när stamina tar slut | 0.12.0 | Ett språng som tog slut intill någon lämnade kvar sin fart. Den som tappat andan går tills Shift trycks på nytt. |
 | 50. Bugg: byggnaders orientering och blockerade entréer | 0.16.0 | Alla träningsgårdar vetter mot en gata och varje dörr går att nå (0.12.0). Inget hus står i ett annat (0.15.0). Fyrtio hus som vände ryggen mot gatan har vänt sig om eller flyttat några steg. Prov ser till alltihop. Det nya husbyggandet i avsnitt 48 får följa samma regler. |
+| 51. Värdshus med fyra rum | 0.19.0 | Alla tio städer har ett värdshus i två våningar med fyra rum och två sängar i varje, det största lika stort som ett helt värdshus var förut. Man hyr i receptionen, får nyckeln till sitt rum och blir visad dit. Dörren öppnar för den som har nyckeln, och inifrån, så man kan gå in och ut och ta med sig vem man vill så länge man hyr. |
+| 52. Gillehus för Adventurers Guild och Merchants Guild | 0.19.0 | Båda gillena har ett eget hus i två våningar i varje stad, lika stort som värdshuset. Man går med vid disken. Gillemästaren sitter på övervåningen, och den som har klarat ett uppdrag av rang S blir ledd dit och får sitt S där. Merchants Guild visar vad som saknas i vilken stad. Trappan i det gamla gillehuset i Lightholm, som flyttade en genom en svart bild, är borta. |
+| 53. Familjenamn och namn på nya orter | 0.19.0 | Ett hus måste ha ett familjenamn. Bor två familjer nära varandra blir det en stad, och den får ett namn av deras namn och hur marken ser ut där: Berg och Lind blir Lindberg. Tre städer som ligger nära varandra blir ett land med ett namn av deras. Orterna syns på kartan och när man går in i dem. |
+| 21 (del). Spelare bygger själva | 0.19.0 | Med `L` väljer man vad man vill bygga och var: hus, palissad, grind, brunn eller lyktstolpe. Man fäller träd och bryter sten, bär dit det och bygger slag för slag, på samma sätt som byborna. Vem som helst får hjälpa till. Det står där för alla, och den som har byggt det kan riva det. |
 
 ---
 
