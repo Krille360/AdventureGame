@@ -990,12 +990,21 @@ impl Flora {
             self.clear(k, solids);
         }
     }
-    /// Takes away what stands in one square where a palisade is.
-    fn clear(&mut self, key: (i32, i32), solids: &mut Solids) {
-        if self.rings.is_empty() {
-            return;
+    /// Somebody marks out a plot of their own, and what grows on it is taken away.
+    pub fn clear_plot(&mut self, c: [f32; 2], solids: &mut Solids) {
+        let t = |v: f32| (v as f64 / TILE).floor() as i32;
+        let l: Vec<(i32, i32)> = self.tiles.keys().filter(|k| (t(c[0] - 12.0)..=t(c[0] + 12.0)).contains(&k.0) && (t(c[1] - 12.0)..=t(c[1] + 12.0)).contains(&k.1)).copied().collect();
+        for k in l {
+            self.clear(k, solids);
         }
-        let l: Vec<Grown> = self.tiles[&key].iter().enumerate().filter(|(_, q)| !q.gone && self.rings.iter().any(|b| b.has(q.origin.x, q.origin.z, girth(q.kind, q.at.scale)))).map(|(n, q)| Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day }).collect();
+    }
+    /// It is gone again, and the land takes it back: what grew there is there the next time somebody comes by, and grass at once.
+    pub fn regrow(&mut self, c: [f32; 2], _: &mut Solids) {
+        self.mown(v3(c[0], 0., c[1]), 8.0);
+    }
+    /// Takes away what stands in one square where a palisade is, or a plot of a player's.
+    fn clear(&mut self, key: (i32, i32), solids: &mut Solids) {
+        let l: Vec<Grown> = self.tiles[&key].iter().enumerate().filter(|(_, q)| !q.gone && (self.rings.iter().any(|b| b.has(q.origin.x, q.origin.z, girth(q.kind, q.at.scale))) || lore::estates::gap(q.origin.x, q.origin.z) < girth(q.kind, q.at.scale) + 0.3)).map(|(n, q)| Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day }).collect();
         for g in l {
             self.fell(&g, true, solids);
         }

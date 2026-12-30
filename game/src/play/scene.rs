@@ -716,6 +716,7 @@ impl Play {
     fn camping<'a>(&'a self, s: &mut Scene<'a>) {
         self.draw_wagons(s, self.fx.eye);
         self.draw_homes(s, self.fx.eye);
+        self.draw_estate(s);
         if let Some(q)=self.field_forge().filter(|q|s.sees(*q,4.)){
             self.a.home(s,furniture::furniture("forge").unwrap(),0,0,Mat4::trs(q,Quat::axis(Vec3::Y,self.s.f("bench.r")),Vec3::ONE),q,[0.;4]);
         }

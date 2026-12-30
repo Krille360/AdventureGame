@@ -8,7 +8,7 @@ use crate::input::Input;
 use ink::platform::key;
 
 const SKILLS: [(u16, &str); 16] = [(key::F, "dodge"), (key::Z, "z"), (key::X, "x"), (35, "c"), (key::R, "r"), (key::G, "g"), (key::V, "v"), (key::T, "t"), (key::Q, "q"), (59, "f1"), (60, "f2"), (61, "f3"), (62, "f4"), (63, "f5"), (64, "f6"), (65, "f7")];
-const PAGES: [(u16, Page); 8] = [(key::N, Page::Spells), (key::C, Page::Camp), (key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills)];
+const PAGES: [(u16, Page); 9] = [(key::N, Page::Spells), (key::C, Page::Camp), (key::M, Page::Map), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::I, Page::Stats), (key::K, Page::Skills), (key::L, Page::Build)];
 
 /// What the second player holds: arrows to walk, and these five.
 const SORA: [(u16, &str); 5] = [(key::K, "lmb"), (key::L, "z"), (key::O, "x"), (key::U, "q"), (key::I, "dodge")];
@@ -140,6 +140,9 @@ impl Play {
         if input.lost {
             self.release_all();
         }
+        if self.siting_keys(input) {
+            return;
+        }
         if k(key::ESC) {
             self.open = Page::Menu;
             return;
@@ -248,6 +251,10 @@ impl Play {
     // ---------- what is within reach ----------
     pub fn reach_out(&mut self) {
         self.offers = [None, None];
+        if let Some(text) = self.siting_line() {
+            self.offers[0] = Some(Offer { d: 0.0, text, what: Deed::Mark, other: false });
+            return;
+        }
         if self.angling.is_some() || !self.men[0].alive {
             return;
         }
@@ -355,6 +362,9 @@ impl Play {
                     offer(p, 1.5, "Mind the shop", Deed::Lot(i), false);
                 }
                 offer(p, 9.0, "Furnish", Deed::Furnish(i), true);
+            }
+            if calm > 1.0 && me.mount.is_none() {
+                if let Some((q, text, what)) = self.estate_offer() { offer(q, 3.0, &text, what, false); }
             }
             // the Guild
             offer(spot("guild.board"), 3.2, "Read the quest board", Deed::Board, false);
@@ -499,6 +509,10 @@ impl Play {
             Deed::Branch => self.open=Page::Broker,
             Deed::Lodge => self.open=Page::Lodge,
             Deed::Merchants => self.open = Page::Merchants,
+            Deed::Mark => self.mark_out(),
+            Deed::Bring(id) => self.bring_stuff(id),
+            Deed::Raise(id) => self.build_on(id),
+            Deed::Plot(id) => self.open = Page::Plot(id),
             Deed::Mess => self.open=Page::Trade("kitchen","Cinderhollow mess".into(),"Hot meals and provisions for the road.".into(),false),
             Deed::Board => self.open = Page::Board,
             Deed::Forage => self.forage(),

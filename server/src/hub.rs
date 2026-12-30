@@ -16,6 +16,7 @@ use crate::watch::{possible, Seen, Watch};
 use lore::deeds::{judge, Fallen, No, Told};
 use lore::growth::{self, share};
 use lore::prey::{fill_board, prey, Prey, Sort, BROOD};
+use lore::estates;
 use lore::trade::{lot_key, rent_day, vacate, Rent};
 use lore::{Books, Hero};
 use eldoria::play::online::{double::Cue, Arrival};
@@ -577,6 +578,11 @@ impl Hub {
         if why.len() > 200 || list.len() > 200 || words.len() > 8 {
             return self.doubt(id, 20.0, "a deed that is too long to tell");
         }
+        // what the ground is like is for the game's own code to say, which is in here as well
+        if let Some(t) = why.strip_prefix("found ").and_then(|t| unfit(t).err()) {
+            self.tell(id, &Hear::Sorry { why: t.into() });
+            return self.conf.loud.then(|| format!("{}: {why}: {t}", self.name(id)));
+        }
         let now = self.began.elapsed().as_secs_f64();
         // whatever anybody in a party learns is shared out among them all. What a kill is worth was shared when it was made
         let party = if why.starts_with("kill ") { 1 } else { self.fellows(id).len() + 1 };
@@ -617,6 +623,9 @@ impl Hub {
         if party > 1 && each > 0.0 {
             self.fellows(id).into_iter().for_each(|i| self.share(i, each));
         }
+        if done.is_ok() {
+            self.built(id, why);
+        }
         self.spread();
         if matches!(why.split(' ').next(), Some("accept" | "claim" | "promote")) {
             self.board(id);
@@ -629,6 +638,34 @@ impl Hub {
                 self.conf.loud.then(|| format!("{}: {why}: {t}", self.name(id)))
             }
             Err(No::Lie(t)) => self.doubt(id, 8.0, &if why.is_empty() { t } else { format!("{why}: {t}") }),
+        }
+    }
+    /// Somebody has built something of their own, and perhaps it makes a town.
+    fn built(&mut self, id: u32, why: &str) {
+        let mut l = why.split(' ');
+        let (what, n) = (l.next(), l.next().unwrap_or(""));
+        let i: usize = n.parse().unwrap_or(0);
+        match what {
+            Some("found") => note("build", &format!("{}{} has marked out a {n}", self.mark(id), self.name(id))),
+            Some("stroke") if self.realm.on(&estates::key(i, "d")) => {
+                let k = estates::read(&self.realm, i).map_or("", |q| estates::wares(q.0).id);
+                log(&format!("{}{} has finished a {k}", self.mark(id), self.name(id)));
+            }
+            Some("raze") => note("build", &format!("{}{} has taken down number {i}", self.mark(id), self.name(id))),
+            _ => return,
+        }
+        if what != Some("found") {
+            for t in estates::settle(&mut self.realm, &eldoria::play::estate::lie) {
+                log(&t);
+                self.announce(&t);
+            }
+        }
+    }
+    /// What a hero who is no more has built stands where it stood, and is nobody's. What was only begun is taken away.
+    fn leave_behind(&mut self, who: &str) {
+        for i in 0..estates::count(&self.realm) {
+            if estates::owner(&self.realm, i) != who { continue; }
+            if self.realm.on(&estates::key(i, "t")) { estates::raze(&mut self.realm, i); } else { self.realm.say(&estates::key(i, "by"), ""); }
         }
     }
     /// There is something for everybody on the board.
@@ -1077,6 +1114,7 @@ impl Hub {
             Say::Drop { slot } => {
                 let name = self.store.heroes(&account).ok().and_then(|l| called(l.get(&slot)?));
                 if let Some(n) = &name {
+                    self.leave_behind(n);
                     self.vacate(n);
                 }
                 self.store.drop_hero(&account, slot);
@@ -1134,6 +1172,7 @@ impl Hub {
                 let (slot, c, by) = (p.slot, p.card.clone(), clean(&by, 60));
                 self.store.drop_hero(&account, slot);
                 self.store.bury(&account, &c.name, c.level, &c.class, &by);
+                self.leave_behind(&c.name);
                 self.vacate(&c.name);
                 self.part(id);
                 let t = if by == "a quiet retirement" { format!("{} has hung up the sword for good.", c.name) } else { format!("{} has fallen at level {}. It was {by}.", c.name, c.level) };
@@ -1646,6 +1685,15 @@ pub fn trial(c: Config) -> Hub {
     h.known = ("srv".into(), "adventuregame".into());
     h
 }
+/// Whether the ground is no good for what somebody wants to build there: `house 120.40 -811.20 2 Berg`.
+fn unfit(t: &str) -> Result<(), &'static str> {
+    let l: Vec<&str> = t.split(' ').collect();
+    let n = |i: usize| l.get(i).and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite() && v.abs() < 4000.0);
+    // what makes no sense is for the rules to say
+    let (Some(k), Some(x), Some(z), Some(turn)) = (estates::ALL.iter().find(|k| k.id == l[0]), n(1), n(2), n(3)) else { return Ok(()) };
+    eldoria::play::estate::ground(k.kind, &lore::sites::Site { place: estates::NOWHERE, x, z, turn: turn as u8 % 4 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2190,6 +2238,71 @@ mod tests {
             assert!(heard(&e).iter().any(|m| matches!(m, Hear::Rent { left, .. } if *left == n)), "{n}");
         }
         assert_eq!((purse(&mut h, 1, "gold"), purse(&mut h, 1, "bag.bread"), h.realm.word("lot.lot1.owner")), (0.0, 9.0, ""));
+    }
+    #[test]
+    fn what_players_build_stands_for_everybody() {
+        let mut h = hub("build", |_| {});
+        let e = [join(&mut h, 1, "Anna", 0.), join(&mut h, 2, "Bo", 1.)];
+        // somewhere with level ground for three houses in a row
+        let fine = |r: &Realm, x: f32, z: f32| estates::room_for(r, lore::sites::Kind::House, &lore::sites::Site { place: estates::NOWHERE, x, z, turn: 0 }).is_ok() && unfit(&format!("house {x} {z} 0 Berg")).is_ok();
+        let spots: Vec<(f32, f32)> = (0..3600).map(|i| (-1500.0 + (i % 60) as f32 * 50.0, -1500.0 + (i / 60) as f32 * 50.0)).collect();
+        let &(x, z) = spots.iter().find(|(x, z)| (0..3).all(|k| fine(&h.realm, x + k as f32 * 20.0, *z))).unwrap();
+        let bad = spots.iter().find(|(x, z)| unfit(&format!("house {x} {z} 0 Berg")).is_err()).unwrap();
+        let put = |h: &mut Hub, id: u32, x: f32, z: f32| h.watch(id).unwrap().mind.pos = [x, z];
+        put(&mut h, 1, bad.0, bad.1 + 6.0);
+        heard(&e[0]);
+        did(&mut h, 1, &format!("found house {} {} 0 Berg", bad.0, bad.1), &[]);
+        assert!(matches!(&heard(&e[0])[..], [Hear::Sorry { .. }]) && h.realm.u("own.n") == 0);
+        // not from the other end of the world, and not without a name
+        for t in [format!("found house {x} {z} 0 Berg"), "found castle 0 0 0".into(), "found house nan inf 0 Berg".into()] { did(&mut h, 1, &t, &[]); }
+        put(&mut h, 1, x, z + 8.0);
+        did(&mut h, 1, &format!("found house {x} {z} 0"), &[]);
+        assert_eq!(h.realm.u("own.n"), 0);
+        did(&mut h, 1, &format!("found house {x} {z} 0 Berg"), &[]);
+        assert_eq!((h.realm.word("own.0.by"), h.realm.word("own.0.name"), h.realm.on("own.0.t")), ("Anna", "Berg", true));
+        assert!(heard(&e[1]).iter().any(|m| matches!(m, Hear::Numbers { list } if list.iter().any(|k| k.0 == "own.0.r"))), "everybody is told");
+        // digging takes nothing but time, and after that nothing is built out of nothing
+        let dug = lore::sites::parts_of(lore::sites::Kind::House)[0].1 as f64;
+        h.realm.set("own.0.w", dug);
+        did(&mut h, 1, "stroke 0", &[("exp", 2.0)]);
+        assert_eq!((h.realm.get("own.0.w"), purse(&mut h, 1, "exp")), (dug, 0.0));
+        h.realm.set("own.0.w", 0.0);
+        did(&mut h, 1, "bring 0", &[("bag.log", -20.0)]);
+        assert_eq!(h.realm.u("own.0.log"), 0);
+        // anybody may help, with what they have
+        put(&mut h, 2, x, z + 8.0);
+        for (k, v) in [("bag.log", 500.0), ("bag.stone", 500.0)] { h.watch(2).unwrap().hero.set(k, v); }
+        did(&mut h, 2, "bring 0", &[("bag.log", -1.0)]);
+        let n = lore::sites::JOBS;
+        let all = lore::sites::used(n, lore::sites::work(n));
+        assert_eq!([h.realm.u("own.0.log"), h.realm.u("own.0.stone")], all);
+        assert_eq!([purse(&mut h, 2, "bag.log"), purse(&mut h, 2, "bag.stone")], all.map(|v| 500.0 - v as f64));
+        for _ in 0..50 { did(&mut h, 2, "stroke 0", &[("exp", 2.0)]); }
+        let w = h.realm.u("own.0.w");
+        assert!((3..=15).contains(&w), "{w} strokes at once");
+        h.realm.set("own.0.w", lore::sites::work(n) as f64 - 1.0);
+        // and it is finished
+        h.watch(1).unwrap().mind.now = 0.0;
+        did(&mut h, 1, "stroke 0", &[("exp", 2.0)]);
+        assert!(h.realm.on("own.0.d") && !h.realm.on("own.0.t") && purse(&mut h, 1, "exp") == 2.0);
+        assert_eq!(estates::towns(&h.realm).count(), 0, "one family is no town");
+        did(&mut h, 2, "raze 0", &[]);
+        assert!(h.realm.on("own.0.d"), "it is not Bo's to take down");
+        // a second family makes it one
+        put(&mut h, 2, x + 20.0, z + 8.0);
+        did(&mut h, 2, &format!("found house {} {z} 0 Lind", x + 20.0), &[]);
+        did(&mut h, 2, "bring 1", &[("bag.log", -1.0)]);
+        h.realm.set("own.1.w", lore::sites::work(n + 1) as f64 - 1.0);
+        heard(&e[0]);
+        h.watch(2).unwrap().mind = Default::default();
+        put(&mut h, 2, x + 20.0, z + 8.0);
+        did(&mut h, 2, "stroke 1", &[]);
+        let t = estates::towns(&h.realm).next().map(|t| t.name).expect("a town");
+        assert!(heard(&e[0]).iter().any(|m| matches!(m, Hear::Chat { id: 0, text } if text.contains(&t))), "{t}");
+        // whoever is gone leaves their house, and it is nobody's
+        h.leave_behind("Anna");
+        assert_eq!((h.realm.word("own.0.by"), h.realm.on("own.0.d")), ("", true));
+        for i in 0..2 { estates::put(n + i, None); }
     }
     #[test]
     fn a_shop_does_not_wait_for_ever() {

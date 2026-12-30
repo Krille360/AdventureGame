@@ -13,7 +13,7 @@ pub(super) fn realm(n: usize) -> Realm {
     }
 }
 /// The wood somebody builds with, what they decorate it with, and their stone.
-fn matter(r: Realm) -> (Rgb, Rgb, Rgb) {
+pub(super) fn matter(r: Realm) -> (Rgb, Rgb, Rgb) {
     match r {
         Realm::Elf => (hex(0xd8d0c4), hex(0xc9a24e), hex(0xb4b9c4)),
         Realm::Beast => (hex(0x6e4636), hex(0xb9641f), hex(0xa08670)),

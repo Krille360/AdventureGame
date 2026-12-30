@@ -1156,6 +1156,8 @@ pub fn haven(x: f32, z: f32) -> f32 {
         }
     }
     d = d.min((x - HOLLOW.0).hypot(z - HOLLOW.1) - 25.0);
+    // whatever players have built is a little of a haven too
+    d = d.min(lore::estates::gap(x, z) - 6.0);
     for s in &SEATS {
         d = d.min((x - s.x as f32).hypot(z - s.z as f32) - s.r as f32 - 5.0);
     }

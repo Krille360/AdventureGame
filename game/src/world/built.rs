@@ -15,6 +15,8 @@ pub mod stairwell;
 mod gaols;
 #[path = "houses.rs"]
 pub mod houses;
+#[path = "steading.rs"]
+pub mod steading;
 #[path = "plots.rs"]
 pub mod plots;
 #[path = "cottages.rs"]
@@ -782,7 +784,7 @@ impl Built {
         // flags on their poles
         let mut flags = f.list(|f| (f.floats::<5>(), f.rgb()));
         let mut signs = f.list(|f| (f.text(), f.text(), f.floats::<6>()));
-        let hangs = f.list(|f| (f.text(), f.floats::<4>(), f.rgb()));
+        let mut hangs = f.list(|f| (f.text(), f.floats::<4>(), f.rgb()));
         let mut solids = Solids::default();
         for b in f.list(|f| f.floats::<7>()) {
             if b[6] == 0.0 && !sylvanor::old_block(&b) && !frontier::replaced(b[0],b[1]) {
@@ -851,7 +853,8 @@ impl Built {
         // the old inn of the capital has made way for a larger one
         {
             let h = lore::places::HOUSES.iter().find(|h| h.town == "Lightholm" && h.inn()).unwrap();
-            let gone = |x: f32, z: f32| (x - h.x).abs() < 9.0 && (z - 20.8).abs() < 6.9;
+            // and so have the step before its door and the lamps that stood on either side of that
+            let gone = |x: f32, z: f32| (x - h.x).abs() < 9.0 && (z - 20.8).abs() < 6.9 || (x - h.x).abs() < 3.0 && (12.4..14.0).contains(&z);
             let l: Vec<bool> = heap.place.iter().map(|p| gone(p.x, p.z)).collect();
             discard(&mut heap, &l);
             solids.clear_out(gone);
@@ -859,6 +862,7 @@ impl Built {
             fires.retain(|q| !gone(q.pos.x, q.pos.z));
             chimneys.retain(|q| !gone(q.x, q.z));
             signs.retain(|q| !gone(q.2[0], q.2[2]));
+            hangs.retain(|q| (q.1[0] - h.x).abs() > 10.0 || (q.1[2] - 19.0).abs() > 8.0);
             spots.retain(|k, _| !k.starts_with("inn."));
         }
         let mut plots = plots::sort_out(&mut heap, &mut solids, plots::Rest { spires: &mut spires, flags: &mut flags, lamps: &mut lamps, chimneys: &mut chimneys, porches: &mut porches });

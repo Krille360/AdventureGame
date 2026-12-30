@@ -332,7 +332,7 @@ impl Sheet {
     }
 }
 /// The third is a tome for a mage: see `Play::book`.
-pub const TABS: [(&str, &str); 8] = [("Stats", "I"), ("Skills", "K"), ("Abilities", "N"), ("Bag", "B"), ("Quests", "J"), ("Party", "P"), ("Map", "M"), ("Crafting", "C")];
+pub const TABS: [(&str, &str); 9] = [("Stats", "I"), ("Skills", "K"), ("Abilities", "N"), ("Bag", "B"), ("Quests", "J"), ("Party", "P"), ("Map", "M"), ("Crafting", "C"), ("Building", "L")];
 /// What the sheet remembers between pictures.
 #[derive(Default)]
 pub struct Desk {

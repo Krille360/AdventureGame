@@ -18,6 +18,7 @@ use crate::world::built::cottages::{self, frame, spot, Cottage, SCAFFOLD};
 use crate::world::built::hamlet::{self, Bit};
 use crate::world::map::Block;
 use lore::routes::{name, PLACES};
+use lore::estates;
 use lore::sites::{self, along, key, kind, phase, place, work, Kind, Phase, Works, HALF, JOBS, SITES, SQUARE, STROKE};
 use lore::Books;
 use std::sync::OnceLock;
@@ -142,7 +143,7 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
     told
 }
 pub fn called(n: usize) -> &'static str {
-    match kind(n).0 { Kind::House => "a house", Kind::Store => "a store", Kind::Square => "a square", Kind::Wall => "a palisade" }
+    match kind(n).0 { Kind::House => "a house", Kind::Store => "a store", Kind::Square => "a square", Kind::Wall => "a palisade", _ => "something" }
 }
 /// What is said of something that is finished.
 fn done(n: usize) -> String {
@@ -179,6 +180,10 @@ fn lies(n: usize, w: u32, nook: [f32; 2]) -> Lies {
         Kind::Store => Lies { logs: Some([-1.25, -0.40, 0.48, 0.9]), trestle: Some([1.30, -0.50, 0.8, 0.28]), stones: None },
         Kind::Square => Lies { stones: Some([nook[0], nook[1], 0.6, 0.5]), ..Lies::default() },
         Kind::Wall => Lies { logs: Some([nook[0], nook[1], 0.48, 0.9]), ..Lies::default() },
+        // what is small has its heap behind it
+        Kind::Fence | Kind::Gate => Lies { logs: Some([0.0, -1.5, 0.48, 0.9]), stones: (kind(n).0 == Kind::Gate).then_some([1.6, -1.5, 0.6, 0.5]), trestle: None },
+        Kind::Well => Lies { logs: Some([-2.6, -0.4, 0.48, 0.9]), stones: Some([2.6, -0.4, 0.6, 0.5]), trestle: None },
+        Kind::Lantern => Lies { logs: Some([-1.3, 0.0, 0.48, 0.9]), stones: Some([1.3, 0.0, 0.6, 0.5]), trestle: None },
     }
 }
 /// So far along the walls, from the corner to the left of the door and round against the sun: where one stands, and what is
@@ -262,6 +267,8 @@ fn chore(w: &Works, j: usize, now: f64, nook: [f32; 2]) -> Chore {
             let at = |s: f32, out: f32| { let p = hamlet::on_ring(v, s, out) - mid; [p.x, p.z] };
             (c(at(s, -1.0), at(s, 0.0), &FORGE, "hand.hammer"), Some(c([nook[0], nook[1] - 1.75], [nook[0], nook[1] - 0.8], &CHOPWOOD, "tool.axe")))
         }
+        // what players build is nobody else's work
+        _ => (round(SHED, k, &FORGE, "hand.hammer"), None),
     };
     match role {
         0 => wall,
@@ -397,11 +404,28 @@ impl Play {
         h.t -= dt;
         if h.t <= 0.0 {
             h.t = 0.4;
-            if h.known.len() != JOBS {
-                h.known = vec![0; JOBS];
-                h.blocks = vec![Vec::new(); JOBS];
+            // those of the villagers, and after them whatever players build
+            let all = JOBS + estates::count(&self.s);
+            if h.known.len() < all {
+                h.known.resize(all, 0);
+                h.blocks.resize(all, Vec::new());
             }
-            for n in 0..JOBS {
+            for n in JOBS..h.known.len() {
+                let what = estates::read(&self.s, n - JOBS);
+                let was = estates::own(n);
+                if what == Some(was) { continue; }
+                if h.known[n] > 0 {
+                    // it is gone, and perhaps something else stands there by now
+                    self.stands_now(&mut h, n, 0);
+                    estates::put(n, None);
+                    h.near.retain(|c| c.n != n);
+                    if h.coming.as_ref().is_some_and(|c| c.0 == n) { h.coming = None; }
+                    self.w.flora.regrow([was.1.x, was.1.z], &mut self.w.solids);
+                }
+                if what.is_some() { estates::put(n, what); }
+            }
+            for n in 0..h.known.len() {
+                if n >= JOBS && estates::read(&self.s, n - JOBS).is_none() { continue; }
                 let now = if sites::built(&self.s, n) { work(n) + 1 } else { self.works(n).map_or(0, |w| w.w + 1) };
                 if now != h.known[n] {
                     self.stands_now(&mut h, n, now);
@@ -424,7 +448,7 @@ impl Play {
                     }
                 }
                 // the nearest first, one at a time and in the background, unless one has just arrived
-                let mut l: Vec<usize> = (0..JOBS).filter(|n| h.known[*n] > 0 && far(*n) < cottages::FAR + 20.0 && !h.near.iter().any(|c| c.n == *n)).collect();
+                let mut l: Vec<usize> = (0..h.known.len()).filter(|n| h.known[*n] > 0 && far(*n) < cottages::FAR + 20.0 && !h.near.iter().any(|c| c.n == *n)).collect();
                 l.sort_by(|a, b| far(*a).total_cmp(&far(*b)));
                 if self.time < 1.0 {
                     h.coming = None;
@@ -447,6 +471,10 @@ impl Play {
             for q in cottages::trodden(n) {
                 self.w.solids.pave(q);
                 self.w.flora.mown(v3(q.x, 0., q.z), q.a.max(q.b) + 1.0);
+            }
+            if n >= JOBS {
+                let c = frame(n).0;
+                self.w.flora.clear_plot([c[0], c[2]], &mut self.w.solids);
             }
         }
         let strokes = now.saturating_sub(1);
@@ -493,7 +521,7 @@ impl Play {
             }
             match kind(n) {
                 (Kind::House, k) => {
-                    let q = SITES[k].porch();
+                    let q = sites::site(k).porch();
                     let porch = v3(q[0], self.w.solids.height(q[0], q[1]), q[1]);
                     self.w.built.porches.retain(|p| (*p - porch).flat() > 0.1);
                     if after {
@@ -673,6 +701,7 @@ impl Play {
             (Kind::Store, _) => format!("{at} is getting a store. No more walking to town for a loaf, and no more walking home with half of it."),
             (Kind::Square, _) => "Stones around the well. My mother fell in the mud here, and so did hers. It ends with me.".into(),
             (Kind::Wall, _) => format!("There is enough in {at} by now for somebody to want to take it. So we put stakes around it."),
+            _ => return None,
         })
     }
     /// What the village one is in needs for what it builds, for whoever stands at the counter of its store.

@@ -24,6 +24,8 @@ pub enum Work {
     /// Breaking a boulder.
     Quarry(Grown),
     Dig(usize),
+    /// Building something out in the country.
+    Raise(usize),
     Coffer(usize),
     Fire(Vec3),
     Tent(Vec3),
@@ -90,6 +92,11 @@ pub enum Deed {
     Branch,
     Lodge,
     Merchants,
+    /// Something that players build: bring what it takes, build on it, or read what it is.
+    Mark,
+    Bring(usize),
+    Raise(usize),
+    Plot(usize),
     Mess,
     Forage,
     Chop,
@@ -130,7 +137,7 @@ impl Play {
         self.act(0, skill, c, Do { face: Some(y), walk: 0.0, still: true, at, speed, ..Default::default() });
     }
     /// Repeats a movement with a tool a number of times.
-    fn toil(&mut self, w: Work, skill: &'static str, tool: &'static str, c: &'static Clip, to: Vec3, n: usize) {
+    pub(super) fn toil(&mut self, w: Work, skill: &'static str, tool: &'static str, c: &'static Clip, to: Vec3, n: usize) {
         self.job(w, skill, c, to, vec![], 1.0);
         self.men[0].tool = tool;
         if let Some(a) = &mut self.men[0].action {
@@ -290,17 +297,19 @@ impl Play {
         if !self.hands_free() || self.men[0].in_bout || self.foes.iter().any(|e| !e.c.dead && e.c.active && e.fighting()) {
             return self.tell("You cannot rest during a fight or another action.");
         }
-        if guest && !self.at_rented_bed() { return self.tell("You need the key to a room, and have to stand beside a bed in it."); }
-        let bonus = guest && !self.s.on("inn.used");
+        let home = self.at_home();
+        if guest && !home && !self.at_rented_bed() { return self.tell("You need the key to a room, and have to stand beside a bed in it."); }
+        // at an inn one wakes rested once for each time one has paid, and at home once a day
+        let bonus = guest && if home { self.s.get("home.rest") < self.s.get("day") + 1.0 } else { !self.s.on("inn.used") };
         self.close();
         if bonus {
             self.s.set("inn.rest", 1.0);
-            self.s.set("inn.used", 1.0);
+            if home { let day = self.s.get("day") + 1.0; self.s.set("home.rest", day); } else { self.s.set("inn.used", 1.0); }
         }
         self.store();
         if self.s.write() { self.quit = true; }
         else {
-            if bonus { self.s.set("inn.rest", 0.0); self.s.set("inn.used", 0.0); }
+            if bonus { self.s.set("inn.rest", 0.0); self.s.set(if home { "home.rest" } else { "inn.used" }, 0.0); }
             self.tell("Could not save. You are still signed in.");
         }
     }
@@ -309,6 +318,10 @@ impl Play {
         let p = &self.men[0];
         if let Some(w) = self.w.built.row("wells").iter().find(|w| (w.pos - p.pos).flat() < w.r.max(1.0) + 1.9) {
             return Some((w.pos, true));
+        }
+        // and those that players have dug
+        if let Some((_, _, s)) = lore::estates::all(&self.s).find(|(i, k, s)| *k == lore::sites::Kind::Well && (s.x - p.pos.x).hypot(s.z - p.pos.z) < 3.2 && self.s.on(&lore::estates::key(*i, "d"))) {
+            return Some((v3(s.x, p.pos.y, s.z), true));
         }
         (0..4).map(|i| p.front(0.8 + i as f32 * 0.6, 0.0)).find(|q| q.x < DEPTH && self.w.solids.flooded(q.x, q.z, 0.15)).map(|q| (v3(q.x, WATER, q.z), false))
     }
@@ -336,7 +349,7 @@ impl Play {
     pub fn wild_deed(&mut self, skill: &'static str, e: u8) {
         let Some(w) = self.work.clone() else { return };
         let (p, yaw, day) = (self.men[0].pos, self.men[0].yaw, self.s.get("day"));
-        if !matches!(skill, "do.chop" | "do.dig" | "do.quarry") {
+        if !matches!(skill, "do.chop" | "do.dig" | "do.quarry" | "do.raise") {
             self.work = None;
         }
         match (skill, w) {
@@ -417,6 +430,7 @@ impl Play {
                 self.give("stick", a);
                 self.give("bark", b);
                 self.give("leaf", 3);
+                self.hint("building", "L shows what you can build of wood and stone: a house of your own, a palisade, a well …");
                 self.store();
             }
             ("do.quarry", Work::Quarry(g)) => {
@@ -451,6 +465,13 @@ impl Play {
                 }
                 self.earn(4 + (g.size * 3.0) as u32);
                 self.store();
+            }
+            ("do.raise", Work::Raise(id)) => {
+                if e == 1 || !self.a_blow(id) {
+                    self.lay_down();
+                    self.men[0].action = None;
+                    self.men[0].stop();
+                }
             }
             ("do.dig", Work::Dig(i)) => {
                 if e == 1 {

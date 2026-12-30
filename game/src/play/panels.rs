@@ -106,7 +106,7 @@ impl Play {
     }
     /// One of the pages behind the tabs.
     pub fn tab_page(i: usize) -> Page {
-        [Page::Stats, Page::Skills, Page::Spells, Page::Bag, Page::Journal, Page::Party, Page::Map, Page::Camp][i].clone()
+        [Page::Stats, Page::Skills, Page::Spells, Page::Bag, Page::Journal, Page::Party, Page::Map, Page::Camp, Page::Build][i].clone()
     }
     /// Takes the price, or says how much is missing.
     pub fn pay(&mut self, n: u32) -> bool {
@@ -209,6 +209,9 @@ impl Play {
             Page::Quest(id) => self.quest_page(id),
             Page::Reception => self.reception(),
             Page::Merchants => self.merchants_page(),
+            Page::Build => self.build_page(),
+            Page::Plot(id) => self.plot_page(id)?,
+            Page::Raze(id) => self.raze_page(id)?,
             Page::Trademaster => self.trademaster(),
             Page::Wanted => self.wanted_page(),
             Page::Maps => {

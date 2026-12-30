@@ -24,3 +24,5 @@ pub mod wells;
 
 pub use books::{Books, Hero};
 pub mod equipment;
+pub mod estates;
+pub mod names;

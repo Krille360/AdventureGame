@@ -2,10 +2,11 @@
 //! them. Each is put together of pieces in the order in which they are made, from the first spade in the ground to the
 //! lantern by the door, so that a house which is not finished is the same one with the rest left out: nothing is sent to
 //! the card again as it grows.
-use super::hamlet::{self, realm};
+use super::hamlet;
+use super::steading;
 use super::*;
 use ink::render::Scene;
-use lore::sites::{along, kind, parts, phase, work, Kind, Phase, HALF, HOUSE, PLOT, SITES, SQUARE, STALL};
+use lore::sites::{along, kind, parts, phase, site, work, Kind, Phase, HALF, HOUSE, JOBS, PLOT, SITES, SQUARE, STALL};
 
 /// From the floor to the eaves, and how thick the walls are.
 const HIGH: f32 = 2.75;
@@ -18,17 +19,29 @@ const PANE: [f32; 3] = [0.46, 0.98, 1.98];
 pub const SCAFFOLD: [f32; 4] = [0.78, 0.86, 1.30, 3.1];
 
 /// Where a job is done: the middle of the floor and how it is turned. A square and a palisade have the well in the middle.
-pub fn frame(n: usize) -> &'static ([f32; 3], u8) {
+pub fn frame(n: usize) -> ([f32; 3], u8) {
     static ALL: OnceLock<Vec<([f32; 3], u8)>> = OnceLock::new();
-    &ALL.get_or_init(|| (0..lore::sites::JOBS).map(|n| {
-        let on = |s: &lore::sites::Site, mid: [f32; 2], half: [f32; 2], up: f32| {
-            let c = s.at(mid[0], mid[1]);
-            let y = (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).map(|(i, j)| {
-                let q = s.at(mid[0] + half[0] * i as f32 / 3.0, mid[1] + half[1] * j as f32 / 3.0);
-                soil(q[0], q[1])
-            }).fold(f32::MIN, f32::max) + up;
-            ([c[0], y, c[1]], s.turn)
-        };
+    // those of players come and go, and are looked up by where they stand
+    type Own = HashMap<usize, (lore::sites::Site, ([f32; 3], u8))>;
+    static OWN: std::sync::RwLock<Option<Own>> = std::sync::RwLock::new(None);
+    let on = |s: &lore::sites::Site, mid: [f32; 2], half: [f32; 2], up: f32| {
+        let c = s.at(mid[0], mid[1]);
+        let y = (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).map(|(i, j)| {
+            let q = s.at(mid[0] + half[0] * i as f32 / 3.0, mid[1] + half[1] * j as f32 / 3.0);
+            soil(q[0], q[1])
+        }).fold(f32::MIN, f32::max) + up;
+        ([c[0], y, c[1]], s.turn)
+    };
+    if n >= JOBS {
+        let (k, s) = lore::estates::own(n);
+        if let Some(q) = OWN.read().unwrap().as_ref().and_then(|l| l.get(&n)).filter(|q| q.0 == s) {
+            return q.1;
+        }
+        let q = if k == Kind::House { on(&s, HOUSE, HALF, 0.26) } else { ([s.x, soil(s.x, s.z), s.z], s.turn) };
+        OWN.write().unwrap().get_or_insert_default().insert(n, (s, q));
+        return q;
+    }
+    ALL.get_or_init(|| (0..JOBS).map(|n| {
         match kind(n) {
             // the floor is a step above the highest ground under it
             (Kind::House, n) => on(&SITES[n], HOUSE, HALF, 0.26),
@@ -43,12 +56,20 @@ pub fn floor(n: usize) -> f32 {
 /// Somewhere by what is being built, seen from the middle of its floor.
 pub fn spot(n: usize, p: Vec3) -> Vec3 {
     let (c, turn) = frame(n);
-    let (sin, cos) = [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)][*turn as usize % 4];
+    let (sin, cos) = [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)][turn as usize % 4];
     v3(c[0] + p.x * cos + p.z * sin, c[1] + p.y, c[2] - p.x * sin + p.z * cos)
 }
 /// Which way it looks.
 pub fn yaw(n: usize) -> f32 {
     frame(n).1 as f32 * PI * 0.5
+}
+/// In whose land it is built, and so in what manner.
+pub(super) fn realm(n: usize) -> Realm {
+    if n < JOBS {
+        return hamlet::realm(n);
+    }
+    let (c, _) = frame(n);
+    realm_at(c[0] as f64, c[2] as f64)
 }
 pub(super) fn seed(n: usize) -> u32 {
     let (c, _) = frame(n);
@@ -57,12 +78,18 @@ pub(super) fn seed(n: usize) -> u32 {
 /// How long the street is from the steps before a house to the road, the square or the street that is there already: from
 /// where to where, seen from the middle of the floor.
 pub fn lane(n: usize) -> [f32; 2] {
+    if n >= JOBS {
+        // out in the country it is a few steps of trodden earth
+        let q = spot(n, v3(0., 0., HALF[1] + 0.9));
+        let from = HALF[1] + 0.42 + 0.27 * steps(floor(n) - soil(q.x, q.z)) as f32;
+        return [from, from + 2.4];
+    }
     lanes()[n].0
 }
 /// Whether that street is laid with stones: only where the one it leads to is. Otherwise it is a trodden path with gravel on
 /// it, of the same earth as the road.
 pub fn paved(n: usize) -> bool {
-    lanes()[n].1
+    n < JOBS && lanes()[n].1
 }
 fn lanes() -> &'static [([f32; 2], bool)] {
     static ALL: OnceLock<Vec<([f32; 2], bool)>> = OnceLock::new();
@@ -687,6 +714,7 @@ fn plan(n: usize) -> Plan {
         (Kind::Store, _) => hamlet::store(n),
         (Kind::Square, v) => hamlet::square(n, v),
         (Kind::Wall, v) => hamlet::palisade(n, v),
+        (k, _) => steading::plan(n, k),
     }
 }
 /// How many pieces there are after so many strokes, and all there is when it is finished.
@@ -765,6 +793,7 @@ pub fn lamps(n: usize) -> Vec<Lamp> {
         (Kind::Store, _) => vec![Lamp::out(spot(n, hamlet::STORE_LAMP))],
         (Kind::Square, _) => Vec::new(),
         (Kind::Wall, v) => hamlet::gate_lamps(v).into_iter().map(Lamp::out).collect(),
+        (k, _) => steading::lamps(n, k).into_iter().map(Lamp::out).collect(),
     }
 }
 /// Where the smoke of a house comes out.
@@ -788,6 +817,7 @@ pub fn blocks(n: usize, w: u32) -> Vec<Block> {
         (Kind::Store, _) => return hamlet::store_blocks(n, w),
         (Kind::Square, _) => return Vec::new(),
         (Kind::Wall, v) => return hamlet::wall_blocks(n, v, w),
+        (k, _) => return steading::blocks(n, k, w),
     }
     let done = w >= work(n);
     let part = phase(n, w);
@@ -816,7 +846,7 @@ pub fn trodden(n: usize) -> Vec<Slab> {
     let c = spot(n, Vec3::ZERO);
     match kind(n) {
         (Kind::House, k) => {
-            let c = SITES[k].at(-0.4, -0.3);
+            let c = site(k).at(-0.4, -0.3);
             let [from, to] = lane(k);
             let q = spot(n, v3(0., 0., (from + to) * 0.5));
             vec![Slab { x: c[0], z: c[1], a: PLOT[0] - 0.5, b: PLOT[1] - 0.6, side, round: false }, Slab { x: q.x, z: q.z, a: 0.85, b: (to - from) * 0.5 + 0.1, side, round: false }]
@@ -824,6 +854,7 @@ pub fn trodden(n: usize) -> Vec<Slab> {
         (Kind::Store, _) => vec![Slab { x: c.x, z: c.z, a: STALL[0] - 0.1, b: STALL[1] + 0.5, side, round: false }],
         (Kind::Square, _) => vec![Slab { x: c.x, z: c.z, a: SQUARE + 0.2, b: 0.0, side, round: true }],
         (Kind::Wall, _) => Vec::new(),
+        (k, _) => { let [a, b] = lore::estates::half(k); vec![Slab { x: c.x, z: c.z, a: a + 0.1, b: b + 0.1, side, round: false }] }
     }
 }
 

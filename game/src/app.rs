@@ -564,7 +564,7 @@ impl App {
             } else if hit(key::BACKSPACE) && !p.trail.is_empty() {
                 p.back();
             }
-            for (k, page) in [(key::I, Page::Stats), (key::K, Page::Skills), (key::N, Page::Spells), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::M, Page::Map), (key::C, Page::Camp)] {
+            for (k, page) in [(key::I, Page::Stats), (key::K, Page::Skills), (key::N, Page::Spells), (key::B, Page::Bag), (key::J, Page::Journal), (key::P, Page::Party), (key::M, Page::Map), (key::C, Page::Camp), (key::L, Page::Build)] {
                 if hit(k) && !must && p.open != Page::None {
                     if p.open == page { p.close() } else { p.turn_to(page) }
                     p.snd("page", None, 0.7);
@@ -593,6 +593,10 @@ impl App {
         if let (Page::Lot(l), "Name") = (&p.open, name) {
             let k = format!("{}.name", Play::lot_key(*l));
             p.s.say(&k, &text);
+            p.store();
+        }
+        if (&p.open, name) == (&Page::Build, "Family") {
+            p.s.say("family", &lore::names::family(&text).unwrap_or(text));
             p.store();
         }
     }
@@ -954,6 +958,7 @@ pub fn demo(script: &str) {
                     "crystal" => { let g = p.birth(); Page::Crystal(g) }
                     "store" => p.shop_page("store"),
                     "legend" => Page::Legend("a goose".into()), "wyrm" => Page::Wyrm(4, "Well?".into()), "guard" => Page::Guard, "broker" => Page::Broker,
+                    "build" => Page::Build, "plot" => Page::Plot(0),
                     q => panic!("no page {q}"),
                 };
             }
@@ -1105,6 +1110,18 @@ pub fn demo(script: &str) {
                 let c = crate::world::built::cottages::frame(n(1) as usize).0;
                 println!("{} in {} at {:.0} {:.0}: {:?}, built by {:?}", masons::called(n(1) as usize), lore::routes::name(lore::sites::place(n(1) as usize)), c[0], c[2], lore::sites::state(&p.s, n(1) as usize), masons::crew(n(1) as usize));
             }
+            "own" => {
+                // something a player has built: what, where, which way it looks, how many strokes of it, whose family and whose hands
+                let p = a.play.as_mut().unwrap();
+                let k = lore::estates::ALL.iter().find(|q| q.id == w[1]).unwrap().kind;
+                let q = lore::sites::Site { place: lore::estates::NOWHERE, x: n(2), z: n(3), turn: n(4) as u8 };
+                let (family, by) = (w.get(6).copied().unwrap_or(""), w.get(7).map_or(p.s.name.clone(), |t| t.to_string()));
+                match lore::estates::found(&mut p.s, &by, family, k, q, 1.0).and_then(|i| crate::play::estate::ground(k, &q).map(|_| i)) {
+                    Ok(i) => { p.half_built(lore::sites::JOBS + i, n(5) as u32); p.estate_told(); }
+                    Err(t) => println!("{}: {t}", l.trim()),
+                }
+            }
+            "site" => a.play.as_mut().unwrap().site_out(lore::estates::ALL.iter().find(|q| q.id == w[1]).unwrap().kind),
             "yard" => {
                 // looks at that plot: from so far, so high, how wide, and from which side of the street
                 a.play.as_mut().unwrap().studied = true;

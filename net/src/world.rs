@@ -2,14 +2,14 @@
 
 /// Beginnings of the names that are the same for everybody: shops, the quest board, the dead, ore, trees, rooms to let, and
 /// those who are out at work, what the villages have in their barns, the wagons, and the houses people build.
-const NUMBERS: [&str; 25] = [
-    "open.", "store.", "stock.", "energy.stock.", "bounty.", "grave.", "mined.", "loot.", "lid.", "felled.", "picked.", "rival.", "lot.", "goods.", "errand.", "barn.", "cart.", "site.", "room.",
+const NUMBERS: [&str; 27] = [
+    "open.", "store.", "stock.", "energy.stock.", "bounty.", "grave.", "mined.", "loot.", "lid.", "felled.", "picked.", "rival.", "lot.", "goods.", "errand.", "barn.", "cart.", "site.", "room.", "own.", "town.",
     // whole names
     "serial", "pact", "oathbroken", "day", "clock", "sky",
 ];
-const WORDS: [&str; 2] = ["lot.", "ring.by"];
+const WORDS: [&str; 5] = ["lot.", "ring.by", "own.", "town.", "land."];
 /// These are only told by the server itself: the hour, what the shops have and pay, the board, and what has been taken.
-const TOLD: [&str; 20] = ["day", "clock", "sky", "open.", "store.", "stock.", "energy.stock.", "bounty.", "serial", "mined.", "loot.", "lid.", "felled.", "picked.", "goods.", "errand.", "barn.", "cart.", "site.", "room."];
+const TOLD: [&str; 23] = ["day", "clock", "sky", "open.", "store.", "stock.", "energy.stock.", "bounty.", "serial", "mined.", "loot.", "lid.", "felled.", "picked.", "goods.", "errand.", "barn.", "cart.", "site.", "room.", "own.", "town.", "land."];
 
 fn among(l: &[&str], k: &str) -> bool {
     l.iter().any(|p| if p.ends_with('.') { k.starts_with(p) } else { k == *p })
@@ -48,7 +48,7 @@ mod tests {
     use super::*;
     #[test]
     fn heroes_keep_what_is_theirs() {
-        for k in ["stock.empire.kitchen.bread", "lot.mill.till", "bounty.104.n", "felled.1,2.3", "errand.83.t", "barn.12.flour", "cart.7.load.egg", "site.12-0.w", "room.3-1.t", "room.3-1.o"] {
+        for k in ["stock.empire.kitchen.bread", "lot.mill.till", "bounty.104.n", "felled.1,2.3", "errand.83.t", "barn.12.flour", "cart.7.load.egg", "site.12-0.w", "room.3-1.t", "room.3-1.o", "own.7.x", "town.2.n"] {
             assert!(number(k) && !free(k) && seen(k) == (["errand.", "cart.", "site."].iter().any(|p| k.starts_with(p)) || k == "room.3-1.o"), "{k}");
         }
         for k in ["lot.mill.markup", "pact", "rival.3.elo", "grave.elf|A|1|2"] {
@@ -57,6 +57,7 @@ mod tests {
         for k in ["gold", "bag.potion", "taken.104.n", "openly", "pact.x", "stocking", "job.104", "chest.4", "clocks"] {
             assert!(!number(k), "{k}");
         }
+        assert!(word("own.7.name") && !free("own.7.name") && word("land.0.name") && !free("land.0.name"));
         assert!(word("lot.mill.name") && !word("cls") && !word("ring.bye"));
         assert!(!free("day") && !free("a b") && !free(&"x".repeat(200)));
         assert!(counted("lot.mill.till") && !counted("lot.mill.markup") && !counted("rival.1.elo"));

@@ -861,6 +861,34 @@ impl Play {
             ui.fill(rect(x - 3.0, y - 3.0, 6.0, 6.0), INK);
             ui.fill(rect(x - 1.9, y - 1.9, 3.8, 3.8), PAPER);
         }
+        // what players have built: every house a small roof, one's own in gold, and the towns by their names
+        for (i, _, q) in lore::estates::all(&self.s).filter(|q| q.1 == lore::sites::Kind::House && self.s.on(&lore::estates::key(q.0, "d"))) {
+            let mine = lore::estates::owner(&self.s, i) == self.s.name;
+            if !mine && (z < 1.55 || !self.chart.knows(q.x, q.z)) { continue; }
+            let (x, y) = at(q.x, q.z);
+            let r = if mine { 5.0 } else { 3.4 };
+            for (r, c) in [(r + 1.4, INK), (r, if mine { tint(0xffcf4a, 1.0) } else { PAPER })] {
+                ui.shape(&[[x, y - r], [x + r, y], [x - r, y]], c, c);
+                ui.fill(rect(x - r * 0.66, y - 0.5, r * 1.32, r * 0.8), c);
+            }
+        }
+        let founded: Vec<_> = lore::estates::towns(&self.s).filter(|t| self.chart.knows(t.x, t.z)).collect();
+        for t in founded.iter().filter(|_| z > 1.2) {
+            let (x, y) = at(t.x, t.z);
+            mark(ui, &t.name, x, y - 12.0, 13.0, 0xffe9a8);
+        }
+        let mut lands: Vec<(usize, String, f32, f32, f32)> = Vec::new();
+        for t in &founded {
+            let Some((k, name)) = lore::estates::land_of(&self.s, t.id) else { continue };
+            match lands.iter_mut().find(|l| l.0 == k) {
+                Some(l) => (l.2, l.3, l.4) = (l.2 + t.x, l.3 + t.z, l.4 + 1.0),
+                None => lands.push((k, name, t.x, t.z, 1.0)),
+            }
+        }
+        for (_, name, x, zz, n) in lands.iter().filter(|_| z < 3.2) {
+            let (x, y) = at(x / n, zz / n);
+            mark(ui, name, x, y + 14.0, 17.0, 0xffd76a);
+        }
         for (i, w) in SHRINES.iter().enumerate().filter(|(_, w)| self.chart.knows(w.1 + 3.0, w.2)) {
             let (x, y) = at(w.1 + 3.0, w.2);
             let on = self.s.on(&format!("found.{i}"));

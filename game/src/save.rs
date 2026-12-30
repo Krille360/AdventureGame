@@ -122,6 +122,13 @@ impl Save {
             (a.why, a.fresh) = (t.into(), true);
         }
     }
+    /// The same for something that changes nothing the hero has: the server is told of it all the same.
+    pub fn does(&mut self, t: impl Into<String>) {
+        self.why(t);
+        if let Some(a) = &mut self.away {
+            a.deed();
+        }
+    }
     /// Furnishing goes on for a while, and all of one moment belongs together.
     pub fn fits(&mut self, lot: &str) {
         let w = format!("furnish {lot}");

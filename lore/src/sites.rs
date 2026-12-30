@@ -81,17 +81,33 @@ pub enum Kind {
     Store,
     Square,
     Wall,
+    /// What players set up for themselves besides houses (`estates`).
+    Fence,
+    Gate,
+    Well,
+    Lantern,
 }
 /// How many jobs there are.
 pub const JOBS: usize = SITES.len() + 3 * VILLAGES_ALL;
-/// What a job is, and for a store, a square and a palisade which village it is for.
+/// What a job is, and for a store, a square and a palisade which village it is for. Those of players come after all the others.
 pub fn kind(n: usize) -> (Kind, usize) {
+    if n >= JOBS {
+        return (crate::estates::own(n).0, n);
+    }
     match n.checked_sub(SITES.len()) {
         None => (Kind::House, n),
         Some(k) => ([Kind::Store, Kind::Square, Kind::Wall][k / VILLAGES_ALL], k % VILLAGES_ALL),
     }
 }
+/// The plot of a house, or of whatever a player builds.
+pub fn site(n: usize) -> Site {
+    if n >= JOBS { crate::estates::own(n).1 } else { SITES[n] }
+}
+/// The place somebody builds for, and none for a player.
 pub fn place(n: usize) -> usize {
+    if n >= JOBS {
+        return PLACES;
+    }
     match kind(n) {
         (Kind::House, n) => SITES[n].place as usize,
         (_, v) => VILLAGES + v,
@@ -153,7 +169,21 @@ const HOUSE_PARTS: [Part; 7] = [
     (Phase::Paving, 270, 0, 6),
 ];
 const STORE_PARTS: [Part; 4] = [(Phase::Digging, 8, 0, 0), (Phase::Frame, 40, 8, 0), (Phase::Roof, 74, 8, 0), (Phase::Finish, 96, 4, 0)];
+const FENCE_PARTS: [Part; 1] = [(Phase::Stakes, 15, 5, 0)];
+const GATE_PARTS: [Part; 2] = [(Phase::Footing, 9, 0, 4), (Phase::Frame, 30, 8, 0)];
+const WELL_PARTS: [Part; 4] = [(Phase::Digging, 18, 0, 0), (Phase::Footing, 48, 0, 14), (Phase::Frame, 66, 4, 0), (Phase::Roof, 84, 3, 0)];
+const LANTERN_PARTS: [Part; 2] = [(Phase::Footing, 6, 0, 2), (Phase::Frame, 15, 2, 0)];
 const SQUARE_PARTS: [Part; 2] = [(Phase::Digging, 16, 0, 0), (Phase::Paving, 150, 0, 34)];
+/// The parts of something that a player builds.
+pub fn parts_of(k: Kind) -> &'static [Part] {
+    match k {
+        Kind::Fence => &FENCE_PARTS,
+        Kind::Gate => &GATE_PARTS,
+        Kind::Well => &WELL_PARTS,
+        Kind::Lantern => &LANTERN_PARTS,
+        _ => &HOUSE_PARTS,
+    }
+}
 /// The parts of a job.
 pub fn parts(n: usize) -> &'static [Part] {
     static WALLS: OnceLock<Vec<[Part; 1]>> = OnceLock::new();
@@ -166,6 +196,7 @@ pub fn parts(n: usize) -> &'static [Part] {
             let long = r.steps.bytes().filter(|b| *b == b'#').count() as u32;
             [(Phase::Stakes, (long * 2).max(1), long * 3 / 4, 0)]
         }).collect())[v],
+        (k, _) => parts_of(k),
     }
 }
 /// How many strokes there are to a job.
@@ -208,12 +239,15 @@ pub fn used(n: usize, w: u32) -> [u32; 2] {
 /// What something about a job is called in the world's books. A house goes by the place and by which of its plots it is, so
 /// that a place can be given more of them without anybody's house going somewhere else.
 pub fn key(n: usize, what: &str) -> String {
+    if let Some(id) = n.checked_sub(JOBS) {
+        return crate::estates::key(id, what);
+    }
     let p = place(n);
     match kind(n) {
         (Kind::House, n) => format!("site.{p}-{}.{what}", n - of(p).start),
         (Kind::Store, _) => format!("site.{p}-store.{what}"),
         (Kind::Square, _) => format!("site.{p}-square.{what}"),
-        (Kind::Wall, _) => format!("site.{p}-wall.{what}"),
+        _ => format!("site.{p}-wall.{what}"),
     }
 }
 /// A job that has been begun: the strokes so far, and the logs and stones that lie beside it.

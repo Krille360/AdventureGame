@@ -3,6 +3,8 @@
 //! everybody stands. Nothing that is worth anything changes in any other way.
 
 use crate::books::{Books, Hero};
+use crate::estates;
+use crate::sites::{self, Kind, Site, JOBS};
 use crate::data::*;
 use crate::growth::*;
 use crate::kinds::*;
@@ -20,6 +22,8 @@ pub const TRIBUTE: u32 = 750_000;
 pub const CHARM: u32 = 400;
 /// How close one has to stand to have a share in a chest somebody opens.
 pub const SHARE: f32 = 25.0;
+/// How far something that a player builds comes with each blow.
+pub const BLOWS: u32 = 3;
 /// Squares of land that grow by themselves.
 const TILE: f32 = 96.0;
 
@@ -896,6 +900,52 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             h.set("inn.camp", place as f64);
             h.set("inn.room", room as f64);
             h.set("inn.until", now + 1.0);
+        }
+
+        // ---------- building ----------
+        "found" => {
+            let f = |i: usize| arg(i).parse::<f32>().ok().filter(|v| v.is_finite());
+            let Some(k) = estates::ALL.iter().find(|k| k.id == arg(1)).map(|k| k.kind) else { return lie("nobody can build that") };
+            let (Some(x), Some(z), Some(turn)) = (f(2), f(3), num(4)) else { return lie("that is no place") };
+            need(m.near(x, z, 18.0), "that ground is somewhere else")?;
+            let family = if k == Kind::House { crate::names::family(arg(5)).ok_or(No::Late("a house needs a family’s name on it"))? } else { String::new() };
+            let by = h.name.clone();
+            estates::found(w, &by, &family, k, Site { place: estates::NOWHERE, x, z, turn: (turn % 4) as u8 }, day + w.get("clock")).map_err(No::Late)?;
+        }
+        "bring" | "stroke" | "raze" => {
+            let id = int(1)?;
+            let Some((k, s)) = estates::read(w, id) else { return late("nothing is built there") };
+            let n = JOBS + id;
+            estates::put(n, Some((k, s)));
+            need(m.pos != [0.0; 2] && m.place == 0 && s.beyond(estates::half(k), m.pos[0], m.pos[1]) < 9.0, "that is somewhere else")?;
+            match p[0] {
+                "bring" => {
+                    need(w.on(&estates::key(id, "t")), "it is finished")?;
+                    let mut some = false;
+                    for (what, most) in ["log", "stone"].into_iter().zip(estates::lacks(w, id)) {
+                        let part = most.min(h.u(&format!("bag.{what}")));
+                        if part > 0 {
+                            some = true;
+                            give(h, what, -(part as f64));
+                            w.add(&estates::key(id, what), part as f64);
+                        }
+                    }
+                    if !some { return late("there is nothing to bring"); }
+                }
+                "stroke" => {
+                    if !m.pail("stroke", 1.0, 4.0, 0.72) { return late("one at a time"); }
+                    if sites::works(w, n).is_none_or(|w| w.lacks().is_some()) { return late("there is nothing to build with"); }
+                    for _ in 0..BLOWS {
+                        if sites::stroke(w, n, day + w.get("clock")) { break; }
+                    }
+                    h.add("exp", t.upto("exp", 2.0));
+                }
+                _ => {
+                    need(estates::owner(w, id) == h.name, "that belongs to somebody else")?;
+                    let l = estates::raze(w, id);
+                    for (what, v) in ["log", "stone"].into_iter().zip(l) { give(h, what, v as f64); }
+                }
+            }
         }
 
         // ---------- quests ----------

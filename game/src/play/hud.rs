@@ -364,7 +364,7 @@ impl Hud {
             x += 52.0;
         }
         let mut x = 24.0;
-        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("N", p.book()), ("B", "Bag"), ("C", "Crafting"), ("J", "Quests"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Jog · twice to sprint")] {
+        for (k, t) in [("I", "Stats"), ("K", "Skills"), ("N", p.book()), ("B", "Bag"), ("C", "Crafting"), ("L", "Building"), ("J", "Quests"), ("M", "Map"), ("Y", "Horse"), ("Shift", "Jog · twice to sprint")] {
             x += cap(ui, x, ui.h - 36.0, 11.0, &p.bindings.label(k), false) + 4.0;
             x += ui.label(x, ui.h - 23.5, BODY, 12.5, Align::Left, paper, t) + 12.0;
         }
