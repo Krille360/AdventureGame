@@ -247,6 +247,7 @@ fn effect(name: &str, seed: u32) -> Option<Wave> {
         "quest" => { for (i, f) in [587., 740., 880.].into_iter().enumerate() { z.t(i as f32 * 0.12, T { a: 0.01, d: 0.6, f, form: tri, gain: 0.25, ..T0 }); } }
         "ui" => { z.t(0., T { d: 0.07, f: 620., f1: 820., form: tri, gain: 0.22, ..T0 }); }
         "deny" => { z.t(0., T { d: 0.1, f: 220., f1: 170., form: tri, gain: 0.35, ..T0 }); }
+        "bell" => { (wet, long) = (0.8, 3.0); for (m, g, d) in [(0.5, 0.24, 2.8), (1., 0.3, 2.6), (1.19, 0.16, 1.8), (1.5, 0.11, 1.4), (2., 0.2, 1.5), (2.74, 0.08, 0.8), (4.07, 0.05, 0.4)] { z.t(0., T { a: 0.004, d, f: 294. * m, gain: g, ..T0 }); } z.n(0., N { d: 0.03, f: 2600., q: 1., gain: 0.3, ..N0 }); }
         "horn" => { (wet, long) = (0.7, 1.6); for (at, f, d) in [(0., 110., 0.5), (0.5, 146.8, 1.5)] { for h in 1..4 { let h = h as f32; z.t(at, T { a: 0.09, d, f: f * h, form: Form::Saw, gain: 0.28 / h, vib: 1.4, vr: 5., ..T0 }); } } }
         "breath" => { z.n(0., N { a: 0.1, d: 0.5, f: 420., f1: 800., q: 0.5, gain: 1.1, ..N0 }); }
         "flap" => { z.n(0., N { a: 0.07, d: 0.22, f: 170., f1: 340., q: 0.7, gain: 1.4, ..N0 }); }

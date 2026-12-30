@@ -549,6 +549,11 @@ impl Play {
                 Form::Puppet(p) => p.draw(&mut s, f.c.pos + v3(0., f.c.height * 0.5, 0.), t),
                 Form::None => {}
             }
+            // what it has taken lies across its back
+            if self.sack_of(f).is_some() {
+                let m = Mat4::trs(f.c.pos + v3(0., f.c.height * 0.52, 0.), Quat::axis(Vec3::Y, f.c.yaw), Vec3::ONE * (f.c.height / 1.85).clamp(0.6, 1.5)) * Mat4::trs(v3(0., 0., -0.3), Quat::axis(v3(1., 0., 0.), -1.1), Vec3::ONE);
+                self.a.model(&mut s, &self.a.wagon.freight[0], m, m.pos(), 0.8);
+            }
         }
         for q in &self.shots {
             if !s.sees(q.pos, 1.5 * q.size.max(1.)) { continue; }

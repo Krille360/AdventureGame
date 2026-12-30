@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 const EEK: [&str; 8] = ["Monster! Inside, everyone!", "Run! Leave the cabbages!", "It has TEETH!", "Guards! GUARDS!", "Bolt the door!", "Not again! Not on a market day!", "Get the children in!", "I am too slow for this!"];
 const OVER: [&str; 5] = ["Is it gone?", "You first. No, you.", "I was not hiding. I was checking the cellar.", "My soup went cold for that.", "Somebody ought to do something. Somebody else."];
+const BELL: [&str; 6] = ["The bell! Indoors, all of you!", "Leave the bread! LEAVE it!", "Where are the children?", "Bolt the door behind me.", "Not again. We have only just swept.", "Somebody call the Guild!"];
 const WET: [&str; 6] = ["Not on the good hat!", "My knees were right!", "In, in, in!", "The washing! THE WASHING!", "Lovely. Soup for the garden.", "I just swept!"];
 
 /// Those who were written down twice. They would stand inside each other and walk in step for ever.
@@ -102,6 +103,7 @@ impl Play {
     pub(super) fn stays_in(&mut self, i: usize, dt: f32) -> bool {
         let night = self.night > 0.35 && self.folk[i].sleeps() && !self.folk[i].owl;
         let wet = self.sky.rain > 0.3 && !self.sky.snow || self.sky.rain > 0.75;
+        let siege = self.besieged(self.folk[i].c.pos);
         let f = &self.folk[i];
         let (door, scared) = (f.c.pos, f.shelter.scared);
         if scared && self.menace(door).is_some() {
@@ -110,7 +112,7 @@ impl Play {
         }
         // whoever has work to go to goes there in any weather
         let toils = self.folk[i].toils;
-        if (night || wet) && !toils {
+        if (night || wet || siege) && !toils {
             // they come out one by one afterwards, not all at the stroke of the last drop
             self.folk[i].shelter.wait = 2.0 + (self.folk[i].c.id as f32 * 7.31).sin().abs() * 24.0;
             return true;
@@ -139,12 +141,13 @@ impl Play {
     /// Reasons to go in: it is late, or it pours and there is no umbrella to stand under.
     pub(super) fn wants_in(&self, i: usize) -> bool {
         let f = &self.folk[i];
-        if f.toils || f.role == Role::Guard || f.d.keeper || f.d.named || !f.d.ruler.is_empty() || !f.d.court.is_empty() || indoors(f.c.pos.x, f.c.pos.z).is_some() || f.c.pos.x > DEPTH {
+        let siege = self.besieged(f.c.pos);
+        if f.toils || f.role == Role::Guard || f.d.keeper && !siege || f.d.named || !f.d.ruler.is_empty() || !f.d.court.is_empty() || indoors(f.c.pos.x, f.c.pos.z).is_some() || f.c.pos.x > DEPTH {
             return false;
         }
         let late = self.night > 0.55 && !f.owl && f.sleeps();
         let pours = if self.sky.snow { self.sky.rain > 0.8 } else { self.sky.rain > if f.umbrella.is_some() { 0.80 } else { 0.34 } };
-        late || pours
+        late || pours || siege
     }
     /// Through a door, and out again after a while.
     pub(super) fn goes_in(&mut self, i: usize, q: Vec3, wait: f32) {
@@ -171,14 +174,15 @@ impl Play {
             }
         }
         if self.folk[i].porch.is_none() {
-            let to = self.refuge(i, None, 70.0)?;
+            let to = self.refuge(i, None, if self.besieged(p) { 130.0 } else { 70.0 })?;
             let r = self.rng.f();
-            let t = self.pick(&WET);
+            let siege = self.besieged(p);
+            let t = if siege { self.pick(&BELL) } else { self.pick(&WET) };
             let f = &mut self.folk[i];
             f.drop_all();
             f.porch = Some(to);
             f.stop();
-            if wet && r < 0.25 {
+            if (wet || siege) && r < 0.25 {
                 f.say(t, 2.6);
             }
         }
@@ -188,7 +192,7 @@ impl Play {
             return Some((0.0, self.folk[i].c.yaw));
         }
         let own = 0.9 + (self.folk[i].c.id as f32 * 1.7).sin().abs() * 0.25;
-        Some((if wet { 4.4 } else { 2.2 } * own, self.walks(i, q, dt)))
+        Some((if wet || self.besieged(p) { 4.4 } else { 2.2 } * own, self.walks(i, q, dt)))
     }
     /// Runs: through a door if there is one the right way, otherwise to a guard, otherwise just away.
     pub(super) fn runs(&mut self, i: usize, dt: f32, hero: Vec3) -> (f32, f32) {

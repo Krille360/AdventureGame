@@ -435,7 +435,7 @@ impl Play {
         if !self.kept() || self.bout.is_some() || self.next_cup.0 > 0.0 {
             return;
         }
-        let l: Vec<u32> = self.net.as_ref().unwrap().own.iter().copied().filter(|g| *g >= RIVAL && !self.lives.get((g - RIVAL) as usize).is_some_and(|l| l.busy)).collect();
+        let l: Vec<u32> = self.net.as_ref().unwrap().own.iter().copied().filter(|g| (RIVAL..lore::sieges::GROUP).contains(g) && !self.lives.get((g - RIVAL) as usize).is_some_and(|l| l.busy)).collect();
         for g in l {
             self.net.as_mut().unwrap().own.remove(&g);
             self.adventurer_is(g, false);

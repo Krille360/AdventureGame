@@ -434,6 +434,7 @@ impl Play {
     fn homes(&mut self, dt: f32) {
         let p = self.men[0].pos;
         let floor = self.deep.as_ref().map(|d| number(d.d, d.f) as u32);
+        let raiders = self.raiders_near(p, self.net.as_ref().is_some_and(|n| n.near.contains(&lore::sieges::GROUP)));
         let Some(n) = &mut self.net else { return };
         n.den_t -= dt;
         if n.den_t > 0.0 {
@@ -459,6 +460,9 @@ impl Play {
                 if (h.1 - p.x).hypot(h.2 - p.z) < 95.0 + if n.near.contains(&g) { 40.0 } else { 0.0 } {
                     want.insert(g, [h.1, h.2]);
                 }
+            }
+            if let Some(at) = raiders {
+                want.insert(lore::sieges::GROUP, at);
             }
         }
         let gone: Vec<u32> = n.near.iter().copied().filter(|g| !want.contains_key(g)).collect();
@@ -486,6 +490,7 @@ impl Play {
         }
         if mine { n.own.insert(group) } else { n.own.remove(&group) };
         match group {
+            lore::sieges::GROUP => self.beasts_are(group, mine, &dead),
             RIVAL.. => self.adventurer_is(group, mine),
             SOUL.. => self.resident_is(group, mine),
             _ => self.beasts_are(group, mine, &dead),

@@ -65,6 +65,7 @@ impl Play {
         self.fly(dt);
         self.night_hunt(dt);
         self.strays_update(dt);
+        self.siege_update(dt);
         self.wrath(dt);
         self.clock(dt);
         // whoever is spoken to waits as long as something is heard of it

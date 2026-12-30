@@ -1,15 +1,16 @@
 //! What belongs to the world and not to anybody in it. The names are those the game uses when it is saved.
 
 /// Beginnings of the names that are the same for everybody: shops, the quest board, the dead, ore, trees, rooms to let, and
-/// those who are out at work, what the villages have in their barns, the wagons, and the houses people build.
-const NUMBERS: [&str; 27] = [
-    "open.", "store.", "stock.", "energy.stock.", "bounty.", "grave.", "mined.", "loot.", "lid.", "felled.", "picked.", "rival.", "lot.", "goods.", "errand.", "barn.", "cart.", "site.", "room.", "own.", "town.",
+/// those who are out at work, what the villages have in their barns, the wagons, the houses people build, and
+/// those who besiege a town.
+const NUMBERS: [&str; 28] = [
+    "open.", "store.", "stock.", "energy.stock.", "bounty.", "grave.", "mined.", "loot.", "lid.", "felled.", "picked.", "rival.", "lot.", "goods.", "errand.", "barn.", "cart.", "site.", "room.", "own.", "town.", "siege.",
     // whole names
     "serial", "pact", "oathbroken", "day", "clock", "sky",
 ];
 const WORDS: [&str; 5] = ["lot.", "ring.by", "own.", "town.", "land."];
 /// These are only told by the server itself: the hour, what the shops have and pay, the board, and what has been taken.
-const TOLD: [&str; 23] = ["day", "clock", "sky", "open.", "store.", "stock.", "energy.stock.", "bounty.", "serial", "mined.", "loot.", "lid.", "felled.", "picked.", "goods.", "errand.", "barn.", "cart.", "site.", "room.", "own.", "town.", "land."];
+const TOLD: [&str; 24] = ["day", "clock", "sky", "open.", "store.", "stock.", "energy.stock.", "bounty.", "serial", "mined.", "loot.", "lid.", "felled.", "picked.", "goods.", "errand.", "barn.", "cart.", "site.", "room.", "own.", "town.", "land.", "siege."];
 
 fn among(l: &[&str], k: &str) -> bool {
     l.iter().any(|p| if p.ends_with('.') { k.starts_with(p) } else { k == *p })
@@ -26,9 +27,10 @@ pub fn free(k: &str) -> bool {
     !among(&TOLD, k) && (!k.starts_with("lot.") || k.ends_with(".markup") || k.ends_with(".name")) && k.len() <= 120 && !k.contains(char::is_whitespace) && !k.contains(char::is_control)
 }
 /// Whether the server's own world may change it, though no player may: how it went for those who are out at work, drive a
-/// wagon or build a house, is seen there, and so is a door at an inn that somebody holds open.
+/// wagon or build a house, is seen there, and so is a door at an inn that somebody holds open, and what becomes of each of
+/// those who besiege a town.
 pub fn seen(k: &str) -> bool {
-    (among(&["errand.", "cart.", "site."], k) || k.starts_with("room.") && k.ends_with(".o")) && k.len() <= 40
+    (among(&["errand.", "cart.", "site.", "siege.i."], k) || k.starts_with("room.") && k.ends_with(".o")) && k.len() <= 40
 }
 /// Whether nought is the least there can be.
 pub fn counted(k: &str) -> bool {
@@ -48,8 +50,8 @@ mod tests {
     use super::*;
     #[test]
     fn heroes_keep_what_is_theirs() {
-        for k in ["stock.empire.kitchen.bread", "lot.mill.till", "bounty.104.n", "felled.1,2.3", "errand.83.t", "barn.12.flour", "cart.7.load.egg", "site.12-0.w", "room.3-1.t", "room.3-1.o", "own.7.x", "town.2.n"] {
-            assert!(number(k) && !free(k) && seen(k) == (["errand.", "cart.", "site."].iter().any(|p| k.starts_with(p)) || k == "room.3-1.o"), "{k}");
+        for k in ["stock.empire.kitchen.bread", "lot.mill.till", "bounty.104.n", "felled.1,2.3", "errand.83.t", "barn.12.flour", "cart.7.load.egg", "site.12-0.w", "room.3-1.t", "room.3-1.o", "own.7.x", "town.2.n", "siege.p", "siege.i.7"] {
+            assert!(number(k) && !free(k) && seen(k) == (["errand.", "cart.", "site.", "siege.i."].iter().any(|p| k.starts_with(p)) || k == "room.3-1.o"), "{k}");
         }
         for k in ["lot.mill.markup", "pact", "rival.3.elo", "grave.elf|A|1|2"] {
             assert!(number(k) && free(k), "{k}");

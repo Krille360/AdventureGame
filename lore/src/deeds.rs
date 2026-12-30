@@ -29,8 +29,8 @@ pub const BLOWS: u32 = 3;
 const TILE: f32 = 96.0;
 
 /// Names of what only changes by a deed. The rest of a hero is nobody's business but the player's.
-const KEPT: [&str; 50] = [
-    "wardrobe.", "closet.", "off.", "bench.",
+const KEPT: [&str; 51] = [
+    "wardrobe.", "closet.", "off.", "bench.", "horde.",
     "bag.", "gear.", "learned.", "stats.", "trained.", "mastery.", "craft.", "handling.", "job.", "taken.", "chest.", "total.", "slain.", "killed.",
     "conquered.", "sole.", "reach.", "dew.", "tools.", "horses.", "parasol.", "roadmap.", "catch.", "met.", "camps.", "spars.", "found.", "debts.", "deed.boss:", "tent.",
     // whole names
@@ -379,6 +379,9 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             }
             if !q.camp.is_empty() {
                 h.add(&format!("camps.{}", q.camp), 1.0);
+            }
+            if crate::sieges::one_of(key) {
+                crate::sieges::beat(h, crate::sieges::Siege::read(w, 0.0).as_ref(), key);
             }
             if let Some((d, f)) = q.floor {
                 let def = &DUNGEONS[d];
@@ -1025,6 +1028,13 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             h.add("gold", q.gold as f64);
             h.add("exp", quest_xp(q.rank, q.k) as f64);
         }
+        // a town that has been held thanks everybody who stood there, once
+        "defend" => {
+            let Some(s) = crate::sieges::Siege::read(w, 0.0).filter(|s| s.no as usize == num(1).unwrap_or(0)) else { return late("that was another time") };
+            need(crate::sieges::owed(h, &s), "they had no part in it, or have been thanked already")?;
+            crate::sieges::thank(h, &s);
+            h.add("exp", s.xp() as f64);
+        }
         "promote" => {
             let r = h.u("rank") as usize;
             need(NEED.get(r).is_some_and(|n| h.u("standing") >= n.0 && level(h) >= n.1), "that rank has to be earned")?;
@@ -1558,6 +1568,37 @@ mod frontier_tests {
         assert_eq!(crate::goods::shops("empire").iter().map(|k| w.get(&format!("stock.empire.{k}.coal"))).sum::<f64>(), 8.0);
         assert!(act(&mut h, &mut w, &mut m, "claim 105").is_err(), "and only once");
     }
+    #[test]
+    fn whoever_held_a_town_is_thanked_once_and_nobody_else_is() {
+        use crate::sieges::{begin, fate, Siege, FALLEN};
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        h.set("adventurer", 1.0);
+        assert!(act(&mut h, &mut w, &mut m, "defend 1").is_err(), "nobody has come");
+        let s = begin(&mut w, 0, 9, 3, 4.0, &mut || 0.5).unwrap();
+        let key = s.key(3);
+        let prey = crate::sieges::prey_of(key, &w).unwrap();
+        assert!(act(&mut h, &mut w, &mut m, &format!("kill {key}")).is_err(), "nobody has fallen");
+        m.witness(Fallen { key, prey, at: 0.0, due: true, carved: false });
+        act(&mut h, &mut w, &mut m, &format!("kill {key}")).unwrap();
+        assert_eq!((h.u("horde.no"), h.u("horde.n")), (1, 1));
+        assert!(act(&mut h, &mut w, &mut m, "defend 1").is_err(), "it is not over");
+        (0..s.n).for_each(|i| w.set(&fate(i), FALLEN));
+        w.set("siege.w", 1.0);
+        assert!(act(&mut Hero::fresh("Bo", "mage", "elf"), &mut w, &mut m, "defend 1").is_err(), "somebody who was elsewhere");
+        assert!(act(&mut h, &mut w, &mut m, "defend 2").is_err() && act(&mut h, &mut w, &mut m, "defend").is_err());
+        let (gold, exp) = (h.get("gold"), h.get("exp"));
+        act(&mut h, &mut w, &mut m, "defend 1").unwrap();
+        let s = Siege::read(&w, 0.0).unwrap();
+        assert_eq!((h.get("gold") - gold, h.get("exp") - exp, h.u("standing"), h.u("horde.won")), (s.gold() as f64, s.xp() as f64, s.standing(), 1));
+        assert!(act(&mut h, &mut w, &mut m, "defend 1").is_err(), "and only once");
+        // a town that fell has nothing to thank anybody with
+        h.set("horde.paid", 0.0);
+        w.set("siege.w", 2.0);
+        assert!(act(&mut h, &mut w, &mut m, "defend 1").is_err());
+        assert!(kept("horde.n") && !crate::deeds::kept("hordes"));
+    }
+
     #[test]
     fn what_was_left_of_the_story_is_put_away() {
         let mut h = Hero::fresh("Ada", "knight", "human");

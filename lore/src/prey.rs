@@ -81,7 +81,7 @@ pub struct Prey {
     /// Where it lives, if it cannot be anywhere else.
     pub home: Option<[f32; 2]>,
 }
-fn monster(id: &str, tier: i32) -> Prey {
+pub(crate) fn monster(id: &str, tier: i32) -> Prey {
     let (k, t) = (kind(id), tier.clamp(0, 3) as f32);
     Prey { sort: Sort::Monster(k.id), max: (k.max * (1.0 + t * 0.5)).round(), xp: (k.xp as f32 * (1.0 + t * 0.65)).round() as u32, gold: (k.gold as f32 * (1.0 + t * 0.6)).round() as u32, yields: k.yields.to_vec(), boss: k.boss, camp: "", floor: None, back: CARVING, home: None }
 }

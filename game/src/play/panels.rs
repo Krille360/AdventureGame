@@ -763,8 +763,11 @@ impl Play {
                 p.go(Page::Quest(id));
             }) }
         }).collect();
+        let call = self.emergency();
         let body = if notes.is_empty() { Block::P("The board is empty. Eldoria is, briefly, at peace.".into()) } else { Block::Notes(notes) };
-        Sheet::new("Quest Board", vec![head, body], vec![]).wide().skin(Skin::Board)
+        let mut l = call.map_or(vec![], |(a, b)| vec![Block::Head(format!("EMERGENCY QUEST · {a}")), Block::P(b)]);
+        l.extend([head, body]);
+        Sheet::new("Quest Board", l, vec![]).wide().skin(Skin::Board)
     }
     fn quest_page(&mut self, id: u32) -> Sheet {
         let Some(q) = self.find_quest(id) else { return Sheet::new("Quest", vec![], vec![]) };
@@ -843,6 +846,9 @@ impl Play {
         }).collect();
         let member = self.s.on("adventurer");
         let mut body = vec![Block::Soft("The one in focus is written in the corner of the screen, and the marker and the map show the way to it.".into()), Block::Head(if member { format!("Notes you have taken · {n} of 5") } else { "Notes from the Guild".into() })];
+        if let Some((a, b)) = self.emergency() {
+            body.splice(0..0, [Block::Head(format!("Emergency Quest · {a}")), Block::P(b)]);
+        }
         body.push(if n > 0 { Block::Arts(taken, false) } else if member { Block::P("None yet. They hang on the board in any house of the Adventure Guild.".into()) } else { Block::P("The Adventure Guild has a board full of them. Join at any of its desks to take one down.".into()) });
         if member {
             body.push(Block::Soft(self.standing_line()));

@@ -92,6 +92,8 @@ pub struct Foe {
     pub prowler: bool,
     /// It has no home and goes its own way.
     pub stray: Option<strays::Stray>,
+    /// It has come with others to plunder a town.
+    pub raid: Option<siege::Raid>,
     pub grudge: bool,
     rally_t: f32,
     rallied: bool,
@@ -119,7 +121,7 @@ impl Foe {
     pub fn bare(c: Creature, sort: Sort) -> Foe {
         Foe {
             c, vel: Vec3::ZERO, sort, form: Form::None, look: None, scale: 1.0, holds: "", state: State::Idle, t: 0.0, cds: vec![], wait: 0.0, side: 1.0, arc: 0.6, los: true, eye: 0.0, wit: 0, nerve: 1.0, force: 1.0, tier: 0, camp: "", post: "", facing: 0.0, goal: None, lost: 0.0, blind: 0.0, last: Vec3::ZERO, focus: Who::None, atk: None, fly: None,
-            nimble: 1.0, saw: 0, cried: false, drank: false, sipping: 0.0, tired: 0.0, mend: 0.0, respawn: 95.0, born: 0, deep: false, guardian: false, prowler: false, stray: None, grudge: false, rally_t: 14.0, rallied: false, leader: false, nav: Nav::default(), step_t: 0.0, scare: Who::None, howl: 0.0, revel: 0.0, prey: 0, hunger: 0.0, turn: 6.0, lair: None, news: None, gone: false, key: 0, group: 0, ghost: None,
+            nimble: 1.0, saw: 0, cried: false, drank: false, sipping: 0.0, tired: 0.0, mend: 0.0, respawn: 95.0, born: 0, deep: false, guardian: false, prowler: false, stray: None, raid: None, grudge: false, rally_t: 14.0, rallied: false, leader: false, nav: Nav::default(), step_t: 0.0, scare: Who::None, howl: 0.0, revel: 0.0, prey: 0, hunger: 0.0, turn: 6.0, lair: None, news: None, gone: false, key: 0, group: 0, ghost: None,
         }
     }
     pub fn who(&self) -> Who {
@@ -368,7 +370,7 @@ impl Play {
         if f.ghost.is_some() || f.c.dead || f.kind().is_none() || matches!(f.state, State::Fight | State::Flee) || f.state == State::Return && !quiet && f.camp.is_empty() {
             return;
         }
-        if self.pos_of(by).is_some_and(|p| self.safe(p)) {
+        if f.raid.is_none() && self.pos_of(by).is_some_and(|p| self.safe(p)) || self.runs_off(f) {
             return;
         }
         let (wait, roar) = (self.rng.range(0.2, 0.9), self.rng.f() < 0.5);
@@ -576,6 +578,7 @@ impl Play {
         if earned {
             let mine = self.net.is_none() || matches!(o.src, Who::Man(_)) && !self.is_peer(o.src);
             self.on_kill(id, Hit { src: if mine { o.src } else { Who::Man(0) }, ..o });
+            lore::sieges::beat(&mut self.s, self.siege.as_ref(), key);
         }
         self.s.why("");
     }
@@ -607,11 +610,16 @@ impl Play {
             return Some(m);
         }
         let kin = self.kindred(f);
+        // walls and streets keep nobody out who has come for what is behind them
+        let raid = f.raid.is_some();
+        if self.runs_off(f) {
+            return None;
+        }
         let mut best = (1e9, Who::None);
         for m in &self.men {
             // whoever is being chased is only out of reach once they are well in among the houses
             let chased = f.state == State::Fight && f.focus == m.who() && !f.prowler && haven(m.pos.x, m.pos.z) > -11.0 && city_at(m.pos.x, m.pos.z, 8.0).is_none();
-            if !m.alive || m.hidden > 0.0 || m.rogue != Who::None || self.safe(m.pos) && !chased || kin && m.id == 0 {
+            if !m.alive || m.hidden > 0.0 || m.rogue != Who::None || self.safe(m.pos) && !chased && !raid || kin && m.id == 0 {
                 continue;
             }
             let mut d = (m.pos - f.c.pos).flat() - if f.focus == m.who() { 2.5 } else { 0.0 } + if m.ai { 2.0 } else { 0.0 };
@@ -623,10 +631,10 @@ impl Play {
             }
         }
         // somebody from a village who works out here is easier prey than most, if they are near enough
-        for m in self.folk.iter().filter(|m| m.toils && m.c.active && !m.c.dead && !m.hidden()) {
+        for m in self.folk.iter().filter(|m| (m.toils || raid && m.role == folk::Role::Guard) && m.c.active && !m.c.dead && !m.hidden()) {
             let chased = f.state == State::Fight && f.focus == m.who();
             let d = (m.c.pos - f.c.pos).flat() + if chased { 1.0 } else { 4.0 };
-            if d < best.0 && d < if chased { 44.0 } else { 26.0 } && !self.safe(m.c.pos) {
+            if d < best.0 && d < if chased { 44.0 } else { 26.0 } && (raid || !self.safe(m.c.pos)) {
                 best = (d, m.who());
             }
         }
@@ -648,7 +656,7 @@ impl Play {
         }
         self.foes[i].los
     }
-    fn steer(&mut self, i: usize, to: Vec3, dt: f32) -> f32 {
+    pub(super) fn steer(&mut self, i: usize, to: Vec3, dt: f32) -> f32 {
         let mut n = std::mem::take(&mut self.foes[i].nav);
         let y = self.w.ways.steer(&self.w.solids, &mut n, self.foes[i].c.pos, to, dt);
         self.foes[i].nav = n;
@@ -676,7 +684,7 @@ impl Play {
         let eyes = self.eyes(self.foes[i].c.pos);
         let f = &mut self.foes[i];
         let k = f.kind().unwrap();
-        if eyes > if !f.camp.is_empty() { 100.0 } else if f.deep { 60.0 } else { 74.0 } {
+        if eyes > if f.raid.is_some() { 400.0 } else if !f.camp.is_empty() { 100.0 } else if f.deep { 60.0 } else { 74.0 } {
             // others of its kind may have called for it after it was left alone
             f.c.active = false;
             if f.state != State::Idle {
@@ -718,6 +726,10 @@ impl Play {
             return self.pose(i, dt, 3.0);
         }
         if go > 0.0 {
+            if self.foes[i].raid.is_some() && (self.foes[i].state == State::Return || self.runs_off(&self.foes[i])) {
+                // there is no lair to go back to
+                self.foes[i].state = State::Idle;
+            }
             let m = if matches!(self.foes[i].state, State::Fight | State::Idle) { self.quarry(i) } else { None };
             match self.foes[i].state {
                 State::Idle => {
@@ -739,8 +751,10 @@ impl Play {
                             seen &= (m.pos.x - q.x as f32).hypot(m.pos.z - q.z as f32) < q.r as f32 + 14.0;
                         }
                     }
-                    if seen {
+                    if seen && self.foes[i].raid.as_ref().is_none_or(|r| r.deaf <= 0.0) {
                         self.rouse(i, m.unwrap().who, false);
+                    } else if self.foes[i].raid.is_some() {
+                        (v, face) = self.marches(i, dt);
                     } else {
                         (v, face) = self.idling(i, dt);
                     }
@@ -749,7 +763,7 @@ impl Play {
                     let q = camp(self.foes[i].camp);
                     let f = &self.foes[i];
                     let lair = q.map_or(f.c.home, |c| v3(c.x as f32, 0., c.z as f32));
-                    let reach = q.map_or(if f.deep { 90.0 } else { 38.0 }, |c| c.r as f32 + 34.0);
+                    let reach = q.map_or(if f.raid.is_some() { f32::MAX } else if f.deep { 90.0 } else { 38.0 }, |c| c.r as f32 + 34.0);
                     let los = self.sees(i, m, dt);
                     let f = &mut self.foes[i];
                     if let (Some(m), true) = (m, los) {
@@ -762,6 +776,8 @@ impl Play {
                         f.state = State::Seek;
                         f.t = 7.0;
                         f.stop();
+                    } else if !self.worth_it(i, dt) {
+                        self.foes[i].state = State::Return;
                     } else if self.shaken(i, m) {
                     } else if m.is_none() || (self.foes[i].c.pos - lair).flat() > reach {
                         let f = &mut self.foes[i];
@@ -839,7 +855,7 @@ impl Play {
         let (d, n) = sanctuary(p.x, p.z);
         let bold = self.foes[i].state == State::Fight && !self.foes[i].prowler && city_at(p.x, p.z, 8.0).is_none();
         let d = d + if bold { 9.0 } else { 0.0 };
-        if d < 1.5 && !self.foes[i].deep {
+        if d < 1.5 && !self.foes[i].deep && self.foes[i].raid.is_none() {
             v += n * ((1.5 - d) * 5.0 + 1.0);
             let f = &mut self.foes[i];
             if d < -0.5 {

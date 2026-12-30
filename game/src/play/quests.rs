@@ -246,6 +246,10 @@ impl Play {
         }
     }
     fn target(&self) -> Option<Vec3> {
+        // a town that needs one comes before anything else
+        if let Some(q) = self.besiegers() {
+            return Some(q);
+        }
         self.target_of(self.active().as_ref())
     }
     /// Where one has to go for a note, or for the story.
@@ -271,7 +275,7 @@ impl Play {
     /// The other notes one has taken, with how far one has come with each.
     pub fn pocket(&self) -> Vec<(String, String, bool)> {
         let track = self.s.u("track");
-        self.accepted().into_iter().filter(|q| q.id + 1 != track).map(|q| {
+        self.accepted().into_iter().filter(|q| q.id + 1 != track || self.alarm().is_some()).map(|q| {
             let done = self.ready(&q);
             let n = if done { "Finished".into() } else { format!("{} / {}", self.count(&q), q.n) };
             (q.title.to_string(), n, done)
@@ -279,6 +283,9 @@ impl Play {
     }
     /// The task in the corner: its name and what is left to do. Nothing, if one has taken on nothing.
     pub fn tracker(&self) -> Option<(String, String)> {
+        if let Some(a) = self.alarm() {
+            return Some(a);
+        }
         let c = self.active()?;
         let line = if !self.ready(&c) {
             format!("{}  {} / {}", c.action, self.count(&c), c.n)

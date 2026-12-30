@@ -17,6 +17,7 @@ pub mod places;
 pub mod prey;
 pub mod rooms;
 pub mod routes;
+pub mod sieges;
 pub mod sites;
 pub mod tables;
 pub mod talk;

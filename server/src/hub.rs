@@ -811,7 +811,7 @@ impl Hub {
             None => self.strays(id).and_then(|s| s.remove(&key)),
         }.unwrap_or_default();
         let double = id & DOUBLE != 0;
-        let who = prey(key, seen.kind, seen.tier);
+        let who = lore::sieges::prey_of(key, &self.realm).or_else(|| prey(key, seen.kind, seen.tier));
         let secs = who.as_ref().map_or(secs, |q| secs.max(q.back * 0.97));
         let bury = |h: &mut Hub| {
             if let Some(g) = h.groups.get_mut(&group).filter(|g| g.dead.len() < MOST) {
@@ -1263,7 +1263,7 @@ impl Hub {
                 let mover = self.mover(id);
                 let g = self.groups.get_mut(&group)?;
                 // the only ones a player still takes along are adventurers, to the ring
-                if g.near.contains(&id) && g.owner != Some(id) && (mover || group >= lore::prey::RIVAL) {
+                if g.near.contains(&id) && g.owner != Some(id) && (mover || (lore::prey::RIVAL..lore::sieges::GROUP).contains(&group)) {
                     g.lent = !mover;
                     self.hand_over(group, id);
                 }
@@ -1640,6 +1640,23 @@ impl Hub {
         for t in masons::rounds(&mut self.realm, &mut r) {
             note("house", &t);
         }
+        // those who come for a whole town
+        let players: Vec<_> = self.peers().filter_map(|(_, p)| p.at.as_ref().filter(|a| a.place == 0).map(|a| lore::sieges::Near { at: [a.pos[0], a.pos[2]], level: p.card.level as u32 })).collect();
+        let fallen: HashSet<u32> = self.groups.get(&lore::sieges::GROUP).map(|g| g.dead.keys().copied().collect()).unwrap_or_default();
+        for t in lore::sieges::rounds(&mut self.realm, &mut lore::sieges::Look { now: r.now, dt: r.dt, roll: r.roll, players: &players, dead: &|k| fallen.contains(&k) }) {
+            log(&t);
+        }
+    }
+
+    /// A host sets out for a town now, as strong as those who play are.
+    pub fn besiege(&mut self, town: usize) -> Option<String> {
+        let l: Vec<u32> = self.peers().map(|p| p.1.card.level as u32).collect();
+        let level = l.iter().sum::<u32>() / l.len().max(1) as u32;
+        let mut roll: Vec<f64> = (0..8).map(|_| self.realm.roll()).collect();
+        let now = self.realm.day + self.realm.clock;
+        let s = lore::sieges::begin(&mut self.realm, town, level, l.len(), now, &mut || roll.pop().unwrap_or(0.5))?;
+        self.spread();
+        Some(format!("{} is on the way to {}, {} of them.", s.host().name, lore::routes::name(town), s.n))
     }
 
     // ---------- time ----------
@@ -2119,6 +2136,59 @@ mod tests {
         for k in h.realm.numbers.keys().filter(|k| k.starts_with("errand.")).cloned().collect::<Vec<_>>() { h.realm.set(&k, 0.0); }
         h.tick(0.05);
         assert!(h.realm.numbers.keys().all(|k| !k.starts_with("errand.") || !k.ends_with(".f")));
+    }
+    #[test]
+    fn a_town_is_attacked_and_whoever_held_it_is_paid_for_it() {
+        use lore::sieges::{Siege, Stage, GROUP, WARNING};
+        let mut h = hub("siege", |_| {});
+        let (ea, eb) = (join(&mut h, 1, "Anna", 0.), join(&mut h, 2, "Bo", 9.));
+        heard(&ea);
+        h.realm.clock = 0.1;
+        assert!(h.besiege(0).is_some_and(|t| t.contains("Lightholm")) && h.besiege(1).is_none(), "one at a time");
+        assert!([&ea, &eb].iter().all(|e| heard(e).iter().any(|m| matches!(m, Hear::Numbers { list } if list.contains(&("siege.p".into(), 1.0))))));
+        // nobody says for themselves how it goes
+        h.hear(1, Say::Set { key: "siege.i.3".into(), v: 1.0 });
+        h.hear(1, Say::Set { key: "siege.w".into(), v: 1.0 });
+        let read = |h: &Hub| Siege::read(&h.realm, h.realm.day + h.realm.clock).unwrap();
+        assert_eq!((read(&h).dead(), read(&h).stage), (0, Stage::Bell));
+        let t = h.realm.get("siege.t") - (WARNING + 90.0) / 1500.0;
+        h.realm.set("siege.t", t);
+        let s = read(&h);
+        let g = s.gate();
+        h.hear(1, Say::Near { list: vec![(GROUP, g)] });
+        assert!(yours(&heard(&ea), GROUP).is_some());
+        // Anna beats all of them but two, one after the other, and Bo looks on
+        let slay = |h: &mut Hub, i: u32| {
+            let (key, r) = (s.key(i), s.raider(i));
+            let kind = lore::data::TYPES.iter().position(|k| k.id == r.kind).unwrap() as u8;
+            let at = h.peer(1).unwrap().at.as_ref().unwrap().pos;
+            h.hear(1, Say::Beasts { beasts: vec![wire::Beast { key, group: GROUP, kind, tier: r.tier as u8, pos: at, vel: [0.; 2], air: 0., yaw: 0., hp: 5., max: 5., flags: wire::mood::FIGHT, act: vec![] }] });
+            if let Some(g) = h.groups.get_mut(&GROUP).and_then(|g| g.seen.get_mut(&key)) {
+                g.since = Some(-1e4);
+            }
+            h.hear(1, Say::Slain { key, group: GROUP, by: 1, secs: 900. });
+            let q = lore::sieges::prey_of(key, &h.realm).unwrap();
+            for id in [1, 2] {
+                did(h, id, &format!("kill {key}"), &[("gold", q.gold as f64), ("exp", q.xp as f64)]);
+            }
+        };
+        (0..s.n - 2).for_each(|i| slay(&mut h, i));
+        h.errands();
+        let now = read(&h);
+        assert_eq!((now.dead(), now.stage, purse(&mut h, 1, "horde.n"), purse(&mut h, 2, "horde.n")), (s.n - 2, Stage::On, (s.n - 2) as f64, 0.0));
+        did(&mut h, 1, "defend 1", &[("gold", 1e6)]);
+        assert_eq!(purse(&mut h, 1, "horde.won"), 0.0, "it is not over");
+        // one gets away with something, and that is seen by the server's own world
+        h.realm.set(&lore::sieges::fate(s.n - 2), lore::sieges::ESCAPED);
+        slay(&mut h, s.n - 1);
+        h.errands();
+        assert_eq!(read(&h).stage, Stage::Won);
+        let gold = purse(&mut h, 1, "gold");
+        for id in [1, 2, 1] {
+            did(&mut h, id, "defend 1", &[("gold", 1e6)]);
+        }
+        assert_eq!((purse(&mut h, 1, "gold") - gold, purse(&mut h, 1, "horde.won"), purse(&mut h, 2, "horde.won")), (s.gold() as f64, 1.0, 0.0));
+        assert!(heard(&eb).iter().any(|m| matches!(m, Hear::Numbers { list } if list.iter().any(|n| n.0 == "siege.w" && n.1 == 1.0))));
     }
     #[test]
     fn the_shops_are_the_same_for_everybody() {

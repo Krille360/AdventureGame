@@ -8,7 +8,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wire::*;
 
 pub const ORDERS: &str = "list · say TEXT · kick NAME [WHY] · ban NAME · unban NAME · move HERO GAMERTAG · give NAME THING N · send NAME X Z · set SETTING VALUE\n\
-          time 0-24 · weather clear|windy|overcast|rain|storm · version\n\
+          time 0-24 · weather clear|windy|overcast|rain|storm · siege TOWN · version\n\
           close [MINUTES] [WHY] · open · restart [MINUTES] · stop [MINUTES]";
 const UPDATE: &str = "The server is closed for an update. Come back in a while.";
 
@@ -248,6 +248,11 @@ impl Desk {
                 }
                 None => format!("One of {}.", realm::NAMES.join(", ")),
             },
+            // the bell rings at once, whoever is there
+            "siege" => match (0..lore::routes::VILLAGES).find(|p| lore::routes::name(*p).to_lowercase() == v.to_lowercase()) {
+                Some(p) => h.besiege(p).unwrap_or_else(|| "Somebody is on the way to a town already, or it is not long ago.".into()),
+                None => format!("One of {}.", (0..lore::routes::VILLAGES).map(lore::routes::name).collect::<Vec<_>>().join(", ")),
+            },
             "version" => format!("{}, protocol {PROTOCOL}. Only games of this very version are let in.", build()),
             "close" => self.close(h, v, Then::Wait),
             "restart" => self.close(h, v, Then::Restart),
@@ -288,6 +293,7 @@ mod tests {
         assert_eq!((d.order(&mut h, "ban bo ek"), h.store.banned("acc-1"), d.order(&mut h, "unban stora mira"), h.store.banned("acc-1")), (String::new(), true, String::new(), false));
         assert!(d.order(&mut h, "ban Nobody").contains("nobody") && d.order(&mut h, "ban 10.0.0.7").is_empty() && h.store.banned("10.0.0.7"));
         assert!(d.order(&mut h, "move Mira Anna").contains("HERO") && d.order(&mut h, "move stora mira anna").is_empty() && h.store.owner("Stora Mira").unwrap().0 == "acc-2");
+        assert!(d.order(&mut h, "siege atlantis").contains("Lightholm") && d.order(&mut h, "siege lightholm").contains("on the way to Lightholm") && d.order(&mut h, "siege Khazrun").contains("already"));
         // a while before it closes one can still change one's mind
         assert!(d.order(&mut h, "close 5 New dragons").contains("5 minutes") && d.plan.as_ref().unwrap().why == "New dragons");
         assert_eq!((d.tick(&mut h), h.shut.clone()), (None, None));

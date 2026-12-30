@@ -731,8 +731,11 @@ impl Play {
         }
         f.wait -= dt;
         f.scan -= dt;
-        let (p, realm, home) = (f.c.pos, f.realm, f.c.home);
-        if f.atk.is_some() {
+        let (p, realm) = (f.c.pos, f.realm);
+        // the bell has rung: there is another place to stand
+        let post = self.muster(&self.folk[i]);
+        let home = post.unwrap_or(self.folk[i].c.home);
+        if self.folk[i].atk.is_some() {
             let Some((t, hit, m)) = self.guard_swings(i, dt) else { return Go::stand(self.folk[i].c.yaw) };
             let y = if t < hit - 0.1 { (m.pos - p).yaw() } else { self.folk[i].c.yaw };
             let far = (m.pos - p).flat() > 2.4;
@@ -808,7 +811,7 @@ impl Play {
         } else if near > 14.0 {
             f.met = false;
         }
-        if f.kind() == Kind::Walker {
+        if f.kind() == Kind::Walker && post.is_none() {
             f.pause -= dt;
             if f.pause > 0.0 {
                 if f.still() && r[0] < dt * 0.3 {

@@ -23,7 +23,7 @@ fn drake(l: &[f32]) -> Drake {
 }
 fn beast(f: &Foe) -> Option<wire::Beast> {
     let (kind, act) = match &f.sort {
-        Sort::Monster(q) => (data::TYPES.iter().position(|k| q.id == k.id)? as u8, vec![]),
+        Sort::Monster(q) => (data::TYPES.iter().position(|k| q.id == k.id)? as u8, f.raid.as_ref().map_or(vec![], |r| r.act())),
         Sort::Animal(b) => (ANIMAL + BREEDS.iter().position(|k| std::ptr::eq(k, b.b))? as u8, vec![b.shown.graze, b.shown.crouch, b.shown.bite]),
         Sort::Dragon(d) => {
             let mut l = vec![WAYS.iter().position(|w| *w == d.way)? as f32, d.phase as f32, d.down(), d.sparring as u8 as f32, d.raiding() as u8 as f32];
@@ -273,7 +273,9 @@ impl Play {
         self.rng = own;
         let f = &mut self.foes[i];
         (f.key, f.group) = (key, group);
-        if key & BROOD != 0 {
+        if key & BROOD == 0 && key >= lore::sieges::FIRST {
+            f.raid = Some(siege::Raid::new(self.siege.as_ref().and_then(|s| s.index(key)).unwrap_or(0)));
+        } else if key & BROOD != 0 {
             f.born = 1;
             f.c.xp /= 4;
             f.c.gold = 0;
@@ -284,7 +286,7 @@ impl Play {
         }
         f.deep = (FLOOR..wire::ABOVE).contains(&group);
         let id = f.c.id;
-        if let Some(d) = self.deep.as_mut().filter(|_| key & BROOD == 0 && key >= BELOW) {
+        if let Some(d) = self.deep.as_mut().filter(|_| key & BROOD == 0 && (BELOW..HERD).contains(&key)) {
             let k = ((key - BELOW) % EACH) as usize;
             if let Some(m) = d.mobs.get(k) {
                 (f.c.home.x, f.c.home.z) = (m.1, m.2);
@@ -335,6 +337,17 @@ impl Play {
     }
 
     // ---------- what is heard ----------
+    /// Somebody who has come to plunder a town, with a number.
+    pub fn raider(&mut self, key: u32, kind: &str, at: Vec3, tier: i32) -> usize {
+        self.bring(key, lore::sieges::GROUP, kind, at, tier)
+    }
+    /// Whether whoever has this number is dead for now, as far as one has heard.
+    pub fn has_fallen(&self, key: u32) -> bool {
+        self.net.as_ref().is_some_and(|n| n.until.get(&key).is_some_and(|t| *t > self.time))
+    }
+    pub fn moves_group(&self, group: u32) -> bool {
+        self.net.as_ref().is_some_and(|n| n.mine(group))
+    }
     pub(super) fn sighted(&mut self, b: wire::Beast) {
         let Some(n) = &self.net else { return };
         // those who were called up by somebody belong to no place
@@ -344,7 +357,7 @@ impl Play {
         let fits = match b.kind {
             DRAGON.. => (WYRM..WYRM + 8).contains(&b.key),
             ANIMAL.. => (HERD..HERD + HERDS.len() as u32).contains(&b.key),
-            _ => b.key & BROOD != 0 || (BELOW..HERD).contains(&b.key) || b.key as usize <= LAIRS.len(),
+            _ => b.key & BROOD != 0 || lore::sieges::one_of(b.key) || (BELOW..HERD).contains(&b.key) || b.key as usize <= LAIRS.len(),
         };
         if !fits {
             return;
@@ -396,6 +409,14 @@ impl Play {
         }
         let a = |i: usize| b.act.get(i).copied().filter(|v| v.is_finite()).unwrap_or(0.0);
         match &mut f.sort {
+            Sort::Monster(_) => {
+                if let Some(r) = &mut f.raid {
+                    r.sack = a(0) > 0.0;
+                    if a(1) > 0.0 && !f.playing(&crate::actors::clips::TAKE) {
+                        f.play(&crate::actors::clips::TAKE, 1.0);
+                    }
+                }
+            }
             Sort::Animal(q) => q.shown = Act { graze: a(0).clamp(0., 1.), crouch: a(1).clamp(0., 1.), bite: a(2).clamp(0., 1.), ..Default::default() },
             Sort::Dragon(d) => {
                 let was = d.down();
