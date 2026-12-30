@@ -12,7 +12,7 @@ use crate::actors::gestures::TEND;
 use crate::actors::models::{Act, Puppet};
 use lore::goods::{barn, harvest, VILLAGES_HANDS};
 use lore::routes::{name, PLACES, VILLAGES};
-use lore::wagons::{self, haul, key, Haul, Stage, HITCH, PACE, STAY};
+use lore::wagons::{self, haul, key, Haul, Stage, HITCH, STAY};
 use lore::Books;
 
 /// Seconds that somebody waits at home with setting out, one time and another.
@@ -30,15 +30,17 @@ pub fn prepare() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| drop(std::thread::Builder::new().name("roads".into()).spawn(lore::routes::find_all)));
 }
-/// The first of those who drive. After them come whoever moves into a new house or keeps a new store, and whoever works in
-/// the large houses of the towns.
-pub const DRIVERS: usize = PEOPLE.len() - lore::places::STAFF - VILLAGES_HANDS - lore::sites::SITES.len() * masons::FAMILY - PLACES;
+/// The first of those who drive a coach. Nobody comes after them.
+pub const COACHMEN: usize = PEOPLE.len() - wagons::COACHES.len();
+/// The first of those who drive a wagon with goods. After them come whoever moves into a new house or keeps a new store, and
+/// whoever works in the large houses of the towns.
+pub const DRIVERS: usize = COACHMEN - lore::places::STAFF - VILLAGES_HANDS - lore::sites::SITES.len() * masons::FAMILY - PLACES;
 /// Whoever drives the wagon of a place.
 pub fn driver(n: usize) -> usize {
-    DRIVERS + n
+    if n < PLACES { DRIVERS + n } else { COACHMEN + n - PLACES }
 }
 pub fn wagon_of(i: usize) -> Option<usize> {
-    i.checked_sub(DRIVERS).filter(|n| *n < PLACES)
+    i.checked_sub(COACHMEN).map(|n| n + PLACES).or_else(|| i.checked_sub(DRIVERS).filter(|n| *n < PLACES))
 }
 /// Which place somebody lives in, by the numbers of `lore::routes`, if it is one.
 pub fn place_of(i: usize) -> Option<usize> {
@@ -82,9 +84,17 @@ fn list(b: &impl Books, n: usize) -> String {
 pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
     let mut told = Vec::new();
     let (day, hour) = (r.now.floor(), r.now.fract());
-    for n in 0..PLACES {
+    for n in 0..wagons::ALL {
         let i = driver(n);
+        let coach = wagons::coach(n);
+        let whose = || coach.map_or_else(|| format!("the wagon of {}", name(n)), |c| format!("the coach of {}", name(c.0)));
         let Some(h) = haul(n, b, r.now) else {
+            if coach.is_some() {
+                if !dead(b, i, day) {
+                    wagons::coach_out(b, n, r.now);
+                }
+                continue;
+            }
             // they mean to be home before it is dark, unless it is so far that they have to drive through the night
             if hour > 0.6 || (r.roll)() > r.dt / IDLE || dead(b, i, day) {
                 continue;
@@ -107,11 +117,11 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
             }
             Stage::Done => {
                 warn(b, n, i, r.roll, &mut told);
-                wagons::come_home(b, n);
+                if coach.is_some() { wagons::coach_home(b, n, r.now) } else { wagons::come_home(b, n) }
             }
             Stage::Lost if h.t > LEFT => {
                 // somebody at home has waited for it, and goes to the Guild in the end
-                warn(b, n, waits(n).unwrap_or(i), r.roll, &mut told);
+                warn(b, n, waits(wagons::home(n)).unwrap_or(i), r.roll, &mut told);
                 wagons::forget(b, n);
             }
             Stage::Going | Stage::Returning if !h.flees && (r.roll)() < r.dt * RISK => {
@@ -136,7 +146,7 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
                 } else {
                     wagons::frighten(b, n, r.now);
                 }
-                told.push(format!("the wagon of {} was attacked by {} at {:.0} {:.0}, and {}", name(n), lair.kind, p[0], p[1], if dies { "nobody drives it any more" } else { "got away" }));
+                told.push(format!("{} was attacked by {} at {:.0} {:.0}, and {}", whose(), lair.kind, p[0], p[1], if dies { "nobody drives it any more" } else { "got away" }));
             }
             _ => {}
         }
@@ -148,7 +158,7 @@ fn warn(b: &mut impl Books, n: usize, i: usize, roll: &mut dyn FnMut() -> f64, t
     let Some(l) = (b.u(&key(n, "l")) as usize).checked_sub(1).filter(|l| *l < LAIRS.len()) else { return };
     b.set(&key(n, "l"), 0.0);
     if report(b, i, l, roll) {
-        told.push(format!("the Guild has been told what came for the wagon of {}: {}", name(n), LAIRS[l].kind));
+        told.push(format!("the Guild has been told what came for the wagon of {}: {}", name(wagons::home(n)), LAIRS[l].kind));
     }
 }
 
@@ -176,7 +186,7 @@ pub struct Rig {
     trip: Option<wagons::Trip>,
     /// Where it is on its round, as smoothly as it is drawn.
     s: f32,
-    v: f32,
+    pub v: f32,
     /// How far the wheels have turned.
     roll: f32,
     pub at: Vec3,
@@ -234,6 +244,10 @@ impl Rig {
     fn body(&self) -> Mat4 {
         Mat4::trs(self.at, Quat::axis(Vec3::Y, self.yaw) * Quat::axis(v3(1., 0., 0.), self.pitch), Vec3::ONE)
     }
+    /// Somewhere on it, however it leans.
+    pub fn on_it(&self, p: Vec3) -> Vec3 {
+        self.body().point(p)
+    }
     /// Where whoever drives sits.
     pub fn bench(&self) -> Vec3 {
         self.body().point(BENCH)
@@ -271,7 +285,7 @@ impl Play {
         self.rig_t -= dt;
         if !below && self.rig_t <= 0.0 {
             self.rig_t = 0.25;
-            for n in 0..PLACES {
+            for n in 0..wagons::ALL {
                 let trip = wagons::Trip::read(n, &self.s);
                 // whoever has fallen by the road leaves the wagon there, and at home nothing stands as long as they are out
                 let Some(h) = trip.and_then(|t| t.at(now)).filter(|h| h.stage != Stage::Done).or_else(|| Haul::parked(n, &self.s)) else { continue };
@@ -295,7 +309,7 @@ impl Play {
             if (r.h.s - r.s).abs() > 8.0 {
                 r.s = r.h.s;
             } else {
-                let v = if r.h.moves() { if r.h.flees { wagons::GALLOP } else { PACE } } else { 0.0 };
+                let v = if r.h.moves() { if r.h.flees { wagons::GALLOP } else { r.h.pace } } else { 0.0 };
                 r.s += v * dt;
                 r.s += (r.h.s - r.s) * (1.0 - (-3.0 * dt).exp());
             }
@@ -426,7 +440,7 @@ impl Play {
             f.play(&SITCHAIR, 1.0);
         }
         if f.ghost.is_none() && flees && f.line.is_none() && self.rng.f() < dt * 0.25 {
-            let t = self.pick(&["Run, girl! RUN!", "Hold on to the flour!", "Not my wagon! NOT MY WAGON!"]);
+            let t = self.pick(&["Run, girl! RUN!", "Hold on to something!", "Not my wagon! NOT MY WAGON!"]);
             self.folk[i].say(t, 3.0);
         }
         let w = self.folk[i].who();
@@ -553,6 +567,7 @@ impl Play {
     /// What whoever drives has to say about it.
     pub fn about_the_wagon(&self, f: &Folk) -> Option<String> {
         let n = wagon_of(f.i)?;
+        if wagons::coach(n).is_some() { return Some(self.about_the_coach(n)); }
         let what = |l: &[(String, f64)]| {
             let mut l: Vec<_> = l.to_vec();
             l.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -617,7 +632,7 @@ impl Play {
             }
             let m = r.body();
             let k = &self.a.wagon;
-            self.a.model(s, if r.n < VILLAGES { &k.covered } else { &k.open }, m, r.at + Vec3::Y, 2.6);
+            self.a.model(s, if r.n >= PLACES { &k.coach } else if r.n < VILLAGES { &k.covered } else { &k.open }, m, r.at + Vec3::Y, 2.6);
             for (z, big) in WHEELS {
                 for x in [-1.0f32, 1.0] {
                     let q = v3(x * 0.86, big, z);
@@ -677,6 +692,7 @@ const WHEELS: [(f32, f32); 2] = [(0.92, 0.46), (-0.92, 0.56)];
 pub struct Wagon {
     pub open: ink::gl::Mesh,
     pub covered: ink::gl::Mesh,
+    pub coach: ink::gl::Mesh,
     pub wheel: ink::gl::Mesh,
     pub shaft: ink::gl::Mesh,
     pub rein: ink::gl::Mesh,
@@ -689,13 +705,36 @@ impl Wagon {
         shaft.bar(Vec3::ZERO, v3(0., 0., 1.), 0.04, 0.03, 8, OAK, mat::WOOD);
         let mut rein = Builder::new();
         rein.bar(Vec3::ZERO, v3(0., 0., 1.), 0.009, 0.009, 5, STRAP, mat::CLOTH);
-        Wagon { open: bed(false).upload(), covered: bed(true).upload(), wheel: wheel().upload(), shaft: shaft.upload(), rein: rein.upload(), harness: harness().upload(), freight: Freight::ALL.map(|f| freight(f).upload()) }
+        Wagon { open: bed(false).upload(), covered: bed(true).upload(), coach: coach().upload(), wheel: wheel().upload(), shaft: shaft.upload(), rein: rein.upload(), harness: harness().upload(), freight: Freight::ALL.map(|f| freight(f).upload()) }
     }
 }
 const OAK: Rgb = Rgb(0x8a, 0x61, 0x41);
 const DARK: Rgb = Rgb(0x5f, 0x42, 0x30);
 const IRON: Rgb = Rgb(0x58, 0x55, 0x5e);
 const STRAP: Rgb = Rgb(0x4a, 0x32, 0x28);
+/// A coach: a wagon with a cloth in two colours, a bench along each side and a step to climb up by.
+fn coach() -> Builder {
+    let mut b = bed(true);
+    let red = Rgb(0xa8, 0x3c, 0x3c);
+    let bow = |a: f32| v3(a.cos() * 0.955, 1.28 + a.sin() * 1.12, 0.0);
+    // three broad bands over the cloth
+    for z in [0.52f32, -0.38, -1.28] {
+        b.next();
+        for j in 0..18 {
+            let p = |j: usize, z: f32| bow(PI * j as f32 / 18.0) + v3(0., 0., z);
+            b.quad([p(j, z + 0.17), p(j + 1, z + 0.17), p(j + 1, z - 0.17), p(j, z - 0.17)], red.lit(0.95 + 0.05 * (j % 2) as f32), mat::CLOTH);
+        }
+    }
+    for x in [-1.0f32, 1.0] {
+        b.next().cube(v3(x * 0.55, 1.235, -0.40), v3(0.34, 0.05, 1.95), OAK.lit(1.12), mat::WOOD);
+        for z in [-1.2f32, -0.4, 0.4] { b.next().cube(v3(x * 0.52, 1.03, z), v3(0.05, 0.38, 0.24), DARK, mat::WOOD); }
+        // a cushion, for those who have paid
+        b.next().block(v3(x * 0.55, 1.275, -0.62), v3(0.32, 0.05, 0.52), v3(0., 0.05, 0.), red.lit(0.9), mat::CLOTH);
+    }
+    b.next().cube(v3(0., 0.45, -1.66), v3(0.8, 0.05, 0.26), OAK.lit(0.95), mat::WOOD);
+    for x in [-0.36f32, 0.36] { b.next().bar(v3(x, 0.45, -1.62), v3(x, 0.82, -1.44), 0.018, 0.018, 6, IRON, mat::METAL); }
+    b
+}
 fn bed(covered: bool) -> Builder {
     let mut b = Builder::new();
     let wood = |k: f32| OAK.lit(k);

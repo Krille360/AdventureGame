@@ -1041,7 +1041,7 @@ impl Hub {
                 if world::seen(&key) && key.ends_with(".f") {
                     let mut i: usize = key.split('.').nth(1).and_then(|i| i.parse().ok()).unwrap_or(0);
                     if key.starts_with("cart.") {
-                        i = eldoria::play::haul::driver(i.min(lore::routes::PLACES - 1));
+                        i = eldoria::play::haul::driver(i.min(lore::wagons::ALL - 1));
                     }
                     note("errand", &format!("{} {} near {}", eldoria::play::errands::told(i), if v > 1.0 { "is dead" } else { "was attacked and runs home" }, self.name(player)));
                 }

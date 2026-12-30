@@ -21,7 +21,7 @@ use std::io::{self, Read, Write};
 
 /// Goes up whenever the messages change. Both sides must have the same. `Hello` and `Refused` never change, so that
 /// even the oldest game can be told what is wrong with it.
-pub const PROTOCOL: u32 = 7;
+pub const PROTOCOL: u32 = 8;
 /// Which version of the game this is, exactly: the number it was given, and one worked out from its source.
 pub fn build() -> &'static str {
     env!("ELDORIA_BUILD")
@@ -65,6 +65,8 @@ pub mod doing {
     pub const RUSH: u16 = 16;
     pub const FLOAT: u16 = 32;
     pub const HIDDEN: u16 = 64;
+    /// On the bench of a coach.
+    pub const SEATED: u16 = 128;
 }
 /// What one can have to do with somebody the server moves. The first are for the server, the others come from it.
 pub mod deal {

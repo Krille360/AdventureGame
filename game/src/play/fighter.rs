@@ -569,6 +569,10 @@ impl Play {
         if !self.m(id).alive || self.m(id).stun > 0.0 {
             return;
         }
+        // whoever sits on a coach climbs down first
+        if me && self.aboard.is_some() {
+            return;
+        }
         if self.m(id).mount.is_some() {
             if key == "dodge" {
                 return;
@@ -1079,6 +1083,9 @@ impl Play {
     fn travel(&mut self, id: u32, dt: f32, run: f32, first: bool) {
         let me = id == 0;
         let time = self.time;
+        if me && self.sits_aboard(dt) {
+            return;
+        }
         let mut noise: Vec<(&'static str, f32)> = Vec::new();
         let i = self.men.iter().position(|f| f.id == id).unwrap_or(0);
         let f = &mut self.men[i];

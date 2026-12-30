@@ -1,6 +1,8 @@
 //! The wagons, one for each village and one for a merchant in each town. A journey is a few numbers in the world's books, and
 //! where a wagon is follows from them for everybody: `cart.12.t` when it set out, `g` where to, `u` whether it has unloaded,
 //! `f` and `a` whether and when somebody attacked it, and `cart.12.load.flour` what lies on it.
+//!
+//! After all of them come the coaches (`COACHES`), which take people from one town to the next and back, all day long.
 
 use crate::books::Books;
 use crate::goods::*;
@@ -28,6 +30,36 @@ pub const LOAD_FULL: f64 = LOAD;
 /// Between those who wait outside of the same gate.
 const QUEUE: f32 = 10.0;
 
+/// The coaches: where each lives, and where it goes. Every town has one, and all of them together go everywhere.
+pub const COACHES: [(usize, usize); 9] = [(1, 0), (2, 3), (3, 1), (4, 0), (5, 0), (6, 5), (7, 0), (8, 1), (9, 6)];
+/// All wagons there are.
+pub const ALL: usize = PLACES + COACHES.len();
+/// A coach trots, waits so long at home, and turns and stands so far outside of where the merchant's wagon does that lives
+/// there: that is the second place in the queue, and nobody else is given it.
+const TROT: f32 = 5.0;
+pub const REST: f32 = 130.0;
+const ASIDE: u32 = 2;
+/// No coach leaves after this hour, or before that.
+const LAST: f64 = 0.74;
+/// What it costs to go along, for each hundred metres.
+const FARE: f32 = 1.6;
+pub fn coach(n: usize) -> Option<(usize, usize)> {
+    COACHES.get(n.checked_sub(PLACES)?).copied()
+}
+/// The place where a wagon lives.
+pub fn home(n: usize) -> usize {
+    coach(n).map_or(n, |c| c.0)
+}
+fn pace(n: usize) -> f32 {
+    if n < PLACES { PACE } else { TROT }
+}
+fn aside(n: usize) -> f32 {
+    if n < PLACES { 0.0 } else { ASIDE as f32 * QUEUE }
+}
+/// What somebody pays for a seat.
+pub fn fare(n: usize) -> u32 {
+    coach(n).and_then(|(a, b)| way(a, b)).map_or(0, |w| ((w.len() / 100.0 * FARE) as u32).max(5))
+}
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Stage {
     /// The driver climbs up.
@@ -52,6 +84,9 @@ pub struct Haul {
     pub flees: bool,
     /// How far from the end of the road it stops, because others stand there.
     cut: f32,
+    /// How fast it goes, and how far from the end of the road at home it turns.
+    pub pace: f32,
+    aside: f32,
 }
 pub fn key(n: usize, what: &str) -> String {
     format!("cart.{n}.{what}")
@@ -64,19 +99,23 @@ fn right(d: [f32; 2]) -> [f32; 2] {
 impl Haul {
     /// A wagon at home, that stands where it came in the last time.
     pub fn parked(n: usize, b: &impl Books) -> Option<Haul> {
+        if let Some((home, to)) = coach(n) {
+            return Some(Haul { stage: Stage::Done, home, to, s: 0.0, t: 0.0, flees: false, cut: 0.0, pace: TROT, aside: aside(n) });
+        }
         let to = (b.u(&key(n, "p")) as usize).checked_sub(1).filter(|p| *p < PLACES && way(n, *p).is_some()).or_else(|| nearest(n))?;
-        Some(Haul { stage: Stage::Done, home: n, to, s: 0.0, t: 0.0, flees: false, cut: 0.0 })
+        Some(Haul { stage: Stage::Done, home: n, to, s: 0.0, t: 0.0, flees: false, cut: 0.0, pace: PACE, aside: 0.0 })
     }
     /// How far it is to the other end, and how far the whole round is.
     fn legs(&self) -> Option<(f32, f32)> {
-        let (a, b) = (way(self.home, self.to)?.len() - self.cut, way(self.to, self.home)?.len() - self.cut);
+        let (a, b) = (way(self.home, self.to)?.len() - self.cut - self.aside, way(self.to, self.home)?.len() - self.cut - self.aside);
         Some((TURN + a, TURN + a + TURN + b))
     }
     /// Where something is that is so far along on the round, before its beginning and after its end as well.
     pub fn spot(&self, s: f32) -> Option<Spot> {
         let (there, back) = (way(self.home, self.to)?, way(self.to, self.home)?);
         let (half, all) = self.legs()?;
-        let a = half - TURN;
+        // where the road begins and ends for it
+        let (from, a, till) = (self.aside, self.aside + half - TURN, back.len() - self.aside);
         let s = if s > all { s - all } else { s };
         // on the road one keeps to the right, and at the ends to the side
         let lane = |w: &routes::Way, s: f32, from: f32, to: f32| {
@@ -94,16 +133,23 @@ impl Haul {
             ([c[0] + p[0], c[1] + p[1]], f)
         };
         Some(if s < 0.0 {
-            lane(back, back.len() + s, self.cut, back.len())
+            lane(back, till + s, self.cut, till)
         } else if s < TURN {
-            round(there.at(0.0), there.dir(0.0), -1.0, s / SIDE)
+            round(there.at(from), there.dir(from), -1.0, s / SIDE)
         } else if s < half {
-            lane(there, s - TURN, 0.0, a)
+            lane(there, from + s - TURN, from, a)
         } else if s < half + TURN {
             round(there.at(a), there.dir(a), 1.0, (s - half) / SIDE)
         } else {
-            lane(back, s - half - TURN + self.cut, self.cut, back.len())
+            lane(back, s - half - TURN + self.cut, self.cut, till)
         })
+    }
+    /// How far it is to the other end, and once around.
+    pub fn half(&self) -> f32 {
+        self.legs().map_or(0.0, |l| l.0)
+    }
+    pub fn round(&self) -> f32 {
+        self.legs().map_or(0.0, |l| l.1)
     }
     pub fn at(&self) -> [f32; 2] {
         self.spot(self.s).map_or([0.0; 2], |p| p.0)
@@ -120,6 +166,7 @@ pub fn nearest(n: usize) -> Option<usize> {
 /// A journey as it stands in the books, for whoever wants to know more than once where a wagon is.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Trip {
+    n: usize,
     home: usize,
     to: usize,
     cut: f32,
@@ -134,27 +181,28 @@ impl Trip {
             return None;
         }
         let to = (b.u(&key(n, "g")) as usize).checked_sub(1).filter(|g| *g < PLACES)?;
-        way(n, to)?;
+        way(home(n), to)?;
         let (f, a) = (b.u(&key(n, "f")), b.get(&key(n, "a")));
-        Some(Trip { home: n, to, cut: b.u(&key(n, "q")) as f32 * QUEUE, t, fright: (f == 1).then_some(a), lost: (f == 2).then_some(a) })
+        Some(Trip { n, home: home(n), to, cut: b.u(&key(n, "q")) as f32 * QUEUE, t, fright: (f == 1).then_some(a), lost: (f == 2).then_some(a) })
     }
     /// How it goes. `now` is the day and the hour as one number.
     pub fn at(&self, now: f64) -> Option<Haul> {
-        let mut h = Haul { stage: Stage::Hitching, home: self.home, to: self.to, s: 0.0, t: 0.0, flees: false, cut: self.cut };
+        let pace = pace(self.n);
+        let mut h = Haul { stage: Stage::Hitching, home: self.home, to: self.to, s: 0.0, t: 0.0, flees: false, cut: self.cut, pace, aside: aside(self.n) };
         let (half, all) = h.legs()?;
         let when = self.lost.map_or(now, |a| now.min(a));
         let secs = ((when - self.t).max(0.0) * DAY) as f32 - HITCH;
         // whoever is attacked goes faster for a while
         let since = self.fright.map_or(f32::MAX, |a| ((when - a) * DAY) as f32);
-        let s = secs * PACE + if since == f32::MAX { 0.0 } else { since.clamp(0.0, FRIGHT) * (GALLOP - PACE) };
+        let s = secs * pace + if since == f32::MAX { 0.0 } else { since.clamp(0.0, FRIGHT) * (GALLOP - pace) };
         h.flees = since < FRIGHT;
-        let rest = STAY * PACE;
-        (h.stage, h.s, h.t) = if s < 0.0 {
+        let rest = STAY * pace;
+        (h.stage, h.s, h.t) = if secs < 0.0 {
             (Stage::Hitching, 0.0, secs + HITCH)
         } else if s < half {
             (Stage::Going, s, 0.0)
         } else if s < half + rest {
-            (Stage::Unloading, half, (s - half) / PACE)
+            (Stage::Unloading, half, (s - half) / pace)
         } else if s < all + rest {
             (Stage::Returning, s - rest, 0.0)
         } else {
@@ -173,7 +221,7 @@ pub fn haul(n: usize, b: &impl Books, now: f64) -> Option<Haul> {
 /// Something comes for the wagon, and the horse runs. What it has gained by an earlier fright it keeps.
 pub fn frighten(b: &mut impl Books, n: usize, now: f64) {
     if b.u(&key(n, "f")) == 1 {
-        let gained = ((now - b.get(&key(n, "a"))) * DAY).clamp(0.0, FRIGHT as f64) * ((GALLOP - PACE) / PACE) as f64;
+        let gained = ((now - b.get(&key(n, "a"))) * DAY).clamp(0.0, FRIGHT as f64) * ((GALLOP - pace(n)) / pace(n)) as f64;
         b.add(&key(n, "t"), -gained / DAY);
     }
     b.set(&key(n, "a"), now);
@@ -181,7 +229,7 @@ pub fn frighten(b: &mut impl Books, n: usize, now: f64) {
 }
 /// How long a whole journey takes, in seconds.
 pub fn journey(n: usize, to: usize) -> Option<f32> {
-    Some((way(n, to)?.len() + way(to, n)?.len() + 2.0 * TURN) / PACE + STAY + HITCH)
+    Some((way(home(n), to)?.len() + way(to, home(n))?.len() + 2.0 * TURN) / pace(n) + STAY + HITCH)
 }
 pub fn load(b: &impl Books, n: usize) -> Vec<(String, f64)> {
     b.list(&key(n, "load.")).into_iter().filter(|l| l.1 > 0.0).collect()
@@ -357,12 +405,12 @@ pub fn plan(b: &impl Books, n: usize, seen: bool, most: f32) -> Option<(usize, C
 /// The first place in the queue outside of a town that is free, if the road there and back is clear when one goes now: at no
 /// moment two wagons are too close, unless they are merely passing each other.
 fn clear(b: &impl Books, n: usize, to: usize, now: f64) -> Option<u32> {
-    let end = way(n, to)?.at(f32::MAX);
-    let others: Vec<(Trip, u32)> = (0..PLACES).filter(|o| *o != n).filter_map(|o| Some((Trip::read(o, b)?, b.u(&key(o, "q"))))).collect();
+    let end = way(home(n), to)?.at(f32::MAX);
+    let others: Vec<(Trip, u32)> = (0..ALL).filter(|o| *o != n).filter_map(|o| Some((Trip::read(o, b)?, b.u(&key(o, "q"))))).collect();
     let taken: Vec<u32> = others.iter().filter(|(o, _)| o.to == to && way(o.home, to).is_some_and(|w| { let q = w.at(f32::MAX); (q[0] - end[0]).hypot(q[1] - end[1]) < 12.0 })).map(|o| o.1).collect();
-    // the first place belongs to the wagon that lives there
-    let q = (1..9).find(|q| !taken.contains(q))?;
-    let me = Trip { home: n, to, cut: q as f32 * QUEUE, t: now, fright: None, lost: None };
+    // the first place belongs to the wagon that lives there, and one a little farther out to its coach
+    let q = (1..9).find(|q| !taken.contains(q) && !(*q == ASIDE && COACHES.iter().any(|c| c.0 == to)))?;
+    let me = Trip { n, home: home(n), to, cut: q as f32 * QUEUE, t: now, fright: None, lost: None };
     const STEP: usize = 3;
     let mine: Vec<(f64, Spot)> = (HITCH as usize..journey(n, to)? as usize).step_by(STEP).filter_map(|t| {
         let t = now + t as f64 / DAY;
@@ -405,6 +453,45 @@ pub fn set_out(b: &mut impl Books, n: usize, now: f64, seen: bool, most: f32) ->
         b.set(&key(n, k), v);
     }
     Some((to, l.iter().map(|g| g.1 as u32).sum()))
+}
+/// Sends a coach on its way, if it has stood long enough and the road is clear. Gives where to.
+pub fn coach_out(b: &mut impl Books, n: usize, now: f64) -> Option<usize> {
+    let (_, to) = coach(n)?;
+    if leaves_in(b, n, now)? > 0.0 { return None; }
+    let q = clear(b, n, to, now)?;
+    for (k, v) in [("g", to as f64 + 1.0), ("p", to as f64 + 1.0), ("t", now), ("q", q as f64), ("u", 1.0), ("f", 0.0), ("a", 0.0)] {
+        b.set(&key(n, k), v);
+    }
+    Some(to)
+}
+/// It is home again, and stands there for a while.
+pub fn coach_home(b: &mut impl Books, n: usize, now: f64) {
+    forget(b, n);
+    b.set(&key(n, "w"), now.max(0.001));
+}
+/// How long before a coach that is at home leaves, in seconds, as far as anybody can say. Nothing if it is out.
+pub fn leaves_in(b: &impl Books, n: usize, now: f64) -> Option<f32> {
+    coach(n)?;
+    if b.get(&key(n, "t")) > 0.0 { return None; }
+    let stood = (((now - b.get(&key(n, "w"))) * DAY) as f32).max(0.0);
+    let night = if now.fract() > LAST { ((1.0 - now.fract()) * DAY) as f32 } else { 0.0 };
+    Some((REST - stood).max(night).max(0.0))
+}
+/// When a coach leaves a town the next time and where it goes from there: how many seconds that is from now.
+pub fn next(b: &impl Books, n: usize, from: usize, now: f64) -> Option<(usize, f32)> {
+    let (at, to) = coach(n)?;
+    let (there, back) = (way(at, to)?.len() / TROT, way(to, at)?.len() / TROT);
+    let trip = Trip::read(n, b);
+    let since = trip.map(|t| ((now - t.t) * DAY) as f32 - HITCH);
+    if from == at {
+        let whole = there + back + STAY + 4.0;
+        return Some((to, match since { Some(s) => (whole - s).max(0.0) + REST, None => leaves_in(b, n, now)? }));
+    }
+    (from == to).then(|| (at, match since {
+        Some(s) if s < there + STAY => there + STAY - s,
+        Some(s) => (there + back + STAY - s).max(0.0) + REST + HITCH + there + STAY,
+        None => leaves_in(b, n, now).unwrap_or(0.0) + HITCH + there + STAY,
+    }))
 }
 /// The shops take what they have room for and can pay, and with the money one buys what is needed at home. Gives how much was
 /// sold, and for how much.
@@ -468,6 +555,7 @@ pub fn forget(b: &mut impl Books, n: usize) {
     b.forget(&key(n, ""));
     b.set(&key(n, "p"), p);
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -595,6 +683,44 @@ mod tests {
             let again = haul(n, &b, now + 30.0 / DAY).unwrap();
             frighten(&mut b, n, now + 30.0 / DAY);
             assert!((haul(n, &b, now + 30.0 / DAY).unwrap().s - again.s).abs() < 0.2 && !again.flees);
+        }
+    }
+    #[test]
+    fn the_coaches_go_all_day_and_the_board_tells_the_truth() {
+        let mut b = Hero::default();
+        let (mut left, mut told, mut wrong) = (vec![0; ALL], vec![None; ALL], 0);
+        for s in 0..(DAY as usize * 2) {
+            let now = 1.0 + s as f64 / DAY;
+            for n in PLACES..ALL {
+                let (home, to) = coach(n).unwrap();
+                if s % 100 == 0 {
+                    // what it says, and when it is so
+                    let (t, secs) = next(&b, n, home, now).unwrap();
+                    assert_eq!(t, to);
+                    assert!(next(&b, n, to, now).unwrap().0 == home && next(&b, n, (home + 3) % VILLAGES, now).is_none_or(|q| q.0 != home || (home + 3) % VILLAGES == to));
+                    if told[n].is_none() { told[n] = Some(s as f32 + secs); }
+                }
+                match haul(n, &b, now) {
+                    Some(h) if h.stage == Stage::Done => coach_home(&mut b, n, now),
+                    Some(_) => {}
+                    None => if coach_out(&mut b, n, now).is_some() {
+                        left[n] += 1;
+                        if let Some(t) = told[n].take() { if (t - s as f32).abs() > 45.0 { wrong += 1; } }
+                        assert!(now.fract() <= LAST + 0.001, "a coach leaves in the dark");
+                    },
+                }
+            }
+        }
+        let l: Vec<i32> = left[PLACES..].to_vec();
+        println!("journeys in two days: {l:?}, {wrong} times not as it was said");
+        assert!(l.iter().all(|k| (3..12).contains(k)) && wrong <= l.iter().sum::<i32>() / 4);
+        // two of them are never in the same place
+        for (i, n) in (PLACES..ALL).enumerate() {
+            assert!(fare(n) >= 5 && fare(n) < 40);
+            for o in PLACES..PLACES + i {
+                let (p, q) = (Haul::parked(n, &b).unwrap().at(), Haul::parked(o, &b).unwrap().at());
+                assert!((p[0] - q[0]).hypot(p[1] - q[1]) > 20.0);
+            }
         }
     }
     #[test]

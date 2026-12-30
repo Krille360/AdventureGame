@@ -210,6 +210,7 @@ impl Play {
             Page::Reception => self.reception(),
             Page::Merchants => self.merchants_page(),
             Page::Build => self.build_page(),
+            Page::Coaches => self.coaches_page(),
             Page::Plot(id) => self.plot_page(id)?,
             Page::Raze(id) => self.raze_page(id)?,
             Page::Trademaster => self.trademaster(),

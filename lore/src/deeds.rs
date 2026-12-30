@@ -917,6 +917,18 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
             h.set("inn.until", now + 1.0);
         }
 
+        // a seat on a coach that stands there
+        "fare" => {
+            let n = int(1)?;
+            if crate::wagons::coach(n).is_none() { return lie("there is no such coach"); }
+            let now = day + w.get("clock");
+            let Some(q) = crate::wagons::haul(n, w, now).filter(|q| q.stage != crate::wagons::Stage::Done).or_else(|| crate::wagons::Haul::parked(n, w)) else { return late("it has left") };
+            let [x, z] = q.at();
+            // it may have begun to roll while somebody climbed up
+            if !m.near(x, z, 26.0) { return late("it has left"); }
+            pay_for(h, crate::wagons::fare(n) as f64)?;
+        }
+
         // ---------- building ----------
         "found" => {
             let f = |i: usize| arg(i).parse::<f32>().ok().filter(|v| v.is_finite());

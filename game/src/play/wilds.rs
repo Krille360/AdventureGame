@@ -93,6 +93,10 @@ pub enum Deed {
     Lodge,
     Merchants,
     /// Something that players build: bring what it takes, build on it, or read what it is.
+    /// A seat on a coach, and down again. What is written on the post.
+    Ride(usize),
+    Alight,
+    Coaches,
     Mark,
     Bring(usize),
     Raise(usize),

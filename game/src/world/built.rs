@@ -15,6 +15,8 @@ pub mod stairwell;
 mod gaols;
 #[path = "houses.rs"]
 pub mod houses;
+#[path = "posts.rs"]
+pub mod posts;
 #[path = "steading.rs"]
 pub mod steading;
 #[path = "plots.rs"]
@@ -359,6 +361,8 @@ pub struct Built {
     pub plots: Vec<Plot>,
     /// The stairs of each dungeon, from the middle of their upper door.
     pub stairs: [Pending; lore::wells::GATES.len()],
+    /// Where the coaches stop.
+    pub stops: Vec<posts::Stop>,
 }
 /// The stairs are laid when somebody comes near them.
 fn stairs() -> [Pending; lore::wells::GATES.len()] {
@@ -760,7 +764,7 @@ impl Built {
         Built {
             still: Vec::new(), solids: Solids::default(), spots: self.spots.clone(), lamps: self.lamps.clone(), fires: self.fires.clone(), chimneys: self.chimneys.clone(), porches: self.porches.clone(), trees: Vec::new(),
             doors: self.doors.clone(), door_mesh: Vec::new(), mills: self.mills.clone(), sails: nothing(), beam: self.beam, ray: nothing(), basins: self.basins.clone(), pools: Vec::new(), signs: Vec::new(),
-            paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), plots: self.plots.clone(), stairs: stairs(),
+            paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), plots: self.plots.clone(), stairs: stairs(), stops: self.stops.clone(),
         }
     }
     pub fn spot(&self, k: &str) -> Spot {
@@ -921,6 +925,8 @@ impl Built {
         laid.extend(gaols::build(&mut solids, &mut signs, &mut lamps, &mut spots));
         laid.extend(yards::build(&mut solids, &mut signs, &mut lamps));
         laid.extend(stalls::build(&mut solids, &mut signs, &mut lamps));
+        let (stops, signposts) = posts::build(&mut solids, &mut signs);
+        laid.extend(signposts);
         tell(0.14);
         for (k, x, y, z) in [("throne.leon", 5.4, 0.0, -143.0)] {
             spots.insert(k.to_string(), Spot { pos: v3(x, y, z), yaw: 0.0, r: 0.0 });
@@ -928,7 +934,7 @@ impl Built {
         if gl::is_blind() {
             // where everything stands is all that matters when nobody looks
             let nothing = || Builder::new().upload();
-            return Built { still: Vec::new(), solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails: nothing(), beam, ray: nothing(), basins, pools: Vec::new(), signs: Vec::new(), paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), plots, stairs: stairs() };
+            return Built { still: Vec::new(), solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails: nothing(), beam, ray: nothing(), basins, pools: Vec::new(), signs: Vec::new(), paint: gl::Texture::new(1, 1, gl::Kind::Rgba8, None, false, false), hangs: Vec::new(), plots, stairs: stairs(), stops };
         }
         let mut still = pieces(heap, &lamps, &mut cells, &mut |k| tell(0.14 + 0.2 * k));
         still.extend(laid);
@@ -957,7 +963,7 @@ impl Built {
         b.pop();
         let ray = b.upload();
         let (paint, signs, hangs) = painted(title, plain, signs, hangs, &mut |k| tell(0.36 + 0.64 * k));
-        Built { still, solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails, beam, ray, basins, pools, signs, paint, hangs, plots, stairs: stairs() }
+        Built { still, solids, spots, lamps, fires, chimneys, porches, trees, doors, door_mesh, mills, sails, beam, ray, basins, pools, signs, paint, hangs, plots, stairs: stairs(), stops }
     }
 }
 /// The gates to the dungeons came with a black board where the way down should be, and steps that led nowhere. The hill

@@ -257,7 +257,7 @@ fn somebody_builds_everywhere() {
         let q = s.at(q[0], q[1]);
         assert!(d.shop == "store" && (d.x - q[0]).hypot(d.z - q[1]) < 0.05 && (d.yaw - s.yaw()).abs() < 0.01, "the keeper of {} at {} {}", name(s.place as usize), d.x, d.z);
     }
-    assert_eq!(masons::STAFF + lore::places::STAFF, PEOPLE.len());
+    assert_eq!(masons::STAFF + lore::places::STAFF + lore::wagons::COACHES.len(), PEOPLE.len());
 }
 fn play() -> Box<Play> {
     let w = world();

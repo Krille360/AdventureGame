@@ -54,7 +54,8 @@ impl Play {
         let mut came = 0;
         for i in 0..n {
             let at = q + Vec3::heading(r[2] + i as f32 * 2.1) * if i == 0 { 0.0 } else { 2.6 };
-            if self.w.solids.blocked(at.x, at.z, k.r + 0.3) || !country(at.x, at.z) {
+            // whoever comes along stays behind the same hill
+            if self.w.solids.blocked(at.x, at.z, k.r + 0.3) || !country(at.x, at.z) || i > 0 && self.in_view(at) {
                 continue;
             }
             let j = self.spawn(k.id, at.x, at.z, l.tier.min(2));

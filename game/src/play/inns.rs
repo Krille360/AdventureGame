@@ -317,6 +317,7 @@ impl Play {
             }));
         }
         opts.push(button("Sit down · stew and water · 12 gold", Play::dine));
+        opts.push(button("When does a coach leave?", |p| p.go(Page::Coaches)));
         opts.push(button("Food and drink", move |p| p.go(Page::Trade("kitchen", format!("The kitchen at {name}"), "“What the land gives, and what the hunters bring. Bring me meat and I will pay for it.”".into(), false))));
         opts.push(button("Use the kitchen · 5 gold", |p| {
             if p.pay(5) {

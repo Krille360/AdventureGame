@@ -140,7 +140,7 @@ impl Play {
         if input.lost {
             self.release_all();
         }
-        if self.siting_keys(input) {
+        if self.siting_keys(input) || self.coach_keys(input) {
             return;
         }
         if k(key::ESC) {
@@ -251,6 +251,10 @@ impl Play {
     // ---------- what is within reach ----------
     pub fn reach_out(&mut self) {
         self.offers = [None, None];
+        if self.aboard.is_some() {
+            self.offers[0] = self.coach_offer().map(|(text, what)| Offer { d: 0.0, text, what, other: false });
+            return;
+        }
         if let Some(text) = self.siting_line() {
             self.offers[0] = Some(Offer { d: 0.0, text, what: Deed::Mark, other: false });
             return;
@@ -362,6 +366,8 @@ impl Play {
                 }
                 offer(p, 9.0, "Furnish", Deed::Furnish(i), true);
             }
+            if let Some((text, what)) = self.coach_offer().filter(|_| calm > 1.0) { offer(p, 1.0, &text, what, false); }
+            for q in self.w.built.stops.iter() { offer(q.at, 2.0, &format!("Coach to {} · when does it leave?", lore::routes::name(q.to)), Deed::Coaches, false); }
             if calm > 1.0 && me.mount.is_none() {
                 if let Some((q, text, what)) = self.estate_offer() { offer(q, 3.0, &text, what, false); }
             }
@@ -502,6 +508,9 @@ impl Play {
             Deed::Branch => self.open=Page::Broker,
             Deed::Lodge => self.open=Page::Lodge,
             Deed::Merchants => self.open = Page::Merchants,
+            Deed::Ride(n) => self.climb_up(n),
+            Deed::Alight => self.alight(),
+            Deed::Coaches => self.open = Page::Coaches,
             Deed::Mark => self.mark_out(),
             Deed::Bring(id) => self.bring_stuff(id),
             Deed::Raise(id) => self.build_on(id),

@@ -1110,6 +1110,12 @@ pub fn demo(script: &str) {
                 let c = crate::world::built::cottages::frame(n(1) as usize).0;
                 println!("{} in {} at {:.0} {:.0}: {:?}, built by {:?}", masons::called(n(1) as usize), lore::routes::name(lore::sites::place(n(1) as usize)), c[0], c[2], lore::sites::state(&p.s, n(1) as usize), masons::crew(n(1) as usize));
             }
+            "climb" => {
+                // the hero sits on that coach already
+                let p = a.play.as_mut().unwrap();
+                p.s.set("gold", 500.0);
+                p.climb_up(n(1) as usize);
+            }
             "arms" => {
                 // the hero has a weapon and an armour of these numbers (`lore::arms`)
                 let p = a.play.as_mut().unwrap();

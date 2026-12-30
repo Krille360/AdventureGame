@@ -1,7 +1,7 @@
 //! The wagons on their roads, as they lie in the world.
 use eldoria::play::*;
 use lore::Books;
-use lore::routes::{name, way, PLACES, VILLAGES};
+use lore::routes::{name, way, VILLAGES};
 use lore::wagons::*;
 
 /// Neither a house nor a tree, a boulder or a well, on any road that any wagon takes, and not where they wait or turn either.
@@ -16,9 +16,9 @@ fn nothing_stands_in_the_way_of_a_wagon() {
     }
     // where they all go, once
     let mut spots = std::collections::BTreeMap::new();
-    for n in 0..PLACES {
-        for to in 0..VILLAGES {
-            let Some(l) = way(n, to).filter(|w| w.len() < 3000.0).map(|w| w.len()) else { continue };
+    for n in 0..ALL {
+        for to in (0..VILLAGES).filter(|to| coach(n).is_none_or(|c| c.1 == *to)) {
+            let Some(l) = way(home(n), to).filter(|w| w.len() < 3000.0).map(|w| w.len()) else { continue };
             for q in 0..5 {
                 let mut b = lore::books::Hero::default();
                 for (k, v) in [("g", to as f64 + 1.0), ("t", 1.0), ("q", q as f64)] {
@@ -44,7 +44,7 @@ fn nothing_stands_in_the_way_of_a_wagon() {
             let y = w.solids.height(p[0], p[1]);
             if w.solids.blocked(p[0], p[1], 0.8) || y < eldoria::world::map::WATER - 0.1 {
                 let near: Vec<_> = w.solids.near(p[0], p[1]).iter().filter(|b| (b.x - p[0]).hypot(b.z - p[1]) < 2.0 + b.a.max(b.b)).map(|b| format!("{:.1} {:.1} {:.1}x{:.1} h{:.1} {}", b.x, b.z, b.a, b.b, b.h, b.round)).collect();
-                bad.entry([(p[0] / 4.0) as i32 * 4, (p[1] / 4.0) as i32 * 4]).or_insert((name(*a), name(*b), near));
+                bad.entry([(p[0] / 4.0) as i32 * 4, (p[1] / 4.0) as i32 * 4]).or_insert((name(home(*a)), name(*b), near));
             }
         }
     }
@@ -74,6 +74,8 @@ fn a_carter_drives_to_town_and_home_again() {
     let mut p = play();
     let (n, to) = (11, 0);
     let i = haul::driver(n);
+    // the wagon is put on the road without a look at who else is there, so the coaches stay at home
+    for c in lore::routes::PLACES..ALL { p.s.set(&key(c, "w"), 99.0); }
     let home = Haul::parked(n, &p.s).unwrap().at();
     beside(&mut p, v3(home[0], 0., home[1]), 14.0);
     for _ in 0..60 { p.foes.clear(); p.update(1.0 / 30.0); }

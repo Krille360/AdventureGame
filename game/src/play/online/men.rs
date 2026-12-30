@@ -57,7 +57,7 @@ impl Play {
     pub(super) fn move_of(&self, id: u32, place: u16) -> wire::Move {
         let h = self.m(id);
         let mut flags = 0;
-        for (on, b) in [(h.alive, doing::ALIVE), (h.guard > 0.5, doing::GUARD), (h.calm < 5.0, doing::FIGHT), (h.sprint, doing::SPRINT), (h.rush, doing::RUSH), (h.buff("skywalk"), doing::FLOAT), (h.hidden > 0.0, doing::HIDDEN)] {
+        for (on, b) in [(h.alive, doing::ALIVE), (h.guard > 0.5, doing::GUARD), (h.calm < 5.0, doing::FIGHT), (h.sprint, doing::SPRINT), (h.rush, doing::RUSH), (h.buff("skywalk"), doing::FLOAT), (h.hidden > 0.0, doing::HIDDEN), (id == 0 && self.aboard.is_some(), doing::SEATED)] {
             if on {
                 flags |= b;
             }
@@ -215,6 +215,9 @@ impl Play {
         f.hidden = if on(doing::HIDDEN) { 0.4 } else { 0.0 };
         if on(doing::FLOAT) {
             f.buffs.insert("skywalk", 0.5);
+        }
+        if on(doing::SEATED) != f.playing(&crate::actors::clips::SITCHAIR) {
+            if on(doing::SEATED) { f.play(&crate::actors::clips::SITCHAIR, 1.0) } else { f.stop() }
         }
         f.umbrella = data::UMBRELLAS.get(a.umbrella as usize).map(|u| u.0);
         f.outlaw = folk::REALMS.get(a.wanted as usize).copied();

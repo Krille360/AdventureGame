@@ -75,6 +75,8 @@ New heroes start independent. Each guild has a house of its own in every town, a
 
 Every town has an inn with four rooms. One rents a room at the desk, gets the key to it and is shown the way, and can go in and out and let in whom one likes until the time is up.
 
+Coaches with a cloth in red and white go between the towns all day. They stop by the posts with a horseshoe outside of the gates, and any inn knows when the next one leaves. `E` beside one buys a seat, and `E` takes one down again. Whatever lives by the road comes for a coach as it comes for any other wagon.
+
 Out in the country anybody may build, of wood and stone that one has fetched oneself: `L` shows what there is. Others can lend a hand. A house has the name of a family, and where two families are neighbours a town begins and is named after them.
 
 Every city and town has a training yard with a master who teaches there.
