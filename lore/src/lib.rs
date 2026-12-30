@@ -19,6 +19,7 @@ pub mod rooms;
 pub mod routes;
 pub mod sites;
 pub mod tables;
+pub mod talk;
 pub mod trade;
 pub mod wagons;
 pub mod wells;

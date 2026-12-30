@@ -3,6 +3,7 @@
 mod base;
 mod config;
 mod desk;
+mod ears;
 mod guild;
 mod hub;
 mod manager;
@@ -48,6 +49,8 @@ enum Event {
     /// What GLic shows of this server in the game's list, or nothing when it is not there.
     Listed(Option<glic::Official>),
     Order(String),
+    /// What somebody said to one of the people in the world.
+    Heard(u32, String),
     /// Something from the players' doubles.
     Double(News),
     /// The manager wants something, and waits for an answer.
@@ -203,6 +206,10 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
     let news = back.clone();
     std::thread::Builder::new().name("world".into()).stack_size(8 << 20).spawn(move || double::stage(cues, move |n| drop(news.send(Event::Double(n))))).map_err(|e| format!("The world could not be set in motion: {e}"))?;
     h.stage = Some(stage);
+    // and what is said to them is listened to in another, a few at a time
+    let (ears, said) = sync_channel(3);
+    let heard = back.clone();
+    std::thread::Builder::new().name("ears".into()).spawn(move || ears::listen(said, move |id, t| drop(heard.send(Event::Heard(id, t))))).map_err(|e| format!("Nobody can listen: {e}"))?;
     if let Some(g) = &guild {
         h.known = (g.id.clone(), g.product.clone());
     }
@@ -231,11 +238,18 @@ fn run(conf: Config, store: Store, guild: Option<Arc<Guild>>, l: TcpListener, co
                 if let Some(l) = h.hear(id, m) {
                     log(&l);
                 }
+                for s in std::mem::take(&mut h.spoken) {
+                    // when too many speak at once, some have to say it again
+                    if let Err(TrySendError::Full(s) | TrySendError::Disconnected(s)) = ears.try_send(s) {
+                        h.tell(s.0, &Hear::Heard { text: String::new() });
+                    }
+                }
                 for (id, ticket, made) in std::mem::take(&mut h.wants) {
                     let (Some(g), to) = (guild.clone(), back.clone()) else { break };
                     std::thread::spawn(move || to.send(Event::Guest(id, g.redeem(&ticket, &made))));
                 }
             }
+            Ok(Event::Heard(id, text)) => h.tell(id, &Hear::Heard { text }),
             Ok(Event::Double(n)) => match n {
                 News::Say(id, m) => {
                     if let Some(l) = h.hear(id, m) {

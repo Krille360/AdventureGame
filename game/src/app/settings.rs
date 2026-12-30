@@ -22,6 +22,11 @@ pub(super) struct Settings {
     pub music: f32,
     pub effects: f32,
     pub interface: f32,
+    /// How loud the other players' voices are, and when they hear one's own: never, while a key is held, or whenever one
+    /// says something. For the last, how loud that has to be.
+    pub speech: f32,
+    pub voice: u8,
+    pub sensing: f32,
     pub fine: f32,
     pub adaptive: u8,
     /// Which of `FLOORS`.
@@ -48,7 +53,7 @@ pub(super) struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            volume: 0.8, music: 0.6, effects: 1., interface: 1.,
+            volume: 0.8, music: 0.6, effects: 1., interface: 1., speech: 1., voice: 1, sensing: 0.5,
             fine: 0.5, adaptive: 0, floor: 2, limit: 0, fps: 0, closely: false, vsync: false, ink: 0.5, show: 2, frame: Frame { size: (1600, 900), at: None, max: false },
             graphics: Graphics::default(), picture: Picture::default(), lens: LENS[1], shake: 1., rush: true,
             sensitivity: None, invert: false, bindings: Bindings::default(),
@@ -88,6 +93,9 @@ impl Settings {
                 "music" => s.music = unit,
                 "effects" => s.effects = unit,
                 "interface" => s.interface = unit,
+                "speech" => s.speech = unit,
+                "voice" => s.voice = up_to(2.),
+                "sensing" => s.sensing = unit,
                 "ink" => s.ink = unit,
                 "fine" => s.fine = unit,
                 "vsync" => s.vsync = unit > 0.5,
@@ -159,6 +167,7 @@ impl Settings {
         out += &format!("hair {}\n", g.hair);
         out += &format!("closely {}\nlimit {}\nfloor {}\nlens {}\nshake {}\nrush {}\nbrightness {}\ncontrast {}\ncolour {}\nsharpness {}\nvignette {}\n",
             self.closely as u8, self.limit, self.floor, self.lens, self.shake, self.rush as u8, p.brightness, p.contrast, p.colour, p.sharpness, p.vignette);
+        out += &format!("speech {}\nvoice {}\nsensing {}\n", self.speech, self.voice, self.sensing);
         let f = self.frame;
         out += &format!("window {} {} {}{}\n", f.size.0, f.size.1, f.max as u8, f.at.map_or(String::new(), |a| format!(" {} {}", a.0, a.1)));
         out.push_str("craft_keys 1\n");
@@ -524,6 +533,14 @@ impl App {
                     ("Interface", "Buttons and pages.", &mut s.interface),
                 ].into_iter().enumerate() {
                     f.slide(710 + i as u64, name, hint, v, pct);
+                }
+                f.gap();
+                f.head("Voices");
+                f.slide(715, "Other players", "How loud you hear those who speak near you, and those in your party.", &mut s.speech, pct);
+                let hold = format!("Hold {}", s.bindings.label("Ctrl"));
+                f.pick("Your microphone", "Those near you and your party hear you, and the people of the world answer. Nothing is kept. The key can be changed under Controls.", &["Off", &hold, "Always open"], &mut s.voice);
+                if s.voice == 2 {
+                    f.slide(716, "Sensitivity", "How quietly you can speak and still be heard. Lower it if others hear your keyboard.", &mut s.sensing, pct);
                 }
             }
             _ => {

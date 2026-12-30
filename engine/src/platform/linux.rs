@@ -500,6 +500,39 @@ pub fn audio_thread(rate: u32, mut fill: impl FnMut(&mut [i16]) + Send + 'static
         }
     });
 }
+/// Listens to the microphone the system has chosen, one channel, for as long as `hear` wants more. `ready` is told whether
+/// there is one, before anything is heard. The microphone is let go of afterwards.
+pub fn ear_thread(rate: u32, ready: impl FnOnce(bool) + Send + 'static, mut hear: impl FnMut(&[i16]) -> bool + Send + 'static) {
+    std::thread::spawn(move || unsafe {
+        table!(Alsa {
+            snd_pcm_open: fn(*mut *mut c_void, *const c_char, c_int, c_int) -> c_int,
+            snd_pcm_set_params: fn(*mut c_void, c_int, c_int, c_uint, c_uint, c_int, c_uint) -> c_int,
+            snd_pcm_readi: fn(*mut c_void, *mut c_void, c_ulong) -> c_long,
+            snd_pcm_recover: fn(*mut c_void, c_int, c_int) -> c_int,
+            snd_pcm_close: fn(*mut c_void) -> c_int,
+        });
+        let Some(l) = Lib::open(&["libasound.so.2", "libasound.so"]) else { return ready(false) };
+        let Ok(a) = Alsa::load(&l) else { return ready(false) };
+        let mut pcm = null_mut();
+        if (a.snd_pcm_open)(&mut pcm, c"default".as_ptr(), 1, 0) < 0 {
+            return ready(false);
+        }
+        if (a.snd_pcm_set_params)(pcm, 2, 3, 1, rate, 1, 80_000) < 0 {
+            (a.snd_pcm_close)(pcm);
+            return ready(false);
+        }
+        ready(true);
+        let mut buf = [0i16; 320];
+        loop {
+            let n = (a.snd_pcm_readi)(pcm, buf.as_mut_ptr().cast(), buf.len() as c_ulong);
+            // whoever was too slow has missed something, and goes on
+            if n < 0 && (a.snd_pcm_recover)(pcm, n as c_int, 1) < 0 || !hear(&buf[..n.max(0) as usize]) {
+                break;
+            }
+        }
+        (a.snd_pcm_close)(pcm);
+    });
+}
 
 #[cfg(test)]
 mod tests {

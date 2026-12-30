@@ -1255,7 +1255,12 @@ impl Desk {
                     }
                     p.ui.fill(r, tint(0x241d2e, 1.0));
                     p.ui.fill(r.inset(2.0), tint(0xfffaf0, 1.0));
-                    let t = if mine { format!("{}{}", desk.typed, if (play.time * 2.0).fract() < 0.5 { "|" } else { "" }) } else { value };
+                    // the end of a long line is what one is writing
+                    let mut from = 0;
+                    while mine && p.ui.width(BODY, 16.0, &desk.typed[from..]) > r.w - 28.0 {
+                        from += desk.typed[from..].chars().next().map_or(1, char::len_utf8);
+                    }
+                    let t = if mine { format!("{}{}", &desk.typed[from..], if (play.time * 2.0).fract() < 0.5 { "|" } else { "" }) } else { value };
                     p.ui.text(r.x + 10.0, r.y + 23.0, BODY, 16.0, Align::Left, tint(0x241d2e, 1.0), &t);
                 }
                 46.0
@@ -1589,6 +1594,10 @@ impl Desk {
             if self.typed.chars().count() < most {
                 self.typed.push(c);
             }
+        }
+        // what one was about to say can be taken back
+        if input.hit.contains(&key::ESC) && name == super::panels::SAY {
+            self.typed.clear();
         }
         if input.hit.contains(&key::ENTER) || input.hit.contains(&key::ESC) {
             self.typing = None;

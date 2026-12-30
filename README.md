@@ -61,6 +61,7 @@ It keeps everything in a file of SQLite, or in MySQL or MariaDB, is run from a p
 | Left and right button | attack and second skill. Heavy Knights always have shield block on the right button |
 | `Z` `X` `H` `R` `G` `V` `T` `Q`, `F1`–`F7` | whatever one has laid there under `N`: a mage has a tome for it, and everybody else has abilities |
 | `E` / `O` | talk, read, carve, gather / chop, fish, second choice |
+| `Ctrl` | talk, for as long as it is held: to those near you, to your party, and to whoever you look at |
 | `L` | building: a house of one's own, a palisade, a gate, a well, a lantern post. `R` turns it, `E` marks it out |
 | `C` | crafting: everything that needs no workbench. Kits, what is cooked over a fire, and potions for alchemists. Pack up a tent within two hours |
 | `1`–`9` / `0` | use what lies there / umbrella. In the bag, drag things to these nine places, or `Shift` and click for the lowest free one. What lies there lies nowhere else |
@@ -76,6 +77,8 @@ New heroes start independent. Each guild has a house of its own in every town, a
 Every town has an inn with four rooms. One rents a room at the desk, gets the key to it and is shown the way, and can go in and out and let in whom one likes until the time is up.
 
 Coaches with a cloth in red and white go between the towns all day. They stop by the posts with a horseshoe outside of the gates, and any inn knows when the next one leaves. `E` beside one buys a seat, and `E` takes one down again. Whatever lives by the road comes for a coach as it comes for any other wagon.
+
+Hold `Ctrl` and say something. Players near you hear it from where you stand, and your party wherever they are. Look at somebody who lives there, say "Hi!" or "Where do I find Khazrun?", and they answer, on a page and with the way on your map. The server listens for them, and nothing of it goes to anybody on the internet or is kept. It can be written instead, on the same page. Whether the microphone is ever opened, and how loud the others are, is under **Audio** in the settings.
 
 Out in the country anybody may build, of wood and stone that one has fetched oneself: `L` shows what there is. Others can lend a hand. A house has the name of a family, and where two families are neighbours a town begins and is named after them.
 

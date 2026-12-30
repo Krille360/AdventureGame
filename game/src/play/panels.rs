@@ -52,7 +52,7 @@ fn court(id: &str) -> [&'static str; 2] {
         _ => ["“So you are the zero. Mira says the crystal cracked. I say the crystal was cheap. Come closer. Not that close.”", "“Eldoria is large and my chair is comfortable. That is why I need people who walk. Walk well, and we shall both be pleased.”"],
     }
 }
-const JOKES: [&str; 6] = ["What do you call an orc with a map? Lost, but organised.", "A slime walks into an inn. And through it. And out the other side.", "Why do dragons sleep on gold? Because the bank is closed.", "I asked the alchemist for something against headaches. He asked how much against.", "How many elves does it take to light a lamp? Give them a century.", "My horse is so slow that the statue overtook us."];
+pub(super) const JOKES: [&str; 6] = ["What do you call an orc with a map? Lost, but organised.", "A slime walks into an inn. And through it. And out the other side.", "Why do dragons sleep on gold? Because the bank is closed.", "I asked the alchemist for something against headaches. He asked how much against.", "How many elves does it take to light a lamp? Give them a century.", "My horse is so slow that the statue overtook us."];
 /// What guards are called in each land.
 pub fn guards_of(realm: &str) -> &'static str {
     match realm {
@@ -70,6 +70,8 @@ fn capital(t: &str) -> String {
     let mut c = t.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
 }
+/// The line on a page in which one writes what one would rather not say out loud.
+pub const SAY: &str = "Say something";
 fn quote(t: impl std::fmt::Display) -> String {
     format!("“{t}”")
 }
@@ -100,6 +102,7 @@ impl Play {
         self.open = Page::None;
         self.trail.clear();
         self.spoken.clear();
+        self.aloud.clear();
         if let Some(i) = self.host.take().and_then(|h| self.folk.iter().position(|f| f.c.id == h)) {
             self.folk[i].heed = false;
             if let Some(p) = self.folk[i].person() {
@@ -931,7 +934,12 @@ impl Play {
             }
         }
         opts.push(button(if r > 20.0 { "See you around" } else { "Leave" }, |p| p.close()));
-        Some(Sheet::new(self.name_of(f), vec![Block::Chat { says: quote(text), soft, mood: r }], opts))
+        let mut body = vec![Block::Chat { says: quote(text), soft, mood: r }];
+        if !self.aloud.is_empty() {
+            body.insert(0, Block::Soft(format!("You: {}", self.aloud)));
+        }
+        body.push(Block::Input(SAY, String::new()));
+        Some(Sheet::new(self.name_of(f), body, opts))
     }
     /// One thing said more. When they have had enough they say so.
     fn tire(&mut self, id: u32) -> bool {
@@ -945,7 +953,7 @@ impl Play {
         true
     }
     /// They answer: the trail shortens to where the talk began.
-    fn answer_with(&mut self, p: Page) {
+    pub(super) fn answer_with(&mut self, p: Page) {
         self.trail.retain(|t| !matches!(t, Page::Chat(..) | Page::Ask(_) | Page::View(..) | Page::Gifts(_) | Page::Ways(_) | Page::Said(..)));
         self.open = p;
     }
@@ -1032,7 +1040,7 @@ impl Play {
         ];
         self.chat_with(id, line, opts, note)
     }
-    fn who_line(&self, i: usize) -> String {
+    pub(super) fn who_line(&self, i: usize) -> String {
         let m = &self.folk[i].mind;
         let by = |up: bool| (0..TOPICS.len()).max_by(|a, b| { let (x, y) = (m.views[*a], m.views[*b]); if up { x.total_cmp(&y) } else { y.total_cmp(&x) } }).unwrap_or(0);
         let hi = if m.plain {
@@ -1146,7 +1154,7 @@ impl Play {
         Some(Sheet::new(name, vec![Block::P(hi.into()), Block::Two(l)], vec![]))
     }
     /// Gossip built on what really happens in the world.
-    fn news(&mut self, i: usize) -> String {
+    pub(super) fn news(&mut self, i: usize) -> String {
         let (p, realm, quirk) = (self.folk[i].c.pos, self.folk[i].realm, self.folk[i].mind.quirk);
         let mut l: Vec<String> = Vec::new();
         if let Some(o) = self.folk.iter().enumerate().find(|(j, q)| *j != i && q.c.active && !q.c.dead && q.mind.plain && q.role != folk::Role::Guard && (q.c.pos - p).flat() < 60.0).map(|q| q.1) {

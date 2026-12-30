@@ -415,6 +415,53 @@ extern "system" {
     fn waveOutOpen(h: *mut Handle, dev: c_uint, f: *const Wave, cb: usize, inst: usize, flags: u32) -> u32;
     fn waveOutPrepareHeader(h: Handle, w: *mut Header, size: u32) -> u32;
     fn waveOutWrite(h: Handle, w: *mut Header, size: u32) -> u32;
+    fn waveInOpen(h: *mut Handle, dev: c_uint, f: *const Wave, cb: usize, inst: usize, flags: u32) -> u32;
+    fn waveInPrepareHeader(h: Handle, w: *mut Header, size: u32) -> u32;
+    fn waveInUnprepareHeader(h: Handle, w: *mut Header, size: u32) -> u32;
+    fn waveInAddBuffer(h: Handle, w: *mut Header, size: u32) -> u32;
+    fn waveInStart(h: Handle) -> u32;
+    fn waveInReset(h: Handle) -> u32;
+    fn waveInClose(h: Handle) -> u32;
+}
+/// Listens to the microphone Windows has chosen, one channel, for as long as `hear` wants more. `ready` is told whether
+/// there is one, before anything is heard. The microphone is let go of afterwards.
+pub fn ear_thread(rate: u32, ready: impl FnOnce(bool) + Send + 'static, mut hear: impl FnMut(&[i16]) -> bool + Send + 'static) {
+    std::thread::spawn(move || unsafe {
+        const ROOM: usize = 320;
+        let f = Wave { tag: 1, channels: 1, rate, bytes: rate * 2, align: 2, bits: 16, extra: 0 };
+        let mut dev = null_mut();
+        if waveInOpen(&mut dev, u32::MAX, &f, 0, 0, 0) != 0 {
+            return ready(false);
+        }
+        let size = std::mem::size_of::<Header>() as u32;
+        let mut data = vec![[0i16; ROOM]; 8];
+        let mut heads: Vec<Header> = data.iter_mut().map(|d| Header { data: d.as_mut_ptr().cast(), len: ROOM as u32 * 2, recorded: 0, user: 0, flags: 0, loops: 0, next: null_mut(), reserved: 0 }).collect();
+        let all = heads.iter_mut().all(|h| waveInPrepareHeader(dev, h, size) == 0 && waveInAddBuffer(dev, h, size) == 0);
+        let well = all && waveInStart(dev) == 0;
+        ready(well);
+        let (mut on, mut i) = (well, 0);
+        while on {
+            let h: *mut Header = &mut heads[i];
+            // full once Windows has set the first bit. When nothing comes, one asks all the same whether to go on
+            let mut waited = 0;
+            while std::ptr::read_volatile(&(*h).flags) & 1 == 0 && waited < 100 {
+                std::thread::sleep(std::time::Duration::from_millis(4));
+                waited += 1;
+            }
+            if waited == 100 {
+                on = hear(&[]);
+                continue;
+            }
+            let n = (std::ptr::read_volatile(&(*h).recorded) as usize / 2).min(ROOM);
+            on = hear(std::slice::from_raw_parts((*h).data.cast::<i16>(), n)) && waveInAddBuffer(dev, h, size) == 0;
+            i = (i + 1) % heads.len();
+        }
+        waveInReset(dev);
+        for h in &mut heads {
+            waveInUnprepareHeader(dev, h, size);
+        }
+        waveInClose(dev);
+    });
 }
 /// Runs the mixer for ever and hands the sound to Windows, six short buffers at a time.
 pub fn audio_thread(rate: u32, mut fill: impl FnMut(&mut [i16]) + Send + 'static) {

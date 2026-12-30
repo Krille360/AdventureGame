@@ -18,6 +18,7 @@ pub mod coach;
 mod gleam;
 pub mod guilds;
 pub mod haul;
+pub mod heard;
 pub mod masons;
 pub mod strays;
 pub mod fighter;
@@ -424,6 +425,8 @@ pub struct Play {
     /// For how long a double's host still waits.
     pub(self) host_t: f32,
     pub talker: (u32, i32),
+    /// What one said oneself, out loud or in writing, to whoever one talks to.
+    pub aloud: String,
     /// What was last said to one on a page.
     pub(self) spoken: String,
     pub retired: bool,
@@ -484,7 +487,7 @@ impl Play {
             first: s.on("first"), taps: (9.0, false), god: false, shots: Vec::new(), zones: Vec::new(), hazards: Vec::new(), out: Vec::new(), cries: Vec::new(), slowmo: 0.0, shake: 0.0, pain: 0.0, dim: 0.0, lost: None, fallen: 0.0, knocked: None, bout: None, lesson_t: 0.0,
             ids: 1, tokens: HashMap::new(), dens: Vec::new(), den_t: 0.0, folk_t: 0.0, out_there: Vec::new(), rolled: false, brains, drill: None, wanted: HashMap::new(), law_where: "empire", land: "", scene: None, warned: 0.0, calm_t: 0.0, look_t: 0.0, raid_t: 0.0, errand_t: 0.0, stray_t: 40.0, rigs: Vec::new(), left: Vec::new(), homes: Default::default(), rig_t: 0.0, way: None,
             lives: Vec::new(), cup: Vec::new(), cup_foe: None, next_cup: (0.0, 0), buddy: None, split: false, view2: View { course: 0.0, turned: 0.0, free: false, sight: [0.0; 2], low: 0.42, yaw: 0.0, pitch: -0.22, far: 6.6, now: 5.0, pivot: Vec3::ZERO, goal: Vec3::ZERO, fov: 1.12, cam: Camera { eye: v3(0., 3., 0.), to: Vec3::ZERO, fov: 1.12 } }, again: (0.0, [0; 2]), work: None, angling: None, camp: wilds::Camp { fire: None, tent: None }, bivouacs: Vec::new(), chart: chart::Chart::read(""), trailing: PI, fallen_trees: Vec::new(), broken: Vec::new(), prowl_t: 60.0, grow_t: 0.0, bindings: Default::default(), leaves: Default::default(), estate: Default::default(), aboard: None, shop_fires: Vec::new(), deep: None, coming: None, came_up: None, rooms: Vec::new(),
-            open: Page::None, trail: Vec::new(), host: None, host_t: 0.0, talker: (0, 0), spoken: String::new(), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
+            open: Page::None, trail: Vec::new(), host: None, host_t: 0.0, talker: (0, 0), spoken: String::new(), aloud: String::new(), retired: false, selling: false, showing: None, notes: None, offers: [None, None], toast: None, said: None, notices: Vec::new(), gains: Vec::new(), banner: None, zone_name: "", black: 0.0, reeling: false, boss: Who::None, later: Vec::new(), quit: false, net: None, outbox: Vec::new(), wired: false, lids: (0..CHESTS.len()).map(|i| s.on(&format!("chest.{i}")) as u32 as f32).collect(), step: 0.0, smoke_t: 0.0, was_in: None,
             s, w, a,
         };
         p.first_steps();

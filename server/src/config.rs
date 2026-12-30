@@ -23,6 +23,9 @@ pub struct Config {
     pub strict: bool,
     /// Whether the log tells of everything the server did not agree with.
     pub loud: bool,
+    /// Whether players hear each other's voices, and whether the people in the world hear what is said to them.
+    pub voices: bool,
+    pub ears: bool,
     /// How many days, as people outside count them, a shop waits for a tenant who does not come. 0 is for ever.
     pub lease: u32,
     /// Where the right version of the game can be found, for those who have another.
@@ -41,7 +44,7 @@ pub struct Config {
 }
 impl Default for Config {
     fn default() -> Config {
-        Config { name: String::new(), called: String::new(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, wild: true, newcomers: true, strict: true, loud: false, lease: 14, download: String::new(), host: String::new(), manager: "127.0.0.1:4748".into(), glic: String::new(), product: String::new(), database: "sqlite:eldoria.db".into(), dir: ".".into() }
+        Config { name: String::new(), called: String::new(), motd: "Welcome to Eldoria.".into(), address: "0.0.0.0".into(), port: wire::PORT, password: String::new(), players: 16, pvp: false, wild: true, newcomers: true, strict: true, loud: false, voices: true, ears: true, lease: 14, download: String::new(), host: String::new(), manager: "127.0.0.1:4748".into(), glic: String::new(), product: String::new(), database: "sqlite:eldoria.db".into(), dir: ".".into() }
     }
 }
 pub const HELP: &str = "\
@@ -63,6 +66,8 @@ eldoria-server [options]
   --newcomers on|off  whether those who have never been here are let in (on)
   --strict on|off   whether games that cheat are sent away, or only written about (on)
   --loud on|off     whether the log tells of everything that did not add up (off)
+  --voices on|off   whether players can speak to each other (on)
+  --ears on|off     whether the people in the world hear what is said to them, which takes 90 MB once somebody does (on)
   --lease DAYS      how long a rented shop waits for a tenant who does not come, 0 for ever (14)
   --download TEXT   where to find the right version, for those who have another
   --manager A:PORT  where the manager answers, or off (127.0.0.1:4748)
@@ -96,7 +101,7 @@ impl Config {
             "glic" => self.glic = wire::glic::tidy(v),
             "product" => self.product = wire::clean(v, 100),
             "database" => self.database = v.into(),
-            "pvp" | "wild" | "newcomers" | "strict" | "loud" => {
+            "pvp" | "wild" | "newcomers" | "strict" | "loud" | "voices" | "ears" => {
                 let on = match v {
                     "" | "on" | "yes" | "true" | "1" => true,
                     "off" | "no" | "false" | "0" => false,
@@ -107,6 +112,8 @@ impl Config {
                     "wild" => self.wild = on,
                     "newcomers" => self.newcomers = on,
                     "strict" => self.strict = on,
+                    "voices" => self.voices = on,
+                    "ears" => self.ears = on,
                     _ => self.loud = on,
                 }
             }
@@ -128,7 +135,7 @@ impl Config {
     pub fn all(&self) -> Vec<(&'static str, String)> {
         vec![
             ("name", self.name.clone()), ("motd", self.motd.clone()), ("address", self.address.clone()), ("port", self.port.to_string()), ("password", self.password.clone()),
-            ("players", self.players.to_string()), ("pvp", on(self.pvp)), ("wild", on(self.wild)), ("newcomers", on(self.newcomers)), ("strict", on(self.strict)), ("loud", on(self.loud)), ("lease", self.lease.to_string()),
+            ("players", self.players.to_string()), ("pvp", on(self.pvp)), ("wild", on(self.wild)), ("newcomers", on(self.newcomers)), ("strict", on(self.strict)), ("loud", on(self.loud)), ("voices", on(self.voices)), ("ears", on(self.ears)), ("lease", self.lease.to_string()),
             ("download", self.download.clone()), ("host", self.host.clone()), ("manager", if self.manager.is_empty() { "off".into() } else { self.manager.clone() }), ("glic", self.glic.clone()), ("product", self.product.clone()),
         ]
     }

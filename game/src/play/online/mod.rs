@@ -109,6 +109,14 @@ pub struct Online {
     kept: bool,
     /// Whose double this is, if it is one.
     double: Option<u32>,
+    /// What the others say with their voices, as it came: who, and whether they are near. Whoever plays it takes it from here.
+    pub voices: Vec<(u32, bool, Vec<u8>)>,
+    /// Those one does not want to hear.
+    pub muted: HashSet<u32>,
+    /// What the server made of what one said to somebody in the world, once it has.
+    pub heard: Option<String>,
+    /// Whether voices are passed on here, and whether people hear what is said to them.
+    pub can: (bool, bool),
 }
 /// What a server tells when one enters its world.
 #[derive(Default)]
@@ -160,7 +168,7 @@ impl Online {
         format!("on {} as {}, {} ms away, {} others, near {} groups and moving {}, party {:?}, duel {:?}{}", self.server, self.name, self.ms, self.peers.len(), self.near.len(), self.own.len(), self.party, self.duel, self.link.over.as_ref().map_or(String::new(), |w| format!(", and the line is broken: {w}")))
     }
     pub fn new(link: Link, w: &Welcome, a: &Arrival) -> Online {
-        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, wild: w.wild, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, news_t: f32::MIN, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None, kept: false, double: None };
+        let mut n = Online { link, me: a.you, server: w.server.clone(), pvp: w.pvp, wild: w.wild, name: a.name.clone(), peers: BTreeMap::new(), near: HashSet::new(), own: HashSet::new(), asked: HashMap::new(), until: HashMap::new(), chat: Vec::new(), typing: None, party: Vec::new(), duel: None, asks: Vec::new(), offers: Vec::new(), lines: HashMap::new(), age: 0.0, move_t: 0.0, fig_t: 0.0, beast_t: 0.0, soul_t: 0.0, life_t: 0.0, news_t: f32::MIN, den_t: 0.0, ping_t: 0.0, save_t: 1.0, pinged: None, ms: 0, card: None, camp: None, kept: false, double: None, voices: Vec::new(), muted: HashSet::new(), heard: None, can: (false, false) };
         n.note("", format!("You are on {}. Enter to write, Tab to see who is here.", w.server));
         if !w.motd.is_empty() {
             n.note(&w.server, w.motd.clone());
@@ -541,6 +549,21 @@ impl Play {
                 }
             }
             Hear::Shout { who, text } => self.shout(who, text),
+            Hear::Voice { id, near, sound } => {
+                if let Some(n) = self.net.as_mut().filter(|n| !n.muted.contains(&id) && n.voices.len() < 200) {
+                    n.voices.push((id, near, sound));
+                }
+            }
+            Hear::Heard { text } => {
+                if let Some(n) = &mut self.net {
+                    n.heard = Some(text);
+                }
+            }
+            Hear::Voices { on, ears } => {
+                if let Some(n) = &mut self.net {
+                    n.can = (on, ears);
+                }
+            }
             Hear::Chat { id, text } => {
                 let Some(n) = &mut self.net else { return };
                 let who = if id == 0 { n.server.clone() } else { n.called(id) };

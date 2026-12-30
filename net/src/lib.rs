@@ -13,6 +13,7 @@ pub mod link;
 pub mod log;
 pub mod purse;
 pub mod secret;
+pub mod voice;
 pub mod web;
 pub mod world;
 
@@ -353,6 +354,9 @@ message! {
         39 Deal { key: u32, group: u32, what: u8, v: f32 }
         /// A preset to keep on the server as well, or one that has been thrown away.
         40 Preset { preset: Preset }
+        /// Forty milliseconds of a voice, as `voice` packs them. `ask` when it is meant for somebody who lives in the world,
+        /// and `last` when that is all of it.
+        41 Voice { ask: bool, last: bool, sound: Vec<u8> }
     }
 }
 message! {
@@ -422,6 +426,12 @@ message! {
         45 Share { xp: f64 }
         /// A preset that is kept here, or a trace of one. All of them are told when one comes in.
         46 Preset { preset: Preset }
+        /// Somebody speaks. `near` when they can be seen, and otherwise it is only known that they are in one's party.
+        47 Voice { id: u32, near: bool, sound: Vec<u8> }
+        /// What the server heard one say to somebody in the world. Empty when it could not make anything of it.
+        48 Heard { text: String }
+        /// Whether voices are passed on here, and whether the people in the world hear what is said to them.
+        49 Voices { on: bool, ears: bool }
     }
 }
 

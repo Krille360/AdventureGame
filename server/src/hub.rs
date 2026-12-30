@@ -34,6 +34,8 @@ use wire::*;
 /// How far one sees what others do, and how far away somebody is only a dot on the map.
 const SIGHT: f32 = 320.0;
 const WIDE: f32 = 600.0;
+/// How far off somebody's voice is heard.
+const EARSHOT: f32 = 32.0;
 /// From here on groups go about, and are where they were last seen.
 const ROAMING: u32 = 400_000;
 /// No group is larger than this, and nobody is near more groups.
@@ -140,6 +142,12 @@ pub struct Hub {
     pub known: (String, String),
     /// Tickets GLic has to be asked about: who has come with them, and what was made up for them.
     pub wants: Vec<(u32, String, String)>,
+    /// What players are saying just now to somebody in the world, and what has been said and has to be listened to: by whom,
+    /// how it sounded and which names could come up.
+    speaking: HashMap<u32, (voice::Unpacker, Vec<f32>)>,
+    pub spoken: Vec<(u32, Vec<f32>, String)>,
+    /// What everybody has been told about both.
+    told: (bool, bool),
 }
 /// Days, as the people outside count them.
 fn today() -> f64 {
@@ -182,7 +190,7 @@ impl Hub {
         eldoria::play::haul::prepare();
         realm.open_shops();
         realm.news = Default::default();
-        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), doubles: BTreeMap::new(), stage: None, lame: Vec::new(), fell: 0, groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, heard: 0, trade: 0.0, level: 5, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new() })
+        Ok(Hub { conf, store, realm, conns: BTreeMap::new(), doubles: BTreeMap::new(), stage: None, lame: Vec::new(), fell: 0, groups: HashMap::new(), parties: Vec::new(), duels: Vec::new(), invites: HashSet::new(), wrong: HashMap::new(), beat: 0, heard: 0, trade: 0.0, level: 5, began: Instant::now(), shut: None, known: Default::default(), wants: Vec::new(), speaking: HashMap::new(), spoken: Vec::new(), told: (true, true) })
     }
 
     // ---------- telling ----------
@@ -450,6 +458,8 @@ impl Hub {
         }
         let (clock, day, sky) = (self.realm.clock, self.realm.day, self.realm.sky);
         self.tell(id, &Hear::Entered { you: id, name: name.clone(), clock, day, sky });
+        let (on, ears) = (self.conf.voices, self.conf.ears);
+        self.tell(id, &Hear::Voices { on, ears });
         for (i, card, camp) in self.peers().map(|(i, p)| (i, p.card.clone(), p.camp.clone())).collect::<Vec<_>>() {
             self.tell(id, &Hear::Join { id: i, card });
             if !camp.0.is_empty() || !camp.1.is_empty() {
@@ -466,6 +476,7 @@ impl Hub {
     }
     /// Somebody leaves the world, for their heroes or for good.
     fn leave(&mut self, id: u32) -> Option<String> {
+        self.speaking.remove(&id);
         self.landlords(id);
         if let Some(p) = self.conns.get_mut(&id).and_then(Conn::peer_mut).filter(|p| !p.buried) {
             p.watch.settle();
@@ -852,6 +863,56 @@ impl Hub {
             p.into_iter().filter(|i| !due.contains(i)).for_each(|i| self.share(i, xp));
         }
         None
+    }
+    /// Somebody's voice goes to those around them and to their party. It is kept nowhere and written down nowhere.
+    fn voice(&mut self, id: u32, ask: bool, last: bool, sound: Vec<u8>) {
+        let now = self.began.elapsed().as_secs_f64();
+        let Some(w) = self.watch(id) else { return };
+        w.mind.now = now;
+        if sound.len() > voice::LONGEST || !w.mind.pail("voice", 1.0, 75.0, 30.0) {
+            return;
+        }
+        if self.conf.ears && ask {
+            let s = self.speaking.entry(id).or_default();
+            if s.1.len() < crate::ears::LONGEST * crate::ears::RATE {
+                s.0.unpack(&sound, &mut s.1);
+            }
+        }
+        if last {
+            if let Some((_, s)) = self.speaking.remove(&id).filter(|_| self.conf.ears && ask) {
+                let names = self.around(id);
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                self.spoken.push((id, s, lore::talk::hint(&names)));
+            }
+        }
+        let Some(at) = self.peer(id).and_then(|p| p.at.clone()).filter(|_| self.conf.voices) else { return };
+        let mates = self.fellows(id);
+        let to: Vec<(u32, bool)> = self.peers().filter(|(i, _)| *i != id).filter_map(|(i, p)| {
+            let near = p.at.as_ref().is_some_and(|q| far(&at, q) < EARSHOT);
+            (near || mates.contains(&i)).then_some((i, near))
+        }).collect();
+        for near in [true, false] {
+            let f = Arc::new(frame(&Hear::Voice { id, near, sound: sound.clone() }));
+            for (i, _) in to.iter().filter(|t| t.1 == near) {
+                // a word that is late is of no use to anybody: whoever is slow to listen misses it
+                if let Some(c) = self.conns.get_mut(i) {
+                    let _ = c.out.try_send(f.clone());
+                }
+            }
+        }
+    }
+    /// The names somebody could want to say: the large towns, what is near and what players have built, the nearest first.
+    fn around(&self, id: u32) -> Vec<String> {
+        let at = self.peer(id).and_then(|p| p.at.as_ref()).map_or([0.0; 3], |a| a.pos);
+        let gap = |x: f32, z: f32| (x - at[0]).hypot(z - at[2]);
+        let mut l: Vec<(f32, String)> = (0..).map(|i| (i, lore::routes::name(i))).take_while(|n| !n.1.is_empty()).map(|(i, n)| { let (x, z) = lore::routes::middle(i); (gap(x, z), n.to_string()) }).collect();
+        // one asks for a large town from anywhere, and for a village mostly when one is close to it
+        let mut small = l.split_off(lore::routes::VILLAGES);
+        small.extend(lore::estates::towns(&self.realm).map(|t| (gap(t.x, t.z), t.name)));
+        for l in [&mut l, &mut small] {
+            l.sort_by(|a, b| a.0.total_cmp(&b.0));
+        }
+        l.into_iter().chain(small.into_iter().take(6)).map(|n| n.1).collect()
     }
     /// The others in somebody's party.
     fn fellows(&self, id: u32) -> Vec<u32> {
@@ -1261,6 +1322,7 @@ impl Hub {
                     return Some(line);
                 }
             }
+            Say::Voice { ask, last, sound } => self.voice(id, ask, last, sound),
             Say::Ping { t } => {
                 // the number is how long the last answer took
                 if let Some(p) = self.conns.get_mut(&id)?.peer_mut().filter(|_| t > 0) {
@@ -1583,6 +1645,11 @@ impl Hub {
     // ---------- time ----------
     /// Twenty times a second.
     pub fn tick(&mut self, dt: f64) {
+        // whoever runs the server has changed their mind
+        let (on, ears) = (self.conf.voices, self.conf.ears);
+        if std::mem::replace(&mut self.told, (on, ears)) != (on, ears) {
+            self.tell_all(0, &Hear::Voices { on, ears });
+        }
         self.beat += 1;
         if self.beat.is_multiple_of(20) {
             self.realm.regrow(lore::deeds::wall_time());
@@ -2373,6 +2440,45 @@ mod tests {
         h.hear(3, Say::Yield {});
         assert!(heard(&e[0]).contains(&Hear::Duel { with: 3, on: false, won: true }) && heard(&e[2]).contains(&Hear::Duel { with: 1, on: false, won: false }));
         assert!(h.duels.is_empty());
+    }
+    /// Those near and those in the party hear a voice, nobody else does, and nobody learns more from it than that.
+    #[test]
+    fn a_voice_reaches_those_near_and_those_in_the_party() {
+        let mut h = hub("voices", |_| {});
+        let e = [join(&mut h, 1, "Anna", 0.), join(&mut h, 2, "Bo", 9.), join(&mut h, 3, "Cid", 900.), join(&mut h, 4, "Dag", 900.)];
+        h.hear(1, Say::Invite { to: 3, duel: false });
+        h.hear(3, Say::Answer { to: 1, duel: false, yes: true });
+        assert!(e.iter().all(|e| heard(e).iter().all(|m| *m != Hear::Voices { on: false, ears: false })));
+        let sound = voice::Packer::default().pack(&[0.1; voice::PIECE]);
+        let say = |ask, last| Say::Voice { ask, last, sound: sound.clone() };
+        h.hear(1, say(false, false));
+        assert_eq!(heard(&e[0]), []);
+        assert_eq!(heard(&e[1]), [Hear::Voice { id: 1, near: true, sound: sound.clone() }]);
+        assert_eq!(heard(&e[2]), [Hear::Voice { id: 1, near: false, sound: sound.clone() }]);
+        assert_eq!(heard(&e[3]), []);
+        // what was said to nobody is not listened to, and what was said to somebody is, with the names around here
+        h.hear(1, say(true, false));
+        h.hear(1, say(false, true));
+        assert!(h.spoken.is_empty() && h.speaking.is_empty());
+        (0..10).for_each(|_| drop(h.hear(1, say(true, false))));
+        h.hear(1, say(true, true));
+        let (id, s, names) = h.spoken.pop().unwrap();
+        assert!(id == 1 && s.len() == voice::PIECE * 11 && names.contains("Where do I find Lightholm?") && names.contains("Khazrun"), "{names}");
+        // too much at once, and what is too large to be a voice, goes nowhere
+        e.iter().for_each(|e| drop(heard(e)));
+        (0..500).for_each(|_| drop(h.hear(1, say(true, false))));
+        assert!(heard(&e[1]).len() < 90);
+        h.hear(2, Say::Voice { ask: true, last: true, sound: vec![0; voice::LONGEST + 1] });
+        assert!(heard(&e[0]).is_empty() && h.spoken.is_empty());
+        assert!(h.speaking[&1].1.len() <= (crate::ears::LONGEST * crate::ears::RATE) + voice::PIECE);
+        h.close(1);
+        assert!(h.speaking.is_empty());
+        // and a server can do without either
+        let mut h = hub("silent", |c| (c.voices, c.ears) = (false, false));
+        let e = [join(&mut h, 1, "Anna", 0.), join(&mut h, 2, "Bo", 9.)];
+        e.iter().for_each(|e| drop(heard(e)));
+        h.hear(1, say(true, true));
+        assert!(heard(&e[1]).is_empty() && h.spoken.is_empty());
     }
     #[test]
     fn those_far_away_or_below_ground_are_not_seen() {

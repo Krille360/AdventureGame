@@ -178,7 +178,7 @@ impl Play {
     pub(in crate::play) fn may_be_told(m: &Say) -> bool {
         match m {
             Say::Set { key, .. } | Say::Add { key, .. } => wire::world::number(key) && (wire::world::free(key) || wire::world::seen(key)),
-            Say::Deed { .. } | Say::Save { .. } | Say::Word { .. } | Say::Open { .. } | Say::Camp { .. } | Say::Move { .. } | Say::Card { .. } | Say::Bury { .. } | Say::Claim { .. } | Say::Chat { .. } => false,
+            Say::Deed { .. } | Say::Save { .. } | Say::Word { .. } | Say::Open { .. } | Say::Camp { .. } | Say::Move { .. } | Say::Card { .. } | Say::Bury { .. } | Say::Claim { .. } | Say::Chat { .. } | Say::Voice { .. } => false,
             _ => true,
         }
     }

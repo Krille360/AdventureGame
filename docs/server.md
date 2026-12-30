@@ -110,6 +110,8 @@ All settings lie in the database. Change them in the [manager](#the-manager), or
 | `pvp off` | `--pvp` | the same in towns. Duels are always possible, and nobody dies of them |
 | `newcomers on` | `--newcomers off` | whether those who have never been here are let in. Turn it off once your friends are in |
 | `strict on` | `--strict` | whether a game that says what cannot be so is sent away, or only written about in the log |
+| `voices on` | `--voices off` | whether [players hear each other speak](#voices) |
+| `ears on` | `--ears off` | whether the people in the world [hear what is said to them](#voices). It takes 90 MB of memory from the first time somebody does |
 | `loud off` | `--loud` | whether the log tells of everything that did not add up, down to a loaf two people bought at once |
 | `lease 14` | `--lease` | how many days, as people outside count them, a rented shop waits for a tenant who does not come. 0 is for ever |
 | `download` | `--download` | where to find the right version, if it is not in the launcher. It is told to everybody who has another |
@@ -281,6 +283,16 @@ The world has a thread of its own and moves thirty times a second. It takes less
 
 What a hero has is the server's to say. The game shows at once what came of something, and tells the server what was done: bought this, carved that, handed in a quest. `lore/src/deeds.rs` works it out again from the server's own books, and if the sums differ the game is put right. The shops, the board, the rent and the gifts one is born with are worked out on the server alone. `lore/` holds the tables and the rules that both sides use.
 
+## Voices
+
+Whoever holds `Ctrl` in the game speaks. Those within about 30 metres hear it from where the speaker stands, fainter the farther off they are, and their party hears it wherever they are. The server passes it on and keeps none of it: a voice is in no log, no database and no file. It takes about 3 kB a second for each one who speaks, to each one who hears.
+
+Whoever looks at one of the people in the world while they speak is answered. The server listens for that, with a small model that writes down speech ([`server/ears/`](https://github.com/Krille360/AdventureGame/tree/klient/server/ears)). It is baked into the program, asks nobody on the internet, and needs no graphics card. It has a thread of its own, so that nobody else in the world waits for it, and takes about half a second for a question. If the computer is slower than that it listens less carefully, and if too many speak at the same time some have to say it again. What was said is only told to the one who said it, and the log says no more than what kind of question it was, and only in that player's own log.
+
+It understands English: greetings, the way to any town, village, guild, inn or shop, what there is for news, what time it is, and so on (`lore/src/talk.rs`). The same can be written on the page that opens when one talks to somebody.
+
+Either of the two can be turned off, in the manager or with `set voices off` and `set ears off`.
+
 ## How safe it is
 
 Passwords and e-mail addresses are only ever sent to GLic. The server never sees them.
@@ -312,4 +324,32 @@ What it cannot see is what happens inside a fight. A changed game can still igno
 
 What the game says to GLic is encrypted as soon as GLic has an `https` address. On a plain `http` address, passwords can be read by whoever listens, and the game therefore refuses such an address anywhere but on a private network.
 
-Chat and heroes are not encrypted and can be read by whoever can listen on the network between the players and the server.
+Chat, voices and heroes are not encrypted and can be read or heard by whoever can listen on the network between the players and the server.
+
+## Whose work is in it
+
+The server listens with the small English model of [Whisper](https://github.com/openai/whisper), which OpenAI has published under this licence:
+
+```
+MIT License
+
+Copyright (c) 2022 OpenAI
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

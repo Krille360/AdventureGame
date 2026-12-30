@@ -4,12 +4,12 @@
 #[allow(non_snake_case)]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{audio_thread, give_way, introduce, tell, vulkan, Window};
+pub use linux::{audio_thread, ear_thread, give_way, introduce, tell, vulkan, Window};
 #[cfg(windows)]
 #[allow(non_snake_case)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{audio_thread, give_way, has_icon, introduce, tell, vulkan, Window};
+pub use windows::{audio_thread, ear_thread, give_way, has_icon, introduce, tell, vulkan, Window};
 
 /// How many can work beside the one who draws: one for every core there is, except the one that needs for itself.
 pub fn hands() -> usize {

@@ -126,7 +126,7 @@ for (let h = 0; h < 24; h++) { const o = el('option', String(h).padStart(2, '0')
 $('time').value = 9;
 $('settime').onclick = () => order('time ' + $('time').value);
 $('setsky').onclick = () => order('weather ' + $('sky').value);
-const SETTINGS = [['name', 'Name', 'text'], ['motd', 'Greeting', 'text'], ['password', 'Password', 'text'], ['players', 'Room for', 'number'], ['host', 'Address for players', 'text'], ['download', 'Where to get the game', 'text'], ['lease', 'Days a shop waits', 'number'], ['newcomers', 'Let new players in', 'checkbox'], ['wild', 'Players can kill each other in the wild', 'checkbox'], ['pvp', 'Fighting in towns as well', 'checkbox'], ['strict', 'Send cheats away', 'checkbox']];
+const SETTINGS = [['name', 'Name', 'text'], ['motd', 'Greeting', 'text'], ['password', 'Password', 'text'], ['players', 'Room for', 'number'], ['host', 'Address for players', 'text'], ['download', 'Where to get the game', 'text'], ['lease', 'Days a shop waits', 'number'], ['newcomers', 'Let new players in', 'checkbox'], ['wild', 'Players can kill each other in the wild', 'checkbox'], ['pvp', 'Fighting in towns as well', 'checkbox'], ['strict', 'Send cheats away', 'checkbox'], ['voices', 'Players hear each other speak', 'checkbox'], ['ears', 'People in the world hear what is said', 'checkbox']];
 for (const [k, name, type] of SETTINGS) {
   const i = el('input'), l = el('label', name); i.type = type; i.id = 's-' + k; l.htmlFor = i.id;
   if (k === 'name') i.placeholder = 'What GLic calls it';

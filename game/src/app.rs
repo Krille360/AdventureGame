@@ -27,7 +27,9 @@ mod canvas;
 mod cover;
 mod online;
 mod settings;
+mod voices;
 use settings::Settings;
+use voices::Voices;
 
 /// A window for the workbench.
 pub fn window(w: u32, h: u32) -> Window {
@@ -75,6 +77,7 @@ struct App {
     ui: Ui,
     audio: Audio,
     bank: Bank,
+    voices: Voices,
     assets: Rc<Assets>,
     set: Settings,
     resolution: settings::Resolution,
@@ -158,7 +161,7 @@ impl App {
             ui.set_picture(&format!("parasol.{}", u.0), w, h, &px);
         }
         let ear = Around { inside: false, city: true, high: 0.0, water: 99.0, crowd: 0.0, wind: 0.0, rain: 0.0, roof: false, deep: false };
-        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), assets, set, frame_t: 0.0, whole: if set.show > 0 { set.show } else { 2 }, resolution: Default::default(), setting: false, tab: 0, leaf: Default::default(), rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), shelf: Shelf::default(), shelf_file: None, host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
+        let mut a = App { sync_available: false, meter: Default::default(), bar: Default::default(), late: Vec::new(), win, size, r, ui, audio: Audio::start(), bank: Bank::new(), voices: Voices::default(), assets, set, frame_t: 0.0, whole: if set.show > 0 { set.show } else { 2 }, resolution: Default::default(), setting: false, tab: 0, leaf: Default::default(), rebind: None, key_group: 0, save_note: "", pace: Default::default(), rung: 0, leaving: false, stage: Stage::default(), lobby: Lobby::default(), pick: 0, world: None, play: None, atlas: Atlas::new(Default::default()), desk: Desk::new(), hud: Hud::default(), decor: None, join: None, purse: online::purse(), shelf: Shelf::default(), shelf_file: None, host: None, online: None, entering: None, free: false, farewell: String::new(), was: Page::None, time: 0.0, frames: 0, ear, ear_t: 0.0, bird_t: 4.0, fire_t: 0.0, quit: false, blind: false, peek: None, beside: None };
         a.audio.volume(a.set.volume);
         a.bank.rehearse(&["town"]);
         if !trial {
@@ -205,6 +208,7 @@ impl App {
     fn end(&mut self) {
         let Some(mut p) = self.play.take() else { return };
         self.bank.leave(&self.audio);
+        self.voices.stop(&self.audio);
         if !p.retired {
             Self::save_game(&mut p);
         }
@@ -410,6 +414,10 @@ impl App {
         if self.decor.is_none() {
             p.control(&p.bindings.map(input), dt);
         }
+        // one can speak while a page is open, but not while one writes on it
+        let may = self.decor.is_none() && p.fallen == 0.0 && self.desk.typing.is_none() && p.net.as_ref().is_some_and(|n| n.typing.is_none());
+        let held = p.bindings.map(input).held.contains(&voices::TALK);
+        self.voices.update(&mut p, held, may, &self.set, &self.audio, dt);
         let halt = matches!(p.open, Page::Menu | Page::Settings | Page::Leave | Page::Exit | Page::Retire | Page::Crystal(_) | Page::Legend(_));
         // nobody can stop the time for everybody else
         if !halt || p.net.is_some() {
@@ -520,6 +528,7 @@ impl App {
         if let Some(n) = p.net.as_ref().filter(|_| p.open == Page::None && p.eyelids() >= 1.0 && p.fallen == 0.0 && p.black <= 0.0) {
             n.draw(&mut self.ui, input.held.contains(&key::TAB), self.time);
         }
+        self.voices.draw(&mut self.ui, p, self.time);
         if p.open == Page::None {
             if self.was != Page::None {
                 self.desk.closed();
@@ -554,7 +563,7 @@ impl App {
         }
         let mapped = p.bindings.map(input);
         let hit = |k: u16| mapped.hit.contains(&k);
-        if let Some((name, text)) = self.desk.write(input, 24) {
+        if let Some((name, text)) = self.desk.write(input, if self.desk.typing.as_deref() == Some(panels::SAY) { 120 } else { 24 }) {
             self.wrote(p, &name, text);
         } else if self.desk.typing.is_none() && !fresh {
             let must = matches!(p.open, Page::Crystal(_) | Page::Legend(_));
@@ -595,6 +604,12 @@ impl App {
             let k = format!("{}.name", Play::lot_key(*l));
             p.s.say(&k, &text);
             p.store();
+        }
+        if name == panels::SAY {
+            if let (Some(id), false) = (p.host_folk().map(|f| f.c.id), text.is_empty()) {
+                p.spoken(id, &text);
+            }
+            return;
         }
         if (&p.open, name) == (&Page::Build, "Family") {
             p.s.say("family", &lore::names::family(&text).unwrap_or(text));
@@ -781,7 +796,7 @@ pub fn demo(script: &str) {
         "W" => key::W, "A" => key::A, "S" => key::S, "D" => key::D, "E" => key::E, "F" => key::F, "Z" => key::Z, "X" => key::X, "C" => key::C, "M" => key::M,
         "R" => key::R, "G" => key::G, "V" => key::V, "T" => key::T, "Q" => key::Q, "Y" => key::Y, "U" => key::U, "O" => key::O, "I" => key::I, "K" => key::K, "B" => key::B, "J" => key::J, "P" => key::P,
         "0" => 11, "H" => 35, "1" => key::N1, "5" => key::N5, "6" => key::N6, "7" => key::N7, "9" => key::N9,
-        "SPACE" => key::SPACE, "ALT" => key::ALT, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "UP" => key::UP, "DOWN" => key::DOWN, "L" => key::L, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE, "TAB" => key::TAB,
+        "SPACE" => key::SPACE, "ALT" => key::ALT, "CTRL" => 29, "SHIFT" => key::LSHIFT, "ESC" => key::ESC, "UP" => key::UP, "DOWN" => key::DOWN, "L" => key::L, "RIGHT" => key::RIGHT, "LEFT" => key::LEFT, "ENTER" => key::ENTER, "BACK" => key::BACKSPACE, "TAB" => key::TAB,
         _ => panic!("no key {s}"),
     };
     let text = std::fs::read_to_string(script).unwrap();
@@ -833,7 +848,7 @@ pub fn demo(script: &str) {
                     held.push(Event::Button(0, false));
                 }
             }
-            "type" => w[1].chars().for_each(|c| fire.push(Event::Char(c))),
+            "type" => w[1..].join(" ").chars().for_each(|c| fire.push(Event::Char(c))),
             "ready" => {
                 // the world, and every figure somebody waits for
                 a.frame(0.01, &input);
@@ -939,6 +954,23 @@ pub fn demo(script: &str) {
                 }
                 p.view.pitch = w.get(5).map_or(-0.2, |v| v.parse().unwrap());
                 p.arrive();
+            }
+            // in front of whoever is nearest and stands still, or has that name, so many metres off
+            "meet" => {
+                let p = a.play.as_mut().unwrap();
+                let me = p.men[0].pos;
+                let near = p.folk.iter().filter(|f| f.c.active && !f.c.dead && !f.hidden() && w.get(2).map_or(f.vel.flat() < 0.05 && f.d.shop.is_empty() && indoors_at(f.c.pos).is_none(), |n| f.c.name == *n)).min_by(|a, b| (a.c.pos - me).len().total_cmp(&(b.c.pos - me).len()));
+                let (q, dir) = near.map(|f| (f.c.pos, Vec3::heading(f.c.yaw))).expect("nobody is here");
+                let at = q + dir * n(1);
+                p.place(0, at.x, at.z);
+                let yaw = (q - at).yaw();
+                (p.men[0].yaw, p.view.yaw, p.view.pitch) = (yaw, yaw, -0.05);
+            }
+            // said to whoever one looks at
+            "ask" => {
+                let p = a.play.as_mut().unwrap();
+                let id = p.looked_at().expect("nobody to say it to");
+                p.spoken(id, &w[1..].join(" "));
             }
             // to the upper floor of the house one stands in
             "up" => {

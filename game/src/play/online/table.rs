@@ -230,6 +230,14 @@ impl Play {
                 p.close();
             }).off(!near));
         }
+        let hushed = n.muted.contains(&id);
+        l.push(button(if hushed { "Hear their voice again" } else { "Do not hear their voice" }, move |p| {
+            if let Some(n) = &mut p.net {
+                if !n.muted.remove(&id) {
+                    n.muted.insert(id);
+                }
+            }
+        }));
         l.push(button("Back", |p| p.back()));
         Some(Sheet::new(p.card.name.clone(), body, l))
     }
@@ -237,6 +245,10 @@ impl Play {
 
 // ---------- what is written and who is there ----------
 impl Online {
+    /// Somebody's name, and which of the figures one sees is theirs, if any is.
+    pub fn who(&self, id: u32) -> Option<(&str, Option<u32>)> {
+        self.peers.get(&id).map(|p| (p.card.name.as_str(), p.man))
+    }
     /// Reads the keyboard while one writes. Gives whether the keys were meant for that.
     pub fn write(&mut self, input: &crate::input::Input, may: bool) -> bool {
         use ink::platform::key;

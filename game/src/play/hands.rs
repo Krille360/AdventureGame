@@ -556,7 +556,12 @@ impl Play {
     }
     fn talk_to(&mut self, id: u32) {
         let Some(i) = self.folk.iter().position(|f| f.c.id == id) else { return };
-        let (d, q) = (self.folk[i].d, self.folk[i].c.pos);
+        self.turn_to_them(i);
+        self.open = self.page_for(i);
+    }
+    /// The two of them turn to each other, and whoever is spoken to stays where they are.
+    pub(super) fn turn_to_them(&mut self, i: usize) {
+        let (d, q, id) = (self.folk[i].d, self.folk[i].c.pos, self.folk[i].c.id);
         let me = self.men[0].pos;
         self.men[0].yaw = (q - me).yaw();
         self.trail.clear();
@@ -572,7 +577,6 @@ impl Play {
             self.folk[i].express(if r > 0.0 { face::GLAD } else { face::ANGRY }, 1.2);
         }
         self.host = Some(id);
-        self.open = self.page_for(i);
     }
     pub fn open_chest(&mut self, i: usize) {
         self.show_open(format!("chest.{i}"));
