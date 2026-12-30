@@ -631,7 +631,10 @@ impl Play {
             }
         }
         // somebody from a village who works out here is easier prey than most, if they are near enough
-        for m in self.folk.iter().filter(|m| (m.toils || raid && m.role == folk::Role::Guard) && m.c.active && !m.c.dead && !m.hidden()) {
+        // three of a host keep a guard busy, and the rest go past
+        let busy = |w: Who| self.foes.iter().filter(|e| e.raid.is_some() && !e.c.dead && e.state == State::Fight && e.focus == w && e.c.id != f.c.id).count() >= 3;
+        let guards = raid && f.kind().is_some_and(|k| k.keep == 0.0);
+        for m in self.folk.iter().filter(|m| (m.toils || guards && m.role == folk::Role::Guard && !busy(m.who())) && m.c.active && !m.c.dead && !m.hidden()) {
             let chased = f.state == State::Fight && f.focus == m.who();
             let d = (m.c.pos - f.c.pos).flat() + if chased { 1.0 } else { 4.0 };
             if d < best.0 && d < if chased { 44.0 } else { 26.0 } && (raid || !self.safe(m.c.pos)) {
@@ -1365,10 +1368,12 @@ impl Play {
         }
         // whoever moves the monster decides whether somebody who works out here is hit
         if self.foes[i].ghost.is_none() {
-            for m in self.folk.iter().filter(|m| m.toils && !m.c.dead && !m.hidden()).filter_map(|m| self.mark(m.who())).collect::<Vec<_>>() {
+            let raid = self.foes[i].raid.is_some();
+            for m in self.folk.iter().filter(|m| (m.toils || raid && m.role == folk::Role::Guard) && !m.c.dead && !m.hidden()).filter_map(|m| self.mark(m.who())).collect::<Vec<_>>() {
                 let d = (m.pos - p).flat();
                 if d <= a.reach + m.r && (turn(yaw, (m.pos - p).yaw()).abs() <= a.half || d <= 0.9) && m.pos.y - p.y <= 2.4 {
-                    self.take(m.who, dmg * 0.9, Hit { src, kb: a.kb, ..Default::default() });
+                    let n = if raid { self.wound(m.who, k.boss) } else { dmg * 0.9 };
+                    self.take(m.who, n, Hit { src, kb: a.kb, ..Default::default() });
                 }
             }
         }

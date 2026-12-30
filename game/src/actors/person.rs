@@ -317,6 +317,11 @@ impl Kept {
     }
 }
 impl Draft {
+    /// The figure as it is drawn close by and from farther and farther off.
+    #[cfg(test)]
+    pub(super) fn drawn(&self) -> Vec<&Model> {
+        [Some(&self.model), self.medium.as_ref(), Some(&self.small), Some(&self.low)].into_iter().flatten().collect()
+    }
     pub fn new(look: Look, fine: f32) -> Draft {
         Draft::make(look, fine, &Making::alone()).unwrap().0
     }
@@ -389,7 +394,11 @@ impl Draft {
         if std::env::var("COUNT").is_ok() {
             eprintln!("without hair {} after {:?}", model.idx.len() / 3, time.elapsed());
         }
+        let bald = model.verts.len();
         let chains = hair::grow(&mut model, &body, look.style, look.hair, look.seed, fine, look.extra.horns, look.extra.kin, look.fringe);
+        if look.extra.helm {
+            super::extras::tucked(&body, &mut model.verts[bald..]);
+        }
         if look.bearded() > 0 {
             hair::beard(&mut model, &body, look.bearded(), look.hair, look.seed, fine);
         }

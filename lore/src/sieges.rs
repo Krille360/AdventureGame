@@ -35,11 +35,11 @@ pub struct Host {
     pub cry: &'static str,
 }
 pub static HOSTS: [Host; 5] = [
-    Host { name: "A goblin horde", many: "goblins", kinds: &["goblin", "goblin", "goblinthrower"], leader: "chief", rank: "D", level: 1, cry: "Goblins on the road! More than I can count, and I can count to forty!" },
-    Host { name: "The Redscarf band", many: "bandits", kinds: &["bandit", "banditarcher", "bandit"], leader: "banditking", rank: "C", level: 8, cry: "Red scarves on the road! The whole band of them!" },
-    Host { name: "The restless dead", many: "dead", kinds: &["skeleton", "paleguard", "skeletonarcher"], leader: "wraith", rank: "C", level: 13, cry: "The dead are walking! On the road, in broad daylight!" },
-    Host { name: "The Bloodtusk warband", many: "orcs", kinds: &["orc", "orc", "orcspear"], leader: "general", rank: "B", level: 18, cry: "War drums! Orcs on the road, in ranks!" },
-    Host { name: "The host of the Abyss", many: "abyssal knights", kinds: &["demon", "gravehound", "wraith"], leader: "minotaur", rank: "A", level: 27, cry: "Shut the gate! SHUT THE GATE! Demons on the road!" },
+    Host { name: "A goblin horde", many: "goblins", kinds: &["goblin", "goblin", "goblinthrower"], leader: "chief", rank: "D", level: 3, cry: "Goblins on the road! More than I can count, and I can count to forty!" },
+    Host { name: "The Redscarf band", many: "bandits", kinds: &["bandit", "banditarcher", "bandit"], leader: "banditking", rank: "C", level: 9, cry: "Red scarves on the road! The whole band of them!" },
+    Host { name: "The restless dead", many: "dead", kinds: &["skeleton", "paleguard", "skeletonarcher"], leader: "wraith", rank: "C", level: 14, cry: "The dead are walking! On the road, in broad daylight!" },
+    Host { name: "The Bloodtusk warband", many: "orcs", kinds: &["orc", "orc", "orcspear"], leader: "general", rank: "B", level: 20, cry: "War drums! Orcs on the road, in ranks!" },
+    Host { name: "The host of the Abyss", many: "abyssal knights", kinds: &["demon", "gravehound", "wraith"], leader: "minotaur", rank: "A", level: 30, cry: "Shut the gate! SHUT THE GATE! Demons on the road!" },
 ];
 
 /// Seconds from the bell until the first of them set out, and between the waves.
@@ -249,6 +249,8 @@ pub struct Look<'a> {
     pub players: &'a [Near],
     /// Whether one of them, by their number, has fallen.
     pub dead: &'a dyn Fn(u32) -> bool,
+    /// Whether a town has guards enough to stand up to anybody.
+    pub guarded: &'a dyn Fn(usize) -> bool,
 }
 fn around(town: usize, players: &[Near]) -> Vec<Near> {
     let (x, z) = routes::middle(town);
@@ -264,7 +266,7 @@ pub fn begin(b: &mut impl Books, town: usize, level: u32, heads: usize, now: f64
     l.sort_by(|a, b| a.0.total_cmp(&b.0));
     l.truncate(6);
     let from = l.get((roll() * l.len() as f64) as usize)?.1;
-    let could: Vec<usize> = (0..HOSTS.len()).filter(|h| HOSTS[*h].level <= level.max(1)).collect();
+    let could: Vec<usize> = (0..HOSTS.len()).filter(|h| HOSTS[*h].level <= level.max(HOSTS[0].level)).collect();
     // mostly the worst there can be, and now and then the one before
     let host = could[could.len() - 1 - ((roll() < 0.3) as usize).min(could.len() - 1)];
     let n = (12 + heads.max(1) * 5).min(42);
@@ -282,10 +284,14 @@ pub fn rounds(b: &mut impl Books, r: &mut Look) -> Vec<String> {
         }
         for town in 0..VILLAGES {
             let near = around(town, r.players);
-            if near.len() < CROWD || (r.roll)() > r.dt / SELDOM {
+            if near.len() < CROWD || !(r.guarded)(town) || (r.roll)() > r.dt / SELDOM {
                 continue;
             }
             let level = near.iter().map(|p| p.level).sum::<u32>() / near.len() as u32;
+            // beginners have enough to do as it is
+            if level < HOSTS[0].level {
+                continue;
+            }
             if let Some(s) = begin(b, town, level, near.len(), r.now, r.roll) {
                 return vec![format!("{} sets out for {}, {} of them, by the road from {}", s.host().name, routes::name(town), s.n, routes::name(s.from))];
             }
@@ -397,18 +403,20 @@ mod tests {
         let mut roll = || { x = (x + 0.618_033_988_7) % 1.0; x };
         let mut b = Hero::default();
         let here = |n: usize| vec![Near { at: [0.0, 20.0], level: 9 }; n];
-        let mut run = |b: &mut Hero, players: &[Near], from: f64, days: f64| {
+        let mut run = |b: &mut Hero, players: &[Near], guards: bool, from: f64, days: f64| {
             let mut n = 0;
             let mut now = from;
             while now < from + days {
-                n += rounds(b, &mut Look { now, dt: 1.0, roll: &mut roll, players, dead: &|_| true }).iter().filter(|t| t.contains("sets out")).count();
+                n += rounds(b, &mut Look { now, dt: 1.0, roll: &mut roll, players, dead: &|_| true, guarded: &|_| guards }).iter().filter(|t| t.contains("sets out")).count();
                 now += 1.0 / DAY;
             }
             n
         };
-        assert_eq!(run(&mut b, &here(1), 0.0, 60.0), 0, "somebody alone is left in peace");
-        assert_eq!(run(&mut b, &[Near { at: [600.0, 0.0], level: 9 }; 5], 60.0, 60.0), 0, "and so is a town with nobody near");
-        let n = run(&mut b, &here(3), 200.0, 400.0);
+        assert_eq!(run(&mut b, &here(1), true, 0.0, 60.0), 0, "somebody alone is left in peace");
+        assert_eq!(run(&mut b, &[Near { at: [0.0, 20.0], level: 2 }; 6], true, 0.0, 200.0), 0, "and so are beginners");
+        assert_eq!(run(&mut b, &[Near { at: [600.0, 0.0], level: 9 }; 5], true, 60.0, 60.0), 0, "and so is a town with nobody near");
+        assert_eq!(run(&mut b, &here(3), false, 0.0, 200.0), 0, "and one where the last guard has fallen");
+        let n = run(&mut b, &here(3), true, 200.0, 400.0);
         assert!((2..26).contains(&n), "{n} in 400 days");
     }
     #[test]
@@ -427,7 +435,7 @@ mod tests {
         let mut b = Hero::default();
         let s = start(&mut b, &mut roll);
         let had = all(&b);
-        let look = |b: &mut Hero, secs: f64, dead: u32, roll: &mut dyn FnMut() -> f64| rounds(b, &mut Look { now: 1.0 + secs / DAY, dt: 1.0, roll, players: &players, dead: &|k| k < s.key(dead) });
+        let look = |b: &mut Hero, secs: f64, dead: u32, roll: &mut dyn FnMut() -> f64| rounds(b, &mut Look { now: 1.0 + secs / DAY, dt: 1.0, roll, players: &players, dead: &|k| k < s.key(dead), guarded: &|_| true });
         look(&mut b, 200.0, 7, &mut roll);
         assert_eq!(Siege::read(&b, 1.0 + 200.0 / DAY).map(|s| (s.stage, s.dead())), Some((Stage::On, 7)));
         assert!(prey_of(s.key(3), &b).is_some() && prey_of(s.key(s.n), &b).is_none() && prey_of(s.key(s.n - 1), &b).unwrap().boss);
@@ -447,7 +455,7 @@ mod tests {
         let mut b = Hero::default();
         start(&mut b, &mut roll);
         for t in 0..(LONGEST as usize + 5) {
-            rounds(&mut b, &mut Look { now: 1.0 + t as f64 / DAY, dt: 1.0, roll: &mut roll, players: &[], dead: &|_| false });
+            rounds(&mut b, &mut Look { now: 1.0 + t as f64 / DAY, dt: 1.0, roll: &mut roll, players: &[], dead: &|_| false, guarded: &|_| true });
         }
         assert!(Siege::read(&b, 1.0 + LONGEST / DAY).is_none_or(|s| !s.on()));
     }

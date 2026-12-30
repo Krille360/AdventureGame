@@ -198,6 +198,7 @@ Everything can also be typed where the server runs, or in the manager's log afte
 | `give NAME THING N` | gold, `exp`, or anything one can carry by the name it has in the game's tables. `send NAME X Z` puts somebody somewhere else |
 | `set SETTING VALUE` | changes one of the settings |
 | `time 0-24`, `weather clear\|windy\|overcast\|rain\|storm` | |
+| `siege TOWN` | a host of monsters sets out for that town at once, as strong as those who play are. It happens by itself as well, very seldom |
 | `close [MINUTES] [WHY]`, `open` | sends everybody away and lets nobody in, until it is opened again |
 | `restart [MINUTES]`, `stop [MINUTES]` | writes everything down first |
 | `version` | which version of the game is let in |
@@ -268,6 +269,8 @@ The same goes for the trade. The villages grow, gather and catch things, and wag
 Villages and towns grow. Where there is plenty in the barn, or on the shelves, somebody wants to move there sooner or later, and those who live there build them a house with a street to its door, of wood and stone that they have carried home or that has come on a wagon. A village builds itself a store too, where whoever comes by can buy what grows there and sell wood and stone to those who build, then lays stones around its well, and in the end puts up a palisade with a gate wherever a road goes through. It takes them two or three days for each, and longer if something is missing. The log says so under `house`: where they begin, and when it is done. Whatever is finished stays, and the next one in the same place takes longer to be wanted. When a player is near it is built before their eyes.
 
 Players build in the same way, out in the country. The server looks at the ground itself before it lets somebody mark out a plot, counts the wood and stone that is brought, and lets nobody strike faster than one can. The log says under `build` what somebody marks out or takes down, and the console says when something is finished and when a town begins.
+
+Once in a long while a whole host of monsters comes for a town: by day, when two players or more of level 3 or higher are near it, and never a town whose guards have fallen. A bell rings, and all who play are told by the Adventure Guild that there is an Emergency Quest. They come down the road in three waves, and whoever leads them comes last. Guards gather by the gate and hold some of them up, everybody else goes indoors, and those who get past run off with what they find in the shops. Whoever helps to beat them has gold, experience and standing for it if two thirds of them are kept from it. If all players leave, the server decides how it ends. The console says when it begins and how it went, and how many of what is missing from which shop.
 
 Monsters without a home also turn up now and then around whoever goes about in the country, and are gone again when nobody is near.
 

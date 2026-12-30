@@ -974,6 +974,24 @@ pub fn demo(script: &str) {
                     a.peek = Some(Camera { eye: to + Vec3::heading(f.yaw + 0.35) * w.get(2).map_or(1.0, |v| v.parse().unwrap()), to, fov: 0.5 });
                 }
             }
+            // a town is attacked by one of the hosts, and the bell rang so many seconds ago
+            "siege" => {
+                let p = a.play.as_mut().unwrap();
+                let s = p.attacked(n(1) as usize, n(2) as usize, n(3) as f64).expect("nobody comes there");
+                println!("{} of {} by the road from {}, to the gate at {:?}", s.n, s.host().many, lore::routes::name(s.from), s.gate());
+            }
+            // from so far in front of one of those who attack it, with a sack or without
+            "raider" => {
+                a.play.as_mut().unwrap().studied = true;
+                let p = a.play.as_ref().unwrap();
+                match p.foes.iter().filter(|f| !f.c.dead && f.raid.as_ref().is_some_and(|r| r.sack == (n(1) > 0.0))).map(|f| (f.c.pos, f.c.yaw)).next() {
+                    Some((q, y)) => {
+                        let to = q + v3(0., 1.0, 0.);
+                        a.peek = Some(Camera { eye: to + Vec3::heading(y + n(3)) * n(2) + v3(0., 0.8, 0.), to, fov: 0.7 });
+                    }
+                    None => println!("nobody like that is there"),
+                }
+            }
             // said to whoever one looks at
             "ask" => {
                 let p = a.play.as_mut().unwrap();

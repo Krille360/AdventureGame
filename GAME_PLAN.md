@@ -48,17 +48,6 @@ Handelsmän ska färdas mellan städer med häst och vagn för att transportera 
 Handelsvägar ska utvecklas organiskt när nya städer etableras och handelsbehov uppstår.
 Handeln ska vara en viktig del av städernas ekonomiska utveckling och tillväxt.
 
-## 8. Storskaliga monsterattacker mot städer
-Etablerade städer ska i mycket sällsynta fall kunna utsättas för större monsterattacker.
-För att en sådan attack ska kunna utlösas ska vissa villkor vara uppfyllda:
-- Flera spelare befinner sig i eller nära staden.
-- Staden har tillräckligt många vakter.
-- Staden har en etablerad stadsmur.
-- Staden har uppnått en tillräcklig utvecklingsnivå.
-
-När en attack inträffar ska Adventurers Guild utfärda ett Emergency Quest där spelare uppmanas att hjälpa till att försvara staden.
-Dessa händelser ska vara mycket ovanliga och fungera som större dynamiska världsevent.
-
 ## 9. Organisk stadsutveckling
 **Läge:** Byar och städer växer med nya bostäder på ledig mark (avsnitt 48, 0.18.0), och varje nytt hus får en egen stenlagd gata fram till vägen. Byarna bygger också en butik med en handlare, lägger sten runt brunnen och sätter till sist upp en palissad med portar där vägarna går (0.19.0). Butiken säljer det som ladan kan undvara och köper ved och sten till det som byggs, och folk, vagnar och monster får ta sig in och ut genom portarna. Kvar: nya butiker och större murar i städerna, att murar byggs om när en spelare bygger utanför dem (kräver avsnitt 21), och att växa utan utvalda platser.
 
@@ -187,6 +176,7 @@ Gå igenom hela spelkodbasen, inklusive klient, servrar och gemensamma komponent
 | 13. Karta och spelarpositioner | 0.11.9 | Inga kartor visar andra spelare, och servern berättar inte var de är. |
 | 7. Monster och dynamiska quests | 0.16.0 | Monster dyker upp slumpmässigt ute i markerna, av de slag som hör hemma där, och drar vidare åt sitt håll. Ingen ser dem komma, och aldrig nära husen. Bybor går ut för att hämta ved, örter och sten, även när ingen spelar. Monster kan överfalla dem. Den som undkommer springer hem och berättar för Adventurers Guild, som hänger upp ett uppdrag om just den händelsen: vem, var, vad och vilka. Den som dör ersätts efter fyra dagar. Nära en spelare händer allt på riktigt, och annars avgör servern det. |
 | 7 (tillägg). Bara dynamiska uppdrag | 0.19.0 | Huvudberättelsen och de fasta uppdragen är borta. Allt på tavlan handlar om något som är så i världen just nu: vem som blev överfallen, vad en stad har slut på och vem som sitter i ett läger eller längst ner i en grotta. Det man hämtar till en stad hamnar i butiken eller på bygget som saknade det. |
+| 8. Storskaliga monsterattacker mot städer | 0.20.0 | Någon enstaka gång, på dagen och bara när minst två spelare är nära en stad som har sina vakter kvar, kommer en hel här av monster: goblins, rövare, odöda, orcher eller Avgrundens folk, efter hur bra spelarna är. Klockan ringer, Adventurers Guild utlyser ett Emergency Quest för alla som spelar, vakterna ställer upp vid porten och resten går in. Härarna kommer längs vägen i tre vågor med anföraren sist. De som tar sig förbi länsar butikerna, och varorna saknas där sedan om de kommer undan. Vakterna klarar det inte ensamma. Håller staden får alla som hjälpte till guld, XP och anseende, och servern räknar själv ut vem det är. Faller anföraren flyr resten. Alla tio städer har mur, så nya byar och orter som spelare grundar anfalls inte än. |
 | 14. Expansion av spelvärlden | 0.14.0 | Världen fyller hela den fyrkantiga kartan och har sedan fått dubbelt så stor yta: 8 011 m i sidled mot 3 770 från början. Allt utanför den gamla bebyggelsen är vildmark, och terrängen fortsätter utan synlig gräns. |
 | 26. Dvärgarnas karaktärsdesign | 0.11.9 | Egna ansikten, öron och kraftiga kroppar. |
 | 27. Gemensamt karaktärssystem för hår, skägg och muskulatur | 0.11.9 | Tio skägg, frisyrer per kön och betydligt större muskler för alla folk. |

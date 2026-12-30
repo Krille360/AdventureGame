@@ -44,6 +44,33 @@ fn ring(b: &mut Builder, c: Vec3, r: [f32; 2], h: f32, thick: f32, col: Rgb, m: 
         }
     }
 }
+/// How far down a helmet reaches in that direction, as an angle from the middle of the head.
+fn rim(yaw: f32) -> f32 {
+    if yaw.cos() > 0.45 { 0.42 } else { lerp(0.42, -0.42, ((0.45 - yaw.cos()) / 0.8).clamp(0.0, 1.0)) }
+}
+/// Hair lies flat under a helmet, and comes out again below the edge of it.
+pub(super) fn tucked(b: &Body, hair: &mut [ink::mesh::SkinVert]) {
+    for v in hair {
+        let d = v.v.pos - b.skull;
+        let l = d.len().max(1e-4);
+        let below = rim(d.x.atan2(d.z)) - (d.y / l).clamp(-1.0, 1.0).asin();
+        if below > 0.30 {
+            continue;
+        }
+        if below < 0.02 {
+            // and does not sway in there
+            (v.bones, v.weights) = ([HEAD as u8, 0, 0, 0], [255, 0, 0, 0]);
+        }
+        let most = 0.019 * b.big.min(1.15) + (below - 0.03).max(0.0) * 0.20;
+        for _ in 0..10 {
+            let out = b.skin(v.v.pos, 0.04) - most;
+            if out <= 0.0004 {
+                break;
+            }
+            v.v.pos -= d * (out / l);
+        }
+    }
+}
 pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
     let e = l.extra;
     let mut out = Vec::new();
@@ -93,13 +120,14 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
         let steel = hex(0xa8b4c4);
         let gold = hex(0xdba544);
         h.next();
+        // the joint of the head lies that much behind the middle of the body
+        let fore = v3(0., 0., 0.012);
         // a bowl over the crown of the head, open towards the face
         let (n, m) = (30, 9);
         let pt = |i: usize, j: usize| {
             let a = i as f32 / n as f32 * TAU;
-            let low = if a.cos() > 0.45 { 0.42 } else { lerp(0.42, -0.42, ((0.45 - a.cos()) / 0.8).clamp(0.0, 1.0)) };
-            let (p, d) = on(b, a, lerp(low, PI / 2.0 - 0.001, j as f32 / m as f32), 0.030);
-            (p, d)
+            let (p, d) = on(b, a, lerp(rim(a), PI / 2.0 - 0.001, j as f32 / m as f32), 0.030);
+            (p + fore, d)
         };
         for j in 0..m {
             for i in 0..n {
@@ -110,7 +138,7 @@ pub fn worn(b: &Body, l: &Look) -> Vec<(usize, gl::Mesh)> {
         for i in 0..n {
             h.next().bar(pt(i, 0).0, pt(i + 1, 0).0, 0.0055, 0.0055, 6, gold, mat::METAL);
         }
-        let (t, _) = on(b, 0.0, PI / 2.0 - 0.01, 0.03);
+        let t = on(b, 0.0, PI / 2.0 - 0.01, 0.03).0 + fore;
         h.next().ball(t, Vec3::ONE * 0.016, gold, mat::METAL, 8);
         // a plume behind
         for i in 0..7 {
@@ -320,4 +348,37 @@ fn wings(b: &Body, k: f32, hide: Rgb, clearance: f32) -> Builder {
 }
 fn lerp3(a: Vec3, b: Vec3, t: f32) -> Vec3 {
     a + (b - a) * t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actors::{hair::Style, person::Draft};
+    #[test]
+    fn no_hair_comes_through_a_helmet() {
+        for (style, female) in [(Style::Short, false), (Style::Long, true)] {
+            let mut look = Look { style, tall: 0.55, ..Default::default() };
+            (look.build.female, look.extra.helm) = (female, true);
+            if !female {
+                // one of the guards
+                look = crate::play::people::LOOKS.iter().find(|l| l.helm).unwrap().look(77);
+            }
+            let d = Draft::new(look, 0.7);
+            let b = Body::new(d.look.build);
+            for (k, m) in d.drawn().into_iter().enumerate() {
+                let mut worst = (-1.0, Vec3::ZERO, 0, [0u8; 4]);
+                for v in m.verts.iter().filter(|v| v.v.pos.y > b.at.head) {
+                    let d = v.v.pos - b.skull;
+                    let (yaw, up) = (d.x.atan2(d.z), (d.y / d.len()).clamp(-1.0, 1.0).asin());
+                    if up > rim(yaw) + 0.02 {
+                        let out = d.len() - (on(&b, yaw, up, 0.030).0 + v3(0., b.at.head, 0.) - b.skull).len();
+                        if out > worst.0 {
+                            worst = (out, v3(yaw, up, d.len()), v.v.colour[3], v.bones);
+                        }
+                    }
+                }
+                assert!(worst.0 < -0.005, "{style:?}, {k}: {worst:?}");
+            }
+        }
+    }
 }

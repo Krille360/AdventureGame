@@ -1624,23 +1624,23 @@ fn painted(title: &Font, plain: &Font, signs: Vec<(String, String, [f32; 6])>, h
         }
     }
     let uv = |r: [f32; 4]| [r[0] / W as f32, r[1] / 2048.0, (r[0] + r[2]) / W as f32, (r[1] + r[3]) / 2048.0];
-    let mesh = |pts: &[([f32; 2], [f32; 2])], both: bool| {
+    // from behind one reads it too, and not backwards
+    let mesh = |pts: &[([f32; 2], [f32; 2])]| {
         let n = pts.len() as u32;
+        let ends = pts.iter().fold([f32::MAX, f32::MIN], |e, p| [e[0].min(p.1[0]), e[1].max(p.1[0])]);
         let mut v = Vec::new();
-        for (side, _) in [(1.0, 0), (-1.0, 0)].iter().take(1 + both as usize) {
-            v.extend(pts.iter().map(|(p, t)| SkinVert { v: vert(v3(p[0], p[1], 0.012 * side), v3(0., 0., *side), Rgb(255, 255, 255), mat::PICTURE, 3), bones: [0; 4], weights: [255, 0, 0, 0], uv: *t }));
+        for side in [1.0f32, -1.0] {
+            v.extend(pts.iter().map(|(p, t)| SkinVert { v: vert(v3(p[0], p[1], 0.012 * side), v3(0., 0., side), Rgb(255, 255, 255), mat::PICTURE, 3), bones: [0; 4], weights: [255, 0, 0, 0], uv: [if side > 0.0 { t[0] } else { ends[0] + ends[1] - t[0] }, t[1]] }));
         }
         let mut idx: Vec<u32> = (1..n - 1).flat_map(|i| [0, i, i + 1]).collect();
-        if both {
-            idx.extend((1..n - 1).flat_map(|i| [n, n + i + 1, n + i]));
-        }
+        idx.extend((1..n - 1).flat_map(|i| [n, n + i + 1, n + i]));
         gl::Mesh::new(&v, &idx, &SKINNED)
     };
     let signs = signs.iter().map(|(t, _, s)| {
         let key = (s[5] / s[4] * 1000.0) as u32;
         let u = uv(done.iter().find(|d| d.0 == *t && d.1 == key).unwrap().2);
         let (w, h) = (s[4] * 0.5, s[5] * 0.5);
-        (mesh(&[([-w, -h], [u[0], u[3]]), ([w, -h], [u[2], u[3]]), ([w, h], [u[2], u[1]]), ([-w, h], [u[0], u[1]])], false), v3(s[0], s[1], s[2]), s[3])
+        (mesh(&[([-w, -h], [u[0], u[3]]), ([w, -h], [u[2], u[3]]), ([w, h], [u[2], u[1]]), ([-w, h], [u[0], u[1]])]), v3(s[0], s[1], s[2]), s[3])
     });
     let signs = signs.collect();
     let hangs = hangs.into_iter().enumerate().map(|(i, (icon, s, tone))| {
@@ -1654,7 +1654,7 @@ fn painted(title: &Font, plain: &Font, signs: Vec<(String, String, [f32; 6])>, h
         c.fill(&svg::pen(&svg::path(super::super::play::icons::line(&icon)), 2.4), Fill::Flat(hex(0xf7ecd0), 1.0));
         c.scale = [1.0; 2];
         let pts: Vec<_> = (0..28).map(|k| (k as f32 / 28.0 * TAU).sin_cos()).map(|(s, q)| ([q * 0.68, s * 0.68], [(ox + 90.0 + q * 86.0) / W as f32, (oy + 90.0 - s * 86.0) / 2048.0])).collect();
-        (v3(s[0], s[1], s[2]), s[3], mesh(&pts, true))
+        (v3(s[0], s[1], s[2]), s[3], mesh(&pts))
     });
     let hangs = hangs.collect();
     (gl::Texture::new(W as u32, 2048, gl::Kind::Rgba8, Some(&c.px), true, true), signs, hangs)

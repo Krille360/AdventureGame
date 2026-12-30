@@ -712,7 +712,9 @@ impl Play {
                     if let Who::Man(id) = q.who {
                         self.hurt(id, dmg, Hit { src, kb: 6.0, stun: 0.15, ..Default::default() });
                     } else {
-                        self.take(q.who, dmg * 2.2, Hit { src, kb: 5.0, stun: 0.3, dir: Some(Vec3::heading(yaw)), ..Default::default() });
+                        // whoever comes with a whole host is not sent home by a single guard
+                        let (n, stun) = self.siege_blow(q.who).map_or((dmg * 2.2, 0.3), |n| (n, 0.0));
+                        self.take(q.who, n, Hit { src, kb: 5.0, stun, dir: Some(Vec3::heading(yaw)), ..Default::default() });
                     }
                 }
             }

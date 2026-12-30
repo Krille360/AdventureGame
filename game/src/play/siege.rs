@@ -74,6 +74,12 @@ fn along(s: &Siege, p: Vec3) -> f32 {
     l.filter(|l| l.1 < 24.0).map_or(0.0, |l| l.0)
 }
 
+/// Whether a town has two guards or more who are alive, so that it is worth anybody's while to stand by them.
+pub fn guarded(b: &impl lore::Books, town: usize) -> bool {
+    let (m, day) = (routes::middle(town), b.get("day"));
+    super::people::PEOPLE.iter().filter(|d| d.role == "guard" && (d.x - m.0).hypot(d.z - m.1) < 190.0 && b.get(&Play::ident(d)) <= day).take(2).count() == 2
+}
+
 impl Play {
     /// The siege there is just now, if there is one, or how the last one went if that is not long ago.
     pub fn siege(&self) -> Option<&Siege> {
@@ -95,7 +101,7 @@ impl Play {
             Stage::Bell => format!("{} by the road from {}. Stand by the gate", s.host().name, routes::name(s.from)),
             _ => {
                 let loot = s.loot();
-                format!("Wave {} of {WAVES}  {} / {} beaten{}", s.wave(), s.dead(), s.n, if loot > 0 { format!(", {loot} away with something") } else { String::new() })
+                format!("Wave {} of {WAVES}, {} of {} beaten{}", s.wave(), s.dead(), s.n, if loot > 0 { format!(", {loot} away with something") } else { String::new() })
             }
         }))
     }
@@ -161,7 +167,7 @@ impl Play {
         let near = [sieges::Near { at: [p.x, p.z], level: self.s.level() }];
         let dead: Vec<u32> = self.foes.iter().filter(|f| f.raid.is_some() && f.c.dead).map(|f| f.key).collect();
         let rng = &mut self.rng;
-        sieges::rounds(&mut self.s, &mut sieges::Look { now, dt: 1.0, roll: &mut || rng.f() as f64, players: &near, dead: &|k| dead.contains(&k) });
+        sieges::rounds(&mut self.s, &mut sieges::Look { now, dt: 1.0, roll: &mut || rng.f() as f64, players: &near, dead: &|k| dead.contains(&k), guarded: &|_| true });
     }
     /// Lets those come whose turn it is.
     fn raiders_come(&mut self, s: &Siege) {
@@ -302,6 +308,17 @@ impl Play {
     pub(super) fn runs_off(&self, f: &Foe) -> bool {
         f.raid.as_ref().is_some_and(|r| r.sack || r.routed)
     }
+    /// What a guard's blow does to one of them. The guards hold them up and beat some, and the rest is for whoever comes to
+    /// help: that is why the bell rings.
+    pub(super) fn siege_blow(&self, w: Who) -> Option<f32> {
+        let Who::Foe(id) = w else { return None };
+        self.foe(id).filter(|f| f.raid.is_some()).map(|f| f.c.max * if f.c.boss { 0.008 } else { 0.045 })
+    }
+    /// And what one of theirs does to a guard, who holds out for a while against three of them.
+    pub(super) fn wound(&self, w: Who, boss: bool) -> f32 {
+        let Who::Folk(id) = w else { return 0.0 };
+        self.folk.iter().find(|f| f.c.id == id).map_or(0.0, |f| f.c.max * if boss { 0.04 } else { 0.007 })
+    }
     /// Where a guard stands while the bell rings: outside of the gate they come to, side by side. The nearest twelve go there.
     pub(super) fn muster(&self, f: &Folk) -> Option<Vec3> {
         let s = self.siege.as_ref().filter(|s| s.on())?;
@@ -402,5 +419,23 @@ impl Play {
     pub fn emergency(&self) -> Option<(String, String)> {
         let s = self.siege.as_ref().filter(|s| s.on())?;
         Some((format!("{} marches on {}", s.host().name, routes::name(s.town)), format!("{} of them, by the road from {}. {} beaten so far. Whoever helps to beat them has {} gold and {} XP for it if the town holds, and does not have to ask first.", s.n, routes::name(s.from), s.dead(), money(s.gold() as f64), money(s.xp() as f64))))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lore::Books;
+    #[test]
+    fn every_town_has_guards_until_they_have_fallen() {
+        let mut b = lore::books::Hero::default();
+        b.set("day", 4.0);
+        assert!((0..routes::VILLAGES).all(|t| guarded(&b, t)), "{:?}", (0..routes::VILLAGES).filter(|t| !guarded(&b, *t)).map(routes::name).collect::<Vec<_>>());
+        for d in super::super::people::PEOPLE.iter().filter(|d| d.role == "guard") {
+            b.set(&Play::ident(d), 5.0);
+        }
+        assert!((0..routes::VILLAGES).all(|t| !guarded(&b, t)));
+        b.set("day", 5.0);
+        assert!(guarded(&b, 0), "others have taken their places the day after");
     }
 }
