@@ -285,6 +285,38 @@ pub fn harvest(b: &mut impl Books, hands: &[u32], roll: &mut dyn FnMut() -> f32)
         }
     }
 }
+/// An hour in the stores of the villages. What the village can spare is laid on the counter, what somebody has sold there goes
+/// into the barn, and there is as much in the till as the village can afford.
+pub fn mind_the_stores(b: &mut impl Books, roll: &mut dyn FnMut() -> f32) {
+    use crate::sites::{built, job, Kind};
+    for (v, crofts) in CROFTS.iter().enumerate() {
+        if crate::sites::store(v).is_none() || !built(b, job(Kind::Store, v)) {
+            continue;
+        }
+        let k = crate::trade::open_books(b, "store", crate::trade::village_id(v));
+        let barn = barn(VILLAGES + v);
+        for id in crate::trade::BUILT_OF.into_iter().chain(LARDER.iter().map(|l| l.0)).chain(crofts.iter().copied()) {
+            let (shelf, heap) = (format!("stock.{k}.{id}"), format!("{barn}{id}"));
+            let sold = crofts.contains(&id) || matches!(id, "bread" | "ale");
+            let most = if sold { 6.0 } else { 0.0 };
+            let (here, there) = (b.get(&shelf), b.get(&heap));
+            if here > most {
+                b.add(&shelf, most - here);
+                b.add(&heap, here - most);
+            } else if sold && here < most && there >= 6.0 && roll() < 0.7 {
+                b.add(&shelf, 1.0);
+                b.add(&heap, -1.0);
+            }
+        }
+        // the till is filled from what the wagon has earned, and emptied when there is too much in it
+        let (till, purse) = (b.get(&format!("store.{k}")), b.get(&format!("{barn}purse")));
+        let part = if till < 120.0 { (120.0 - till).min((purse - 40.0).max(0.0)).floor() } else if till > 300.0 { 300.0 - till } else { 0.0 };
+        if part != 0.0 {
+            b.add(&format!("store.{k}"), part);
+            b.add(&format!("{barn}purse"), -part);
+        }
+    }
+}
 /// What somebody carries home who has been out for wood, for herbs or for stone, in that order.
 pub fn gathered(trade: usize) -> &'static [(&'static str, u32)] {
     match trade {

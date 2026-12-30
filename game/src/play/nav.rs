@@ -113,6 +113,11 @@ impl Ways {
     pub fn refresh(&mut self) {
         self.budget = 3;
     }
+    /// A village has got a palisade, and one goes in and out through its gates, or it is gone again.
+    pub fn fence(&mut self, c: [f32; 3], r: f32, gates: Option<Vec<[f32; 4]>>) {
+        self.walls.retain(|w| !matches!(w.shape, Shape::Round(x, z, _) if x == c[0] && z == c[2]));
+        self.walls.extend(gates.map(|gates| Wall { shape: Shape::Round(c[0], c[2], r), gates }));
+    }
     /// Something new stands somewhere.
     pub fn forget(&mut self) {
         self.cells.clear();

@@ -29,8 +29,8 @@ pub fn prepare() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| drop(std::thread::Builder::new().name("roads".into()).spawn(lore::routes::find_all)));
 }
-/// The first of those who drive. Only whoever moves into a new house comes after them.
-pub const DRIVERS: usize = PEOPLE.len() - lore::sites::SITES.len() * masons::FAMILY - PLACES;
+/// The first of those who drive. Only whoever moves into a new house or keeps a new store comes after them.
+pub const DRIVERS: usize = PEOPLE.len() - VILLAGES_HANDS - lore::sites::SITES.len() * masons::FAMILY - PLACES;
 /// Whoever drives the wagon of a place.
 pub fn driver(n: usize) -> usize {
     DRIVERS + n
@@ -479,6 +479,9 @@ impl Play {
     /// What a shop in this town is waiting for, and which wagon is on its way with some of it.
     pub fn supplies(&self, kind: &str, sell: bool) -> Option<String> {
         use lore::goods::{city, room, wares};
+        if kind == "store" {
+            return self.needed_here();
+        }
         let town = self.town();
         let words = |l: &[String]| match l.len() { 0 => String::new(), 1 => l[0].clone(), k => format!("{} and {}", l[..k - 1].join(", "), l[k - 1]) };
         let called = |id: &str| lore::goods::heap(id).to_string();

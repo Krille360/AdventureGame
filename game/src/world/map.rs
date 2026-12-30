@@ -978,12 +978,12 @@ pub fn haven(x: f32, z: f32) -> f32 {
     if x > DEPTH {
         return 99.0;
     }
-    for s in &STOPS {
+    for (i, s) in STOPS.iter().enumerate() {
         let far = (x - s.x as f32).hypot(z - s.z as f32);
         d = d.min(far - 25.0);
-        // and where they build a little farther out, with a few steps around it
+        // and as far out as they are going to build, with a few steps around it
         if far < 75.0 {
-            d = d.min(lore::sites::gap(x, z) - 4.0);
+            d = d.min(lore::sites::gap(x, z) - 4.0).min(far - lore::sites::ring(i).map_or(0.0, |r| r.r + 1.0));
         }
     }
     d = d.min((x - HOLLOW.0).hypot(z - HOLLOW.1) - 25.0);

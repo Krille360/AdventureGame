@@ -10,6 +10,15 @@ impl Play {
         let p = self.men[0].pos;
         town_id(p.x, p.z, 10.0)
     }
+    /// Whose books a shop is in: those of the town, or of the village if it is a store.
+    fn whose(&self, kind: &str) -> &'static str {
+        if kind != "store" {
+            return self.town();
+        }
+        let p = self.men[0].pos;
+        let far = |s: &lore::places::Stop| (s.x as f32 - p.x).hypot(s.z as f32 - p.z);
+        lore::lands::STOPS.iter().enumerate().min_by(|a, b| far(a.1).total_cmp(&far(b.1))).map_or("empire", |s| village_id(s.0))
+    }
     /// The key of a buyer's books, opened with some goods the first time. On a server they lie open already.
     fn books(&mut self, kind: &str, city: &str) -> String {
         if self.net.is_some() {
@@ -19,27 +28,27 @@ impl Play {
     }
     /// What a buyer in this town has on the shelf.
     pub fn stock_of(&mut self, kind: &str) -> Vec<(String, u32)> {
-        let k = self.books(kind, self.town());
+        let k = self.books(kind, self.whose(kind));
         let mut l: Vec<(String, u32)> = self.s.all(&format!("stock.{k}.")).filter(|(_, n)| *n > 0.0).map(|(id, n)| (id.to_string(), n as u32)).filter(|(id, _)| sells(kind, id) && (gear_of(id).is_some() || item(id).is_some())).collect();
         l.sort_by_key(|(id, _)| (id.split('~').next().unwrap_or("").to_string(), grade_of(id)));
         l
     }
     pub fn purse(&mut self, kind: &str) -> f64 {
-        let k = self.books(kind, self.town());
+        let k = self.books(kind, self.whose(kind));
         self.s.get(&format!("store.{k}"))
     }
     /// Scarce goods cost more, heaps cost less.
     pub fn buy_price(&mut self, kind: &str, id: &str) -> u32 {
-        let k = self.books(kind, self.town());
+        let k = self.books(kind, self.whose(kind));
         buy_price(&self.s, &k, id)
     }
     pub fn sell_price(&mut self, kind: &str, id: &str) -> u32 {
-        let k = self.books(kind, self.town());
+        let k = self.books(kind, self.whose(kind));
         sell_price(&self.s, &k, kind, id, self.men[0].cls.id, self.s.on("merchant"))
     }
     /// Sells some. Gives how many the buyer could pay for, and what it came to.
     pub fn sell_to(&mut self, kind: &str, id: &str, n: u32) -> (u32, u32) {
-        let k = self.books(kind, self.town());
+        let k = self.books(kind, self.whose(kind));
         if !takes(kind, id) || kind == "guild" && !self.s.on("adventurer") && !self.s.on("merchant") {
             return (0, 0);
         }
@@ -67,7 +76,7 @@ impl Play {
         (sold, sum)
     }
     pub fn buy_from(&mut self, kind: &str, id: &str, n: u32) -> u32 {
-        let k = self.books(kind, self.town());
+        let k = self.books(kind, self.whose(kind));
         let mut got = 0;
         while got < n && stock(&self.s, &k, id) > 0.0 {
             let c = self.buy_price(kind, id) as f64;

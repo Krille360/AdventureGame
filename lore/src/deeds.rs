@@ -694,11 +694,18 @@ pub fn judge(h: &mut Hero, w: &mut impl Books, m: &mut Mind, t: &Told) -> Done {
         }
         "buy" | "sell" => {
             let (kind, city, id) = (arg(1), arg(2), arg(3));
-            need(matches!(kind, "kitchen" | "apothecary" | "smithy" | "guild") || goods(kind).is_some(), "there is no such shop")?;
+            need(matches!(kind, "kitchen" | "apothecary" | "smithy" | "guild" | "store") || goods(kind).is_some(), "there is no such shop")?;
             if kind == "guild" {
                 need(p[0] == "sell" && (h.on("merchant") || h.on("adventurer")), "members only")?;
                 need(m.guild_desk()
                     || h.on("merchant") && m.near(-82., -19., 18.), "visit the guild desk")?;
+            } else if kind == "store" {
+                // a village has one when it has built it
+                need(village_of(city).is_some(), "there is no such village")?;
+                let v = village_of(city).unwrap_or(0);
+                let c = &crate::lands::STOPS[v];
+                need(crate::sites::built(w, crate::sites::job(crate::sites::Kind::Store, v)), "nobody has built that yet")?;
+                need(m.near(c.x as f32, c.z as f32, 60.0), "that shop is somewhere else")?;
             } else {
                 need(m.town() == Some(city) || city == "empire" && m.near(-430., 110., 28.), "that shop is somewhere else")?;
             }

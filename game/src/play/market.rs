@@ -92,6 +92,7 @@ impl Play {
                     "dairy" => ("dairy", "“The red one is mild. The yellow one is not. Nobody has come back about the white one.”"),
                     "pots" => ("pots", "“You pay for what is in the jug. Bring the jug back, or do not. I make jugs.”"),
                     "flowers" => ("flowers", "“For somebody you like? Or somebody you have to apologise to? Same flowers.”"),
+                    "store" => ("store", "“Everything on this counter has grown within sight of it, but for the bread and the ale. And bring us wood and stone, if you have any. We are building.”"),
                     "stewpot" => ("stewpot", "“Is good. Is hot. Is mostly not goblin.”"),
                     "cook" => ("kitchen", "“Fresh this morning. Some of it was fresh yesterday morning, too. Hunters bring what they catch, and I pay for it.”"),
                     // nobody sells what they were never meant to have

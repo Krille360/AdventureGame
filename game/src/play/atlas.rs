@@ -582,7 +582,7 @@ impl Play {
                     "potions" => (0x4d7a5a, "P"),
                     "weapons" => (0x7a3f3a, "W"),
                     "armour" => (0x5b6577, "A"),
-                    "inn" | "lodge" | "cook" | "stewpot" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" => (0xb75c22, "F"),
+                    "inn" | "lodge" | "cook" | "stewpot" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" | "store" => (0xb75c22, "F"),
                     "reception" | "broker" => (0xa93a3f, "G"),
                     "yard" => (0x8a6a3c, "Y"),
                     "arena" => (0x8a6a3c, "×"),
@@ -903,7 +903,7 @@ impl Play {
         if z >= 4.0 {
             for f in self.known_shops() {
                 let (x, y) = at(f.x, f.z);
-                let food = matches!(f.shop, "cook" | "stewpot" | "inn" | "lodge" | "bakery" | "fishery" | "fruit" | "greens" | "dairy");
+                let food = matches!(f.shop, "cook" | "stewpot" | "inn" | "lodge" | "bakery" | "fishery" | "fruit" | "greens" | "dairy" | "store");
                 dot(ui, x, y, 4., tint(if food { 0xffaa44 } else { 0x74cde7 }, 1.), INK);
                 if (m.pos[0]-x).hypot(m.pos[1]-y) < 9. || z > 32. {
                     mark(ui, if f.title.is_empty() { f.shop } else { f.title }, x, y - 9., 11.5, 0xffe6be);

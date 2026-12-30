@@ -38,10 +38,25 @@ pub fn purse_of(kind: &str) -> (f64, f64, f64) {
         "apothecary" => (1500.0, 85.0, 9000.0),
         k if goods(k).is_some() => (260.0, 24.0, 1200.0),
         "smithy" => (4000.0, 160.0, 60000.0),
+        // what the village itself can spare, and nothing comes of its own accord
+        "store" => (80.0, 0.0, 600.0),
         _ => (6000.0, 0.0, 1e9),
     }
 }
+/// What houses, stores, squares and palisades are built of.
+pub const BUILT_OF: [&str; 2] = ["log", "stone"];
+/// The name a village keeps the books of its store under, and which village a name belongs to.
+pub fn village_id(v: usize) -> &'static str {
+    static ALL: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    &ALL.get_or_init(|| (0..crate::goods::VILLAGES_HANDS).map(|v| format!("v{}", v + crate::routes::VILLAGES)).collect())[v]
+}
+pub fn village_of(city: &str) -> Option<usize> {
+    (0..crate::goods::VILLAGES_HANDS).find(|v| village_id(*v) == city)
+}
 pub fn takes(kind: &str, id: &str) -> bool {
+    if kind == "store" {
+        return BUILT_OF.contains(&id) || crate::goods::LARDER.iter().any(|l| l.0 == id);
+    }
     // whoever brings what a shop works with is always welcome
     !matches!(kind, "flowers" | "stewpot" | "pots") && (buys(kind, id) || crate::goods::uses(kind, id))
 }
@@ -60,6 +75,10 @@ fn buys(kind: &str, id: &str) -> bool {
 /// Nobody sells what does not belong to their trade, even if some of it is left on a shelf from before. The Guild sells on
 /// whatever it is brought.
 pub fn sells(kind: &str, id: &str) -> bool {
+    if kind == "store" {
+        // whatever some village grows, and what it has fetched from town. What lies there is another matter
+        return crate::goods::CROFTS.iter().any(|c| c.contains(&id)) || crate::goods::LARDER.iter().any(|l| l.0 == id);
+    }
     match goods(kind) {
         Some(l) => l.iter().any(|g| g.0 == id) || buys(kind, id),
         None => kind == "guild" || buys(kind, id),
@@ -165,6 +184,9 @@ pub fn trade_hour(b: &mut impl Books, level: u32, roll: &mut dyn FnMut() -> f32)
     let shops: Vec<String> = b.list("open.").into_iter().map(|k| k.0).collect();
     for k in &shops {
         let Some((city, kind)) = k.split_once('.') else { continue };
+        if kind == "store" {
+            continue;
+        }
         let (_, income, cap) = purse_of(kind);
         let big = size(city);
         let gold = (b.get(&format!("store.{k}")) + (income * big).round()).min(cap * big);
@@ -198,7 +220,7 @@ pub fn trade_hour(b: &mut impl Books, level: u32, roll: &mut dyn FnMut() -> f32)
     let mut sold = 0;
     for id in &l {
         for k in &shops {
-            if sold >= 5 || k == &g || stock(b, &g, id) < 1.0 || !takes(k.split('.').nth(1).unwrap_or(""), id) {
+            if sold >= 5 || k == &g || k.ends_with(".store") || stock(b, &g, id) < 1.0 || !takes(k.split('.').nth(1).unwrap_or(""), id) {
                 continue;
             }
             let c = (worth(id) as f64 * 1.12).round();

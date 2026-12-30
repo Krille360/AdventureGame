@@ -1091,18 +1091,19 @@ pub fn demo(script: &str) {
             }
             "bereave" => a.play.as_mut().unwrap().left_behind(n(1) as usize),
             "house" => {
-                // on this plot people have done so many strokes on a house: 240 and it is finished
+                // people have done so many strokes on this job, and with enough of them it is finished. The houses come first,
+                // and then the stores, the squares and the palisades of the villages
                 let p = a.play.as_mut().unwrap();
                 p.half_built(n(1) as usize, n(2) as u32);
-                let s = &lore::sites::SITES[n(1) as usize];
-                println!("a house in {} at {:.0} {:.0}: {:?}, built by {:?}", lore::routes::name(s.place as usize), s.x, s.z, lore::sites::state(&p.s, n(1) as usize), masons::crew(n(1) as usize));
+                let c = crate::world::built::cottages::frame(n(1) as usize).0;
+                println!("{} in {} at {:.0} {:.0}: {:?}, built by {:?}", masons::called(n(1) as usize), lore::routes::name(lore::sites::place(n(1) as usize)), c[0], c[2], lore::sites::state(&p.s, n(1) as usize), masons::crew(n(1) as usize));
             }
             "yard" => {
                 // looks at that plot: from so far, so high, how wide, and from which side of the street
                 a.play.as_mut().unwrap().studied = true;
                 let i = n(1) as usize;
                 let to = crate::world::built::cottages::spot(i, v3(0.8, 1.6, 0.));
-                let eye = to + Vec3::heading(lore::sites::SITES[i].yaw() + n(5)) * n(2) + v3(0., n(3), 0.);
+                let eye = to + Vec3::heading(crate::world::built::cottages::yaw(i) + n(5)) * n(2) + v3(0., n(3), 0.);
                 a.peek = Some(Camera { eye, to, fov: n(4) });
             }
             "mason" => {

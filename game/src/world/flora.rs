@@ -527,6 +527,19 @@ fn girth(kind: Kind, size: f32) -> f32 {
         _ => 0.36,
     }
 }
+/// Where a palisade is: its middle, how far out, where on the circle it begins, as a part of it, and how much there is of it.
+struct Belt {
+    c: [f32; 2],
+    r: f32,
+    from: f32,
+    done: f32,
+}
+impl Belt {
+    fn has(&self, x: f32, z: f32, girth: f32) -> bool {
+        let (dx, dz) = (x - self.c[0], z - self.c[1]);
+        (dx.hypot(dz) - self.r).abs() < girth + 0.9 && (dx.atan2(dz) / TAU - self.from).rem_euclid(1.0) <= self.done
+    }
+}
 /// Whether something that would grow there stands on ground where people build houses.
 fn cleared(kind: Kind, size: f32, x: f32, z: f32) -> bool {
     lore::sites::gap(x, z) < match kind { Kind::Bush => 0.8 * size, Kind::Rock | Kind::Pebble | Kind::Glowcap => 0.3 + 0.9 * size.min(4.0) * (kind == Kind::Rock) as u8 as f32, k => girth(k, size) + 0.6 }
@@ -596,6 +609,8 @@ pub struct Flora {
     /// second the day after it was picked. For glowcaps the second is a Unix
     /// deadline while absent and its negative seeds the next location.
     marks: HashMap<(i32, i32), HashMap<usize, [f64; 2]>>,
+    /// Where people have felled everything, for their palisades.
+    rings: Vec<Belt>,
 }
 /// Room for something to grow: not on a road, in a town, or in anything that was built.
 fn free(x: f64, z: f64, gap: f64, s: &Solids) -> bool {
@@ -663,6 +678,7 @@ impl Flora {
             quality: 3, streaming: false, ring: Vec::new(),
             today: 0.0,
             marks: HashMap::new(),
+            rings: Vec::new(),
         }
     }
     fn sow(city: &[[f32; 2]], i: i32, j: i32, solids: &mut Solids) -> Vec<Plant> {
@@ -876,6 +892,7 @@ impl Flora {
                 for (n, m) in self.marks.get(&k).cloned().unwrap_or_default() {
                     self.apply(k, n, m, solids);
                 }
+                self.clear(k, solids);
             }
         }
         let lod = self.lod.min(3) as usize;
@@ -960,6 +977,29 @@ impl Flora {
         }
         self.blades = l;
     }
+    /// People put up a palisade, and fell what stands in its way: around this middle, so far out, from where on the circle and
+    /// how much of it. Nothing grows back there.
+    pub fn clear_ring(&mut self, c: [f32; 2], r: f32, from: f32, done: f32, solids: &mut Solids) {
+        self.rings.retain(|q| q.c != c);
+        if done > 0.0 {
+            self.rings.push(Belt { c, r, from, done });
+        }
+        let t = |v: f32| (v as f64 / TILE).floor() as i32;
+        let l: Vec<(i32, i32)> = self.tiles.keys().filter(|k| (t(c[0] - r - 2.0)..=t(c[0] + r + 2.0)).contains(&k.0) && (t(c[1] - r - 2.0)..=t(c[1] + r + 2.0)).contains(&k.1)).copied().collect();
+        for k in l {
+            self.clear(k, solids);
+        }
+    }
+    /// Takes away what stands in one square where a palisade is.
+    fn clear(&mut self, key: (i32, i32), solids: &mut Solids) {
+        if self.rings.is_empty() {
+            return;
+        }
+        let l: Vec<Grown> = self.tiles[&key].iter().enumerate().filter(|(_, q)| !q.gone && self.rings.iter().any(|b| b.has(q.origin.x, q.origin.z, girth(q.kind, q.at.scale)))).map(|(n, q)| Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day }).collect();
+        for g in l {
+            self.fell(&g, true, solids);
+        }
+    }
     /// Grass grows anew around a place, where there is still ground for it.
     pub fn mown(&mut self, p: Vec3, r: f32) {
         let f = |v: f32| (v / PATCH).floor() as i32;
@@ -1040,7 +1080,7 @@ impl Flora {
     fn apply(&mut self, key: (i32, i32), n: usize, m: [f64; 2], solids: &mut Solids) -> Option<Grown> {
         let q = self.tiles.get_mut(&key)?.get_mut(n)?;
         let g = Grown { key, n, kind: q.kind, pos: q.at.pos, size: q.at.scale, picks: q.picks, day: q.day };
-        if cleared(q.kind, q.at.scale, q.origin.x, q.origin.z) {
+        if cleared(q.kind, q.at.scale, q.origin.x, q.origin.z) || self.rings.iter().any(|b| b.has(q.origin.x, q.origin.z, girth(q.kind, q.at.scale))) {
             return None;
         }
         let small = matches!(q.kind, Kind::Pebble | Kind::Glowcap) || q.kind == Kind::Rock && q.at.scale <= BOULDER;

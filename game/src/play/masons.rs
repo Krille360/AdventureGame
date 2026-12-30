@@ -1,7 +1,8 @@
 //! People who build houses. When a village or a town does well somebody wants to move there (`lore::sites`), and then those
 //! who live there go to a plot that is free and build: they dig, lay the stones of the foot, raise the frame, close the walls,
-//! climb up to lay the roof, and hang a lantern by the door at last. The house grows piece by piece under their hands, and
-//! when it is done a couple moves in and stays.
+//! climb up to lay the roof, hang a lantern by the door and lay stones from there to the street. The house grows piece by
+//! piece under their hands, and when it is done a couple moves in and stays. A village that has grown gets a store, a square
+//! laid with stones and a palisade in the same way, by the same people.
 //!
 //! What nobody sees is decided once a second (`rounds`). Near a player a stroke is only done by somebody who stands there and
 //! does it.
@@ -13,10 +14,11 @@ use super::steps::{Go, Steps};
 use super::*;
 use crate::actors::clips::*;
 use crate::actors::gestures::FORGE;
-use crate::world::built::cottages::{self, spot, Cottage, SCAFFOLD};
-use crate::world::map::{Block, Slab};
+use crate::world::built::cottages::{self, frame, spot, Cottage, SCAFFOLD};
+use crate::world::built::hamlet::{self, Bit};
+use crate::world::map::Block;
 use lore::routes::{name, PLACES};
-use lore::sites::{self, along, key, phase, Phase, Site, Works, HALF, HOUSE, PLOT, SITES, STROKE, WORK};
+use lore::sites::{self, along, key, kind, phase, place, work, Kind, Phase, Works, HALF, JOBS, SITES, SQUARE, STROKE};
 use lore::Books;
 use std::sync::OnceLock;
 
@@ -34,17 +36,22 @@ const CARRY: f64 = 18.0;
 const LADDER: f32 = 0.85;
 const CLIMB: f32 = 1.1;
 
-/// The first of those who move into new houses. They come last of all people, two for each plot.
+/// The first of those who move into new houses. They come last of all people, two for each plot, and after them only those
+/// who keep the stores, one for each village.
 pub const NEWCOMERS: usize = DRIVERS + PLACES;
-/// The plot on which somebody lives who is not there from the beginning.
+pub const KEEPERS: usize = NEWCOMERS + SITES.len() * FAMILY;
+/// The job that has to be finished before somebody lives there who is not there from the beginning.
 pub fn home_of(i: usize) -> Option<usize> {
+    if i >= KEEPERS {
+        return Some(sites::job(Kind::Store, i - KEEPERS));
+    }
     i.checked_sub(NEWCOMERS).map(|k| k / FAMILY)
 }
 /// Whether somebody lives in the world yet: whoever moves into a house does so when it is finished.
 pub fn here(b: &impl Books, i: usize) -> bool {
     home_of(i).is_none_or(|n| sites::built(b, n))
 }
-/// Those who build on each plot: who lives nearest to it and has no counter, no title and nobody to wait on.
+/// Those who do each job: who lives nearest to it and has no counter, no title and nobody to wait on.
 pub fn crew(n: usize) -> &'static [usize] {
     static ALL: OnceLock<Vec<Vec<usize>>> = OnceLock::new();
     &ALL.get_or_init(|| {
@@ -54,21 +61,22 @@ pub fn crew(n: usize) -> &'static [usize] {
         for i in (0..DRIVERS).filter(|i| free(&PEOPLE[*i]) && !town::twins()[*i]) {
             homes[place_of(i).unwrap_or(0)].push(i);
         }
-        SITES.iter().map(|s| {
-            let mut l = homes[s.place as usize].clone();
-            let far = |i: &usize| (PEOPLE[*i].x - s.x).hypot(PEOPLE[*i].z - s.z);
+        (0..JOBS).map(|n| {
+            let mut l = homes[place(n)].clone();
+            let c = frame(n).0;
+            let far = |i: &usize| (PEOPLE[*i].x - c[0]).hypot(PEOPLE[*i].z - c[2]);
             l.sort_by(|a, b| far(a).total_cmp(&far(b)));
             l.truncate(CREW);
             l
         }).collect()
     })[n]
 }
-/// The plots on which somebody may have to work, and as which of those who do.
+/// The jobs somebody may have to do, and as which of those who do them.
 fn jobs(i: usize) -> &'static [(usize, usize)] {
     static ALL: OnceLock<HashMap<usize, Vec<(usize, usize)>>> = OnceLock::new();
     ALL.get_or_init(|| {
         let mut l: HashMap<usize, Vec<(usize, usize)>> = HashMap::new();
-        for n in 0..SITES.len() {
+        for n in 0..JOBS {
             crew(n).iter().enumerate().for_each(|(j, i)| l.entry(*i).or_default().push((n, j)));
         }
         l
@@ -82,8 +90,22 @@ fn dead(b: &impl Books, i: usize, day: f64) -> bool {
     let k = Play::ident(&PEOPLE[i]);
     b.on(&format!("{k}.n")) && day < b.get(&k)
 }
-fn middle(s: &Site) -> [f32; 2] {
-    s.at(HOUSE[0], HOUSE[1])
+/// Where they are at work just now, for whoever asks whether anybody sees it.
+pub fn scene_of(n: usize, w: u32) -> [f32; 2] {
+    let c = match kind(n) {
+        (Kind::Wall, v) => hamlet::on_ring(v, step_of(v, w), 0.0),
+        _ => spot(n, Vec3::ZERO),
+    };
+    [c.x, c.z]
+}
+/// The step of a palisade that is next.
+fn step_of(v: usize, w: u32) -> f32 {
+    let l = hamlet::bits(v);
+    match l.get(hamlet::bit_at(v, w).min(l.len().max(1) - 1)) {
+        Some(Bit::Stakes(i)) => *i as f32,
+        Some(Bit::Gate(i, _)) => *i as f32 - 0.5,
+        None => 0.0,
+    }
 }
 /// Begins to build where somebody wants to live, and goes on with it where nobody looks. Gives what is worth a line in the log.
 pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
@@ -96,12 +118,13 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
         let Some(n) = sites::busy(b, p) else {
             if (r.roll)() < r.dt / IDLE {
                 if let Some(n) = sites::begin(b, p, r.now) {
-                    told.push(format!("in {} they begin to build a house at {:.0} {:.0}", name(p), SITES[n].x, SITES[n].z));
+                    let c = frame(n).0;
+                    told.push(format!("in {} they begin to build {} at {:.0} {:.0}", name(p), called(n), c[0], c[2]));
                 }
             }
             continue;
         };
-        if (r.seen)(middle(&SITES[n])) || sites::works(b, n).is_none_or(|w| w.lacks().is_some()) {
+        if sites::works(b, n).is_none_or(|w| w.lacks().is_some() || (r.seen)(scene_of(n, w.w))) {
             continue;
         }
         for i in crew(n) {
@@ -113,10 +136,13 @@ pub fn rounds(b: &mut impl Books, r: &mut Round) -> Vec<String> {
     }
     told
 }
-/// What is said of a house that is finished.
+pub fn called(n: usize) -> &'static str {
+    match kind(n).0 { Kind::House => "a house", Kind::Store => "a store", Kind::Square => "a square", Kind::Wall => "a palisade" }
+}
+/// What is said of something that is finished.
 fn done(n: usize) -> String {
-    let s = &SITES[n];
-    format!("a house in {} is finished at {:.0} {:.0}, and somebody moves in", name(s.place as usize), s.x, s.z)
+    let c = frame(n).0;
+    format!("{} in {} is finished at {:.0} {:.0}{}", called(n), name(place(n)), c[0], c[2], if kind(n).0 == Kind::House { ", and somebody moves in" } else { "" })
 }
 
 // ---------- what they do ----------
@@ -134,14 +160,26 @@ pub struct Chore {
     /// Up on the platform: towards the street, or behind the house.
     pub up: Option<bool>,
 }
-/// Where the logs, the stones and the saw are, seen from the middle of the floor, and half of the room they take.
-const LOGS: [f32; 4] = [6.45, -0.9, 0.48, 0.9];
-const STONES: [f32; 4] = [6.35, -3.05, 0.6, 0.5];
-const TRESTLE: [f32; 4] = [6.15, 2.35, 0.8, 0.28];
+/// What lies about where they build, seen from the middle of the floor, and half of the room each takes.
+#[derive(Clone, Copy, Default)]
+struct Lies {
+    logs: Option<[f32; 4]>,
+    stones: Option<[f32; 4]>,
+    trestle: Option<[f32; 4]>,
+}
+/// `nook` is a place that is free, for whoever builds something that has no yard of its own.
+fn lies(n: usize, w: u32, nook: [f32; 2]) -> Lies {
+    match kind(n).0 {
+        Kind::House => Lies { logs: (phase(n, w) != Phase::Paving).then_some([6.45, -0.9, 0.48, 0.9]), stones: Some([6.35, -3.05, 0.6, 0.5]), trestle: Some([6.15, 2.35, 0.8, 0.28]) },
+        Kind::Store => Lies { logs: Some([-1.25, -0.40, 0.48, 0.9]), trestle: Some([1.30, -0.50, 0.8, 0.28]), stones: None },
+        Kind::Square => Lies { stones: Some([nook[0], nook[1], 0.6, 0.5]), ..Lies::default() },
+        Kind::Wall => Lies { logs: Some([nook[0], nook[1], 0.48, 0.9]), ..Lies::default() },
+    }
+}
 /// So far along the walls, from the corner to the left of the door and round against the sun: where one stands, and what is
-/// in front of one.
-fn beside(k: f32) -> ([f32; 2], [f32; 2]) {
-    let [w, d] = HALF;
+/// in front of one. `half` is half of what stands there.
+fn beside(half: [f32; 2], k: f32) -> ([f32; 2], [f32; 2]) {
+    let [w, d] = half;
     let mut s = k.rem_euclid(1.0) * (w + d) * 4.0;
     let off = 0.78;
     for (from, dir, out, long) in [([-w, d], [1.0, 0.0], [0.0, 1.0], w * 2.0), ([w, d], [0.0, -1.0], [1.0, 0.0], d * 2.0), ([w, -d], [-1.0, 0.0], [0.0, -1.0], w * 2.0), ([-w, -d], [0.0, 1.0], [-1.0, 0.0], d * 2.0)] {
@@ -153,46 +191,104 @@ fn beside(k: f32) -> ([f32; 2], [f32; 2]) {
     }
     ([-w, d + off], [-w, d])
 }
+/// A little to one side of where somebody works, and nearer to a heap than they are, for whoever brings them something.
+fn by_them(c: &Chore, heap: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    let d = [c.face[0] - c.at[0], c.face[1] - c.at[1]];
+    let l = d[0].hypot(d[1]).max(0.01);
+    let side = [d[1] / l * 1.15, -d[0] / l * 1.15];
+    let q = [1.0f32, -1.0].map(|k| [c.at[0] + side[0] * k, c.at[1] + side[1] * k]);
+    let far = |q: &[f32; 2]| (q[0] - heap[0]).hypot(q[1] - heap[1]);
+    let q = if far(&q[0]) < far(&q[1]) { q[0] } else { q[1] };
+    (q, [q[0] + d[0], q[1] + d[1]])
+}
 /// What one of those who build has to do now. `now` is the day and the hour as one number.
-fn chore(n: usize, w: &Works, j: usize, now: f64) -> Chore {
+fn chore(w: &Works, j: usize, now: f64, nook: [f32; 2]) -> Chore {
+    let n = w.n;
     let t = now * DAY;
     let role = ((t / SHIFT) as usize + j) % CREW;
-    let part = phase(w.w);
-    let k = along(part, w.w);
+    let part = w.phase();
+    let k = along(n, part, w.w);
     let c = |at: [f32; 2], face: [f32; 2], clip: &'static Clip, tool: &'static str| Chore { n, at, face, clip: Some(clip), tool, load: "", up: None };
-    let wall = match part {
-        Phase::Digging => { let (a, f) = beside(k); c(a, f, &MINE, "tool.pickaxe") }
-        Phase::Footing => { let (a, f) = beside(k * 2.0); c(a, f, &GATHER, "") }
-        Phase::Frame => { let (a, f) = beside(k * 2.0); c(a, f, &FORGE, "hand.hammer") }
-        Phase::Walls => { let (a, f) = beside(k * 3.0); c(a, f, &FORGE, "hand.hammer") }
-        Phase::Roof => {
+    let round = |half: [f32; 2], k: f32, clip: &'static Clip, tool: &'static str| { let (a, f) = beside(half, k); c(a, f, clip, tool) };
+    let things = lies(n, w.w, nook);
+    const SHED: [f32; 2] = [2.55, 1.75];
+    // the one whose work one sees the most of, and the one beside them
+    let (wall, second) = match (kind(n), part) {
+        ((Kind::House, _), Phase::Digging) => (round(HALF, k, &MINE, "tool.pickaxe"), Some(round(HALF, k + 0.4, &MINE, "tool.pickaxe"))),
+        ((Kind::House, _), Phase::Footing) => (round(HALF, k * 2.0, &GATHER, ""), None),
+        ((Kind::House, _), Phase::Frame) => (round(HALF, k * 2.0, &FORGE, "hand.hammer"), None),
+        ((Kind::House, _), Phase::Walls) => (round(HALF, k * 3.0, &FORGE, "hand.hammer"), None),
+        ((Kind::House, _), Phase::Roof) => {
             let front = k < 0.5;
             let z = if front { 1.0 } else { -1.0 };
             let x = if (k * 17.0) as usize % 2 == 0 { -1.5 } else { 1.5 };
-            Chore { up: Some(front), ..c([x, z * (HALF[1] + SCAFFOLD[0])], [x, 0.0], &FORGE, "hand.hammer") }
+            (Chore { up: Some(front), ..c([x, z * (HALF[1] + SCAFFOLD[0])], [x, 0.0], &FORGE, "hand.hammer") }, None)
         }
-        // the door and all that is around it
-        Phase::Finish => { let x = [-1.3, 1.3, 0.55][(k * 5.0) as usize % 3]; c([x, HALF[1] + 0.95], [x, HALF[1]], &FORGE, "hand.hammer") }
+        // the door and all that is around it, and then the stones that lead to it
+        ((Kind::House, _), Phase::Finish) => { let x = [-1.3, 1.3, 0.55][(k * 5.0) as usize % 3]; (c([x, HALF[1] + 0.95], [x, HALF[1]], &FORGE, "hand.hammer"), None) }
+        ((Kind::House, h), _) => {
+            let [from, to] = cottages::lane(h);
+            let z = from + (to - from) * k;
+            (c([1.25, z], [0.2, z], &GATHER, ""), Some(c([-1.25, (z + 0.8).min(to)], [-0.2, (z + 0.8).min(to)], &GATHER, "")))
+        }
+        ((Kind::Store, _), Phase::Digging) => (round(SHED, k, &MINE, "tool.pickaxe"), Some(round(SHED, k + 0.4, &MINE, "tool.pickaxe"))),
+        ((Kind::Store, _), Phase::Finish) => { let x = [-1.1, 0.2, 1.2][(k * 5.0) as usize % 3]; (c([x, SHED[1] + 0.85], [x, SHED[1]], &FORGE, "hand.hammer"), None) }
+        ((Kind::Store, _), _) => (round(SHED, k * 2.0, &FORGE, "hand.hammer"), None),
+        ((Kind::Square, _), Phase::Digging) => {
+            let on = |a: f32, r: f32| [a.sin() * r, a.cos() * r];
+            let a = k * TAU;
+            (c(on(a, SQUARE - 0.7), on(a, SQUARE + 0.3), &MINE, "tool.pickaxe"), Some(c(on(a + 2.2, SQUARE - 0.7), on(a + 2.2, SQUARE + 0.3), &MINE, "tool.pickaxe")))
+        }
+        ((Kind::Square, v), _) => {
+            let l = hamlet::stones(v);
+            let mid = spot(n, Vec3::ZERO);
+            let lay = |k: f32| {
+                let q = &l[((l.len() as f32 * k) as usize).min(l.len() - 1)];
+                let p = (q[0] + q[1] + q[2] + q[3]) * 0.25 - mid;
+                // one kneels on what is not laid yet
+                let r = p.flat().max(0.2);
+                c([p.x * (r + 0.75) / r, p.z * (r + 0.75) / r], [p.x, p.z], &GATHER, "")
+            };
+            (lay(k), Some(lay((k + 0.05).min(1.0))))
+        }
+        ((Kind::Wall, v), _) => {
+            let mid = spot(n, Vec3::ZERO);
+            let s = step_of(v, w.w);
+            let at = |s: f32, out: f32| { let p = hamlet::on_ring(v, s, out) - mid; [p.x, p.z] };
+            (c(at(s, -1.0), at(s, 0.0), &FORGE, "hand.hammer"), Some(c([nook[0], nook[1] - 1.75], [nook[0], nook[1] - 0.8], &CHOPWOOD, "tool.axe")))
+        }
     };
-    match (role, part) {
-        (0, _) => wall,
-        // there is room for more than one with a spade
-        (1, Phase::Digging) => { let (a, f) = beside(k + 0.4); c(a, f, &MINE, "tool.pickaxe") }
-        (_, Phase::Digging) => { let (a, f) = beside(k + 0.7); c(a, f, &GATHER, "") }
-        (1, Phase::Footing) => c([STONES[0] - 1.35, STONES[1] + 0.25], [STONES[0], STONES[1]], &MINE, "tool.pickaxe"),
-        (1, _) => c([TRESTLE[0], TRESTLE[1] + 0.88], [TRESTLE[0], TRESTLE[1]], &SAWING, "tool.saw"),
+    match role {
+        0 => wall,
+        1 => second.unwrap_or_else(|| match (part, things.stones, things.trestle) {
+            (Phase::Footing, Some(s), _) => c([s[0] - 1.35, s[1] + 0.25], [s[0], s[1]], &MINE, "tool.pickaxe"),
+            // the store is built around the trestle, and there is more room behind it
+            (_, _, Some(t)) => { let z = if kind(n).0 == Kind::Store { -0.88 } else { 0.88 }; c([t[0], t[1] + z], [t[0], t[1]], &SAWING, "tool.saw") }
+            _ => wall,
+        }),
+        _ if part == Phase::Digging => match kind(n).0 {
+            Kind::House => round(HALF, k + 0.7, &GATHER, ""),
+            Kind::Store => round(SHED, k + 0.7, &GATHER, ""),
+            _ => { let a = (k + 0.7) * TAU; c([a.sin() * (SQUARE - 0.7), a.cos() * (SQUARE - 0.7)], [a.sin() * SQUARE, a.cos() * SQUARE], &GATHER, "") }
+        },
         _ => {
             // from the heap to the wall, and back for more
             let q = (t / CARRY).fract();
-            let (heap, what) = if part == Phase::Footing { ([STONES[0] - 1.15, STONES[1] - 0.2], "stone") } else { ([LOGS[0] - 0.98, LOGS[1] + 0.3], "log") };
+            let stone = matches!(part, Phase::Footing | Phase::Paving);
+            let (heap, what) = match (stone, things.stones, things.logs) {
+                (true, Some(s), _) => ([s[0] - 1.15, s[1] - 0.2], "stone"),
+                (_, _, Some(l)) => ([l[0] - if kind(n).0 == Kind::Store { -0.95 } else { 0.98 }, l[1] + 0.3], "log"),
+                _ => (wall.at, ""),
+            };
             let load = if (0.36..0.86).contains(&q) { what } else { "" };
             if !(0.42..0.92).contains(&q) {
-                return Chore { load, ..c(heap, [heap[0] + 2.0, heap[1]], &GATHER, "") };
+                let to = if kind(n).0 == Kind::Store { -2.0 } else { 2.0 };
+                return Chore { load, ..c(heap, [heap[0] + to, heap[1]], &GATHER, "") };
             }
             let (a, f) = match wall.up {
                 // whoever is up there gets it handed from below, a little beside the ladder
                 Some(front) => { let z = if front { 1.0 } else { -1.0 }; ([1.2, z * (HALF[1] + SCAFFOLD[0] + 0.95)], [1.2, 0.0]) }
-                None => { let far = |p: [f32; 2]| (p[0] - wall.at[0]).hypot(p[1] - wall.at[1]); let l = [1.15f32, -1.15].map(|o| { let turned = [wall.at[0] + if wall.at[1].abs() > HALF[1] { o } else { 0.0 }, wall.at[1] + if wall.at[1].abs() > HALF[1] { 0.0 } else { o }]; (turned, [wall.face[0] + turned[0] - wall.at[0], wall.face[1] + turned[1] - wall.at[1]]) }); if far(l[0].0) < 2.0 { l[0] } else { l[1] } }
+                None => by_them(&wall, heap),
             };
             Chore { load, ..c(a, f, &GATHER, "") }
         }
@@ -200,22 +296,34 @@ fn chore(n: usize, w: &Works, j: usize, now: f64) -> Chore {
 }
 
 // ---------- in the world ----------
-/// What the world has been told of the houses, and those that are near enough to be seen.
+/// What the world has been told of what people build, and what of it is near enough to be seen.
 #[derive(Default)]
 pub struct Homes {
-    /// How far each of them has come, as it stands in the world: one more than its strokes, or nought for an empty plot.
+    /// How far each of them has come, as it stands in the world: one more than its strokes, or nought for nothing.
     known: Vec<u32>,
     blocks: Vec<Vec<Block>>,
     pub near: Vec<Cottage>,
-    /// Says which houses are finished, for the map: another number when another one is.
+    /// One that is made ready to be seen, in the background.
+    coming: Option<(usize, std::sync::mpsc::Receiver<cottages::Ready>)>,
+    /// Where the heap lies for those jobs that have no yard, and for which part of a palisade.
+    nooks: HashMap<(usize, usize), [f32; 2]>,
+    /// Says which of them are finished, for the map: another number when another one is.
     pub mark: u64,
     t: f32,
 }
 impl Homes {
-    /// The houses that are finished, as one sees them from above.
+    /// What is finished, as one sees it from above.
     pub fn standing(&self) -> Vec<Block> {
-        self.known.iter().zip(&self.blocks).filter(|k| *k.0 > WORK).filter_map(|k| k.1.first().copied()).collect()
+        self.known.iter().zip(&self.blocks).enumerate().filter(|(n, k)| *k.0 > work(*n)).flat_map(|(n, k)| match kind(n).0 {
+            Kind::House => k.1.iter().take(1).copied().collect(),
+            Kind::Store => { let c = frame(n); let (a, b) = if c.1.is_multiple_of(2) { (2.7, 2.0) } else { (2.0, 2.7) }; vec![Block { x: c.0[0], z: c.0[2], a, b, h: 3.0, round: false }] }
+            _ => k.1.clone(),
+        }).collect()
     }
+}
+/// How far out from its middle something reaches.
+fn reach(n: usize) -> f32 {
+    if let (Kind::Wall, v) = kind(n) { sites::ring(v).map_or(0.0, |r| r.r) } else { 0.0 }
 }
 /// Up on the platform or on the way there: on which plot and which side of the house, and how far along the way.
 #[derive(Clone, Copy, Debug, Default)]
@@ -233,18 +341,41 @@ impl Play {
     pub fn chore_of(&self, i: usize) -> Option<Chore> {
         let l = jobs(i);
         // most of them have nothing to do with any house, and that is quickly seen
-        if !l.iter().any(|(n, _)| self.homes.known.get(*n).is_some_and(|k| (1..=WORK).contains(k))) || !HOURS.contains(&self.s.get("clock")) || self.sky.rain > 0.34 && !self.sky.snow || self.sky.rain > 0.75 {
+        if !l.iter().any(|(n, _)| self.homes.known.get(*n).is_some_and(|k| (1..=work(*n)).contains(k))) || !HOURS.contains(&self.s.get("clock")) || self.sky.rain > 0.34 && !self.sky.snow || self.sky.rain > 0.75 {
             return None;
         }
         let (n, w, j) = l.iter().find_map(|(n, j)| Some((*n, self.works(*n)?, *j)))?;
-        (w.lacks().is_none() && self.trip_of(i).is_none()).then(|| chore(n, &w, j, self.today()))
+        (w.lacks().is_none() && self.trip_of(i).is_none()).then(|| chore(&w, j, self.today(), self.nook(n, w.w)))
     }
     fn beside_it(&self, n: usize, p: [f32; 2]) -> Vec3 {
         let q = spot(n, v3(p[0], 0., p[1]));
         v3(q.x, self.height(q.x, q.z), q.z)
     }
+    /// A place that is free for a heap of stones by the square, or of logs a few steps inside of the palisade, seen from the well.
+    fn nook(&self, n: usize, w: u32) -> [f32; 2] {
+        let k = nook_of(n, w);
+        self.homes.nooks.get(&(n, k)).copied().unwrap_or_else(|| self.find_nook(n, k))
+    }
+    fn find_nook(&self, n: usize, k: usize) -> [f32; 2] {
+        let c = spot(n, Vec3::ZERO);
+        let open = |p: Vec3| {
+            !self.w.solids.blocked(p.x, p.z, 1.5) && !self.w.solids.flooded(p.x, p.z, 0.0) && crate::world::map::road(p.x as f64, p.z as f64) > 5.4 && sites::gap(p.x, p.z) > 1.0
+                && !PEOPLE.iter().any(|d| (d.x - p.x).abs() < 1.4 && (d.z - p.z).abs() < 1.4)
+        };
+        let l: Vec<Vec3> = match kind(n) {
+            (Kind::Square, _) => (0..60).map(|i| c + Vec3::heading(i as f32 * 1.7) * (SQUARE + 1.4 + i as f32 * 0.05)).collect(),
+            (Kind::Wall, v) => {
+                let l = hamlet::bits(v);
+                let s = match l[(k * STRETCH + STRETCH / 2).min(l.len() - 1)] { Bit::Stakes(i) | Bit::Gate(i, _) => i as f32 };
+                (0..40).map(|i| hamlet::on_ring(v, s + (i / 4) as f32 * if i % 8 < 4 { 0.7 } else { -0.7 }, -3.4 - (i % 4) as f32)).collect()
+            }
+            _ => return [0.0; 2],
+        };
+        let p = l.iter().find(|p| open(**p)).unwrap_or(&l[0]);
+        [p.x - c.x, p.z - c.z]
+    }
     /// Where somebody stands who builds, for whoever comes into sight.
-    pub(super) fn builds_at(&self, i: usize) -> Option<[f32; 2]> {
+    pub fn builds_at(&self, i: usize) -> Option<[f32; 2]> {
         let c = self.chore_of(i)?;
         let q = match c.up { Some(front) => self.beside_it(c.n, ladder(front)), None => self.beside_it(c.n, c.at) };
         Some([q.x, q.z])
@@ -255,25 +386,42 @@ impl Play {
         h.t -= dt;
         if h.t <= 0.0 {
             h.t = 0.4;
-            if h.known.len() != SITES.len() {
-                h.known = vec![0; SITES.len()];
-                h.blocks = vec![Vec::new(); SITES.len()];
+            if h.known.len() != JOBS {
+                h.known = vec![0; JOBS];
+                h.blocks = vec![Vec::new(); JOBS];
             }
-            for n in 0..SITES.len() {
-                let now = if sites::built(&self.s, n) { WORK + 1 } else { self.works(n).map_or(0, |w| w.w + 1) };
+            for n in 0..JOBS {
+                let now = if sites::built(&self.s, n) { work(n) + 1 } else { self.works(n).map_or(0, |w| w.w + 1) };
                 if now != h.known[n] {
                     self.stands_now(&mut h, n, now);
                 }
             }
             if !ink::gl::is_blind() {
                 let eye = self.men[0].pos;
-                let far = |n: usize| { let q = middle(&SITES[n]); (q[0] - eye.x).hypot(q[1] - eye.z) };
+                let far = |n: usize| { let q = frame(n).0; (q[0] - eye.x).hypot(q[2] - eye.z) - reach(n) };
                 h.near.retain(|c| h.known[c.n] > 0 && far(c.n) < cottages::FAR + 60.0);
-                // the nearest first, and no more than one at a time, unless one has just arrived
-                let mut l: Vec<usize> = (0..SITES.len()).filter(|n| h.known[*n] > 0 && far(*n) < cottages::FAR + 20.0 && !h.near.iter().any(|c| c.n == *n)).collect();
+                if let Some((n, r)) = &h.coming {
+                    match r.try_recv() {
+                        Ok(c) => {
+                            if h.known[*n] > 0 {
+                                h.near.push(Cottage::new(*n, h.known[*n] - 1, c));
+                            }
+                            h.coming = None;
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => h.coming = None,
+                        Err(_) => {}
+                    }
+                }
+                // the nearest first, one at a time and in the background, unless one has just arrived
+                let mut l: Vec<usize> = (0..JOBS).filter(|n| h.known[*n] > 0 && far(*n) < cottages::FAR + 20.0 && !h.near.iter().any(|c| c.n == *n)).collect();
                 l.sort_by(|a, b| far(*a).total_cmp(&far(*b)));
-                for n in l.into_iter().take(if self.time < 1.0 { 40 } else { 1 }) {
-                    h.near.push(Cottage::new(n, h.known[n] - 1));
+                if self.time < 1.0 {
+                    h.coming = None;
+                    h.near.extend(l.into_iter().map(|n| Cottage::new(n, h.known[n] - 1, cottages::ready(n))));
+                } else if let Some(n) = l.first().copied().filter(|_| h.coming.is_none()) {
+                    let (give, take) = std::sync::mpsc::channel();
+                    ink::platform::aside(move || drop(give.send(cottages::ready(n))));
+                    h.coming = Some((n, take));
                 }
             }
         }
@@ -282,60 +430,73 @@ impl Play {
     /// A house has come farther, or is gone, and the world is changed to fit.
     fn stands_now(&mut self, h: &mut Homes, n: usize, now: u32) {
         let was = std::mem::replace(&mut h.known[n], now);
-        let s = &SITES[n];
+        let all = work(n);
         if was == 0 && now > 0 {
             // the grass goes, and where one works it does not grow back
-            let c = s.at(-0.4, -0.3);
-            let (a, b) = (PLOT[0] - 0.5, PLOT[1] - 0.6);
-            self.w.solids.pave(Slab { x: c[0], z: c[1], a, b, side: Quat::axis(Vec3::Y, s.yaw()).rot(v3(1., 0., 0.)), round: false });
-            self.w.flora.mown(v3(s.x, 0., s.z), PLOT[0] + 2.0);
+            for q in cottages::trodden(n) {
+                self.w.solids.pave(q);
+                self.w.flora.mown(v3(q.x, 0., q.z), q.a.max(q.b) + 1.0);
+            }
         }
-        let mut l = if now == 0 { Vec::new() } else { cottages::blocks(n, now - 1) };
-        if (1..=WORK).contains(&now) {
-            l.extend(self.heaps(n, now - 1));
+        let strokes = now.saturating_sub(1);
+        if let (Kind::Wall, v) = kind(n) {
+            // whatever tree stands where the next stakes go is felled
+            let (c, r) = (frame(n).0, reach(n));
+            let done = if now == 0 { 0.0 } else if now > all { 1.0 } else { ((hamlet::bit_at(v, strokes) + 3) as f32 / hamlet::bits(v).len() as f32).min(1.0) };
+            let from = match hamlet::bits(v).first() { Some(Bit::Stakes(i) | Bit::Gate(i, _)) => *i as f32 / sites::ring(v).map_or(1, |r| r.steps.len()) as f32, None => 0.0 };
+            self.w.flora.clear_ring([c[0], c[2]], r, from, done, &mut self.w.solids);
+            if now > 0 && now <= all {
+                let k = nook_of(n, strokes);
+                if !h.nooks.contains_key(&(n, k)) {
+                    let q = self.find_nook(n, k);
+                    h.nooks.insert((n, k), q);
+                }
+            }
+        } else if kind(n).0 == Kind::Square && !h.nooks.contains_key(&(n, 0)) {
+            let q = self.find_nook(n, 0);
+            h.nooks.insert((n, 0), q);
         }
-        let same = l.len() == h.blocks[n].len() && l.iter().zip(&h.blocks[n]).all(|(a, b)| a.x == b.x && a.z == b.z && a.h == b.h);
-        if !same {
-            h.blocks[n].iter().for_each(|b| self.w.solids.unblock_small(b.x, b.z));
-            l.iter().for_each(|b| self.w.solids.block(*b));
+        let mut l = if now == 0 { Vec::new() } else { cottages::blocks(n, strokes) };
+        if (1..=all).contains(&now) {
+            let nook = h.nooks.get(&(n, nook_of(n, strokes))).copied().unwrap_or_default();
+            l.extend(heaps(n, strokes, nook));
+        }
+        // only what has changed is put down again: a palisade is long
+        let same = l.iter().zip(&h.blocks[n]).take_while(|(a, b)| a.x == b.x && a.z == b.z && a.h == b.h).count();
+        if same < l.len() || same < h.blocks[n].len() {
+            h.blocks[n][same..].iter().for_each(|b| self.w.solids.unblock_small(b.x, b.z));
+            l[same..].iter().for_each(|b| self.w.solids.block(*b));
             h.blocks[n] = l;
             self.w.ways.forget();
         }
-        let (before, after) = (was > WORK, now > WORK);
+        let (before, after) = (was > all, now > all);
         if before != after {
             h.mark ^= (n as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-            let q = s.porch();
-            let (porch, lamp, smoke) = (v3(q[0], self.height(q[0], q[1]), q[1]), cottages::lamp(n), cottages::chimney(n));
+            let (lamps, smoke) = (cottages::lamps(n), cottages::chimney(n));
             let w = &mut self.w.built;
+            w.lamps.retain(|l| !lamps.iter().any(|q| (l.pos - q.pos).len() < 0.1));
+            w.chimneys.retain(|p| smoke.is_none_or(|s| (*p - s).len() > 0.1));
             if after {
-                w.porches.push(porch);
-                w.lamps.push(lamp);
-                w.chimneys.push(smoke);
-            } else {
-                w.porches.retain(|p| (*p - porch).flat() > 0.1);
-                w.lamps.retain(|l| (l.pos - lamp.pos).len() > 0.1);
-                w.chimneys.retain(|p| (*p - smoke).len() > 0.1);
+                w.lamps.extend(lamps);
+                w.chimneys.extend(smoke);
+            }
+            match kind(n) {
+                (Kind::House, k) => {
+                    let q = SITES[k].porch();
+                    let porch = v3(q[0], self.w.solids.height(q[0], q[1]), q[1]);
+                    self.w.built.porches.retain(|p| (*p - porch).flat() > 0.1);
+                    if after {
+                        self.w.built.porches.push(porch);
+                    }
+                }
+                // from now on one goes in and out through the gates
+                (Kind::Wall, v) => self.w.ways.fence(frame(n).0, reach(n), after.then(|| hamlet::gates(v))),
+                _ => {}
             }
         }
         if let Some(c) = h.near.iter_mut().find(|c| c.n == n) {
             c.grown(now.max(1) - 1);
         }
-    }
-    /// What lies about while they build: the heaps, the trestle, and what one climbs up on.
-    fn heaps(&self, n: usize, w: u32) -> Vec<Block> {
-        let turned = !SITES[n].turn.is_multiple_of(2);
-        let at = |[x, z, a, b]: [f32; 4], h: f32| {
-            let q = spot(n, v3(x, 0., z));
-            let (a, b) = if turned { (b, a) } else { (a, b) };
-            Block { x: q.x, z: q.z, a, b, h, round: false }
-        };
-        let mut l = vec![at(LOGS, 0.7), at(STONES, 0.6), at(TRESTLE, 1.0)];
-        if let Some(front) = scaffold(w) {
-            let z = if front { 1.0 } else { -1.0 } * (HALF[1] + SCAFFOLD[0]);
-            let q = spot(n, v3(0., 0., z));
-            l.push(at([0.0, z, SCAFFOLD[3], SCAFFOLD[1] * 0.5], cottages::floor(n) + SCAFFOLD[2] - crate::world::map::soil(q.x, q.z)));
-        }
-        l
     }
     /// How they stand up there: first up the ladder, then along the boards. `s` is how far they have come.
     fn perched(&self, p: Perch) -> (Vec3, f32, bool) {
@@ -474,7 +635,7 @@ impl Play {
     }
     /// What they have to say about it.
     pub fn about_the_house(&self, f: &Folk) -> Option<String> {
-        if let Some(n) = home_of(f.i) {
+        if let Some(n) = home_of(f.i).filter(|_| f.i < KEEPERS) {
             let days = (self.s.get("day") - self.s.get(&key(n, "d"))).max(0.0) as u32;
             return (days < 12).then(|| match days {
                 0 => "We have only just carried our things in. Mind the paint.".into(),
@@ -484,20 +645,38 @@ impl Play {
             });
         }
         let (n, w) = jobs(f.i).iter().find_map(|(n, _)| Some((*n, self.works(*n)?)))?;
-        let place = name(SITES[n].place as usize);
+        let at = name(place(n));
         if let Some(id) = w.lacks() {
             let what = if id == "log" { "wood" } else { "stone" };
-            let from = if self.s.get(&format!("{}{id}", lore::goods::barn(SITES[n].place as usize))) >= 1.0 { "There is more in the barn, and somebody has to carry it." } else { "There is none left in the barn. It has to come from the woods, or on a wagon." };
+            let from = if self.s.get(&format!("{}{id}", lore::goods::barn(place(n)))) >= 1.0 { "There is more in the barn, and somebody has to carry it." } else if place(n) >= lore::routes::VILLAGES { "There is none left in the barn. Whoever brings us some is paid for it at the store, if we have one." } else { "There is none left. It has to come from the woods, or on a wagon." };
             return Some(format!("We cannot go on without {what}. {from}"));
         }
-        Some(match phase(w.w) {
-            Phase::Digging => format!("Somebody wants to move to {place}, and there is no bed left. So we dig."),
-            Phase::Footing => "The foot has to be stone. What stands on wood alone stands for one winter.".into(),
-            Phase::Frame => "Hold on to that post, would you? No? Then stand a little farther away from it.".into(),
-            Phase::Walls => "You can see where the kitchen is going to be. I have already burned my tongue there.".into(),
-            Phase::Roof => "The roof is the last thing one wants to do and the first thing one misses.".into(),
-            Phase::Finish => "The door, the steps, a lantern. Then somebody lives here, and we begin to complain about them.".into(),
+        Some(match (kind(n).0, w.phase()) {
+            (Kind::House, Phase::Digging) => format!("Somebody wants to move to {at}, and there is no bed left. So we dig."),
+            (Kind::House, Phase::Footing) => "The foot has to be stone. What stands on wood alone stands for one winter.".into(),
+            (Kind::House, Phase::Frame) => "Hold on to that post, would you? No? Then stand a little farther away from it.".into(),
+            (Kind::House, Phase::Walls) => "You can see where the kitchen is going to be. I have already burned my tongue there.".into(),
+            (Kind::House, Phase::Roof) => "The roof is the last thing one wants to do and the first thing one misses.".into(),
+            (Kind::House, Phase::Finish) => "The door, the steps, a lantern. Then somebody lives here, and we begin to complain about them.".into(),
+            (Kind::House, _) => "A house without a street is a shed. A few more stones, and nobody has to wade to the door in spring.".into(),
+            (Kind::Store, _) => format!("{at} is getting a store. No more walking to town for a loaf, and no more walking home with half of it."),
+            (Kind::Square, _) => "Stones around the well. My mother fell in the mud here, and so did hers. It ends with me.".into(),
+            (Kind::Wall, _) => format!("There is enough in {at} by now for somebody to want to take it. So we put stakes around it."),
         })
+    }
+    /// What the village one is in needs for what it builds, for whoever stands at the counter of its store.
+    pub(super) fn needed_here(&self) -> Option<String> {
+        let p = self.men[0].pos;
+        let far = |s: &lore::places::Stop| (s.x as f32 - p.x).hypot(s.z as f32 - p.z);
+        let v = lore::lands::STOPS.iter().enumerate().min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?.0;
+        let n = sites::busy(&self.s, lore::routes::VILLAGES + v).or_else(|| sites::next(&self.s, lore::routes::VILLAGES + v))?;
+        let all = sites::used(n, work(n));
+        let l: Vec<String> = [("log", "logs", 0), ("stone", "stones", 1)].into_iter().filter_map(|(id, what, i)| {
+            let have = self.s.u(&key(n, id)) + self.s.u(&format!("{}{id}", lore::goods::barn(place(n))));
+            (all[i] > have).then(|| format!("{} {what}", all[i] - have))
+        }).collect();
+        let what = called(n);
+        Some(if l.is_empty() { format!("They have what it takes for {what}.") } else { format!("They want to build {what}, and could use {} more.", l.join(" and ")) })
     }
     /// Which of those who build there climbs just now, or walks about with something on their shoulder, for testing.
     pub fn who_builds(&self, n: usize, climbs: bool) -> Option<usize> {
@@ -506,11 +685,12 @@ impl Play {
     /// How far a house has come, and what there is to go on with, for testing: so many strokes, or finished.
     pub fn half_built(&mut self, n: usize, w: u32) {
         let now = self.today();
-        if w >= WORK {
+        self.homes.t = 0.0;
+        if w >= work(n) {
             return sites::finish(&mut self.s, n, now);
         }
-        let all = sites::used(WORK);
-        let gone = sites::used(w);
+        let all = sites::used(n, work(n));
+        let gone = sites::used(n, w);
         for (k, v) in [("d", 0.0), ("t", now), ("w", w as f64), ("log", all[0].min(gone[0] + 14) as f64), ("stone", all[1].min(gone[1] + 11) as f64)] {
             self.s.set(&key(n, k), v);
         }
@@ -520,7 +700,7 @@ impl Play {
     pub(super) fn draw_homes<'a>(&'a self, s: &mut Scene<'a>, eye: Vec3) {
         for c in &self.homes.near {
             c.draw(s, eye);
-            let Some(w) = self.works(c.n).filter(|_| { let q = middle(&SITES[c.n]); (q[0] - eye.x).hypot(q[1] - eye.z) < 140.0 }) else { continue };
+            let Some(w) = self.works(c.n).filter(|w| { let q = scene_of(c.n, w.w); (q[0] - eye.x).hypot(q[1] - eye.z) < 140.0 }) else { continue };
             self.draw_yard(s, c.n, &w);
         }
         for f in self.folk.iter().filter(|f| !f.loaded.is_empty() && f.c.active && !f.c.dead && !f.hidden() && (f.c.pos - eye).flat() < 70.0) {
@@ -543,45 +723,51 @@ impl Play {
     }
     fn draw_yard<'a>(&'a self, s: &mut Scene<'a>, n: usize, w: &Works) {
         let k = &self.a.yard;
-        let mid = spot(n, Vec3::ZERO);
-        if !s.sees(mid, 11.0) && !s.casts(mid, 11.0) {
+        let q = scene_of(n, w.w);
+        let mid = v3(q[0], self.height(q[0], q[1]), q[1]);
+        if !s.sees(mid, 13.0) && !s.casts(mid, 13.0) {
             return;
         }
-        let turn = Quat::axis(Vec3::Y, SITES[n].yaw());
+        let turn = Quat::axis(Vec3::Y, cottages::yaw(n));
+        let things = lies(n, w.w, self.nook(n, w.w));
         let on = |x: f32, z: f32, y: f32| { let q = spot(n, v3(x, 0., z)); v3(q.x, crate::world::map::soil(q.x, q.z) + y, q.z) };
         let own = |i: usize| ((i * 37 + n * 11) % 17) as f32 / 17.0 - 0.5;
         // pegs and a string show where the walls are going to be
-        if w.w < 60 {
+        let half = match kind(n).0 { Kind::House if w.w < 60 => Some(HALF), Kind::Store if w.w < 14 => Some([2.4, 1.6]), _ => None };
+        if let Some(half) = half {
             for (x, z) in [(-1.0f32, 1.0f32), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
-                let p = on(x * (HALF[0] + 0.55), z * (HALF[1] + 0.55), 0.0);
+                let p = on(x * (half[0] + 0.55), z * (half[1] + 0.55), 0.0);
                 self.a.model(s, &k.peg, Mat4::at(p), p, 0.6);
-                let q = if x == z { on(x * (HALF[0] + 0.55), -z * (HALF[1] + 0.55), 0.0) } else { on(-x * (HALF[0] + 0.55), z * (HALF[1] + 0.55), 0.0) };
+                let q = if x == z { on(x * (half[0] + 0.55), -z * (half[1] + 0.55), 0.0) } else { on(-x * (half[0] + 0.55), z * (half[1] + 0.55), 0.0) };
                 self.a.model(s, &k.string, haul::stick(p + Vec3::Y * 0.42, q + Vec3::Y * 0.42, 1.0), p, 7.0);
             }
         }
         // the logs in a heap, each on two others
         let (mut row, mut i) = (0, 0);
-        while i < w.log.min(21) {
+        while let Some(q) = things.logs.filter(|_| i < w.log.min(21)) {
             for j in 0..6u32.saturating_sub(row) {
                 if i >= w.log.min(21) { break }
-                let x = LOGS[0] + (j as f32 - (5 - row) as f32 * 0.5) * 0.185;
-                let p = on(LOGS[0], LOGS[1], 0.0) + turn.rot(v3(x - LOGS[0], 0.10 + row as f32 * 0.16, own(i as usize) * 0.12));
+                let x = (j as f32 - (5 - row) as f32 * 0.5) * 0.185;
+                let p = on(q[0], q[1], 0.0) + turn.rot(v3(x, 0.10 + row as f32 * 0.16, own(i as usize) * 0.12));
                 self.a.model(s, &k.log, Mat4::trs(p, turn * Quat::axis(v3(0., 0., 1.), i as f32 * 1.7), Vec3::ONE), p, 1.2);
                 i += 1;
             }
             row += 1;
         }
-        for i in 0..w.stone.min(18) as usize {
+        for (i, q) in things.stones.into_iter().flat_map(|q| (0..w.stone.min(18) as usize).map(move |i| (i, q))) {
             let (c, r, h) = (i % 3, (i / 3) % 3, i / 9);
-            let p = on(STONES[0], STONES[1], 0.0) + turn.rot(v3((c as f32 - 1.0) * 0.40 + own(i) * 0.05, 0.12 + h as f32 * 0.25, (r as f32 - 1.0) * 0.33 + own(i + 5) * 0.05));
+            let p = on(q[0], q[1], 0.0) + turn.rot(v3((c as f32 - 1.0) * 0.40 + own(i) * 0.05, 0.12 + h as f32 * 0.25, (r as f32 - 1.0) * 0.33 + own(i + 5) * 0.05));
             self.a.model(s, &k.stone, Mat4::trs(p, turn * Quat::axis(Vec3::Y, own(i) * 0.5), Vec3::ONE), p, 0.4);
         }
-        let p = on(TRESTLE[0], TRESTLE[1], 0.0);
-        self.a.model(s, &k.trestle, Mat4::trs(p, turn, Vec3::ONE), p, 1.4);
-        if phase(w.w) >= Phase::Frame {
+        if let Some(q) = things.trestle {
+            let p = on(q[0], q[1], 0.0);
+            self.a.model(s, &k.trestle, Mat4::trs(p, turn, Vec3::ONE), p, 1.4);
+            if matches!(w.phase(), Phase::Digging | Phase::Footing | Phase::Paving) {
+                return;
+            }
             self.a.model(s, &k.log, Mat4::trs(p + v3(0., 0.99, 0.), turn * Quat::axis(Vec3::Y, PI * 0.5), Vec3::ONE), p, 1.4);
         }
-        if let Some(front) = scaffold(w.w) {
+        if let Some(front) = scaffold(n, w.w) {
             let z = if front { 1.0 } else { -1.0 } * (HALF[1] + SCAFFOLD[0]);
             let deck = spot(n, v3(0., SCAFFOLD[2], z));
             self.a.model(s, &k.boards, Mat4::trs(deck, turn, Vec3::ONE), deck, 3.6);
@@ -611,13 +797,34 @@ impl Play {
         }
     }
 }
+/// So many pieces of a palisade are put up from the same heap.
+const STRETCH: usize = 14;
+fn nook_of(n: usize, w: u32) -> usize {
+    if let (Kind::Wall, v) = kind(n) { hamlet::bit_at(v, w) / STRETCH } else { 0 }
+}
+/// What lies about while they build: the heaps, the trestle, and what one climbs up on.
+fn heaps(n: usize, w: u32, nook: [f32; 2]) -> Vec<Block> {
+    let at = |[x, z, a, b]: [f32; 4], h: f32| {
+        let q = spot(n, v3(x, 0., z));
+        let (a, b) = if frame(n).1.is_multiple_of(2) { (a, b) } else { (b, a) };
+        Block { x: q.x, z: q.z, a, b, h, round: false }
+    };
+    let things = lies(n, w, nook);
+    let mut l: Vec<Block> = [(things.logs, 0.7), (things.stones, 0.6), (things.trestle, 1.0)].into_iter().filter_map(|(q, h)| Some(at(q?, h))).collect();
+    if let Some(front) = scaffold(n, w) {
+        let z = if front { 1.0 } else { -1.0 } * (HALF[1] + SCAFFOLD[0]);
+        let q = spot(n, v3(0., 0., z));
+        l.push(at([0.0, z, SCAFFOLD[3], SCAFFOLD[1] * 0.5], cottages::floor(n) + SCAFFOLD[2] - crate::world::map::soil(q.x, q.z)));
+    }
+    l
+}
 /// The foot of the ladder, seen from the middle of the floor.
 fn ladder(front: bool) -> [f32; 2] {
     [SCAFFOLD[3] + LADDER, if front { 1.0 } else { -1.0 } * (HALF[1] + SCAFFOLD[0])]
 }
 /// On which side there is something to climb up on, if there is any.
-fn scaffold(w: u32) -> Option<bool> {
-    (phase(w) == Phase::Roof && w < WORK).then(|| along(Phase::Roof, w) < 0.5)
+fn scaffold(n: usize, w: u32) -> Option<bool> {
+    (kind(n).0 == Kind::House && phase(n, w) == Phase::Roof).then(|| along(n, Phase::Roof, w) < 0.5)
 }
 
 /// What lies and stands about where a house is being built.
@@ -714,20 +921,20 @@ mod told {
             haul::rounds(&mut b, &mut round);
             told.extend(rounds(&mut b, &mut round));
             if t % (needs::DAY as usize * 10) == 0 {
-                stood.push(((0..SITES.len()).filter(|n| sites::built(&b, *n)).count(), (0..PLACES).filter(|p| sites::busy(&b, *p).is_some()).count()));
+                stood.push(((0..JOBS).filter(|n| sites::built(&b, *n)).count(), (0..PLACES).filter(|p| sites::busy(&b, *p).is_some()).count()));
             }
         }
         for t in told.iter().take(6) { println!("{t}"); }
-        println!("finished and begun every ten days: {stood:?}, {} in the end", (0..SITES.len()).filter(|n| sites::built(&b, *n)).count());
+        println!("finished and begun every ten days: {stood:?}, {} in the end", (0..JOBS).filter(|n| sites::built(&b, *n)).count());
         for p in 0..PLACES {
             let l = |id: &str| b.get(&format!("{}{id}", lore::goods::barn(p)));
-            println!("{}: {} of {} houses, {:.2} on the way, {} logs, {} stones, {} gold, does {:.2}, {:?}", name(p), sites::of(p).filter(|n| sites::built(&b, *n)).count(), sites::of(p).len(), b.get(&sites::want(p)), l("log"), l("stone"), l("purse"), sites::plenty(&b, p), sites::busy(&b, p).and_then(|n| sites::works(&b, n)));
+            println!("{}: {} of {} done, {:.2} on the way, {} logs, {} stones, {} gold, does {:.2}, {:?}", name(p), sites::order(p).iter().filter(|n| sites::built(&b, **n)).count(), sites::order(p).len(), b.get(&sites::want(p)), l("log"), l("stone"), l("purse"), sites::plenty(&b, p), sites::busy(&b, p).and_then(|n| sites::works(&b, n)));
         }
-        let all = (0..SITES.len()).filter(|n| sites::built(&b, *n)).count();
+        let all = (0..JOBS).filter(|n| sites::built(&b, *n)).count();
         assert!((30..80).contains(&all), "{all} houses in {days} days");
         assert!(stood[1].0 > 2 && stood[1].0 < 40, "{stood:?}");
         // nobody has been waiting for wood or stone all the time
-        let grown = (0..PLACES).filter(|p| sites::of(*p).any(|n| sites::built(&b, n))).count();
+        let grown = (0..PLACES).filter(|p| sites::order(*p).iter().any(|n| sites::built(&b, *n))).count();
         assert!(grown >= 30, "only {grown} places have grown");
     }
 }

@@ -1,13 +1,19 @@
-//! Where a village or a town can grow, and how it goes with the houses that people build there.
+//! Where a village or a town can grow, and how it goes with what people build there.
 //!
-//! When a place does well somebody wants to move there, and if there is wood and stone in the barn those who live there begin
-//! to build. How far they have come is a few numbers in the world's books: `site.12-0.t` when they began on the first plot of
-//! place 12, `w` how many strokes of work have been done, `log` and `stone` what has been carried there, and `d` the day the
-//! house was finished, for ever. `site.want.23` says how near it is that somebody wants to move to a place. Only the server changes them.
+//! When a place does well somebody wants to move there, and if there is wood and stone in the barn those who live there build
+//! them a house, with a street to its door. A village that has grown gets more than houses: somewhere to buy and sell, stones
+//! to walk on around the well, and in the end a palisade. All of that is a job, and jobs have numbers: first the houses, in
+//! the order of `SITES`, and then one store, one square and one palisade for each village.
+//!
+//! How far they have come is a few numbers in the world's books: `site.12-0.t` when they began on the first house of place 12,
+//! `w` how many strokes of work have been done, `log` and `stone` what has been carried there, and `d` the day it was
+//! finished, for ever. `site.12-store`, `-square` and `-wall` are the others. `site.want.23` says how near it is that a place
+//! wants something more. Only the server changes them.
 use crate::books::Books;
-use crate::goods::{barn, shops, wares, CROFTS};
+use crate::goods::{barn, shops, wares, CROFTS, VILLAGES_HANDS as VILLAGES_ALL};
 use crate::routes::{PLACES, VILLAGES};
 use crate::trade::{size, stock, HOUR};
+use std::sync::OnceLock;
 
 include!("plots.rs");
 
@@ -20,11 +26,21 @@ pub struct Site {
     pub z: f32,
     pub turn: u8,
 }
+/// A palisade around a village: how far from its middle, and what there is all around, from the north against the sun as
+/// `sin` and `cos` have it, a step at a time: `#` stakes, `.` a gate, and `~` nothing, because there is water or a cliff.
+pub struct Ring {
+    pub r: f32,
+    pub steps: &'static str,
+}
 /// Half of a plot: along the front of the house, and from the street to the back.
 pub const PLOT: [f32; 2] = [5.6, 4.6];
+/// The same for a store.
+pub const STALL: [f32; 2] = [3.1, 2.5];
 /// Where the middle of the house is on its plot, and half of the house.
 pub const HOUSE: [f32; 2] = [-1.7, -0.6];
 pub const HALF: [f32; 2] = [3.4, 2.8];
+/// How far from the well the square is paved.
+pub const SQUARE: f32 = 9.6;
 impl Site {
     pub fn yaw(&self) -> f32 {
         self.turn as f32 * std::f32::consts::FRAC_PI_2
@@ -36,7 +52,10 @@ impl Site {
     }
     /// How far outside of the plot a point is, or how deep in it, below zero.
     pub fn gap(&self, x: f32, z: f32) -> f32 {
-        let (a, b) = if self.turn.is_multiple_of(2) { (PLOT[0], PLOT[1]) } else { (PLOT[1], PLOT[0]) };
+        self.beyond(PLOT, x, z)
+    }
+    pub fn beyond(&self, half: [f32; 2], x: f32, z: f32) -> f32 {
+        let (a, b) = if self.turn.is_multiple_of(2) { (half[0], half[1]) } else { (half[1], half[0]) };
         ((x - self.x).abs() - a).max((z - self.z).abs() - b)
     }
     /// In front of the door.
@@ -44,17 +63,71 @@ impl Site {
         self.at(HOUSE[0], HOUSE[1] + HALF[1] + 0.85)
     }
 }
-/// Which plots a place has.
+/// Which plots for houses a place has.
 pub fn of(p: usize) -> std::ops::Range<usize> {
     let a = SITES.partition_point(|s| (s.place as usize) < p);
     a..SITES.partition_point(|s| (s.place as usize) <= p)
 }
 /// How far it is to the nearest plot of the places around, for whoever sows trees and lays out boulders.
 pub fn gap(x: f32, z: f32) -> f32 {
-    SITES.iter().filter(|s| (s.x - x).abs() < 20.0 && (s.z - z).abs() < 20.0).map(|s| s.gap(x, z)).fold(f32::MAX, f32::min)
+    let near = |s: &&Site| (s.x - x).abs() < 20.0 && (s.z - z).abs() < 20.0;
+    SITES.iter().filter(near).map(|s| s.gap(x, z)).chain(STORES.iter().filter(near).map(|s| s.beyond(STALL, x, z))).fold(f32::MAX, f32::min)
 }
 
-/// What is done after what, until so many strokes, and how many logs and stones it takes.
+// ---------- jobs ----------
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    House,
+    Store,
+    Square,
+    Wall,
+}
+/// How many jobs there are.
+pub const JOBS: usize = SITES.len() + 3 * VILLAGES_ALL;
+/// What a job is, and for a store, a square and a palisade which village it is for.
+pub fn kind(n: usize) -> (Kind, usize) {
+    match n.checked_sub(SITES.len()) {
+        None => (Kind::House, n),
+        Some(k) => ([Kind::Store, Kind::Square, Kind::Wall][k / VILLAGES_ALL], k % VILLAGES_ALL),
+    }
+}
+pub fn place(n: usize) -> usize {
+    match kind(n) {
+        (Kind::House, n) => SITES[n].place as usize,
+        (_, v) => VILLAGES + v,
+    }
+}
+/// The job of a kind that a village has.
+pub fn job(k: Kind, v: usize) -> usize {
+    SITES.len() + VILLAGES_ALL * match k { Kind::Store => 0, Kind::Square => 1, _ => 2 } + v
+}
+/// Where the store of a village is going to be, if there is room for one.
+pub fn store(v: usize) -> Option<&'static Site> {
+    STORES.iter().find(|s| s.place as usize == VILLAGES + v)
+}
+pub fn ring(v: usize) -> Option<&'static Ring> {
+    RINGS.get(v).filter(|r| !r.steps.is_empty())
+}
+/// Everything a place will ever build, in the order in which it is wanted.
+pub fn order(p: usize) -> &'static [usize] {
+    static ALL: OnceLock<Vec<Vec<usize>>> = OnceLock::new();
+    &ALL.get_or_init(|| (0..PLACES).map(|p| {
+        let mut l: Vec<usize> = of(p).collect();
+        if let Some(v) = p.checked_sub(VILLAGES) {
+            // a store after the first house, stones on the square after the second, and a palisade around all of it
+            if store(v).is_some() {
+                l.insert(1.min(l.len()), job(Kind::Store, v));
+            }
+            l.insert(3.min(l.len()), job(Kind::Square, v));
+            if ring(v).is_some() {
+                l.push(job(Kind::Wall, v));
+            }
+        }
+        l
+    }).collect())[p]
+}
+
+/// What is done after what.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd)]
 pub enum Phase {
     Digging,
@@ -63,55 +136,90 @@ pub enum Phase {
     Walls,
     Roof,
     Finish,
+    /// Stones from a door to the street, or around the well.
+    Paving,
+    /// Stakes, one beside the other.
+    Stakes,
 }
-const PHASES: [(Phase, u32, u32, u32); 6] = [
+/// A part of a job: until so many strokes, and how many logs and stones it takes.
+pub type Part = (Phase, u32, u32, u32);
+const HOUSE_PARTS: [Part; 7] = [
     (Phase::Digging, 14, 0, 0),
     (Phase::Footing, 54, 0, 16),
     (Phase::Frame, 96, 14, 0),
     (Phase::Walls, 150, 12, 0),
     (Phase::Roof, 210, 12, 0),
-    (Phase::Finish, WORK, 2, 4),
+    (Phase::Finish, 240, 2, 4),
+    (Phase::Paving, 270, 0, 6),
 ];
-/// How many strokes there are to a house, and how likely it is that whoever works there does one in a second.
-pub const WORK: u32 = 240;
+const STORE_PARTS: [Part; 4] = [(Phase::Digging, 8, 0, 0), (Phase::Frame, 40, 8, 0), (Phase::Roof, 74, 8, 0), (Phase::Finish, 96, 4, 0)];
+const SQUARE_PARTS: [Part; 2] = [(Phase::Digging, 16, 0, 0), (Phase::Paving, 150, 0, 34)];
+/// The parts of a job.
+pub fn parts(n: usize) -> &'static [Part] {
+    static WALLS: OnceLock<Vec<[Part; 1]>> = OnceLock::new();
+    match kind(n) {
+        (Kind::House, _) => &HOUSE_PARTS,
+        (Kind::Store, _) => &STORE_PARTS,
+        (Kind::Square, _) => &SQUARE_PARTS,
+        (Kind::Wall, v) => &WALLS.get_or_init(|| RINGS.iter().map(|r| {
+            // two strokes for each step, and three logs for four of them
+            let long = r.steps.bytes().filter(|b| *b == b'#').count() as u32;
+            [(Phase::Stakes, (long * 2).max(1), long * 3 / 4, 0)]
+        }).collect())[v],
+    }
+}
+/// How many strokes there are to a job.
+pub fn work(n: usize) -> u32 {
+    parts(n).last().map_or(0, |p| p.1)
+}
+/// How likely it is that whoever works does a stroke in a second.
 pub const STROKE: f64 = 0.05;
-/// How many logs and stones may lie beside a house that is being built, and how many are carried there in an hour.
+/// How many logs and stones may lie beside what is being built, and how many are carried there in an hour.
 const HEAP: [u32; 2] = [16, 12];
 const CARRIED: u32 = 6;
-/// What has to lie in the barn before anybody begins.
+/// What has to lie in the barn before anybody begins, if it takes any.
 const FIRST: [u32; 2] = [8, 6];
 /// How much wood and stone for building a town keeps at most, and how much a village keeps for itself.
 pub const YARD: f64 = 28.0;
 pub const RESERVE: [(&str, f64); 2] = [("log", 12.0), ("stone", 10.0)];
 
-pub fn phase(w: u32) -> Phase {
-    PHASES.iter().find(|p| w < p.1).map_or(Phase::Finish, |p| p.0)
+pub fn phase(n: usize, w: u32) -> Phase {
+    let l = parts(n);
+    l.iter().find(|p| w < p.1).unwrap_or(&l[l.len() - 1]).0
 }
-/// How far along a phase is after so many strokes: from nought to one.
-pub fn along(p: Phase, w: u32) -> f32 {
-    let i = p as usize;
-    let from = if i == 0 { 0 } else { PHASES[i - 1].1 };
-    ((w as f32 - from as f32) / (PHASES[i].1 - from) as f32).clamp(0.0, 1.0)
+/// How far along a part of a job is after so many strokes: from nought to one. What it does not have is over before it began.
+pub fn along(n: usize, p: Phase, w: u32) -> f32 {
+    let l = parts(n);
+    let Some(i) = l.iter().position(|q| q.0 == p) else { return 1.0 };
+    let from = if i == 0 { 0 } else { l[i - 1].1 };
+    ((w as f32 - from as f32) / (l[i].1 - from) as f32).clamp(0.0, 1.0)
 }
-/// How many logs and stones are in the house after so many strokes.
-pub fn used(w: u32) -> [u32; 2] {
-    let mut o = [0, 0];
-    for &(p, _, log, stone) in &PHASES {
-        let k = along(p, w);
+/// How many logs and stones are in it after so many strokes.
+pub fn used(n: usize, w: u32) -> [u32; 2] {
+    let (mut o, mut from) = ([0, 0], 0);
+    for &(_, to, log, stone) in parts(n) {
+        let k = ((w as f32 - from as f32) / (to - from) as f32).clamp(0.0, 1.0);
         o[0] += (log as f32 * k).ceil() as u32;
         o[1] += (stone as f32 * k).ceil() as u32;
+        from = to;
     }
     o
 }
-/// What something about a house is called in the world's books. It goes by the place and by which of its plots it is, so that a
-/// place can be given more of them without anybody's house going somewhere else.
+/// What something about a job is called in the world's books. A house goes by the place and by which of its plots it is, so
+/// that a place can be given more of them without anybody's house going somewhere else.
 pub fn key(n: usize, what: &str) -> String {
-    let p = SITES[n].place as usize;
-    format!("site.{p}-{}.{what}", n - of(p).start)
+    let p = place(n);
+    match kind(n) {
+        (Kind::House, n) => format!("site.{p}-{}.{what}", n - of(p).start),
+        (Kind::Store, _) => format!("site.{p}-store.{what}"),
+        (Kind::Square, _) => format!("site.{p}-square.{what}"),
+        (Kind::Wall, _) => format!("site.{p}-wall.{what}"),
+    }
 }
-/// A house that is being built: the strokes so far, and the logs and stones that lie beside it.
+/// A job that has been begun: the strokes so far, and the logs and stones that lie beside it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Works {
+    pub n: usize,
     pub w: u32,
     pub log: u32,
     pub stone: u32,
@@ -129,9 +237,9 @@ pub fn works(b: &impl Books, n: usize) -> Option<Works> {
     if !b.on(&key(n, "t")) {
         return None;
     }
-    let w = b.u(&key(n, "w"));
-    let gone = used(w);
-    Some(Works { w, log: b.u(&key(n, "log")).saturating_sub(gone[0]), stone: b.u(&key(n, "stone")).saturating_sub(gone[1]) })
+    let w = b.u(&key(n, "w")).min(work(n) - 1);
+    let gone = used(n, w);
+    Some(Works { n, w, log: b.u(&key(n, "log")).saturating_sub(gone[0]), stone: b.u(&key(n, "stone")).saturating_sub(gone[1]) })
 }
 pub fn state(b: &impl Books, n: usize) -> State {
     if built(b, n) { State::Built } else { works(b, n).map_or(State::Free, State::Works) }
@@ -139,21 +247,24 @@ pub fn state(b: &impl Books, n: usize) -> State {
 impl Works {
     /// What there has to be more of before anybody can go on.
     pub fn lacks(&self) -> Option<&'static str> {
-        let (now, then) = (used(self.w), used(self.w + 1));
+        let (now, then) = (used(self.n, self.w), used(self.n, self.w + 1));
         if then[0] - now[0] > self.log { Some("log") } else if then[1] - now[1] > self.stone { Some("stone") } else { None }
     }
+    pub fn phase(&self) -> Phase {
+        phase(self.n, self.w)
+    }
 }
-/// The house a place is busy with.
+/// What a place is busy with.
 pub fn busy(b: &impl Books, p: usize) -> Option<usize> {
-    of(p).find(|n| b.on(&key(*n, "t")))
+    order(p).iter().copied().find(|n| b.on(&key(*n, "t")))
 }
-/// The next plot that anybody would build on.
+/// The next thing that anybody would begin with.
 pub fn next(b: &impl Books, p: usize) -> Option<usize> {
-    of(p).find(|n| !built(b, *n) && !b.on(&key(*n, "t")))
+    order(p).iter().copied().find(|n| !built(b, *n) && !b.on(&key(*n, "t")))
 }
 /// Whether a place needs wood and stone of its own, now or before long.
 pub fn grows(b: &impl Books, p: usize) -> bool {
-    of(p).any(|n| !built(b, n))
+    order(p).iter().any(|n| !built(b, *n))
 }
 pub fn want(p: usize) -> String {
     format!("site.want.{p}")
@@ -168,20 +279,21 @@ pub fn plenty(b: &impl Books, p: usize) -> f64 {
     };
     l.iter().map(|k| k.min(1.0)).sum::<f64>() / l.len().max(1) as f64
 }
-/// How many days it takes until somebody wants to move to a place that does well, when so many houses have been built there.
-/// Some places are more to people's liking than others.
-fn days(p: usize, houses: usize) -> f64 {
-    (12.0 + ((p * 29) % 13) as f64) * 2.5f64.powi(houses as i32)
+/// How many days it takes until a place that does well wants something more, when so much has been built there. Some places
+/// are more to people's liking than others.
+fn days(p: usize, done: usize) -> f64 {
+    (12.0 + ((p * 29) % 13) as f64) * 1.6f64.powi(done as i32)
 }
-/// An hour in all places: somebody is more and more tempted to move there, and what a house is waiting for is carried from
-/// the barn to where it is being built.
+/// An hour in all places: somebody is more and more tempted to move there, and what a job is waiting for is carried from
+/// the barn to where they build.
 pub fn hour(b: &mut impl Books, roll: &mut dyn FnMut() -> f32) {
+    crate::goods::mind_the_stores(b, roll);
     let first = !b.on("site.open");
     if first {
         b.set("site.open", 1.0);
     }
     for p in 0..PLACES {
-        let all = of(p);
+        let all = order(p);
         if all.is_empty() {
             continue;
         }
@@ -204,7 +316,7 @@ pub fn hour(b: &mut impl Books, roll: &mut dyn FnMut() -> f32) {
             }
         }
         if let Some(n) = busy(b, p) {
-            let (pile, all) = (works(b, n).unwrap(), used(WORK));
+            let (pile, all) = (works(b, n).unwrap(), used(n, work(n)));
             for (i, (id, have)) in [("log", pile.log), ("stone", pile.stone)].into_iter().enumerate() {
                 let (k, to) = (format!("{}{id}", barn(p)), key(n, id));
                 let part = CARRIED.min(HEAP[i].saturating_sub(have)).min(all[i].saturating_sub(b.u(&to))).min(b.u(&k));
@@ -215,35 +327,41 @@ pub fn hour(b: &mut impl Books, roll: &mut dyn FnMut() -> f32) {
             }
         } else {
             let k = want(p);
-            let houses = all.filter(|n| built(b, *n)).count();
-            let more = plenty(b, p) * (0.5 + roll() as f64) * HOUR as f64 / 1500.0 / days(p, houses);
+            let done = all.iter().filter(|n| built(b, **n)).count();
+            let more = plenty(b, p) * (0.5 + roll() as f64) * HOUR as f64 / 1500.0 / days(p, done);
             b.set(&k, (b.get(&k) + more).min(1.0));
         }
     }
 }
-/// Begins to build in a place where somebody wants to live, if there is what it takes. Gives on which plot.
+/// Begins to build in a place that wants something, if there is what it takes. Gives what.
 pub fn begin(b: &mut impl Books, p: usize, now: f64) -> Option<usize> {
-    if b.get(&want(p)) < 1.0 || busy(b, p).is_some() || RESERVE.iter().zip(FIRST).any(|(r, n)| b.u(&format!("{}{}", barn(p), r.0)) < n) {
+    if b.get(&want(p)) < 1.0 || busy(b, p).is_some() {
         return None;
     }
     let n = next(b, p)?;
+    let all = used(n, work(n));
+    if (0..2).any(|i| all[i] > 0 && b.u(&format!("{}{}", barn(p), RESERVE[i].0)) < FIRST[i]) {
+        return None;
+    }
     b.set(&key(n, "t"), now);
     b.set(&want(p), 0.0);
     // whoever moves there pays for it
-    b.add(&format!("{}purse", barn(p)), 100.0);
+    if kind(n).0 == Kind::House {
+        b.add(&format!("{}purse", barn(p)), 100.0);
+    }
     Some(n)
 }
-/// One stroke of work, if everything it takes lies there. Gives whether the house is finished with it.
+/// One stroke of work, if everything it takes lies there. Gives whether the job is done with it.
 pub fn stroke(b: &mut impl Books, n: usize, now: f64) -> bool {
     let Some(s) = works(b, n).filter(|s| s.lacks().is_none()) else { return false };
     b.set(&key(n, "w"), s.w as f64 + 1.0);
-    if s.w + 1 < WORK {
+    if s.w + 1 < work(n) {
         return false;
     }
     finish(b, n, now);
     true
 }
-/// The house stands there, and from now on only that is remembered.
+/// It stands there, and from now on only that is remembered.
 pub fn finish(b: &mut impl Books, n: usize, now: f64) {
     for k in ["t", "w", "log", "stone"] {
         b.set(&key(n, k), 0.0);
@@ -272,20 +390,23 @@ mod tests {
     }
     #[test]
     fn a_house_takes_what_it_takes_and_no_more() {
-        assert_eq!(used(0), [0, 0]);
-        let all = used(WORK);
-        assert_eq!(all, [PHASES.iter().map(|p| p.2).sum(), PHASES.iter().map(|p| p.3).sum()]);
-        assert!((0..WORK).all(|w| used(w)[0] <= used(w + 1)[0] && used(w)[1] <= used(w + 1)[1]));
+        for n in (0..JOBS).filter(|n| order(place(*n)).contains(n)) {
+            let l = parts(n);
+            assert_eq!(used(n, 0), [0, 0]);
+            assert_eq!(used(n, work(n)), [l.iter().map(|p| p.2).sum::<u32>(), l.iter().map(|p| p.3).sum()]);
+            assert!((0..work(n)).all(|w| { let (a, b) = (used(n, w), used(n, w + 1)); a[0] <= b[0] && a[1] <= b[1] && b[0] - a[0] <= 1 && b[1] - a[1] <= 1 }));
+        }
         let mut b = Hero::default();
         b.set(&want(40), 1.0);
         assert!(begin(&mut b, 40, 3.2).is_none(), "nobody builds of nothing");
         let n = of(40).start;
+        let all = used(n, work(n));
         b.set("barn.40.log", 100.0);
         b.set("barn.40.stone", 100.0);
         assert_eq!(begin(&mut b, 40, 3.2), Some(n));
-        assert!(begin(&mut b, 40, 3.2).is_none() && works(&b, n) == Some(Works { w: 0, log: 0, stone: 0 }));
+        assert!(begin(&mut b, 40, 3.2).is_none() && works(&b, n) == Some(Works { n, w: 0, log: 0, stone: 0 }));
         // digging needs nothing, and then there have to be stones
-        for _ in 0..WORK {
+        for _ in 0..work(n) {
             stroke(&mut b, n, 3.3);
         }
         assert_eq!((works(&b, n).unwrap().w, works(&b, n).unwrap().lacks()), (14, Some("stone")));
@@ -302,17 +423,17 @@ mod tests {
         assert!(done && built(&b, n) && state(&b, n) == State::Built);
         assert_eq!([100 - b.u("barn.40.log"), 100 - b.u("barn.40.stone")], all);
         assert_eq!(b.list(&key(n, "")).into_iter().filter(|l| l.1 != 0.0).count(), 1);
-        assert_eq!(next(&b, 40), Some(n + 1).filter(|n| of(40).contains(n)));
+        assert_eq!(next(&b, 40), order(40).get(1).copied());
     }
-    /// A place that has nothing does not grow, and one that does well grows slower and slower.
+    /// A place that has nothing does not grow, and one that does well grows slower and slower, and gets everything in the end.
     #[test]
     fn who_does_well_grows() {
-        let p = (VILLAGES..PLACES).find(|p| of(*p).len() == 3).unwrap();
+        let p = (VILLAGES..PLACES).find(|p| of(*p).len() == 3 && order(*p).len() == 6).unwrap();
         let grow = |full: f64| {
             let mut b = Hero::default();
             let mut l = vec![];
             b.set("site.open", 1.0);
-            for h in 0..(33 * 400) {
+            for h in 0..(33 * 600) {
                 for id in CROFTS[p - VILLAGES] {
                     b.set(&format!("{}{id}", barn(p)), full);
                 }
@@ -321,7 +442,7 @@ mod tests {
                     let n = next(&b, p).unwrap();
                     b.set(&want(p), 0.0);
                     finish(&mut b, n, 1.0);
-                    l.push(h / 33);
+                    l.push((h / 33, kind(n).0));
                 }
             }
             l
@@ -329,6 +450,18 @@ mod tests {
         assert!(grow(0.0).is_empty());
         let l = grow(20.0);
         println!("{l:?}");
-        assert!(l.len() == 3 && (10..26).contains(&l[0]) && l[1] - l[0] > 2 * l[0] && l[2] - l[1] > 2 * (l[1] - l[0]));
+        assert_eq!(l.iter().map(|q| q.1).collect::<Vec<_>>(), [Kind::House, Kind::Store, Kind::House, Kind::Square, Kind::House, Kind::Wall]);
+        assert!((10..26).contains(&l[0].0) && (1..5).all(|i| l[i + 1].0 - l[i].0 > l[i].0 - l[i - 1].0));
+    }
+    #[test]
+    fn jobs_have_names_of_their_own() {
+        let mut all: Vec<String> = (0..JOBS).map(|n| key(n, "d")).collect();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), JOBS);
+        for p in 0..PLACES {
+            assert!(order(p).iter().all(|n| place(*n) == p));
+        }
+        assert_eq!(key(of(12).start, "w"), "site.12-0.w");
     }
 }

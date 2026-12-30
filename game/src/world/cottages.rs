@@ -1,9 +1,11 @@
-//! The houses that people build themselves, on the plots in `lore::sites`. Each is put together of pieces in the order in which
-//! they are made, from the first spade in the ground to the lantern by the door, so that a house which is not finished is
-//! the same one with the rest left out: nothing is sent to the card again as it grows.
+//! What people build themselves: the houses on the plots in `lore::sites`, and in `hamlet.rs` what a village gets besides
+//! them. Each is put together of pieces in the order in which they are made, from the first spade in the ground to the
+//! lantern by the door, so that a house which is not finished is the same one with the rest left out: nothing is sent to
+//! the card again as it grows.
+use super::hamlet::{self, realm};
 use super::*;
 use ink::render::Scene;
-use lore::sites::{along, phase, Phase, HALF, HOUSE, PLOT, SITES, WORK};
+use lore::sites::{along, kind, parts, phase, work, Kind, Phase, HALF, HOUSE, PLOT, SITES, SQUARE, STALL};
 
 /// From the floor to the eaves, and how thick the walls are.
 const HIGH: f32 = 2.75;
@@ -15,31 +17,65 @@ const PANE: [f32; 3] = [0.46, 0.98, 1.98];
 /// The platform one stands on to lay a roof: how far out from the wall, how wide, how high above the floor, and half as long.
 pub const SCAFFOLD: [f32; 4] = [0.78, 0.86, 1.30, 3.1];
 
-/// The floor of a house: a step above the highest ground under it.
-pub fn floor(n: usize) -> f32 {
-    static ALL: OnceLock<Vec<f32>> = OnceLock::new();
-    ALL.get_or_init(|| SITES.iter().map(|s| {
-        (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).map(|(i, j)| {
-            let q = s.at(HOUSE[0] + HALF[0] * i as f32 / 3.0, HOUSE[1] + HALF[1] * j as f32 / 3.0);
-            soil(q[0], q[1])
-        }).fold(f32::MIN, f32::max) + 0.26
+/// Where a job is done: the middle of the floor and how it is turned. A square and a palisade have the well in the middle.
+pub fn frame(n: usize) -> &'static ([f32; 3], u8) {
+    static ALL: OnceLock<Vec<([f32; 3], u8)>> = OnceLock::new();
+    &ALL.get_or_init(|| (0..lore::sites::JOBS).map(|n| {
+        let on = |s: &lore::sites::Site, mid: [f32; 2], half: [f32; 2], up: f32| {
+            let c = s.at(mid[0], mid[1]);
+            let y = (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).map(|(i, j)| {
+                let q = s.at(mid[0] + half[0] * i as f32 / 3.0, mid[1] + half[1] * j as f32 / 3.0);
+                soil(q[0], q[1])
+            }).fold(f32::MIN, f32::max) + up;
+            ([c[0], y, c[1]], s.turn)
+        };
+        match kind(n) {
+            // the floor is a step above the highest ground under it
+            (Kind::House, n) => on(&SITES[n], HOUSE, HALF, 0.26),
+            (Kind::Store, v) if lore::sites::store(v).is_some() => on(lore::sites::store(v).unwrap(), [0.0; 2], [STALL[0] - 0.4, STALL[1] - 0.4], 0.05),
+            (_, v) => { let c = &lore::lands::STOPS[v]; ([c.x as f32, soil(c.x as f32, c.z as f32), c.z as f32], 0) }
+        }
     }).collect())[n]
 }
-/// Somewhere by a house, seen from the middle of its floor.
+pub fn floor(n: usize) -> f32 {
+    frame(n).0[1]
+}
+/// Somewhere by what is being built, seen from the middle of its floor.
 pub fn spot(n: usize, p: Vec3) -> Vec3 {
-    let q = SITES[n].at(HOUSE[0] + p.x, HOUSE[1] + p.z);
-    v3(q[0], floor(n) + p.y, q[1])
+    let (c, turn) = frame(n);
+    let (sin, cos) = [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)][*turn as usize % 4];
+    v3(c[0] + p.x * cos + p.z * sin, c[1] + p.y, c[2] - p.x * sin + p.z * cos)
 }
-fn seed(n: usize) -> u32 {
-    let s = &SITES[n];
-    ((s.x * 7.0) as i32 as u32).wrapping_mul(2654435761) ^ ((s.z * 5.0) as i32 as u32).wrapping_mul(40503) ^ (n as u32 * 97)
+/// Which way it looks.
+pub fn yaw(n: usize) -> f32 {
+    frame(n).1 as f32 * PI * 0.5
 }
-fn realm(n: usize) -> Realm {
-    match SITES[n].place as usize {
-        0 => Realm::Empire,
-        p if p < lore::routes::VILLAGES => lore::lands::SEATS[p - 1].realm,
-        p => lore::lands::STOPS[p - lore::routes::VILLAGES].realm,
-    }
+pub(super) fn seed(n: usize) -> u32 {
+    let (c, _) = frame(n);
+    ((c[0] * 7.0) as i32 as u32).wrapping_mul(2654435761) ^ ((c[2] * 5.0) as i32 as u32).wrapping_mul(40503) ^ (n as u32 * 97)
+}
+/// How long the street is from the steps before a house to the road, the square or the street that is there already: from
+/// where to where, seen from the middle of the floor.
+pub fn lane(n: usize) -> [f32; 2] {
+    static ALL: OnceLock<Vec<[f32; 2]>> = OnceLock::new();
+    ALL.get_or_init(|| (0..SITES.len()).map(|n| {
+        let p = SITES[n].place as usize;
+        let q = spot(n, v3(0., 0., HALF[1] + 0.9));
+        let from = HALF[1] + 0.42 + 0.27 * steps(floor(n) - soil(q.x, q.z)) as f32;
+        let end = (0..60).map(|i| from + i as f32 * 0.25).find(|z| {
+            let q = spot(n, v3(0., 0., *z));
+            match p {
+                0 => street(q.x, q.z) < 0.1,
+                p if p < lore::routes::VILLAGES => seat_street(&lore::lands::SEATS[p - 1], q.x as f64, q.z as f64) < 0.1 || road(q.x as f64, q.z as f64) < 3.4,
+                p => { let c = &lore::lands::STOPS[p - lore::routes::VILLAGES]; road(q.x as f64, q.z as f64) < 3.4 || (q.x - c.x as f32).hypot(q.z - c.z as f32) < SQUARE + 0.3 }
+            }
+        });
+        [from, end.unwrap_or(from + 2.0).max(from + 0.5)]
+    }).collect())[n]
+}
+/// How many steps there are from the ground up to a door that is so high.
+fn steps(high: f32) -> usize {
+    (high / 0.20).ceil().clamp(1.0, 7.0) as usize
 }
 /// On which side the chimney stands.
 fn hearth(n: usize) -> f32 {
@@ -87,11 +123,11 @@ fn style(n: usize) -> Style {
 }
 
 /// All of a house, and after which corner each piece of it ends.
-struct Plan {
-    b: Builder,
-    ends: Vec<u32>,
-    /// Which pieces belong to each part of the work.
-    parts: [std::ops::Range<usize>; 6],
+pub(super) struct Plan {
+    pub b: Builder,
+    pub ends: Vec<u32>,
+    /// Which pieces belong to each part of the work, in the order of `lore::sites::parts`.
+    pub parts: Vec<std::ops::Range<usize>>,
 }
 /// A stretch of wall: which side of the house, and from where to where along it, seen from outside.
 const STRETCHES: [(usize, f32, f32); 6] = [(0, -HALF[0], 0.0), (0, 0.0, HALF[0]), (1, -HALF[1], HALF[1]), (2, -HALF[0], 0.0), (2, 0.0, HALF[0]), (3, -HALF[1], HALF[1])];
@@ -111,14 +147,14 @@ fn windows(n: usize, k: usize) -> &'static [f32] {
         _ => &[],
     }
 }
-fn plan(n: usize) -> Plan {
+fn house(n: usize) -> Plan {
     let s = style(n);
     let mut b = Builder::new();
     let mut ends: Vec<u32> = Vec::new();
-    let mut parts: [std::ops::Range<usize>; 6] = Default::default();
+    let mut parts: Vec<std::ops::Range<usize>> = vec![0..0; 7];
     let mid = spot(n, Vec3::ZERO);
     let ground = |p: Vec3| { let q = spot(n, p); soil(q.x, q.z) - mid.y };
-    b.push(Mat4::trs(mid, Quat::axis(Vec3::Y, SITES[n].yaw()), Vec3::ONE));
+    b.push(Mat4::trs(mid, Quat::axis(Vec3::Y, yaw(n)), Vec3::ONE));
     let mut dice = Rng::new(seed(n) | 1);
     macro_rules! piece {
         ($($t:tt)*) => {{ $($t)*; ends.push(b.idx.len() as u32); }};
@@ -444,7 +480,7 @@ fn plan(n: usize) -> Plan {
     // steps up to the door
     piece!({
         let low = ground(v3(0., 0., d + 0.9));
-        let count = ((-low) / 0.20).ceil().clamp(1.0, 7.0) as usize;
+        let count = steps(-low);
         for i in 0..count {
             let y = -0.10 - i as f32 * (-low - 0.06).max(0.1) / count as f32;
             b.next().cube(v3(0., (y + low - 0.3) * 0.5, d + 0.24 + 0.27 * i as f32), v3(1.7, y - low + 0.3, 0.32), s.base.lit(1.02 + 0.05 * (i % 2) as f32), mat::STONE);
@@ -514,17 +550,26 @@ fn plan(n: usize) -> Plan {
             b.next().cube(p + v3(x * 0.082, 0., z * 0.082), v3(0.022, 0.22, 0.022), hex(0x3f3a45), mat::METAL);
         }
     });
-    // flat stones from the steps to the street
-    for i in 0..2 {
+    parts[5] = parts[4].end..ends.len();
+    // ---------- a street of its own, from the steps to where everybody goes ----------
+    let [from, to] = lane(n);
+    let rows = ((to - from) / 0.50).round().max(1.0) as usize;
+    let l = (to - from) / rows as f32;
+    for row in 0..rows {
         piece!({
-            for j in 0..2 {
-                let z = d + 1.35 + (i * 2 + j) as f32 * 0.46;
-                let x = 0.10 * ((i * 2 + j) as f32 * 2.3).sin();
-                b.next().lathe(v3(x, ground(v3(x, 0., z)) - 0.10, z), &[(0.0, 0.0), (0.33, 0.0), (0.31, 0.17), (0.27, 0.185), (0.0, 0.19)], 9, s.base.lit(1.05 + 0.05 * ((i + j) % 3) as f32), mat::ROCK);
+            // three flat stones in a row, now and then two, and no two alike
+            let count = 2 + (dice.f() < 0.7) as usize;
+            let mut x = -0.78;
+            for i in 0..count {
+                let wide = if i + 1 == count { 0.78 - x } else { 1.56 / count as f32 * dice.range(0.82, 1.18) };
+                let p = v3(x + wide * 0.5, 0., from + l * (row as f32 + 0.5));
+                x += wide;
+                let (a, z) = (ground(p - v3(0., 0., l * 0.5)), ground(p + v3(0., 0., l * 0.5)));
+                b.next().hewn(v3(p.x, (a + z) * 0.5 - 0.02, p.z), Quat::axis(v3(1., 0., 0.), -((z - a) / l).atan()), v3(wide - 0.045, 0.13, l - 0.045), s.base.lit(dice.range(1.02, 1.22)), mat::ROCK, dice.f());
             }
         });
     }
-    parts[5] = parts[4].end..ends.len();
+    parts[6] = parts[5].end..ends.len();
     // ---------- once they live there ----------
     garden(&mut b, n, &s, &ground);
     ends.push(b.idx.len() as u32);
@@ -583,45 +628,64 @@ fn garden(b: &mut Builder, n: usize, s: &Style, ground: &dyn Fn(Vec3) -> f32) {
         b.next().lathe(v3(p.x, y + q - 0.05, p.z), &[(0.285, 0.0), (0.302, 0.03), (0.285, 0.06)], 16, hex(0x58555e), mat::METAL);
     }
 }
-/// How many pieces of a house there are after so many strokes, and all there is when it is finished.
-fn pieces(p: &[std::ops::Range<usize>; 6], w: u32) -> usize {
-    if w >= WORK {
-        return p[5].end + 1;
+fn plan(n: usize) -> Plan {
+    match kind(n) {
+        (Kind::House, n) => house(n),
+        (Kind::Store, _) => hamlet::store(n),
+        (Kind::Square, v) => hamlet::square(n, v),
+        (Kind::Wall, v) => hamlet::palisade(n, v),
     }
-    let k = phase(w);
-    let r = &p[k as usize];
-    r.start + (along(k, w) * r.len() as f32) as usize
+}
+/// How many pieces there are after so many strokes, and all there is when it is finished.
+fn pieces(n: usize, l: &[std::ops::Range<usize>], ends: usize, w: u32) -> usize {
+    if w >= work(n) {
+        return ends;
+    }
+    let k = phase(n, w);
+    let r = &l[parts(n).iter().position(|p| p.0 == k).unwrap()];
+    r.start + (along(n, k, w) * r.len() as f32) as usize
 }
 
-/// A house near by, finished or not.
+/// Something near by that people have built or are building.
 pub struct Cottage {
     pub n: usize,
     mesh: gl::Mesh,
     ends: Vec<u32>,
-    parts: [std::ops::Range<usize>; 6],
+    parts: Vec<std::ops::Range<usize>>,
     shown: usize,
     centre: Vec3,
     radius: f32,
     walls: Walls,
 }
+/// All there is to know of it before it is sent to the card. This takes a while, and can be done in the background.
+pub struct Ready {
+    p: Plan,
+    centre: Vec3,
+    radius: f32,
+    walls: Walls,
+}
+pub fn ready(n: usize) -> Ready {
+    let p = plan(n);
+    let (lo, hi) = p.b.verts.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), v| (l.min(v.pos), h.max(v.pos)));
+    let walls = if kind(n).0 == Kind::House { Walls::of(&p.b.verts, &p.b.idx, true) } else { Walls::default() };
+    Ready { walls, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5, p }
+}
 impl Cottage {
-    pub fn new(n: usize, w: u32) -> Cottage {
-        let p = plan(n);
-        let (lo, hi) = p.b.verts.iter().fold((Vec3::ONE * 1e9, Vec3::ONE * -1e9), |(l, h), v| (l.min(v.pos), h.max(v.pos)));
-        let mut c = Cottage { n, walls: Walls::of(&p.b.verts, &p.b.idx, true), mesh: p.b.upload(), ends: p.ends, parts: p.parts, shown: 0, centre: (lo + hi) * 0.5, radius: (hi - lo).len() * 0.5 };
+    pub fn new(n: usize, w: u32, r: Ready) -> Cottage {
+        let mut c = Cottage { n, walls: r.walls, mesh: r.p.b.upload(), ends: r.p.ends, parts: r.p.parts, shown: 0, centre: r.centre, radius: r.radius };
         c.grown(w);
         c
     }
     /// So many strokes have been done.
     pub fn grown(&mut self, w: u32) {
-        self.shown = pieces(&self.parts, w);
+        self.shown = pieces(self.n, &self.parts, self.ends.len(), w);
         self.mesh.count = self.shown.checked_sub(1).map_or(0, |i| self.ends[i] as usize);
     }
     fn whole(&self) -> bool {
         self.shown == self.ends.len()
     }
     pub fn veil(&self, v: &mut Veil, f: &Frustum, eye: Vec3, but: &impl Fn(Vec3) -> bool) {
-        if self.whole() && (self.centre - eye).len() - self.radius < 130.0 && f.sees(self.centre, self.radius) {
+        if self.whole() && kind(self.n).0 == Kind::House && (self.centre - eye).len() - self.radius < 130.0 && f.sees(self.centre, self.radius) {
             v.hang(&self.walls, but);
         }
     }
@@ -641,33 +705,49 @@ impl Cottage {
 /// So far away they can still be seen.
 pub const FAR: f32 = 420.0;
 
-/// What a finished house has besides itself: the lamp by its door and where the smoke comes out.
-pub fn lamp(n: usize) -> Lamp {
-    Lamp::out(spot(n, lantern()))
+/// The lamps of something that is finished.
+pub fn lamps(n: usize) -> Vec<Lamp> {
+    match kind(n) {
+        (Kind::House, n) => vec![Lamp::out(spot(n, lantern()))],
+        (Kind::Store, _) => vec![Lamp::out(spot(n, hamlet::STORE_LAMP))],
+        (Kind::Square, _) => Vec::new(),
+        (Kind::Wall, v) => hamlet::gate_lamps(v).into_iter().map(Lamp::out).collect(),
+    }
 }
-pub fn chimney(n: usize) -> Vec3 {
+/// Where the smoke of a house comes out.
+pub fn chimney(n: usize) -> Option<Vec3> {
+    let (Kind::House, n) = kind(n) else { return None };
     let s = style(n);
     let top = s.line[s.line.len() - 1][1];
-    spot(n, v3(hearth(n) * (HALF[0] + 0.30), HIGH + top + if s.realm == Realm::Dwarf { 1.1 } else { 0.7 }, 0.))
+    Some(spot(n, v3(hearth(n) * (HALF[0] + 0.30), HIGH + top + if s.realm == Realm::Dwarf { 1.1 } else { 0.7 }, 0.)))
 }
-/// What one walks into: the house, as high as it is by now, and the chimney beside it once it is there.
+/// Something that lies along the map, seen from the middle of a floor: `a` and `b` are half of it, and it is so high above the floor.
+pub(super) fn along_it(n: usize, p: Vec3, a: f32, b: f32, h: f32) -> Block {
+    let q = spot(n, p);
+    let (a, b) = if frame(n).1.is_multiple_of(2) { (a, b) } else { (b, a) };
+    // it stands on the ground in its middle, and that may lie lower than the floor
+    Block { x: q.x, z: q.z, a, b, h: h + floor(n) - soil(q.x, q.z), round: false }
+}
+/// What one walks into, as much as there is of it by now.
 pub fn blocks(n: usize, w: u32) -> Vec<Block> {
-    if phase(w) == Phase::Digging && w < WORK {
+    match kind(n) {
+        (Kind::House, _) => {}
+        (Kind::Store, _) => return hamlet::store_blocks(n, w),
+        (Kind::Square, _) => return Vec::new(),
+        (Kind::Wall, v) => return hamlet::wall_blocks(n, v, w),
+    }
+    let done = w >= work(n);
+    let part = phase(n, w);
+    if part == Phase::Digging {
         return Vec::new();
     }
-    let turned = !SITES[n].turn.is_multiple_of(2);
-    let along = |p: Vec3, a: f32, b: f32, h: f32| {
-        let q = spot(n, p);
-        let (a, b) = if turned { (b, a) } else { (a, b) };
-        // it stands on the ground in its middle, and that may lie lower than the floor
-        Block { x: q.x, z: q.z, a, b, h: h + floor(n) - soil(q.x, q.z), round: false }
-    };
-    let top = match phase(w.min(WORK - 1)) { Phase::Footing => 0.02, Phase::Frame => HIGH, _ => HIGH + 2.0 };
+    let along = |p: Vec3, a: f32, b: f32, h: f32| along_it(n, p, a, b, h);
+    let top = match part { Phase::Footing => 0.02, Phase::Frame => HIGH, _ => HIGH + 2.0 };
     let mut l = vec![along(Vec3::ZERO, HALF[0], HALF[1], top)];
-    if phase(w.min(WORK - 1)) == Phase::Finish {
+    if done || matches!(part, Phase::Finish | Phase::Paving) {
         l.push(along(v3(hearth(n) * (HALF[0] + 0.30), 0., 0.), 0.33, 0.66, HIGH + 2.0));
     }
-    if w >= WORK {
+    if done {
         // the garden has a fence, and by the wall lies the firewood
         for (x, z, a, b) in [(PLOT[0] - 0.12, (2.6 - PLOT[1] + 0.7) * 0.5, 0.06, (2.6 + PLOT[1] - 0.7) * 0.5), ((2.75 + PLOT[0] - 0.12) * 0.5, -PLOT[1] + 0.7, (PLOT[0] - 0.12 - 2.75) * 0.5, 0.06)] {
             l.push(Block { h: 0.9, ..along(v3(x - HOUSE[0], 0., z - HOUSE[1]), a, b, 0.0) });
@@ -677,25 +757,51 @@ pub fn blocks(n: usize, w: u32) -> Vec<Block> {
     }
     l
 }
+/// Where no grass grows any more: what is dug up, and the way to it.
+pub fn trodden(n: usize) -> Vec<Slab> {
+    let side = Quat::axis(Vec3::Y, yaw(n)).rot(v3(1., 0., 0.));
+    let c = spot(n, Vec3::ZERO);
+    match kind(n) {
+        (Kind::House, k) => {
+            let c = SITES[k].at(-0.4, -0.3);
+            let [from, to] = lane(k);
+            let q = spot(n, v3(0., 0., (from + to) * 0.5));
+            vec![Slab { x: c[0], z: c[1], a: PLOT[0] - 0.5, b: PLOT[1] - 0.6, side, round: false }, Slab { x: q.x, z: q.z, a: 0.85, b: (to - from) * 0.5 + 0.1, side, round: false }]
+        }
+        (Kind::Store, _) => vec![Slab { x: c.x, z: c.z, a: STALL[0] - 0.1, b: STALL[1] + 0.5, side, round: false }],
+        (Kind::Square, _) => vec![Slab { x: c.x, z: c.z, a: SQUARE + 0.2, b: 0.0, side, round: true }],
+        (Kind::Wall, _) => Vec::new(),
+    }
+}
 
 #[cfg(test)]
 mod told {
     use super::*;
-    /// Every house has something new for nearly every stroke, and all of it in the end.
+    /// Everything has something new for nearly every stroke, and all of it in the end.
     #[test]
     fn a_house_grows_piece_by_piece() {
         gl::blind();
-        for n in 0..SITES.len() {
+        let mut most = [0; 4];
+        for n in (0..lore::sites::JOBS).filter(|n| lore::sites::order(lore::sites::place(*n)).contains(n)) {
             let p = plan(n);
-            assert!(p.ends.windows(2).all(|e| e[0] < e[1]), "an empty piece in the house on plot {n}");
-            assert_eq!(p.parts[5].end + 1, p.ends.len());
-            let l: Vec<usize> = (0..=WORK).map(|w| pieces(&p.parts, w)).collect();
-            assert!(l[0] == 0 && l.windows(2).all(|q| q[0] <= q[1] && q[1] - q[0] <= 2) && l[WORK as usize] == p.ends.len(), "{l:?}");
-            assert!(p.b.verts.len() < 22_000, "{} corners", p.b.verts.len());
-            // and none of it lies outside of the plot, but for what hangs over
-            for v in &p.b.verts {
-                assert!(SITES[n].gap(v.pos.x, v.pos.z) < 0.9, "plot {n}: {:?}", v.pos);
+            let all = p.ends.len();
+            assert!(p.ends.windows(2).all(|e| e[0] < e[1]), "an empty piece in {:?}", kind(n));
+            assert_eq!((p.parts.len(), p.parts.last().unwrap().end + 1), (parts(n).len(), all), "{:?}", kind(n));
+            let l: Vec<usize> = (0..=work(n)).map(|w| pieces(n, &p.parts, all, w)).collect();
+            assert!(l[0] == 0 && l.windows(2).all(|q| q[0] <= q[1] && q[1] - q[0] <= 3) && *l.last().unwrap() == all, "{:?}: {l:?}", kind(n));
+            let k = kind(n).0 as usize;
+            most[k] = most[k].max(p.b.verts.len());
+            // and none of a house lies outside of its plot, but for what hangs over and the way to it
+            if let (Kind::House, k) = kind(n) {
+                let [_, to] = lane(k);
+                let front = SITES[k].at(HOUSE[0], HOUSE[1] + to);
+                for v in &p.b.verts {
+                    let by = [front, SITES[k].porch()].iter().map(|q| (q[0] - v.pos.x).abs().min((q[1] - v.pos.z).abs())).fold(9.0, f32::min);
+                    assert!(SITES[k].gap(v.pos.x, v.pos.z) < 0.9 || by < 0.95, "plot {k}: {:?}", v.pos);
+                }
             }
         }
+        println!("corners at most: {most:?}");
+        assert!(most[0] < 24_000 && most[1] < 16_000 && most[2] < 12_000 && most[3] < 45_000, "{most:?}");
     }
 }

@@ -102,7 +102,7 @@ impl Play {
         }
         self.chart.last = p;
         for (i, f) in super::people::PEOPLE.iter().enumerate() {
-            if !f.shop.is_empty() && (p.x - f.x).hypot(p.z - f.z) < 22.0 {
+            if !f.shop.is_empty() && (p.x - f.x).hypot(p.z - f.z) < 22.0 && masons::here(&self.s, i) {
                 let key = format!("visited.{i}");
                 if !self.s.on(&key) { self.s.set(&key, 1.0); }
             }
