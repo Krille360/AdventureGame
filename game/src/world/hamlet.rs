@@ -25,13 +25,15 @@ fn matter(r: Realm) -> (Rgb, Rgb, Rgb) {
 // ---------- the store ----------
 /// Where its lantern hangs, and where whoever keeps it stands, seen from the middle of the floor.
 pub const STORE_LAMP: Vec3 = v3(1.55, 2.02, 1.62);
-pub const KEEPER: [f32; 2] = [0.0, -0.15];
+pub const KEEPER: [f32; 2] = [-0.45, -0.15];
 /// The posts, and the beams on top of them: in front and behind.
 const POST: [f32; 2] = [2.55, 1.75];
 const EAVES: [f32; 2] = [2.42, 2.42];
 const RIDGE: f32 = 3.62;
-/// The middle of the counter, half of it each way, and how high it is.
-const COUNTER: [f32; 4] = [0.95, 1.72, 0.56, 0.98];
+/// The middle of the counter, half of it each way, and how high it is. Beside it there is room to go in and out: whoever stands
+/// in there and saws when it is put up would never get home otherwise.
+const COUNTER: [f32; 4] = [0.95, 1.40, 0.56, 0.98];
+const ASIDE: f32 = -0.45;
 
 pub(super) fn store(n: usize) -> Plan {
     let (wood, dye, stone) = matter(realm(n));
@@ -122,15 +124,15 @@ pub(super) fn store(n: usize) -> Plan {
     let [z, w, d, top] = COUNTER;
     piece!({
         for i in 0..9 {
-            let u = (i as f32 - 4.0) * w * 2.0 / 9.0;
+            let u = ASIDE + (i as f32 - 4.0) * w * 2.0 / 9.0;
             let low = ground(u, z + d);
             b.next().cube(v3(u, (top + low) * 0.5 - 0.05, z + d - 0.08), v3(w * 2.0 / 9.0 - 0.015, top - low, 0.05), wood.lit(1.0 + 0.05 * (i % 3) as f32), m);
         }
         for x in [-1.0f32, 1.0] {
-            b.next().cube(v3(x * (w - 0.04), top * 0.5 - 0.1, z), v3(0.06, top, d * 2.0 - 0.14), wood.lit(0.95), m);
+            b.next().cube(v3(ASIDE + x * (w - 0.04), top * 0.5 - 0.1, z), v3(0.06, top, d * 2.0 - 0.14), wood.lit(0.95), m);
         }
     });
-    piece!(b.next().cube(v3(0., top - 0.03, z), v3(w * 2.0 + 0.10, 0.07, d * 2.0 + 0.06), wood.lit(1.2), m));
+    piece!(b.next().cube(v3(ASIDE, top - 0.03, z), v3(w * 2.0 + 0.10, 0.07, d * 2.0 + 0.06), wood.lit(1.2), m));
     for (i, y) in [0.62f32, 1.22, 1.78].into_iter().enumerate() {
         piece!({
             b.next().cube(v3(0., y, -POST[1] + 0.22), v3(POST[0] * 2.0 - 0.34, 0.045, 0.36), wood.lit(1.1), m);
@@ -169,11 +171,11 @@ pub(super) fn store(n: usize) -> Plan {
     });
     parts[3] = parts[2].end..ends.len();
     // ---------- and what is for sale ----------
-    b.push(Mat4::at(v3(0., top + 0.01, z)));
+    b.push(Mat4::trs(v3(ASIDE, top + 0.01, z), Quat::axis(Vec3::Y, 0.0), Vec3::ONE * 0.88));
     let goods = wares::stall(Trade::Larder, seed(n), 1);
     b.append(&goods.verts, &goods.idx);
     b.pop();
-    for (i, (x, z)) in [(-2.25f32, 1.15f32), (-2.62, 0.62), (2.30, 1.10)].into_iter().enumerate() {
+    for (i, (x, z)) in [(-2.25f32, 1.15f32), (-2.62, 0.62), (2.20, -1.10)].into_iter().enumerate() {
         let k = [1.0, 0.8, 0.95][i];
         b.next().lathe(v3(x, ground(x, z), z), &[(0.0, 0.0), (0.24 * k, 0.0), (0.29 * k, 0.16 * k), (0.27 * k, 0.42 * k), (0.14 * k, 0.60 * k), (0.18 * k, 0.70 * k), (0.0, 0.66 * k)], 12, hex(0xd8c9a4).lit(0.92 + 0.05 * i as f32), mat::CLOTH);
     }
@@ -193,11 +195,11 @@ pub(super) fn store_blocks(n: usize, w: u32) -> Vec<Block> {
     }
     if done {
         let [z, a, b, top] = COUNTER;
-        l.push(along_it(n, v3(0., 0., z), a, b, top));
+        l.push(along_it(n, v3(ASIDE, 0., z), a, b, top));
+        l.push(along_it(n, v3(-2.32, 0., 1.0), 0.28, 0.34, 0.7));
         l.push(along_it(n, v3(0., 0., -POST[1] + 0.16), POST[0], 0.24, 2.2));
         for x in [-1.0f32, 1.0] {
             l.push(along_it(n, v3(x * POST[0], 0., -POST[1] * 0.42), 0.08, POST[1] * 0.55, 1.9));
-            l.push(along_it(n, v3(x * 2.32, 0., 1.0), 0.28, 0.34, 0.7));
         }
     }
     l

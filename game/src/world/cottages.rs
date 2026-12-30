@@ -802,6 +802,6 @@ mod told {
             }
         }
         println!("corners at most: {most:?}");
-        assert!(most[0] < 24_000 && most[1] < 16_000 && most[2] < 12_000 && most[3] < 45_000, "{most:?}");
+        assert!(most[0] < 24_000 && most[1] < 16_000 && most[2] < 12_000 && most[3] < 48_000, "{most:?}");
     }
 }

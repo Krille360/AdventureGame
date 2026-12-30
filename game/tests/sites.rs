@@ -318,6 +318,19 @@ fn look_on(p: &mut Play, n: usize) -> (Vec<Phase>, f32, f32) {
     assert_eq!(phases, parts(n).iter().map(|q| q.0).collect::<Vec<_>>());
     (phases, secs / 60.0, up)
 }
+/// How long somebody takes who walks from one place to another as people do, and 999 if they never get there.
+fn goes(p: &mut Play, from: Vec3, to: Vec3, r: f32) -> f32 {
+    let (mut at, mut nav, mut secs) = (from, nav::Nav::slim(), 0.0);
+    while (at - to).flat() > if r < 0.3 { 0.5 } else { 1.0 } {
+        p.w.ways.refresh();
+        let y = p.w.ways.steer(&p.w.solids, &mut nav, at, to, 1.0 / 30.0);
+        let d = Vec3::heading(y) * (1.8 / 30.0);
+        if !nav.hold { p.w.solids.walk(&mut at, d.x, d.z, r); }
+        secs += 1.0 / 30.0;
+        if secs > 200.0 { return 999.0 }
+    }
+    secs
+}
 /// Those who live there go to the plot, dig, lay stones, raise beams, climb up to the roof and down again, lay the street, and
 /// in the end somebody else lives there.
 #[test]
@@ -337,6 +350,16 @@ fn a_house_is_built_while_one_looks_on() {
 /// A village gets a store with somebody behind the counter, and stones around its well.
 #[test]
 fn a_village_gets_a_store_and_a_square() {
+    let mut p = play();
+    for (n, s) in STORES.iter().enumerate() {
+        // whoever is in there when the counter is put up comes out beside it
+        p.half_built(job(Kind::Store, s.place as usize - VILLAGES), 9999);
+        let q = [s.at(-0.45, -0.3), s.at(-0.45, 4.0)].map(|q| v3(q[0], p.height(q[0], q[1]), q[1]));
+        for (from, to) in [(q[0], q[1]), (q[1], q[0])] {
+            let secs = goes(&mut p, from, to, 0.294);
+            assert!(secs < 15.0, "store {n} in {}: from {from:?} to {to:?}", name(s.place as usize));
+        }
+    }
     for v in [1, 14, 28] {
         let mut p = play();
         let n = job(Kind::Store, v);
@@ -373,15 +396,7 @@ fn a_palisade_keeps_out_and_lets_in() {
         let i = r.steps.bytes().enumerate().filter(|b| b.1 == b'#').nth(20 + n * 25).unwrap().0;
         let to = eldoria::world::built::hamlet::on_ring(v, i as f32, 16.0);
         for (from, to) in [(v3(c[0] + 6.0, 0., c[1] + 3.0), to), (to, v3(c[0] + 6.0, 0., c[1] + 3.0))] {
-            let (mut at, mut nav, mut secs) = (from, nav::Nav::slim(), 0.0);
-            while (at - to).flat() > 1.0 && secs < 150.0 {
-                p.w.ways.refresh();
-                let y = p.w.ways.steer(&p.w.solids, &mut nav, at, to, 1.0 / 30.0);
-                let d = Vec3::heading(y) * (1.8 / 30.0);
-                if !nav.hold { p.w.solids.walk(&mut at, d.x, d.z, 0.35); }
-                secs += 1.0 / 30.0;
-            }
-            assert!((at - to).flat() <= 1.0, "nobody finds the way from {from:?} to {to:?}, only to {at:?}");
+            assert!(goes(&mut p, from, to, 0.35) < 150.0, "nobody finds the way from {from:?} to {to:?}");
         }
     }
 }

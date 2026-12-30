@@ -60,7 +60,7 @@ När en attack inträffar ska Adventurers Guild utfärda ett Emergency Quest dä
 Dessa händelser ska vara mycket ovanliga och fungera som större dynamiska världsevent.
 
 ## 9. Organisk stadsutveckling
-**Läge:** Byar och städer växer med nya bostäder på ledig mark (avsnitt 48, 0.18.0). Kvar: butiker, gator och murar som följer med.
+**Läge:** Byar och städer växer med nya bostäder på ledig mark (avsnitt 48, 0.18.0), och varje nytt hus får en egen stenlagd gata fram till vägen. Byarna bygger också en butik med en handlare, lägger sten runt brunnen och sätter till sist upp en palissad med portar där vägarna går (0.19.0). Butiken säljer det som ladan kan undvara och köper ved och sten till det som byggs, och folk, vagnar och monster får ta sig in och ut genom portarna. Kvar: nya butiker och större murar i städerna, att murar byggs om när en spelare bygger utanför dem (kräver avsnitt 21), och att växa utan utvalda platser.
 
 Befintliga städer ska kunna växa och förändras organiskt.
 Om en spelare bygger ett hus utanför stadsmuren ska NPC:erna kunna bygga om muren för att inkludera den nya bostaden.
@@ -74,7 +74,7 @@ En mindre spelarbyggd bosättning ska på så sätt kunna utvecklas till en full
 När staden har etablerat butiker och vägnät ska handelsförbindelser med andra städer kunna uppstå. Handelsmän börjar besöka staden, vilket bidrar till ytterligare ekonomisk utveckling och tillväxt.
 
 ## 11. Fysiskt och grafiskt NPC-arbete
-**Läge:** Hus byggs på riktigt (0.18.0): de som bor där går till tomten, gräver, murar grunden, reser stommen, sågar, bär, slår igen väggarna, klättrar upp på en ställning och lägger taket. Huset växer bit för bit där någon arbetar, och ingenting dyker upp färdigt. Kvar: vägar och stadsmurar.
+**Läge:** Hus byggs på riktigt (0.18.0): de som bor där går till tomten, gräver, murar grunden, reser stommen, sågar, bär, slår igen väggarna, klättrar upp på en ställning och lägger taket. Huset växer bit för bit där någon arbetar, och ingenting dyker upp färdigt. Gator, torg, butiker och palissader byggs på samma sätt (0.19.0): sten för sten och stock för stock, av dem som bor där. Kvar: vägarna mellan platserna (avsnitt 15) och städernas stenmurar.
 
 NPC:ernas arbete ska vara synligt och faktiskt utföras i spelvärlden.
 När byggnader, vägar eller stadsmurar ska byggas eller förändras ska NPC:erna själva bege sig till platsen och utföra arbetet grafiskt.

@@ -378,4 +378,31 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn nothing_comes_from_nowhere_in_a_village_store() {
+        use crate::books::Hero;
+        use crate::sites::{finish, job, store, Kind};
+        let mut b = Hero::default();
+        let v = (0..VILLAGES_HANDS).find(|v| store(*v).is_some()).unwrap();
+        let (barn, food) = (barn(VILLAGES + v), CROFTS[v][0]);
+        let k = crate::trade::open_books(&mut b, "store", crate::trade::village_id(v));
+        let (shelf, heap, till, purse) = (format!("stock.{k}.{food}"), format!("{barn}{food}"), format!("store.{k}"), format!("{barn}purse"));
+        b.set(&heap, 40.0);
+        b.set(&purse, 500.0);
+        let gold = b.get(&till) + b.get(&purse);
+        let hours = |b: &mut Hero, n: usize| (0..n).for_each(|_| mind_the_stores(b, &mut || 0.3));
+        hours(&mut b, 9);
+        assert_eq!((b.get(&shelf), b.get(&heap)), (0.0, 40.0), "nobody has built it yet");
+        finish(&mut b, job(Kind::Store, v), 1.0);
+        hours(&mut b, 9);
+        assert_eq!((b.get(&shelf), b.get(&heap)), (6.0, 34.0));
+        // somebody has sold them wood, and it is for those who build
+        b.add(&format!("stock.{k}.log"), 5.0);
+        hours(&mut b, 1);
+        assert_eq!((b.get(&format!("stock.{k}.log")), b.get(&format!("{barn}log"))), (0.0, 5.0));
+        // and what is in the till comes from the village, or goes to it
+        b.add(&till, 400.0);
+        hours(&mut b, 1);
+        assert_eq!((b.get(&till), b.get(&till) + b.get(&purse)), (300.0, gold + 400.0));
+    }
 }

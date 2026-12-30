@@ -1355,4 +1355,36 @@ mod frontier_tests {
         assert_eq!(h.u("bag.shroom"), 1);
         assert!((1198.0..=1200.0).contains(&(w.get("picked.0,0.1") - wall_time())));
     }
+
+    #[test]
+    fn a_village_store_is_traded_with_once_it_is_built_and_only_there() {
+        use crate::sites::{built, finish, job, key, works, Kind};
+        let v = 1;
+        let (n, c) = (job(Kind::Store, v), &crate::lands::STOPS[v]);
+        let mut h = Hero::fresh("Ada", "knight", "human");
+        h.set("gold", 1000.0);
+        h.set("bag.log", 3.0);
+        let (mut w, mut m) = (Hero::default(), Mind::default());
+        let told = |h: &mut Hero, w: &mut Hero, m: &mut Mind, why: &str| judge(h, w, m, &Told { why, list: &[], words: &[] });
+        let (city, food) = (crate::trade::village_id(v), crate::goods::CROFTS[v][0]);
+        m.pos = [c.x as f32 + 12.0, c.z as f32];
+        let sell = format!("sell store {city} log");
+        assert!(told(&mut h, &mut w, &mut m, &sell).is_err(), "there is no store yet");
+        w.set(&key(n, "t"), 1.0);
+        assert!(works(&w, n).is_some() && told(&mut h, &mut w, &mut m, &sell).is_err(), "nor is there while they build");
+        finish(&mut w, n, 3.0);
+        assert!(built(&w, n));
+        told(&mut h, &mut w, &mut m, &sell).unwrap();
+        assert!(h.get("gold") > 1000.0 && h.u("bag.log") == 2);
+        let k = format!("stock.{}.{food}", crate::trade::open_books(&mut w, "store", city));
+        w.set(&k, 2.0);
+        told(&mut h, &mut w, &mut m, &format!("buy store {city} {food}")).unwrap();
+        assert_eq!((h.u(&format!("bag.{food}")), w.get(&k)), (1, 1.0));
+        // what they do not trade in, somewhere else, in another village's name, and from far away
+        for odd in ["buy store v1 iron", "sell store v1 iron", "buy store v99 bread", "buy store empire bread", "buy store v0 bread", "buy store  bread"] {
+            assert!(told(&mut h, &mut w, &mut m, &odd.replace("v1 ", &format!("{city} "))).is_err(), "{odd}");
+        }
+        m.pos = [c.x as f32 + 90.0, c.z as f32];
+        assert!(told(&mut h, &mut w, &mut m, &sell).is_err(), "too far off");
+    }
 }

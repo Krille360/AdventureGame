@@ -315,7 +315,13 @@ impl Homes {
     /// What is finished, as one sees it from above.
     pub fn standing(&self) -> Vec<Block> {
         self.known.iter().zip(&self.blocks).enumerate().filter(|(n, k)| *k.0 > work(*n)).flat_map(|(n, k)| match kind(n).0 {
-            Kind::House => k.1.iter().take(1).copied().collect(),
+            Kind::House => {
+                // what is no height is painted as paved ground
+                let ([from, to], turn) = (cottages::lane(n), frame(n).1.is_multiple_of(2));
+                let (q, half) = (spot(n, v3(0., 0., (from + to) * 0.5)), (to - from) * 0.5);
+                k.1.iter().take(1).copied().chain([Block { x: q.x, z: q.z, a: if turn { 0.85 } else { half }, b: if turn { half } else { 0.85 }, h: 0.0, round: false }]).collect()
+            }
+            Kind::Square => vec![Block { x: frame(n).0[0], z: frame(n).0[2], a: SQUARE, b: SQUARE, h: 0.0, round: true }],
             Kind::Store => { let c = frame(n); let (a, b) = if c.1.is_multiple_of(2) { (2.7, 2.0) } else { (2.0, 2.7) }; vec![Block { x: c.0[0], z: c.0[2], a, b, h: 3.0, round: false }] }
             _ => k.1.clone(),
         }).collect()

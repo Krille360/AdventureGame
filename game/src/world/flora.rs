@@ -537,7 +537,7 @@ struct Belt {
 impl Belt {
     fn has(&self, x: f32, z: f32, girth: f32) -> bool {
         let (dx, dz) = (x - self.c[0], z - self.c[1]);
-        (dx.hypot(dz) - self.r).abs() < girth + 0.9 && (dx.atan2(dz) / TAU - self.from).rem_euclid(1.0) <= self.done
+        (dx.hypot(dz) - self.r).abs() < girth + 1.6 && (dx.atan2(dz) / TAU - self.from).rem_euclid(1.0) <= self.done
     }
 }
 /// Whether something that would grow there stands on ground where people build houses.

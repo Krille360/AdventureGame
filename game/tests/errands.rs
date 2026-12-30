@@ -31,7 +31,15 @@ fn a_villager_goes_to_work_and_comes_home() {
     let mut p = play();
     // the lair is empty today
     let mut done = 0;
-    for i in [83, 104, 109, 214, 802] {
+    for (n, i) in [83, 104, 109, 214, 802, 104, 109, 214].into_iter().enumerate() {
+        if n == 5 {
+            // and once more when there is a palisade around every village, and they go in and out through its gates
+            for v in 0..lore::routes::PLACES - lore::routes::VILLAGES {
+                if lore::sites::ring(v).is_some() { p.half_built(lore::sites::job(lore::sites::Kind::Wall, v), 9999) }
+            }
+            p.s.set("day", 9.0);
+            p.s.set("clock", 0.05);
+        }
         let w = worker(i).unwrap();
         let t = p.sent_out(i, 0.0).unwrap();
         let home = v3(w.home[0], 0., w.home[1]);
@@ -59,7 +67,7 @@ fn a_villager_goes_to_work_and_comes_home() {
         println!("{} of {:?}: {way:.0} m, worked {worked:.0} s, {far:.0} m from home, over after {left:.0} s, {last:?}", PEOPLE[i].name, w.home);
         done += (worked > 60.0 && far > way - 14.0 && last == Stage::Returning) as u32;
     }
-    assert_eq!(done, 5, "not everybody did their work");
+    assert_eq!(done, 8, "not everybody did their work");
 }
 /// Those who meet something out there either come home and tell the Guild, or do not come home. The hero stands in the bushes
 /// and does nothing about it.

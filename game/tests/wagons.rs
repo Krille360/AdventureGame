@@ -5,11 +5,15 @@ use lore::routes::{name, way, PLACES, VILLAGES};
 use lore::wagons::*;
 
 /// Neither a house nor a tree, a boulder or a well, on any road that any wagon takes, and not where they wait or turn either.
+/// Nor is there anything when people have built all that they ever will.
 #[test]
 fn nothing_stands_in_the_way_of_a_wagon() {
     ink::gl::blind();
     let f = eldoria::ui::fonts();
     let mut w = World::new(&f[2], &f[0], &mut |_| {});
+    for n in (0..lore::sites::JOBS).filter(|n| lore::sites::order(lore::sites::place(*n)).contains(n)) {
+        for b in eldoria::world::built::cottages::blocks(n, lore::sites::work(n)) { w.solids.block(b); }
+    }
     // where they all go, once
     let mut spots = std::collections::BTreeMap::new();
     for n in 0..PLACES {

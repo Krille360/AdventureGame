@@ -266,6 +266,13 @@ impl Paint {
                 }
             }
         };
+        // streets and squares that people have laid
+        let near = |b: &&Block| { let r = 6.0 + b.a.max(b.b) as f64; (b.x as f64) > x0 - r && (b.x as f64) < x1 + r && (b.z as f64) > z0 - r && (b.z as f64) < z1 + r };
+        let homes: Vec<Block> = self.homes.lock().unwrap().iter().filter(near).copied().collect();
+        let laid = |c: Rgb| c.mix(hex(0xc2b49e), 0.8);
+        for w in homes.iter().filter(|b| b.h == 0.0) {
+            disc(&mut px, w.x, w.z, w.a.max(w.b), &|u, v, c| if w.round || u.abs() * w.a.max(w.b) < w.a && v.abs() * w.a.max(w.b) < w.b { laid(c) } else { c });
+        }
         // what stands there: first the shadows, then the thing itself
         let mut wood = crate::world::flora::crowns(&self.city, &self.solids, x0 as f32, z0 as f32, x1 as f32, z1 as f32);
         wood.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -281,7 +288,7 @@ impl Paint {
                 blocks.extend(self.solids.near(i as f32 * 12.0 + 6.0, j as f32 * 12.0 + 6.0));
             }
         }
-        blocks.extend(self.homes.lock().unwrap().iter().filter(|b| (b.x as f64) > x0 - 6.0 && (b.x as f64) < x0 + side + 6.0 && (b.z as f64) > z0 - 6.0 && (b.z as f64) < z0 + side + 6.0));
+        blocks.extend(homes.iter().filter(|b| b.h > 0.0));
         for w in blocks.iter().filter(|b| b.x < DEPTH && (b.a > 0.55 || b.b > 0.55)) {
             let c = if w.h > 2.0 { hex(0x5b3a35) } else { hex(0x7d6450) };
             if w.round {
@@ -336,7 +343,7 @@ impl Atlas {
         let there = |l: &[Block], b: &Block| l.iter().any(|q| q.x == b.x && q.z == b.z);
         let new = l.iter().filter(|b| !there(&old, b)).chain(old.iter().filter(|b| !there(&l, b)));
         let key = |v: f32| (v as f64 / TILE_M).floor() as i32;
-        let again: HashSet<(i32, i32)> = new.flat_map(|b| [(-5.0, -5.0), (5.0, -5.0), (-5.0, 5.0), (5.0, 5.0)].map(|d| (key(b.x + d.0), key(b.z + d.1)))).collect();
+        let again: HashSet<(i32, i32)> = new.flat_map(|b| [(-5.0, -5.0), (5.0, -5.0), (-5.0, 5.0), (5.0, 5.0)].map(|d| (key(b.x + d.0 * 0.2 * b.a.max(5.0)), key(b.z + d.1 * 0.2 * b.b.max(5.0))))).collect();
         for k in again.into_iter().filter(|k| self.asked.contains(k)) {
             let _ = self.ask.send(k);
         }
