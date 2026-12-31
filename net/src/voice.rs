@@ -418,7 +418,8 @@ mod tests {
     #[test]
     #[ignore]
     fn through() {
-        let dir = std::path::PathBuf::from(std::env::var("VOICES").expect("a folder with sounds"));
+        // it is there to listen to, and proves nothing: whoever runs everything that is ignored has no such folder
+        let Ok(dir) = std::env::var("VOICES").map(std::path::PathBuf::from) else { return println!("no folder with sounds in VOICES") };
         std::fs::create_dir_all(dir.join("out")).unwrap();
         for f in std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "wav")) {
             let b = std::fs::read(&f).unwrap();
