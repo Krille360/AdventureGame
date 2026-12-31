@@ -22,6 +22,11 @@ fn places(n: usize) -> Vec<(f32, f32)> {
     let b = lore::books::Hero::default();
     (0..200_000).map(|_| (r.range(-3500.0, 3500.0).round(), r.range(-3500.0, 3500.0).round())).filter(|q| tribes::room(&b, q.0, q.1, 1.0) && tribe::ground(q.0, q.1)).take(n).collect()
 }
+/// Under which deeds the server is told of a number like that. Without the right one it is refused.
+fn told(s: &mut Save, k: &str) -> Vec<String> {
+    let l = s.away.take().unwrap().news;
+    l.into_iter().filter_map(|m| if let wire::Say::Deed { why, list, .. } = m { list.iter().any(|l| l.0 == k).then_some(why) } else { None }).collect()
+}
 #[test]
 fn there_is_room_for_them_all_over_the_wilds() {
     let mut r = Rng::new(5);
@@ -72,9 +77,11 @@ fn they_live_there_until_somebody_drives_them_out() {
     assert!(out >= 3);
     // one after the other falls
     let gold = p.s.get("gold");
-    let l: Vec<_> = p.foes.iter().filter(|f| tribes::one_of(f.key) && !f.c.dead).map(|f| f.who()).collect();
-    for w in l {
+    let l: Vec<_> = p.foes.iter().filter(|f| tribes::one_of(f.key) && !f.c.dead).map(|f| (f.who(), f.key)).collect();
+    for (w, key) in l {
+        p.s.away = Some(Box::default());
         p.take(w, 1e6, Hit { src: kinds::Who::Man(0), ..Default::default() });
+        assert_eq!(told(&mut p.s, "warband.n"), [format!("kill {key}")]);
     }
     for _ in 0..90 {
         away(&mut p, &t, 0.0);

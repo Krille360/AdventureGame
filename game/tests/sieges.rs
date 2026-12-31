@@ -23,6 +23,11 @@ fn away(p: &mut Play, q: Vec3) {
 fn now(p: &Play) -> Siege {
     Siege::read(&p.s, p.today()).unwrap()
 }
+/// Under which deeds the server is told of a number like that. Without the right one it is refused.
+fn told(s: &mut Save, k: &str) -> Vec<String> {
+    let l = s.away.take().unwrap().news;
+    l.into_iter().filter_map(|m| if let wire::Say::Deed { why, list, .. } = m { list.iter().any(|l| l.0 == k).then_some(why) } else { None }).collect()
+}
 #[test]
 fn they_find_the_shops_of_every_town_and_get_away() {
     let (mut p, mut lost) = (play(), 0);
@@ -94,8 +99,10 @@ fn guards_gather_people_hide_and_a_fallen_leader_ends_it() {
     let key = s.key(s.n - 1);
     let lead = p.foes.iter().position(|f| f.key == key).expect("nobody leads them");
     let (who, had) = (p.foes[lead].who(), p.s.u("horde.n"));
+    p.s.away = Some(Box::default());
     p.take(who, 1e6, fighter::Hit { src: kinds::Who::Man(0), ..Default::default() });
     assert_eq!(p.s.u("horde.n"), had + 1);
+    assert_eq!(told(&mut p.s, "horde.n"), [format!("kill {key}")]);
     let gold = p.s.get("gold");
     run(&mut p, 100.0, &mut t, &mut |_| {});
     let s = now(&p);

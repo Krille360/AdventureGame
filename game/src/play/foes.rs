@@ -581,10 +581,11 @@ impl Play {
         }
         if earned {
             let mine = self.net.is_none() || matches!(o.src, Who::Man(_)) && !self.is_peer(o.src);
-            self.on_kill(id, Hit { src: if mine { o.src } else { Who::Man(0) }, ..o });
+            // it belongs to the same deed, which is over when the hero has been saved
             lore::sieges::beat(&mut self.s, self.siege.as_ref(), key);
             let t = self.tribes().find(|t| t.index(key).is_some()).copied();
             lore::tribes::beat(&mut self.s, t.as_ref());
+            self.on_kill(id, Hit { src: if mine { o.src } else { Who::Man(0) }, ..o });
         }
         self.s.why("");
     }
