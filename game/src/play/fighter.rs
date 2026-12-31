@@ -886,6 +886,9 @@ impl Play {
     }
     pub fn fall(&mut self, id: u32) {
         let guard = matches!(self.m(id).last_foe, Who::Folk(i) if self.folk.iter().any(|f| f.c.id == i && f.role == folk::Role::Guard));
+        if id == 0 {
+            self.slayer = self.undoing();
+        }
         // nobody dies in the ring or in a duel. What one was in once does not count: it is over when it is over
         let ring = self.bout.as_ref().is_some_and(|b| b.two.contains(&id)) || id == 0 && self.in_duel();
         self.dismount(id);

@@ -101,3 +101,20 @@ fn they_live_there_until_somebody_drives_them_out() {
     }
     assert!(p.tribe_no(t.no).is_none() && !p.w.solids.blocked(wall[0], wall[1], 0.3));
 }
+#[test]
+fn the_grave_says_who_it_was() {
+    let mut p = play();
+    let (x, z) = places(1)[0];
+    p.settled(0, x, z, 0.8, 3.0, 0.0);
+    p.men[0].pos = v3(x, p.height(x, z + 9.0), z + 9.0);
+    for _ in 0..90 {
+        p.update(1.0 / 30.0);
+    }
+    let f = p.foes.iter().find(|f| f.c.name.starts_with("Orc")).expect("nobody lives there");
+    let (who, name) = (f.who(), f.c.name.clone());
+    p.men[0].last_foe = who;
+    p.fall(0);
+    // somebody else moves them now, or they have gone home
+    p.foes.clear();
+    assert_eq!(p.undoing(), name);
+}
