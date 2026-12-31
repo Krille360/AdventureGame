@@ -16,6 +16,10 @@ fn play() -> Box<Play> {
     p.update(1.0 / 30.0);
     p
 }
+/// How many of them are alive.
+fn theirs(p: &Play) -> usize {
+    p.foes.iter().filter(|f| tribes::one_of(f.key) && !f.c.dead).count()
+}
 /// Places they would like, the same ones every time.
 fn places(n: usize) -> Vec<(f32, f32)> {
     let mut r = Rng::new(77);
@@ -52,7 +56,6 @@ fn they_live_there_until_somebody_drives_them_out() {
         away(&mut p, &t, 0.0);
         p.update(1.0 / 30.0);
     }
-    let theirs = |p: &Play| p.foes.iter().filter(|f| tribes::one_of(f.key) && !f.c.dead).count();
     assert_eq!(theirs(&p), t.crew() as usize + 1, "all of them are at home");
     // everything stands where it is drawn, and nobody stands in it
     assert!(t.parts().iter().all(|q| orcish::step(q, &t).0 == 14));
@@ -124,4 +127,28 @@ fn the_grave_says_who_it_was() {
     // somebody else moves them now, or they have gone home
     p.foes.clear();
     assert_eq!(p.undoing(), name);
+}
+/// Whoever stands by the fire and fights has all of them against him before long, also those who look out through the gate.
+#[test]
+fn nobody_has_to_search_for_the_last_one() {
+    let mut p = play();
+    let (x, z) = places(1)[0];
+    let t = p.settled(0, x, z, 0.8, 3.0, 0.0);
+    let mut left = 0.0;
+    for i in 0..30 * 90 {
+        p.men[0].pos = v3(x + 2.0, p.height(x + 2.0, z + 3.0), z + 3.0);
+        (p.men[0].hidden, p.men[0].immune, p.men[0].life, p.men[0].alive) = (0.0, 9.0, p.men[0].max, true);
+        p.update(1.0 / 30.0);
+        if i % 30 == 0 && i > 200 {
+            let at = p.men[0].pos;
+            if let Some(w) = p.foes.iter().find(|f| tribes::one_of(f.key) && !f.c.dead && (f.c.pos - at).flat() < 5.0).map(|f| f.who()) {
+                p.take(w, 200.0, Hit { src: kinds::Who::Man(0), ..Default::default() });
+            }
+        }
+        if theirs(&p) > 0 {
+            left = i as f32 / 30.0;
+        }
+    }
+    println!("the last of {} fell after {left} s", t.crew());
+    assert!(left > 5.0 && left < 80.0 && !p.tribe_no(t.no).unwrap().lives());
 }

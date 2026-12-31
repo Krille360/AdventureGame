@@ -11,6 +11,8 @@ use lore::tribes::{self, Part, Tribe, REACH, SLOTS};
 /// So far away one still sees it, and so far away those who live there begin to move.
 const FAR: f32 = 260.0;
 const NEAR: f32 = 170.0;
+/// So many seconds go by, more or less, until one more of them hears that somebody fights there.
+const ALARM: f32 = 3.0;
 
 struct Piece {
     part: Part,
@@ -94,6 +96,7 @@ impl Play {
             }
             self.shaped(slot, t, (t.x - eye.x).hypot(t.z - eye.z));
             self.tribe_folk(&t);
+            self.tribe_alarm(&t);
             self.tribe_told(&t);
         }
     }
@@ -202,6 +205,23 @@ impl Play {
                 _ => {}
             }
             came += 1;
+        }
+    }
+    /// Whoever fights among their tents is heard: those who stand there and look the other way come as well, one after the
+    /// other, so that nobody has to search for the last of them.
+    fn tribe_alarm(&mut self, t: &Tribe) {
+        let c = v3(t.x, 0., t.z);
+        let theirs = |f: &foes::Foe| t.index(f.key).is_some();
+        if !self.foes.iter().any(|f| theirs(f) && (f.c.dead || f.state == foes::State::Fight)) {
+            return;
+        }
+        let Some((p, by)) = self.men.iter().filter(|m| m.alive && m.hidden <= 0.0).map(|m| ((m.pos - c).flat(), m.pos, m.who())).filter(|m| m.0 < tribes::RING).min_by(|a, b| a.0.total_cmp(&b.0)).map(|m| (m.1, m.2)) else { return };
+        if self.rng.f() > 0.5 / ALARM {
+            return;
+        }
+        let next = (0..self.foes.len()).filter(|i| { let f = &self.foes[*i]; theirs(f) && !f.c.dead && f.ghost.is_none() && f.state == foes::State::Idle }).min_by(|a, b| (self.foes[*a].c.pos - p).flat().total_cmp(&(self.foes[*b].c.pos - p).flat()));
+        if let Some(i) = next {
+            self.rouse(i, by, true);
         }
     }
     /// They are gone, and one was there: under the hides lies what they had taken from others.
